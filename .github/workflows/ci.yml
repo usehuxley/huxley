@@ -147,10 +147,16 @@ jobs:
       # Marketplace image recipes (deploy/marketplace/README.md): the Packer template
       # for each cloud, the scripts, and setup run in a container.
       - name: Marketplace images
+        # `packer init` looks plugins up on GitHub; anonymously, the runners'
+        # shared IPs often hit the 60-an-hour limit. The workflow's token
+        # (read-only here) raises it.
+        env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           pk() { docker run --rm -v "$PWD/deploy:/deploy" -w /deploy/marketplace \
-            -e PACKER_PLUGIN_PATH=/deploy/marketplace/.packer.d hashicorp/packer:1.11.2 "$@"; }
+            -e PACKER_PLUGIN_PATH=/deploy/marketplace/.packer.d -e PACKER_GITHUB_API_TOKEN \
+            hashicorp/packer:1.11.2 "$@"; }
           pk fmt -check -diff .
           pk init .
           for only in digitalocean.huxley azure-arm.huxley amazon-ebs.huxley; do
