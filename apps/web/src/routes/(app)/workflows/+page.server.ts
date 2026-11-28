@@ -10,7 +10,7 @@ export const load: PageServerLoad = async (event) => {
 	const [workflows, orgs, folders] = await Promise.all([
 		client.GET('/api/v1/workflows'),
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/workflow-folders')
+		client.GET('/api/v1/folders', { params: { query: { kind: 'workflow' } } })
 	]);
 	if (!workflows.data) error(503, 'Could not load workflows.');
 	return { workflows: workflows.data, orgs: orgs.data ?? [], folders: folders.data ?? [] };
@@ -44,8 +44,9 @@ export const actions: Actions = {
 
 	createFolder: async (event) => {
 		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).POST('/api/v1/workflow-folders', {
+		const { error: problem, response } = await api(event).POST('/api/v1/folders', {
 			body: {
+				kind: 'workflow',
 				orgId: formString(form, 'orgId'),
 				folder: { name: formString(form, 'folderName'), parentId: optional(form, 'parentId') }
 			}
@@ -60,7 +61,7 @@ export const actions: Actions = {
 
 	updateFolder: async (event) => {
 		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).PATCH('/api/v1/workflow-folders/{id}', {
+		const { error: problem, response } = await api(event).PATCH('/api/v1/folders/{id}', {
 			params: { path: { id: formString(form, 'id') } },
 			body: { name: formString(form, 'folderName'), parentId: optional(form, 'parentId') }
 		});
@@ -74,7 +75,7 @@ export const actions: Actions = {
 
 	deleteFolder: async (event) => {
 		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).DELETE('/api/v1/workflow-folders/{id}', {
+		const { error: problem, response } = await api(event).DELETE('/api/v1/folders/{id}', {
 			params: { path: { id: formString(form, 'id') } }
 		});
 		if (!response.ok) {
@@ -89,8 +90,8 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const workflowIds = form.getAll('workflowId').filter((v): v is string => typeof v === 'string');
 		if (workflowIds.length === 0) return fail(400, { message: 'Choose workflows to move.' });
-		const { error: problem, response } = await api(event).POST('/api/v1/workflow-folders/move', {
-			body: { workflowIds, folderId: optional(form, 'folderId') }
+		const { error: problem, response } = await api(event).POST('/api/v1/folders/move', {
+			body: { kind: 'workflow', itemIds: workflowIds, folderId: optional(form, 'folderId') }
 		});
 		if (!response.ok) {
 			return fail(response.status, {

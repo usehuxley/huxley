@@ -60,7 +60,7 @@ Folders organize the Workflows page. The folder tree sits beside the list, with 
 
 - **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none (**Unfiled**).
 - **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. To make a subfolder, open a folder and press **New subfolder**, or choose where it goes under **Inside** when you make one. Deleting a folder moves what was in it up a level; it never deletes a workflow.
-- **Moving workflows:** press **Move workflows**, choose them, and pick a folder. You can also use `POST /api/v1/workflow-folders/move` (`{ "workflowIds": [...], "folderId": ... }`).
+- **Moving workflows:** press **Move workflows**, choose them, and pick a folder. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
 - **Search and the status filter** look in every folder.
 - **The System folder** holds the workflows installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made in an organization the first time one is installed there.
   - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
@@ -68,7 +68,7 @@ Folders organize the Workflows page. The folder tree sits beside the list, with 
   - They can still be edited, published and archived as usual.
 - **Other packs:** a pack's new workflows go into a top-level folder named after the pack. You can rename, move or delete it like any other.
 
-The API is `/api/v1/workflow-folders`. Each workflow has a `folderId`, and `GET /api/v1/workflows?folderId=` lists one folder's workflows.
+The API is `/api/v1/folders` with `kind` `workflow` (forms, scripts and datasets have folders too: see [Folders](folders.md)). Each workflow has a `folderId`, and `GET /api/v1/workflows?folderId=` lists one folder's workflows.
 
 ## Templates
 

@@ -607,7 +607,7 @@ impl Client {
 
     /// The organization's workflow folders.
     async fn folders(&self) -> anyhow::Result<Vec<Json>> {
-        let all = self.get("/api/v1/workflow-folders").await?;
+        let all = self.get("/api/v1/folders?kind=workflow").await?;
         Ok(all
             .as_array()
             .into_iter()
@@ -637,8 +637,8 @@ impl Client {
             } else {
                 let made = self
                     .post(
-                        "/api/v1/workflow-folders",
-                        &json!({ "orgId": self.org_id, "folder": { "name": part, "parentId": parent } }),
+                        "/api/v1/folders",
+                        &json!({ "kind": "workflow", "orgId": self.org_id, "folder": { "name": part, "parentId": parent } }),
                     )
                     .await?;
                 println!("made folder {}", made["name"].as_str().unwrap_or(part));
@@ -882,8 +882,8 @@ async fn file_in(
             return Ok(());
         }
     };
-    let body = json!({ "workflowIds": [saved["id"]], "folderId": target });
-    match client.post("/api/v1/workflow-folders/move", &body).await {
+    let body = json!({ "kind": "workflow", "itemIds": [saved["id"]], "folderId": target });
+    match client.post("/api/v1/folders/move", &body).await {
         Ok(_) => println!("moved {key} to {}", show_folder(folder)),
         Err(e) => println!("  left {key} in {}: {e:#}", show_folder(&current)),
     }
@@ -1285,8 +1285,8 @@ mod folder_tests {
         let alpha = client.workflows().await.unwrap()["alpha"]["id"].clone();
         client
             .post(
-                "/api/v1/workflow-folders/move",
-                &json!({ "workflowIds": [alpha], "folderId": ops }),
+                "/api/v1/folders/move",
+                &json!({ "kind": "workflow", "itemIds": [alpha], "folderId": ops }),
             )
             .await
             .unwrap();
@@ -1319,8 +1319,8 @@ mod folder_tests {
         let beta = client.workflows().await.unwrap()["beta"]["id"].clone();
         client
             .post(
-                "/api/v1/workflow-folders/move",
-                &json!({ "workflowIds": [beta], "folderId": null }),
+                "/api/v1/folders/move",
+                &json!({ "kind": "workflow", "itemIds": [beta], "folderId": null }),
             )
             .await
             .unwrap();

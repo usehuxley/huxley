@@ -12,6 +12,7 @@ Huxley is an automation platform for managed service providers (MSPs). It runs w
 - **[Datasets](datasets.md).** Typed tables of data kept in Huxley, such as every client's Microsoft 365 users, synced from integrations.
 - **[AI](ai.md).** Your own AI provider and key: AI steps in workflows, the [assistant](assistant.md), and an [MCP server](mcp.md) for AI clients like Claude Code.
 - **[Packs](packs.md).** Signed bundles of all of the above, to share between instances.
+- **[Folders](folders.md).** Organize workflows, forms, scripts and datasets into nested folders; built-in packs land in their own System folders.
 
 ## Where to start
 

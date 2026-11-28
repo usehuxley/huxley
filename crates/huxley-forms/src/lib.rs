@@ -111,13 +111,17 @@ pub struct Form {
     /// Its group in the portal, e.g. "Accounts".
     pub portal_category: Option<String>,
     pub archived: bool,
+    /// Its folder (none: unfiled).
+    pub folder_id: Option<Uuid>,
+    /// Installed from a built-in pack: it stays in its System folder.
+    pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
 
-const COLUMNS: &str = "id, org_id, key, name, description, schema, ui, action_for, portal, portal_category, archived, created_at, updated_at";
+const COLUMNS: &str = "id, org_id, key, name, description, schema, ui, action_for, portal, portal_category, archived, folder_id, system, created_at, updated_at";
 
 /// A form's definition, to create or replace it.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -670,6 +674,8 @@ mod tests {
             portal: false,
             portal_category: None,
             archived: false,
+            folder_id: None,
+            system: false,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         };

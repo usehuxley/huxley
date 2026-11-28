@@ -1,27 +1,36 @@
-//! `/api/v1/workflow-folders`: folders to organize workflows, and moving
-//! workflows between them. Reading needs `workflow:read` and changing
-//! `workflow:write`, at the folder's organization. Each organization's
-//! System folder holds its built-in workflows and stays as it is.
+//! `/api/v1/folders`: folders to organize workflows, forms, scripts and
+//! datasets, and moving items between them. Each kind has its own tree and
+//! its own permissions, checked at the folder's (or item's) organization:
+//!
+//! | kind | read | change |
+//! |---|---|---|
+//! | `workflow` | `workflow:read` | `workflow:write` |
+//! | `form` | `form:submit` | `form:manage` |
+//! | `script` | `script:read` | `script:manage` |
+//! | `dataset` | `dataset:read` | `dataset:manage` |
+//!
+//! Each organization's System folder of a kind holds its built-in items and
+//! stays as it is.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::begin_scoped;
-use huxley_workflows::folders::{self, Folder, FolderInput};
+use huxley_db::folders::{self, Folder, FolderError, FolderInput, FolderKind};
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::authz::Authed;
-use crate::workflow_routes::{map_workflow, org_paths};
+use crate::workflow_routes::org_paths;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_folders).post(create_folder))
-        .route("/move", post(move_workflows))
+        .route("/move", post(move_items))
         .route("/{id}", patch(update_folder).delete(delete_folder))
 }
 
@@ -29,41 +38,79 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-/// The folder, checking `permission` at its organization.
-async fn authorize(
-    state: &AppState,
-    authed: &Authed,
-    permission: &str,
-    id: Uuid,
-) -> ApiResult<Folder> {
+fn map_folder(e: FolderError) -> ApiError {
+    match e {
+        FolderError::NotFound | FolderError::ItemNotFound => ApiError::not_found(),
+        FolderError::Taken(_) | FolderError::Rule(_) => ApiError::conflict(e.to_string()),
+        FolderError::Invalid(_) => ApiError::validation().with_field_error("name", e.to_string()),
+        FolderError::Db(e) => ApiError::internal(&e),
+    }
+}
+
+/// The permissions to see and to change folders of `kind` and their items.
+fn read_permission(kind: FolderKind) -> &'static str {
+    match kind {
+        FolderKind::Workflow => permissions::WORKFLOW_READ,
+        FolderKind::Form => permissions::FORM_SUBMIT,
+        FolderKind::Script => permissions::SCRIPT_READ,
+        FolderKind::Dataset => permissions::DATASET_READ,
+    }
+}
+
+fn write_permission(kind: FolderKind) -> &'static str {
+    match kind {
+        FolderKind::Workflow => permissions::WORKFLOW_WRITE,
+        FolderKind::Form => permissions::FORM_MANAGE,
+        FolderKind::Script => permissions::SCRIPT_MANAGE,
+        FolderKind::Dataset => permissions::DATASET_MANAGE,
+    }
+}
+
+/// The folder, checking that the caller may change folders of its kind at
+/// its organization.
+async fn authorize(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<Folder> {
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;
-    let folder = folders::get(&mut tx, id).await.map_err(map_workflow)?;
+    let folder = folders::get(&mut tx, id).await.map_err(map_folder)?;
     tx.commit().await.map_err(db_err)?;
-    authed.require_at(state, permission, folder.org_id).await?;
+    authed
+        .require_at(state, write_permission(folder.kind), folder.org_id)
+        .await?;
     Ok(folder)
 }
 
-/// Every folder the caller can view, with how many workflows each holds.
-#[utoipa::path(get, path = "/api/v1/workflow-folders", operation_id = "list_workflow_folders",
-    tag = "workflows", responses((status = 200, body = Vec<Folder>)))]
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListFoldersQuery {
+    /// What the folders hold.
+    pub kind: FolderKind,
+}
+
+/// Every folder of a kind the caller can view, with how many items each
+/// holds.
+#[utoipa::path(get, path = "/api/v1/folders", operation_id = "list_folders",
+    tag = "folders", params(ListFoldersQuery), responses((status = 200, body = Vec<Folder>)))]
 pub async fn list_folders(
     State(state): State<AppState>,
     authed: Authed,
+    Query(query): Query<ListFoldersQuery>,
 ) -> ApiResult<Json<Vec<Folder>>> {
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let all = folders::list(&mut tx).await.map_err(map_workflow)?;
+    let all = folders::list(&mut tx, query.kind)
+        .await
+        .map_err(map_folder)?;
     tx.commit().await.map_err(db_err)?;
     let paths = org_paths(&state, all.iter().map(|f| f.org_id).collect()).await?;
+    let permission = read_permission(query.kind);
     Ok(Json(
         all.into_iter()
             .filter(|f| {
                 paths
                     .get(&f.org_id)
-                    .is_some_and(|p| authed.principal.can_at_path(permissions::WORKFLOW_READ, p))
+                    .is_some_and(|p| authed.principal.can_at_path(permission, p))
             })
             .collect(),
     ))
@@ -72,16 +119,17 @@ pub async fn list_folders(
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateFolderRequest {
+    pub kind: FolderKind,
     pub org_id: Uuid,
     pub folder: FolderInput,
 }
 
 /// Makes a folder.
-#[utoipa::path(post, path = "/api/v1/workflow-folders", operation_id = "create_workflow_folder",
-    tag = "workflows", request_body = CreateFolderRequest,
+#[utoipa::path(post, path = "/api/v1/folders", operation_id = "create_folder",
+    tag = "folders", request_body = CreateFolderRequest,
     responses(
         (status = 201, body = Folder),
-        (status = 409, description = "The name is taken there, or the System folder", body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "The name is taken there, or it's in a system folder", body = ApiError, content_type = "application/problem+json"),
         (status = 422, body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn create_folder(
@@ -90,21 +138,27 @@ pub async fn create_folder(
     Json(body): Json<CreateFolderRequest>,
 ) -> ApiResult<(StatusCode, Json<Folder>)> {
     authed
-        .require_at(&state, permissions::WORKFLOW_WRITE, body.org_id)
+        .require_at(&state, write_permission(body.kind), body.org_id)
         .await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let folder = folders::create(&mut tx, &authed.user.ctx, body.org_id, &body.folder)
-        .await
-        .map_err(map_workflow)?;
+    let folder = folders::create(
+        &mut tx,
+        &authed.user.ctx,
+        body.kind,
+        body.org_id,
+        &body.folder,
+    )
+    .await
+    .map_err(map_folder)?;
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(folder)))
 }
 
-/// Renames or moves a folder. The System folder stays as it is.
-#[utoipa::path(patch, path = "/api/v1/workflow-folders/{id}", operation_id = "update_workflow_folder",
-    tag = "workflows", params(("id" = Uuid, Path)), request_body = FolderInput,
+/// Renames or moves a folder. System folders stay as they are.
+#[utoipa::path(patch, path = "/api/v1/folders/{id}", operation_id = "update_folder",
+    tag = "folders", params(("id" = Uuid, Path)), request_body = FolderInput,
     responses(
         (status = 200, body = Folder),
         (status = 404, body = ApiError, content_type = "application/problem+json"),
@@ -116,21 +170,21 @@ pub async fn update_folder(
     Path(id): Path<Uuid>,
     Json(body): Json<FolderInput>,
 ) -> ApiResult<Json<Folder>> {
-    authorize(&state, &authed, permissions::WORKFLOW_WRITE, id).await?;
+    authorize(&state, &authed, id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
     let folder = folders::update(&mut tx, &authed.user.ctx, id, &body)
         .await
-        .map_err(map_workflow)?;
+        .map_err(map_folder)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(folder))
 }
 
-/// Deletes a folder; what was in it moves up to its parent. The System
-/// folder can't be deleted.
-#[utoipa::path(delete, path = "/api/v1/workflow-folders/{id}", operation_id = "delete_workflow_folder",
-    tag = "workflows", params(("id" = Uuid, Path)),
+/// Deletes a folder; what was in it moves up to its parent. System folders
+/// can't be deleted.
+#[utoipa::path(delete, path = "/api/v1/folders/{id}", operation_id = "delete_folder",
+    tag = "folders", params(("id" = Uuid, Path)),
     responses(
         (status = 204),
         (status = 404, body = ApiError, content_type = "application/problem+json"),
@@ -141,58 +195,59 @@ pub async fn delete_folder(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    authorize(&state, &authed, permissions::WORKFLOW_WRITE, id).await?;
+    authorize(&state, &authed, id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
     folders::delete(&mut tx, &authed.user.ctx, id)
         .await
-        .map_err(map_workflow)?;
+        .map_err(map_folder)?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MoveWorkflowsRequest {
-    /// 1 to 500 workflows, all moved or none.
-    pub workflow_ids: Vec<Uuid>,
-    /// Where to: a folder of each workflow's organization, or none
+pub struct MoveItemsRequest {
+    /// What's being moved: workflows, forms, scripts or datasets.
+    pub kind: FolderKind,
+    /// 1 to 500 items of that kind, all moved or none.
+    pub item_ids: Vec<Uuid>,
+    /// Where to: a folder of that kind and each item's organization, or none
     /// (unfiled).
     #[serde(default)]
     pub folder_id: Option<Uuid>,
 }
 
-/// Moves workflows into a folder (or out of any). Built-in workflows stay
-/// in the System folder, which holds nothing else.
-#[utoipa::path(post, path = "/api/v1/workflow-folders/move", operation_id = "move_workflows",
-    tag = "workflows", request_body = MoveWorkflowsRequest,
+/// Moves items into a folder (or out of any). Built-in items stay in their
+/// System folder, which holds nothing else.
+#[utoipa::path(post, path = "/api/v1/folders/move", operation_id = "move_folder_items",
+    tag = "folders", request_body = MoveItemsRequest,
     responses(
         (status = 204),
         (status = 404, body = ApiError, content_type = "application/problem+json"),
         (status = 409, body = ApiError, content_type = "application/problem+json"),
     ))]
-pub async fn move_workflows(
+pub async fn move_items(
     State(state): State<AppState>,
     authed: Authed,
-    Json(body): Json<MoveWorkflowsRequest>,
+    Json(body): Json<MoveItemsRequest>,
 ) -> ApiResult<StatusCode> {
-    if body.workflow_ids.is_empty() || body.workflow_ids.len() > 500 {
-        return Err(ApiError::validation().with_field_error("workflowIds", "1 to 500 workflows"));
+    if body.item_ids.is_empty() || body.item_ids.len() > 500 {
+        return Err(ApiError::validation().with_field_error("itemIds", "1 to 500 items"));
     }
+    let permission = write_permission(body.kind);
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    for id in &body.workflow_ids {
-        let workflow = huxley_workflows::summary(&mut tx, *id)
+    for id in &body.item_ids {
+        let item = folders::placement(&mut tx, body.kind, *id)
             .await
-            .map_err(map_workflow)?;
-        authed
-            .require_at(&state, permissions::WORKFLOW_WRITE, workflow.org_id)
-            .await?;
-        folders::move_workflow(&mut tx, &authed.user.ctx, *id, body.folder_id)
+            .map_err(map_folder)?;
+        authed.require_at(&state, permission, item.org_id).await?;
+        folders::move_item(&mut tx, &authed.user.ctx, body.kind, *id, body.folder_id)
             .await
-            .map_err(map_workflow)?;
+            .map_err(map_folder)?;
     }
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)

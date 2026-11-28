@@ -79,6 +79,10 @@ pub struct ScriptSummary {
     pub language: Language,
     pub current_version: i32,
     pub archived: bool,
+    /// Its folder (none: unfiled).
+    pub folder_id: Option<Uuid>,
+    /// Installed from a built-in pack: it stays in its System folder.
+    pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -174,8 +178,7 @@ fn source(text: &str) -> ScriptResult<()> {
     Ok(())
 }
 
-const SUMMARY: &str =
-    "id, org_id, key, name, description, language, current_version, archived, updated_at";
+const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, archived, folder_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,

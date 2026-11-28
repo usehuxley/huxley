@@ -652,7 +652,11 @@ impl Setup {
     }
 
     async fn folders(&self) -> Vec<Value> {
-        let (_, all) = self.get("/api/v1/workflow-folders").await;
+        self.folders_of("workflow").await
+    }
+
+    async fn folders_of(&self, kind: &str) -> Vec<Value> {
+        let (_, all) = self.get(&format!("/api/v1/folders?kind={kind}")).await;
         all.as_array()
             .unwrap()
             .iter()
@@ -679,6 +683,15 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         .as_str()
         .unwrap()
         .to_owned();
+    let dataset_id = installed["items"]["datasets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
     // Another pack's go to a folder named after it.
     let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
     let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
@@ -695,7 +708,7 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         .find(|f| f["system"] == true && f["parentId"].is_null())
         .unwrap();
     assert_eq!(
-        (&system["name"], &system["workflows"]),
+        (&system["name"], &system["items"]),
         (&json!("System"), &json!(0))
     );
     let system_id = system["id"].as_str().unwrap().to_owned();
@@ -707,18 +720,20 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         (
             &pack_folder["name"],
             &pack_folder["system"],
-            &pack_folder["workflows"]
+            &pack_folder["items"]
         ),
         (&json!(PACK_NAME), &json!(true), &json!(2))
     );
     let pack_folder_id = pack_folder["id"].as_str().unwrap().to_owned();
     let widgets = folders.iter().find(|f| f["name"] == "Widgets").unwrap();
-    assert_eq!(widgets["workflows"], 1);
+    assert_eq!(widgets["items"], 1);
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{run_command}")).await;
     assert_eq!(
         (&workflow["system"], &workflow["folderId"]),
         (&json!(true), &json!(pack_folder_id))
     );
+
+    datasets_are_filed_too(&s, &dataset_id, &greet).await;
 
     // Installing again keeps one folder per pack.
     let (_, review) = s.call("POST", &uri, Value::Null).await;
@@ -730,7 +745,7 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     // System and its pack folders stay as they are, and hold only built-in
     // workflows.
     for id in [&system_id, &pack_folder_id] {
-        let folder_uri = format!("/api/v1/workflow-folders/{id}");
+        let folder_uri = format!("/api/v1/folders/{id}");
         let (status, _) = s
             .call("PATCH", &folder_uri, json!({ "name": "Mine" }))
             .await;
@@ -740,17 +755,17 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         let (status, _) = s
             .call(
                 "POST",
-                "/api/v1/workflow-folders",
-                json!({ "orgId": s.org, "folder": { "name": "Inside", "parentId": id } }),
+                "/api/v1/folders",
+                json!({ "kind": "workflow", "orgId": s.org, "folder": { "name": "Inside", "parentId": id } }),
             )
             .await;
         assert_eq!(status, StatusCode::CONFLICT);
     }
-    let moving = |ids: Vec<&str>, folder: Value| json!({ "workflowIds": ids, "folderId": folder });
+    let moving = |ids: Vec<&str>, folder: Value| json!({ "kind": "workflow", "itemIds": ids, "folderId": folder });
     let (status, _) = s
         .call(
             "POST",
-            "/api/v1/workflow-folders/move",
+            "/api/v1/folders/move",
             moving(vec![&run_command], Value::Null),
         )
         .await;
@@ -758,7 +773,7 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     let (status, _) = s
         .call(
             "POST",
-            "/api/v1/workflow-folders/move",
+            "/api/v1/folders/move",
             moving(vec![&greet], json!(pack_folder_id)),
         )
         .await;
@@ -767,16 +782,77 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     folder_rules(&s, &greet).await;
 }
 
+/// A built-in pack's datasets are filed in the datasets' own System folder,
+/// and items only go into folders of their own kind.
+async fn datasets_are_filed_too(s: &Setup, dataset_id: &str, greet: &str) {
+    // The pack's datasets get the same, in the datasets' own tree.
+    let dataset_folders = s.folders_of("dataset").await;
+    let dataset_system = dataset_folders
+        .iter()
+        .find(|f| f["system"] == true && f["parentId"].is_null())
+        .unwrap();
+    let dataset_pack = dataset_folders
+        .iter()
+        .find(|f| f["parentId"] == dataset_system["id"])
+        .unwrap();
+    assert_eq!(
+        (
+            &dataset_pack["name"],
+            &dataset_pack["kind"],
+            &dataset_pack["system"]
+        ),
+        (&json!(PACK_NAME), &json!("dataset"), &json!(true))
+    );
+    let (_, dataset) = s.get(&format!("/api/v1/datasets/{dataset_id}")).await;
+    assert_eq!(
+        (&dataset["system"], &dataset["folderId"]),
+        (&json!(true), &dataset_pack["id"])
+    );
+    // A workflow can't go into a dataset folder.
+    let (_, mine) = s
+        .call(
+            "POST",
+            "/api/v1/folders",
+            json!({ "kind": "dataset", "orgId": s.org, "folder": { "name": "Mine", "parentId": null } }),
+        )
+        .await;
+    let (status, problem) = s
+        .call(
+            "POST",
+            "/api/v1/folders/move",
+            json!({ "kind": "workflow", "itemIds": [greet], "folderId": mine["id"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    // ...nor a dataset be moved as a workflow.
+    let (status, _) = s
+        .call(
+            "POST",
+            "/api/v1/folders/move",
+            json!({ "kind": "workflow", "itemIds": [dataset_id], "folderId": null }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = s
+        .call(
+            "DELETE",
+            &format!("/api/v1/folders/{}", mine["id"].as_str().unwrap()),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
 /// Making, nesting, moving into, renaming and deleting folders.
 async fn folder_rules(s: &Setup, greet: &str) {
-    let make = |name: &str, parent: Value| json!({ "orgId": s.org, "folder": { "name": name, "parentId": parent } });
+    let make = |name: &str, parent: Value| json!({ "kind": "workflow", "orgId": s.org, "folder": { "name": name, "parentId": parent } });
     let (status, ops) = s
-        .call("POST", "/api/v1/workflow-folders", make("Ops", Value::Null))
+        .call("POST", "/api/v1/folders", make("Ops", Value::Null))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{ops}");
     let ops = ops["id"].as_str().unwrap().to_owned();
     let (status, _) = s
-        .call("POST", "/api/v1/workflow-folders", make("ops", Value::Null))
+        .call("POST", "/api/v1/folders", make("ops", Value::Null))
         .await;
     assert_eq!(
         status,
@@ -784,11 +860,7 @@ async fn folder_rules(s: &Setup, greet: &str) {
         "names are unique among siblings"
     );
     let (status, daily) = s
-        .call(
-            "POST",
-            "/api/v1/workflow-folders",
-            make("Daily", json!(ops)),
-        )
+        .call("POST", "/api/v1/folders", make("Daily", json!(ops)))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{daily}");
     let daily = daily["id"].as_str().unwrap().to_owned();
@@ -796,7 +868,7 @@ async fn folder_rules(s: &Setup, greet: &str) {
     let (status, _) = s
         .call(
             "PATCH",
-            &format!("/api/v1/workflow-folders/{ops}"),
+            &format!("/api/v1/folders/{ops}"),
             json!({ "name": "Ops", "parentId": daily }),
         )
         .await;
@@ -805,8 +877,8 @@ async fn folder_rules(s: &Setup, greet: &str) {
     let (status, _) = s
         .call(
             "POST",
-            "/api/v1/workflow-folders/move",
-            json!({ "workflowIds": [greet], "folderId": daily }),
+            "/api/v1/folders/move",
+            json!({ "kind": "workflow", "itemIds": [greet], "folderId": daily }),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -821,24 +893,177 @@ async fn folder_rules(s: &Setup, greet: &str) {
 
     // Deleting a folder moves what was in it up a level.
     let (status, _) = s
-        .call(
-            "DELETE",
-            &format!("/api/v1/workflow-folders/{daily}"),
-            Value::Null,
-        )
+        .call("DELETE", &format!("/api/v1/folders/{daily}"), Value::Null)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{greet}")).await;
     assert_eq!(workflow["folderId"], json!(ops));
     let (status, _) = s
-        .call(
-            "DELETE",
-            &format!("/api/v1/workflow-folders/{ops}"),
-            Value::Null,
-        )
+        .call("DELETE", &format!("/api/v1/folders/{ops}"), Value::Null)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{greet}")).await;
     assert_eq!(workflow["folderId"], Value::Null);
     assert!(s.folders().await.iter().all(|f| f["name"] != "Ops"));
+}
+
+/// Forms, scripts and datasets have folders too: each kind its own tree,
+/// with its own permissions.
+#[tokio::test]
+async fn forms_scripts_and_datasets_have_folders() {
+    let Some(s) = setup().await else { return };
+    // A pack's new form and script go into a folder named after the pack, in
+    // their own kind's tree.
+    let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
+    let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let first = |kind: &str| {
+        installed["items"][kind]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (form, script) = (first("forms"), first("scripts"));
+    for (kind, uri) in [
+        ("form", format!("/api/v1/forms/{form}")),
+        ("script", format!("/api/v1/scripts/{script}")),
+    ] {
+        let folders = s.folders_of(kind).await;
+        assert_eq!(folders.len(), 1, "{folders:?}");
+        assert_eq!(
+            (
+                &folders[0]["name"],
+                &folders[0]["kind"],
+                &folders[0]["items"]
+            ),
+            (&json!("Widgets"), &json!(kind), &json!(1))
+        );
+        let (_, item) = s.get(&uri).await;
+        assert_eq!(item["folderId"], folders[0]["id"], "{item}");
+    }
+
+    // Making a script folder inside it and moving the script there.
+    let widgets = s.folders_of("script").await[0]["id"].clone();
+    let (status, daily) = s
+        .call(
+            "POST",
+            "/api/v1/folders",
+            json!({ "kind": "script", "orgId": s.org, "folder": { "name": "Daily", "parentId": widgets } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{daily}");
+    let (status, _) = s
+        .call(
+            "POST",
+            "/api/v1/folders/move",
+            json!({ "kind": "script", "itemIds": [script], "folderId": daily["id"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, item) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    assert_eq!(item["folderId"], daily["id"]);
+    // A form folder can't hold a script folder.
+    let form_folder = s.folders_of("form").await[0]["id"].clone();
+    let (status, _) = s
+        .call(
+            "PATCH",
+            &format!("/api/v1/folders/{}", daily["id"].as_str().unwrap()),
+            json!({ "name": "Daily", "parentId": form_folder }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    form_fillers_see_form_folders(&s, &form, &form_folder).await;
+}
+
+/// Someone who can fill forms in sees form folders but can't change them,
+/// and sees no script folders.
+async fn form_fillers_see_form_folders(s: &Setup, form: &str, form_folder: &Value) {
+    let (owner_id, _) = user_with_id(&s.pools, true).await;
+    let (member_id, member_email) = user_with_id(&s.pools, false).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let owner = huxley_authz::load_principal(&mut tx, owner_id)
+        .await
+        .unwrap();
+    let role = huxley_authz::roles::create(
+        &mut tx,
+        &ctx,
+        &owner,
+        &huxley_authz::roles::RoleInput {
+            key: None,
+            name: unique("Form filler"),
+            description: String::new(),
+            permissions: vec!["form:submit".into(), "org:read".into()],
+        },
+    )
+    .await
+    .unwrap();
+    huxley_authz::assign(&mut tx, &ctx, &owner, member_id, role.id, s.org, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let member = login(&s.app, &member_email).await;
+    let (status, seen) = s
+        .send(
+            &member,
+            "GET",
+            "/api/v1/folders?kind=form",
+            "application/json",
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        seen.as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["id"] == *form_folder),
+        "{seen}"
+    );
+    let (_, seen) = s
+        .send(
+            &member,
+            "GET",
+            "/api/v1/folders?kind=script",
+            "application/json",
+            Vec::new(),
+        )
+        .await;
+    assert!(
+        seen.as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["orgId"] != s.org.to_string()),
+        "{seen}"
+    );
+    let (status, _) = s
+        .send(
+            &member,
+            "POST",
+            "/api/v1/folders",
+            "application/json",
+            json!({ "kind": "form", "orgId": s.org, "folder": { "name": "Nope", "parentId": null } })
+            .to_string()
+            .into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .send(
+            &member,
+            "POST",
+            "/api/v1/folders/move",
+            "application/json",
+            json!({ "kind": "form", "itemIds": [form], "folderId": null })
+                .to_string()
+                .into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }

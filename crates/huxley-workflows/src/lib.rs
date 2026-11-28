@@ -6,7 +6,6 @@
 //! Publishing requires none: structure (`huxley-hwf`) and expressions
 //! (`huxley-expr`) both have to check out.
 
-pub mod folders;
 pub mod triggers;
 
 use huxley_core::RequestContext;
@@ -41,17 +40,6 @@ pub enum WorkflowError {
     /// A run-as identity must be an active service account.
     #[error("runs can only act as an active service account")]
     InvalidRunAs,
-    #[error("folder not found")]
-    FolderNotFound,
-    #[error("there's already a folder named {0:?} here")]
-    FolderTaken(String),
-    /// A folder name that's empty or too long.
-    #[error("{0}")]
-    InvalidFolder(String),
-    /// Something the System folder (or its workflows) can't do, or a move
-    /// that would loop.
-    #[error("{0}")]
-    FolderRule(String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
