@@ -95,11 +95,12 @@
 			)
 			.map((f) => ({ value: f.id, label: path(f) }))
 	]);
-	function newFolder() {
+	/** A new folder: at the top level, or inside `parent`. */
+	function newFolder(parent?: WorkflowFolder) {
 		editing = null;
 		folderName = '';
-		folderOrg = folder?.orgId ?? orgId;
-		folderParent = folder && !folder.system ? folder.id : '';
+		folderOrg = parent?.orgId ?? folder?.orgId ?? orgId;
+		folderParent = parent && !parent.system ? parent.id : '';
 		folderOpen = true;
 	}
 	function editFolder(f: WorkflowFolder) {
@@ -208,7 +209,7 @@
 			{/each}
 			{#if canWrite}
 				<div>
-					<Button size="sm" variant="secondary" onclick={newFolder}>
+					<Button size="sm" variant="secondary" onclick={() => newFolder()}>
 						<FolderPlus size={14} /> New folder
 					</Button>
 				</div>
@@ -225,11 +226,16 @@
 							? 'Unfiled'
 							: (folder?.name ?? 'Folder')}
 				description={folder?.system && !searching
-					? 'Workflows from Huxley’s built-in packs. They stay here, and this folder can’t be changed.'
+					? folder.parentId
+						? `Workflows from Huxley’s built-in ${folder.name} pack. They stay here, and this folder can’t be changed.`
+						: 'Workflows from Huxley’s built-in packs, in a folder for each pack. They stay here, and this folder can’t be changed.'
 					: undefined}
 			>
 				{#snippet actions()}
 					{#if canWrite && folder && !folder.system && !searching}
+						<Button size="sm" variant="ghost" onclick={() => newFolder(folder)}>
+							<FolderPlus size={14} /> New subfolder
+						</Button>
 						<Button size="sm" variant="ghost" onclick={() => editFolder(folder)}>
 							<Pencil size={14} /> Rename or move
 						</Button>
@@ -319,7 +325,9 @@
 											type="checkbox"
 											aria-label="Choose {workflow.name}"
 											disabled={workflow.system}
-											title={workflow.system ? 'Built-in workflows stay in the System folder' : ''}
+											title={workflow.system
+												? 'Built-in workflows stay in their System folder'
+												: ''}
 											checked={chosen.includes(workflow.id)}
 											onchange={(e) => {
 												chosen = e.currentTarget.checked
@@ -388,7 +396,14 @@
 	{/if}
 </div>
 
-<Dialog bind:open={folderOpen} title={editing ? `Rename or move ${editing.name}` : 'New folder'}>
+<Dialog
+	bind:open={folderOpen}
+	title={editing
+		? `Rename or move ${editing.name}`
+		: folderParent
+			? `New folder in ${byId.get(folderParent)?.name ?? 'folder'}`
+			: 'New folder'}
+>
 	<form
 		method="POST"
 		action={editing ? '?/updateFolder' : '?/createFolder'}

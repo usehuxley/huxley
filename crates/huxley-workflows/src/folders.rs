@@ -2,9 +2,11 @@
 //! in one folder or none (unfiled).
 //!
 //! An organization's **System folder** holds the workflows installed from
-//! Huxley's built-in packs (`workflows.system`). It's made when the first
-//! one is installed, can't be renamed, moved or deleted, holds no other
-//! workflows or folders, and its workflows can't leave it.
+//! Huxley's built-in packs (`workflows.system`), each pack's in a subfolder
+//! named after it (System / <pack name>). They're made when the first such
+//! workflow is installed. The System folder and its pack subfolders are all
+//! system folders: they can't be renamed, moved or deleted, hold nothing but
+//! built-in workflows, and those workflows can't leave them.
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
@@ -27,7 +29,8 @@ pub struct Folder {
     pub org_id: Uuid,
     pub parent_id: Option<Uuid>,
     pub name: String,
-    /// The System folder: built-in workflows, fixed in place.
+    /// The System folder, or a built-in pack's folder inside it: built-in
+    /// workflows, fixed in place.
     pub system: bool,
     /// Workflows directly in it.
     pub workflows: i64,
@@ -154,7 +157,7 @@ pub async fn update(
 ) -> WorkflowResult<Folder> {
     let current = get(&mut *conn, id).await?;
     if current.system {
-        return Err(rule("the System folder can't be renamed or moved"));
+        return Err(rule("system folders can't be renamed or moved"));
     }
     let name = clean_name(&input.name)?;
     if let Some(parent) = place(&mut *conn, current.org_id, input.parent_id).await? {
@@ -204,7 +207,7 @@ pub async fn update(
 pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> WorkflowResult<()> {
     let current = get(&mut *conn, id).await?;
     if current.system {
-        return Err(rule("the System folder can't be deleted"));
+        return Err(rule("system folders can't be deleted"));
     }
     // A subfolder whose name its new siblings already have gets a suffix.
     let children: Vec<(Uuid, String)> =
@@ -274,7 +277,7 @@ pub async fn move_workflow(
     }
     let target = place(&mut *conn, workflow.org_id, folder).await?;
     if workflow.system {
-        return Err(rule("built-in workflows stay in the System folder"));
+        return Err(rule("built-in workflows stay in their System folder"));
     }
     if target.as_ref().is_some_and(|f| f.system) {
         return Err(rule("the System folder holds only built-in workflows"));
@@ -301,23 +304,73 @@ pub async fn move_workflow(
 pub async fn system_folder(conn: &mut PgConnection, org_id: Uuid) -> WorkflowResult<Uuid> {
     sqlx::query(
         "INSERT INTO workflow_folders (id, org_id, name, system) VALUES ($1, $2, $3, true) \
-         ON CONFLICT (org_id) WHERE system DO NOTHING",
+         ON CONFLICT (org_id) WHERE system AND parent_id IS NULL DO NOTHING",
     )
     .bind(huxley_core::new_id())
     .bind(org_id)
     .bind(SYSTEM_NAME)
     .execute(&mut *conn)
     .await?;
-    Ok(
-        sqlx::query_scalar("SELECT id FROM workflow_folders WHERE org_id = $1 AND system")
-            .bind(org_id)
-            .fetch_one(conn)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM workflow_folders WHERE org_id = $1 AND system AND parent_id IS NULL",
     )
+    .bind(org_id)
+    .fetch_one(conn)
+    .await?)
 }
 
-/// Files a workflow a pack installed: a built-in pack's in the System
-/// folder (for good); another pack's, when it's new, in a top-level folder
+/// A folder's name from a pack's name: trimmed, at most 100 characters.
+fn pack_folder_name(pack_name: &str) -> String {
+    clean_name(pack_name).unwrap_or_else(|_| {
+        let name: String = pack_name.trim().chars().take(100).collect();
+        let name = name.trim();
+        if name.is_empty() {
+            "Pack".to_owned()
+        } else {
+            name.to_owned()
+        }
+    })
+}
+
+/// The folder named `name` in `parent` (none: the top level), made if
+/// there isn't one; `system` for a built-in pack's folder in System.
+async fn folder_named(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    parent: Option<Uuid>,
+    name: &str,
+    system: bool,
+) -> WorkflowResult<Uuid> {
+    let existing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM workflow_folders WHERE org_id = $1 \
+            AND parent_id IS NOT DISTINCT FROM $2 AND system = $3 AND lower(name) = lower($4)",
+    )
+    .bind(org_id)
+    .bind(parent)
+    .bind(system)
+    .bind(name)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    let id = huxley_core::new_id();
+    sqlx::query(
+        "INSERT INTO workflow_folders (id, org_id, parent_id, name, system) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(org_id)
+    .bind(parent)
+    .bind(name)
+    .bind(system)
+    .execute(conn)
+    .await
+    .map_err(taken(name))?;
+    Ok(id)
+}
+
+/// Files a workflow a pack installed: a built-in pack's in System / <pack
+/// name> (for good); another pack's, when it's new, in a top-level folder
 /// named after the pack, made if needed.
 pub async fn file_installed(
     conn: &mut PgConnection,
@@ -327,37 +380,12 @@ pub async fn file_installed(
     pack_name: &str,
     new: bool,
 ) -> WorkflowResult<()> {
+    let name = pack_folder_name(pack_name);
     let folder = if built_in {
-        system_folder(&mut *conn, org_id).await?
+        let system = system_folder(&mut *conn, org_id).await?;
+        folder_named(&mut *conn, org_id, Some(system), &name, true).await?
     } else if new {
-        let name = clean_name(pack_name).unwrap_or_else(|_| {
-            pack_name
-                .chars()
-                .take(100)
-                .collect::<String>()
-                .trim()
-                .to_owned()
-        });
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM workflow_folders \
-              WHERE org_id = $1 AND parent_id IS NULL AND NOT system AND lower(name) = lower($2)",
-        )
-        .bind(org_id)
-        .bind(&name)
-        .fetch_optional(&mut *conn)
-        .await?;
-        if let Some(id) = existing {
-            id
-        } else {
-            let id = huxley_core::new_id();
-            sqlx::query("INSERT INTO workflow_folders (id, org_id, name) VALUES ($1, $2, $3)")
-                .bind(id)
-                .bind(org_id)
-                .bind(&name)
-                .execute(&mut *conn)
-                .await?;
-            id
-        }
+        folder_named(&mut *conn, org_id, None, &name, false).await?
     } else {
         return Ok(());
     };

@@ -19261,7 +19261,10 @@ export interface components {
 			orgId: string;
 			/** Format: uuid */
 			parentId?: string | null;
-			/** @description The System folder: built-in workflows, fixed in place. */
+			/**
+			 * @description The System folder, or a built-in pack's folder inside it: built-in
+			 *     workflows, fixed in place.
+			 */
 			system: boolean;
 			/**
 			 * Format: int64

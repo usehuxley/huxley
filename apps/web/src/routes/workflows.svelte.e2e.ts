@@ -168,10 +168,28 @@ test.describe('workflows', () => {
 		await expect(list.getByRole('link', { name: `Folder test north ${stamp}` })).toBeVisible();
 		await page.getByLabel('Search workflows').fill('');
 
-		// Deleting the folder moves its workflow back up.
+		// A subfolder, made from the folder itself.
+		await page.getByRole('button', { name: 'New subfolder' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByRole('heading')).toHaveText(`New folder in Ops ${stamp}`);
+		await dialog.getByLabel('Folder name').fill(`Daily ${stamp}`);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Folder made.')).toBeVisible();
+		const daily = folders.getByRole('button', { name: new RegExp(`^Daily ${stamp}`) });
+		await expect(
+			folders
+				.getByRole('listitem')
+				.filter({ hasText: `Ops ${stamp}` })
+				.getByRole('button', {
+					name: new RegExp(`^Daily ${stamp}`)
+				})
+		).toBeVisible();
+
+		// Deleting the folder moves what was in it back up.
 		await page.getByRole('button', { name: 'Delete folder' }).click();
 		await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
 		await expect(folders).not.toContainText(`Ops ${stamp}`);
+		await expect(daily).toBeVisible();
 		await folders.getByRole('button', { name: /^Unfiled/ }).click();
 		await expect(list.getByRole('link', { name: `Folder test north ${stamp}` })).toBeVisible();
 	});

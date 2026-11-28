@@ -59,14 +59,14 @@ Connections follow from the order and nesting of the steps, so the canvas can't 
 Folders organize the Workflows page. The folder tree sits beside the list, with how many workflows each folder holds.
 
 - **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none (**Unfiled**).
-- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. Deleting a folder moves what was in it up a level; it never deletes a workflow.
+- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. To make a subfolder, open a folder and press **New subfolder**, or choose where it goes under **Inside** when you make one. Deleting a folder moves what was in it up a level; it never deletes a workflow.
 - **Moving workflows:** press **Move workflows**, choose them, and pick a folder. You can also use `POST /api/v1/workflow-folders/move` (`{ "workflowIds": [...], "folderId": ... }`).
 - **Search and the status filter** look in every folder.
-- **The System folder** holds the workflows installed from Huxley's built-in packs. It's made in an organization the first time one is installed there.
-  - It can't be renamed, moved or deleted, and has no subfolders.
-  - It holds only built-in workflows, and they stay in it.
+- **The System folder** holds the workflows installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made in an organization the first time one is installed there.
+  - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
+  - They hold only built-in workflows, and those stay where they are.
   - They can still be edited, published and archived as usual.
-- **Other packs:** a pack's new workflows go into a folder named after the pack. You can rename, move or delete it like any other.
+- **Other packs:** a pack's new workflows go into a top-level folder named after the pack. You can rename, move or delete it like any other.
 
 The API is `/api/v1/workflow-folders`. Each workflow has a `folderId`, and `GET /api/v1/workflows?folderId=` lists one folder's workflows.
 
@@ -224,9 +224,9 @@ Things to know:
 - **Pulled files** use the same key order as the YAML tab in the editor (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
 - **Matching:** files are matched to workflows by `metadata.key`. The same key in two files is an error.
 - **Folders are directories.**
-  - `pull` writes each workflow into its [folder](#folders)'s directory (`workflows/System/…`, `workflows/Ops/Daily/…`), and unfiled ones at the top. When a workflow has moved, its old file is removed.
+  - `pull` writes each workflow into its [folder](#folders)'s directory (`workflows/System/ConnectWise Automate/…`, `workflows/Ops/Daily/…`), and unfiled ones at the top. When a workflow has moved, its old file is removed.
   - Given a directory, `push` files each workflow by where its file is, making folders as needed (top level: unfiled), and `diff` reports folders that differ. A file named on its own keeps its workflow where it is.
-  - Built-in workflows stay in the System folder whatever their file's directory: `push` says so and carries on.
+  - Built-in workflows stay in their System folder whatever their file's directory: `push` says so and carries on.
   - `validate`, `diff` and `push` look in subdirectories, but not hidden ones such as `.git`.
 - **Permissions:** `push` needs `workflow:write`, and `--publish` also needs `workflow:publish`. Use a token scoped to what CI needs.
 - **Inputs:** `-i name=value` parses the value as JSON when it can (`-i count=3`, `-i 'tags=["a"]'`), and `--inputs-file` takes a JSON object.

@@ -662,6 +662,9 @@ impl Setup {
     }
 }
 
+/// The built-in pack the folder test installs (`cwautomate`).
+const PACK_NAME: &str = "ConnectWise Automate";
+
 #[tokio::test]
 async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     let Some(s) = setup().await else { return };
@@ -685,29 +688,64 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         .unwrap()
         .to_owned();
 
+    // ...in a subfolder of System named after the pack.
     let folders = s.folders().await;
-    let system = folders.iter().find(|f| f["system"] == true).unwrap();
+    let system = folders
+        .iter()
+        .find(|f| f["system"] == true && f["parentId"].is_null())
+        .unwrap();
     assert_eq!(
         (&system["name"], &system["workflows"]),
-        (&json!("System"), &json!(2))
+        (&json!("System"), &json!(0))
     );
     let system_id = system["id"].as_str().unwrap().to_owned();
+    let pack_folder = folders
+        .iter()
+        .find(|f| f["parentId"] == json!(system_id))
+        .unwrap();
+    assert_eq!(
+        (
+            &pack_folder["name"],
+            &pack_folder["system"],
+            &pack_folder["workflows"]
+        ),
+        (&json!(PACK_NAME), &json!(true), &json!(2))
+    );
+    let pack_folder_id = pack_folder["id"].as_str().unwrap().to_owned();
     let widgets = folders.iter().find(|f| f["name"] == "Widgets").unwrap();
     assert_eq!(widgets["workflows"], 1);
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{run_command}")).await;
     assert_eq!(
         (&workflow["system"], &workflow["folderId"]),
-        (&json!(true), &json!(system_id))
+        (&json!(true), &json!(pack_folder_id))
     );
 
-    // The System folder stays as it is, and holds only built-in workflows.
-    let folder_uri = format!("/api/v1/workflow-folders/{system_id}");
-    let (status, _) = s
-        .call("PATCH", &folder_uri, json!({ "name": "Mine" }))
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let (status, _) = s.call("DELETE", &folder_uri, Value::Null).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    // Installing again keeps one folder per pack.
+    let (_, review) = s.call("POST", &uri, Value::Null).await;
+    let (status, installed) = s.install(&s.owner, &review, &version).await;
+    assert!(status.is_success(), "{installed}");
+    let again = s.folders().await;
+    assert_eq!(again.len(), folders.len(), "{again:?}");
+
+    // System and its pack folders stay as they are, and hold only built-in
+    // workflows.
+    for id in [&system_id, &pack_folder_id] {
+        let folder_uri = format!("/api/v1/workflow-folders/{id}");
+        let (status, _) = s
+            .call("PATCH", &folder_uri, json!({ "name": "Mine" }))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = s.call("DELETE", &folder_uri, Value::Null).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = s
+            .call(
+                "POST",
+                "/api/v1/workflow-folders",
+                json!({ "orgId": s.org, "folder": { "name": "Inside", "parentId": id } }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
     let moving = |ids: Vec<&str>, folder: Value| json!({ "workflowIds": ids, "folderId": folder });
     let (status, _) = s
         .call(
@@ -721,15 +759,7 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         .call(
             "POST",
             "/api/v1/workflow-folders/move",
-            moving(vec![&greet], json!(system_id)),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let (status, _) = s
-        .call(
-            "POST",
-            "/api/v1/workflow-folders",
-            json!({ "orgId": s.org, "folder": { "name": "Inside", "parentId": system_id } }),
+            moving(vec![&greet], json!(pack_folder_id)),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
