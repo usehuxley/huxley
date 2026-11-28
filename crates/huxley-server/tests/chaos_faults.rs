@@ -249,17 +249,40 @@ spec:
 
     // Drop every other connection to the database, several times, while
     // the runs are in flight (the worker's pool and its LISTEN connection).
-    for _ in 0..4 {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let killed: i64 = sqlx::query_scalar(
-            "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity \
-              WHERE datname = current_database() AND pid <> pg_backend_pid()",
-        )
+    // A round can find nothing to drop when the worker hasn't reconnected
+    // yet (slow CI runners), so the rounds are counted together. They start
+    // once the worker is up: its LISTEN session comes last when it starts.
+    let others = "FROM pg_stat_activity \
+        WHERE datname = current_database() AND pid <> pg_backend_pid()";
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let listening: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT EXISTS (SELECT 1 {others} AND query ILIKE 'LISTEN%')"
+        )))
         .fetch_one(&h.pools.owner)
         .await
         .unwrap();
-        assert!(killed > 0, "the worker had connections to drop");
+        if listening {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the worker never started listening"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let mut killed = 0;
+    for _ in 0..4 {
+        let dropped: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) {others}"
+        )))
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+        killed += dropped;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    assert!(killed >= 4, "the worker had connections to drop ({killed})");
 
     let (ok, other) = h.finished(Duration::from_secs(90)).await;
     assert!(
