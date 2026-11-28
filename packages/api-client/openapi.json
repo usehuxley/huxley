@@ -50257,7 +50257,7 @@
 					},
 					"system": {
 						"type": "boolean",
-						"description": "The System folder: built-in workflows, fixed in place."
+						"description": "The System folder, or a built-in pack's folder inside it: built-in\nworkflows, fixed in place."
 					},
 					"workflows": {
 						"type": "integer",
