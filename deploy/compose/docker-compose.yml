@@ -30,6 +30,9 @@ x-huxley-env: &huxley-env
   # Where the client portal lives, for the sign-in links it emails.
   HUXLEY_HTTP__PORTAL_PUBLIC_URL: https://${HUXLEY_PORTAL_DOMAIN:-portal.localhost}
   HUXLEY_EMAIL__SMTP_URL: ${HUXLEY_SMTP_URL:-}
+  HUXLEY_EMAIL__GRAPH__TENANT_ID: ${HUXLEY_GRAPH_TENANT_ID:-}
+  HUXLEY_EMAIL__GRAPH__CLIENT_ID: ${HUXLEY_GRAPH_CLIENT_ID:-}
+  HUXLEY_EMAIL__GRAPH__CLIENT_SECRET: ${HUXLEY_GRAPH_CLIENT_SECRET:-}
   HUXLEY_EMAIL__FROM: ${HUXLEY_EMAIL_FROM:-Huxley <huxley@example.com>}
   # The script runner gateway (mutual TLS), reached by runners inside this
   # network as https://huxley:8443. Not published on the host.

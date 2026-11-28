@@ -75,7 +75,7 @@ Then point DNS where the `dns` output says. Once the API is healthy, run the com
 
 ## After the first apply
 
-- **Email:** set `smtp_url` (or `smtp_url_secret_arn` on AWS) to send mail.
+- **Email:** set `smtp_url` (or `smtp_url_secret_arn` on AWS) to send mail. To send through Microsoft 365 instead, see [Running Huxley](operations.md#email).
 - **Behind a CDN:** see [Behind a CDN](./operations.md#behind-a-cdn). The AWS template has CloudFront built in.
 - **Telemetry:** set `otlp_endpoint` to send telemetry to a collector. See [Observability](./observability.md).
 - **Key-encryption key:** the key is in the cloud's key service (or the DigitalOcean secret). Keep it with the database's backups, because encrypted data can't be recovered without it. See [Protecting secrets](./operations.md#protecting-secrets).

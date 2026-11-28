@@ -105,8 +105,18 @@ scan:
     rule: ""
 
 email:
+  # SMTP: a Secret holding the server's URL. Or, instead, Microsoft 365
+  # through Graph (`graph` below). Set one; neither turns email off.
   smtpUrlSecret: ""
   smtpUrlKey: smtp-url
+  # Microsoft 365: an Entra app registration with the Mail.Send application
+  # permission; mail goes out as `from`'s mailbox.
+  graph:
+    tenantId: ""
+    clientId: ""
+    # A Secret holding the app's client secret.
+    clientSecretSecret: ""
+    clientSecretKey: client-secret
   from: "Huxley <huxley@example.com>"
 
 telemetry:

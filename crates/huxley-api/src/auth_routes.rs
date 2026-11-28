@@ -164,7 +164,7 @@ pub(crate) fn map_auth_error(error: AuthError) -> ApiError {
         )
         .with_detail("Links work once and expire. Ask for a new one."),
         AuthError::EmailNotConfigured => ApiError::unavailable(
-            "Email isn't configured on this server (email.smtp_url and auth.public_url).",
+            "Email isn't configured on this server (email.smtp_url or email.graph, and auth.public_url).",
         ),
         AuthError::InvalidCredentials => ApiError::new(
             StatusCode::UNAUTHORIZED,

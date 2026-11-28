@@ -2666,12 +2666,17 @@ dependencies = [
 name = "huxley-email"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.23.1",
  "lettre",
+ "reqwest 0.13.5",
  "secrecy",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

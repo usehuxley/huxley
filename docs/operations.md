@@ -4,6 +4,31 @@ Notes for whoever runs a Huxley instance.
 
 To back up an instance and restore it, see [Backup and restore](backup.md).
 
+## Email
+
+Huxley sends its own email (sign-in and portal links, invitations, password resets, notifications, and the `core.email` step) through one of these. Set one; with neither, email is off and the features that need it are hidden.
+
+**An SMTP server:** `HUXLEY_EMAIL__SMTP_URL` (or `_FILE`), e.g. `smtps://user:pass@smtp.example.com` (TLS, port 465) or `smtp://user:pass@smtp.example.com?tls=required` (STARTTLS, port 587).
+
+**Microsoft 365, through Microsoft Graph:** for tenants where SMTP sending (SMTP AUTH) is turned off.
+
+1. In Entra ID, register an app, add a client secret, and grant it the **Mail.Send** application permission, with admin consent.
+2. Set:
+
+   | Variable | |
+   |---|---|
+   | `HUXLEY_EMAIL__GRAPH__TENANT_ID` | The tenant's ID or domain, e.g. `contoso.onmicrosoft.com` |
+   | `HUXLEY_EMAIL__GRAPH__CLIENT_ID` | The app's application (client) ID |
+   | `HUXLEY_EMAIL__GRAPH__CLIENT_SECRET` (or `_FILE`) | Its client secret |
+
+3. Mail goes out as the mailbox of `HUXLEY_EMAIL__FROM`'s address, which must exist in the tenant (a shared mailbox works), and is kept in its Sent Items.
+
+`Mail.Send` lets the app send as **any** mailbox in the tenant. To allow only Huxley's, limit the app with an Exchange Online [RBAC for Applications](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac) management scope (or the older application access policy).
+
+For another Microsoft cloud, also set `HUXLEY_EMAIL__GRAPH__URL` (e.g. `https://graph.microsoft.us/v1.0`) and `HUXLEY_EMAIL__GRAPH__LOGIN_URL` (e.g. `https://login.microsoftonline.us`).
+
+**The From address:** `HUXLEY_EMAIL__FROM`, e.g. `Huxley <huxley@example.com>`, is required with either. Service desk replies are sent from their mailbox's address instead: see [Service desk](servicedesk.md). A Microsoft 365 mailbox can send its replies through its own Graph connection, without either of these.
+
 ## Data retention
 
 Some data grows without end, so a daily sweep removes what's older than its retention (ADR-085). Set the retentions in **Settings → Data retention** (`platform:retention:manage`).

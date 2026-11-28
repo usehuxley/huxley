@@ -198,6 +198,7 @@ async fn queued_emails_are_sent_and_retried() {
     let broken = Mailer::from_config(&huxley_email::EmailConfig {
         smtp_url: Some(secrecy::SecretString::from("smtp://127.0.0.1:1")),
         from: Some("Huxley <h@example.com>".into()),
+        ..huxley_email::EmailConfig::default()
     })
     .unwrap();
     huxley_notify::send_batch(&pools.app, &broken, None)

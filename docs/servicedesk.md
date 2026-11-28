@@ -360,7 +360,7 @@ Each note shows whether it was emailed, and to whom, or why sending failed. A fa
 - **The mailbox's own SMTP server**, if it has one. Tick **Send replies through this mailbox's own SMTP server** and give the server, security and port. It signs in with the IMAP username, or another one, and the mailbox's stored password. The reply then leaves from the mailbox's own account, which is often what its domain's SPF and DKIM already allow.
   - **Security:** TLS (port 465), STARTTLS (587), or none for a server on your own network.
 - **Microsoft Graph**, for a Microsoft 365 (`graph`) mailbox without its own SMTP server. Huxley sends the whole message, threading headers included, through the mailbox's Graph connection: it's created as a draft in that mailbox and then sent, so it's kept in its **Sent Items**. The connection's app registration needs **Mail.Send** (and **Mail.ReadWrite**, which fetching already needs). No SMTP server is involved. If Graph won't send it (say, **Mail.Send** is missing), the draft is deleted and the send is retried like any other.
-- **Otherwise, the instance's mail server** (`email.smtp_url`). That server must be allowed to send as the mailbox's address. If it isn't, the message may be rejected or marked as spam, so set up SPF and DKIM for that domain accordingly.
+- **Otherwise, the instance's mail server** (`email.smtp_url`, or Microsoft 365 through `email.graph`: see [Running Huxley](operations.md#email)). That server must be allowed to send as the mailbox's address. If it isn't, the message may be rejected or marked as spam, so set up SPF and DKIM for that domain accordingly.
 
 **Tickets as records.** Tickets now also take attachments, custom fields and tags, like organizations and contacts do.
 
