@@ -260,3 +260,39 @@ async fn real_clamav_finds_the_eicar_test_file() {
         Ok(Verdict::Infected(name)) if name.contains("Eicar") || name.contains("EICAR")
     ));
 }
+
+/// Against the real MetaDefender Cloud when `HUXLEY_TEST_METADEFENDER_KEY_FILE`
+/// names a file holding an API key (`HUXLEY_TEST_METADEFENDER_URL` for a Core
+/// server instead); skipped otherwise. Cloud keeps what it's sent, so this
+/// only sends the EICAR test string and a harmless line of text.
+#[tokio::test]
+async fn real_metadefender_finds_the_eicar_test_file() {
+    let Ok(path) = std::env::var("HUXLEY_TEST_METADEFENDER_KEY_FILE") else {
+        return;
+    };
+    let key = std::fs::read_to_string(path).unwrap();
+    let url = std::env::var("HUXLEY_TEST_METADEFENDER_URL")
+        .unwrap_or_else(|_| "https://api.metadefender.com/v4".into());
+    let scanner = Scanner::from_config(&ScanConfig {
+        provider: Provider::Metadefender,
+        metadefender: MetaDefenderConfig {
+            url,
+            api_key: Some(SecretString::from(key.trim().to_owned())),
+            rule: None,
+            timeout_seconds: 120,
+            poll_milliseconds: 1000,
+        },
+        ..ScanConfig::default()
+    })
+    .unwrap()
+    .unwrap();
+    assert!(scanner.check().await.unwrap().starts_with("MetaDefender"));
+    assert_eq!(
+        scanner.scan(b"quarterly report", "r.txt").await,
+        Ok(Verdict::Clean)
+    );
+    assert!(matches!(
+        scanner.scan(&EICAR_STRING, "eicar.com").await,
+        Ok(Verdict::Infected(reason)) if reason.contains("Infected")
+    ));
+}
