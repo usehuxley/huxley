@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
 	import { FileCode } from '@lucide/svelte';
+	import FolderBrowser from '#lib/folders/FolderBrowser.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -12,6 +13,7 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
+	type ScriptRow = (typeof data.scripts)[number];
 	const languages = [
 		{ value: 'pwsh', label: 'PowerShell 7' },
 		{ value: 'python', label: 'Python 3' },
@@ -25,7 +27,7 @@
 	<title>Scripts · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="mx-auto flex max-w-6xl flex-col gap-6">
 	<header>
 		<h1 class="text-2xl font-semibold text-fg">Scripts</h1>
 		<p class="mt-1 text-sm text-fg-muted">
@@ -33,34 +35,35 @@
 			kept as a version; organizations below share this library.
 		</p>
 	</header>
-	<Card title="Library">
-		{#if data.scripts.length === 0}
-			<EmptyState title="No scripts yet" description="Add one below.">
-				{#snippet icon()}<FileCode size={20} />{/snippet}
-			</EmptyState>
-		{:else}
-			<ul class="flex flex-col divide-y divide-border" aria-label="Scripts">
-				{#each data.scripts as script (script.id)}
-					<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-						<div class="min-w-0">
-							<a
-								href={resolve('/(app)/scripts/[id]', { id: script.id })}
-								class="text-sm font-medium text-fg hover:underline"
-							>
-								{script.name}
-							</a>
-							<p class="font-mono text-xs text-fg-muted">{script.key}</p>
-						</div>
-						<div class="flex items-center gap-2">
-							<Badge tone="neutral">{languageLabel(script.language)}</Badge>
-							<Badge tone="info">v{script.currentVersion}</Badge>
-							{#if script.archived}<Badge tone="neutral">Archived</Badge>{/if}
-						</div>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</Card>
+	<FolderBrowser
+		plural="scripts"
+		items={data.scripts}
+		folders={data.folders}
+		orgs={data.orgs}
+		canWrite={canManage}
+		emptyDescription="Add one below."
+	>
+		{#snippet row(script: ScriptRow, path: string | undefined)}
+			<div class="min-w-0">
+				<a
+					href={resolve('/(app)/scripts/[id]', { id: script.id })}
+					class="text-sm font-medium text-fg hover:underline"
+				>
+					{script.name}
+				</a>
+				<p class="font-mono text-xs text-fg-muted">
+					{script.key}{#if path}
+						· {path}{/if}
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				<Badge tone="neutral">{languageLabel(script.language)}</Badge>
+				<Badge tone="info">v{script.currentVersion}</Badge>
+				{#if script.archived}<Badge tone="neutral">Archived</Badge>{/if}
+			</div>
+		{/snippet}
+		{#snippet emptyIcon()}<FileCode size={20} />{/snippet}
+	</FolderBrowser>
 	{#if canManage}
 		<Card title="New script">
 			<form method="POST" action="?/create" use:enhance class="flex flex-wrap items-end gap-3">

@@ -1,18 +1,20 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { folderActions, loadFolders } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [forms, orgs] = await Promise.all([
+	const [forms, orgs, folders] = await Promise.all([
 		client.GET('/api/v1/forms'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		loadFolders(event, 'form')
 	]);
 	if (!forms.data) error(503, 'Could not load forms.');
-	return { forms: forms.data, orgs: orgs.data ?? [] };
+	return { forms: forms.data, orgs: orgs.data ?? [], folders };
 };
 
 /** A form to start from: one required field. */
@@ -39,5 +41,7 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });
 		}
 		redirect(303, `/forms/${data.id}/edit`);
-	}
+	},
+
+	...folderActions('form', 'forms')
 };

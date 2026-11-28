@@ -157,7 +157,7 @@ test.describe('workflows', () => {
 		const ops = await moveTo.locator('option', { hasText: `Ops ${stamp}` }).getAttribute('value');
 		await moveTo.selectOption(ops);
 		await page.getByRole('button', { name: 'Move', exact: true }).click();
-		await expect(page.getByText('Workflow moved.')).toBeVisible();
+		await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
 
 		const list = page.getByRole('list', { name: 'Workflows' });
 		await folders.getByRole('button', { name: new RegExp(`^Ops ${stamp}`) }).click();

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
 	import { Database } from '@lucide/svelte';
+	import FolderBrowser from '#lib/folders/FolderBrowser.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -13,6 +14,7 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
+	type DatasetRow = (typeof data.datasets)[number];
 	const types = ['text', 'integer', 'number', 'boolean', 'timestamp', 'date', 'json', 'uuid'].map(
 		(t) => ({ value: t, label: t })
 	);
@@ -23,7 +25,7 @@
 	<title>Datasets · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="mx-auto flex max-w-6xl flex-col gap-6">
 	<header>
 		<h1 class="text-2xl font-semibold text-fg">Datasets</h1>
 		<p class="mt-1 text-sm text-fg-muted">
@@ -36,30 +38,31 @@
 			</a>
 		{/if}
 	</header>
-	<Card title="Datasets">
-		{#if data.datasets.length === 0}
-			<EmptyState title="No datasets yet" description="Create one below.">
-				{#snippet icon()}<Database size={20} />{/snippet}
-			</EmptyState>
-		{:else}
-			<ul class="flex flex-col divide-y divide-border" aria-label="Datasets">
-				{#each data.datasets as dataset (dataset.id)}
-					<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-						<div class="min-w-0">
-							<a
-								href={resolve('/(app)/datasets/[id]', { id: dataset.id })}
-								class="text-sm font-medium text-fg hover:underline"
-							>
-								{dataset.name}
-							</a>
-							<p class="font-mono text-xs text-fg-muted">{dataset.key}</p>
-						</div>
-						<Badge tone="neutral">{dataset.columns.length} columns</Badge>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</Card>
+	<FolderBrowser
+		plural="datasets"
+		items={data.datasets}
+		folders={data.folders}
+		orgs={data.orgs}
+		canWrite={canManage}
+		emptyDescription="Create one below."
+	>
+		{#snippet row(dataset: DatasetRow, path: string | undefined)}
+			<div class="min-w-0">
+				<a
+					href={resolve('/(app)/datasets/[id]', { id: dataset.id })}
+					class="text-sm font-medium text-fg hover:underline"
+				>
+					{dataset.name}
+				</a>
+				<p class="font-mono text-xs text-fg-muted">
+					{dataset.key}{#if path}
+						· {path}{/if}
+				</p>
+			</div>
+			<Badge tone="neutral">{dataset.columns.length} columns</Badge>
+		{/snippet}
+		{#snippet emptyIcon()}<Database size={20} />{/snippet}
+	</FolderBrowser>
 	{#if canManage}
 		<Card title="New dataset">
 			<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">

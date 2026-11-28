@@ -1,0 +1,367 @@
+<!--
+	A list of workflows, forms, scripts or datasets with its folder tree:
+	choosing a folder shows what's in it, and people who may change them can
+	make, rename, move and delete folders and move items between them. The
+	page's actions come from `folderActions` (#lib/server/folders.ts).
+-->
+<script lang="ts" generics="T extends FolderItem">
+	import type { Snippet } from 'svelte';
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import { Button, Card, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { Folder as FolderIcon, FolderPlus, Lock, Pencil, Trash2 } from '@lucide/svelte';
+	import type { components } from '@usehuxley/api-client';
+	import type { FolderItem } from './types.ts';
+
+	type Folder = components['schemas']['Folder'];
+
+	interface Props {
+		/** The items, e.g. "workflows" (in titles and messages). */
+		plural: string;
+		items: T[];
+		folders: Folder[];
+		orgs: { id: string; name: string }[];
+		canWrite: boolean;
+		/** When search or a filter is active: matching items, from every folder. */
+		matches?: (item: T) => boolean;
+		searching?: boolean;
+		/** Search fields and filters, above the list. */
+		toolbar?: Snippet;
+		/** One item's row; `path` is its folder when the list spans folders. */
+		row: Snippet<[T, string | undefined]>;
+		/** The empty state's icon. */
+		emptyIcon: Snippet;
+		/** What to say when there are no items at all. */
+		emptyDescription: string;
+	}
+
+	let {
+		plural,
+		items,
+		folders,
+		orgs,
+		canWrite,
+		matches = () => true,
+		searching = false,
+		toolbar,
+		row,
+		emptyIcon,
+		emptyDescription
+	}: Props = $props();
+
+	const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+	let orgName = $derived(new Map(orgs.map((o) => [o.id, o.name])));
+
+	// The folder tree, and which part of it is shown.
+	let byId = $derived(new Map(folders.map((f) => [f.id, f])));
+	let selected: string = $state('all'); // 'all', 'unfiled', or a folder's id
+	let folder = $derived(byId.get(selected));
+	let treeOrgs = $derived([...new Set(folders.map((f) => f.orgId))]);
+	const children = (parent: string | null, org: string) =>
+		folders.filter((f) => (f.parentId ?? null) === parent && f.orgId === org);
+	function path(f: Folder): string {
+		const parent = f.parentId ? byId.get(f.parentId) : undefined;
+		return parent ? `${path(parent)} / ${f.name}` : f.name;
+	}
+
+	let shown = $derived(
+		items.filter((item) => {
+			if (searching) return matches(item);
+			if (selected === 'all') return true;
+			if (selected === 'unfiled') return !item.folderId;
+			return item.folderId === selected;
+		})
+	);
+	let unfiled = $derived(items.filter((i) => !i.folderId).length);
+
+	// Moving: choose items, then a folder of their organization.
+	let choosing = $state(false);
+	let chosen: string[] = $state([]);
+	let chosenOrgs = $derived(
+		new Set(items.filter((i) => chosen.includes(i.id)).map((i) => i.orgId))
+	);
+	let moveTo = $state('');
+	let moveOptions = $derived([
+		{ value: '', label: 'Unfiled (no folder)' },
+		...folders
+			.filter((f) => !f.system && (chosenOrgs.size !== 1 || chosenOrgs.has(f.orgId)))
+			.map((f) => ({
+				value: f.id,
+				label: treeOrgs.length > 1 ? `${path(f)} (${orgName.get(f.orgId) ?? ''})` : path(f)
+			}))
+	]);
+
+	// Making, renaming and moving folders.
+	let folderOpen = $state(false);
+	let editing: Folder | null = $state(null);
+	let folderName = $state('');
+	let folderOrg = $state('');
+	let folderParent = $state('');
+	let orgOptions = $derived(orgs.map((o) => ({ value: o.id, label: o.name })));
+	let parentOptions = $derived([
+		{ value: '', label: 'Top level' },
+		...folders
+			.filter(
+				(f) =>
+					!f.system &&
+					f.orgId === folderOrg &&
+					f.id !== editing?.id &&
+					!(editing && path(f).startsWith(`${path(editing)} / `))
+			)
+			.map((f) => ({ value: f.id, label: path(f) }))
+	]);
+	/** A new folder: at the top level, or inside `parent`. */
+	function newFolder(parent?: Folder) {
+		editing = null;
+		folderName = '';
+		folderOrg = parent?.orgId ?? folder?.orgId ?? orgs[0]?.id ?? '';
+		folderParent = parent && !parent.system ? parent.id : '';
+		folderOpen = true;
+	}
+	function editFolder(f: Folder) {
+		editing = f;
+		folderName = f.name;
+		folderOrg = f.orgId;
+		folderParent = f.parentId ?? '';
+		folderOpen = true;
+	}
+
+	const done =
+		(after?: () => void): SubmitFunction =>
+		() =>
+		async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'success') {
+				const message = (result.data as { done?: string } | undefined)?.done ?? 'Done.';
+				toast.push({ title: message, tone: 'success' });
+				after?.();
+			} else if (result.type === 'failure') {
+				const failed = result.data as { message?: string } | undefined;
+				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
+			}
+		};
+</script>
+
+{#snippet tree(parent: string | null, org: string, depth: number)}
+	{#each children(parent, org) as f (f.id)}
+		<li>
+			<button
+				type="button"
+				class="flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-surface-sunken {selected ===
+				f.id
+					? 'bg-surface-sunken font-medium text-fg'
+					: 'text-fg-muted'}"
+				style="padding-left: {0.5 + depth * 1}rem"
+				aria-current={selected === f.id ? 'true' : undefined}
+				onclick={() => (selected = f.id)}
+			>
+				{#if f.system}<Lock size={14} aria-hidden="true" />{:else}<FolderIcon
+						size={14}
+						aria-hidden="true"
+					/>{/if}
+				<span class="min-w-0 flex-1 truncate">{f.name}</span>
+				<span class="text-xs text-fg-subtle">{f.items}</span>
+			</button>
+			<ul>{@render tree(f.id, org, depth + 1)}</ul>
+		</li>
+	{/each}
+{/snippet}
+
+{#snippet place(value: string, label: string, count: number)}
+	<li>
+		<button
+			type="button"
+			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-sunken {selected ===
+			value
+				? 'bg-surface-sunken font-medium text-fg'
+				: 'text-fg-muted'}"
+			aria-current={selected === value ? 'true' : undefined}
+			onclick={() => (selected = value)}
+		>
+			<span class="flex-1">{label}</span>
+			<span class="text-xs text-fg-subtle">{count}</span>
+		</button>
+	</li>
+{/snippet}
+
+<div class="flex flex-col gap-6 md:flex-row md:items-start">
+	<nav aria-label="Folders" class="flex shrink-0 flex-col gap-2 md:w-60">
+		<ul class="flex flex-col">
+			{@render place('all', `All ${plural}`, items.length)}
+			{@render place('unfiled', 'Unfiled', unfiled)}
+		</ul>
+		{#each treeOrgs as org (org)}
+			<div>
+				{#if treeOrgs.length > 1}
+					<p class="px-2 pt-2 pb-1 text-xs font-medium tracking-wide text-fg-subtle uppercase">
+						{orgName.get(org) ?? 'Organization'}
+					</p>
+				{/if}
+				<ul class="flex flex-col">{@render tree(null, org, 0)}</ul>
+			</div>
+		{/each}
+		{#if canWrite}
+			<div>
+				<Button size="sm" variant="secondary" onclick={() => newFolder()}>
+					<FolderPlus size={14} /> New folder
+				</Button>
+			</div>
+		{/if}
+	</nav>
+
+	<div class="min-w-0 flex-1">
+		<Card
+			title={searching
+				? 'Search results (all folders)'
+				: selected === 'all'
+					? `All ${plural}`
+					: selected === 'unfiled'
+						? 'Unfiled'
+						: (folder?.name ?? 'Folder')}
+			description={folder?.system && !searching
+				? folder.parentId
+					? `${capitalized(plural)} from Huxley’s built-in ${folder.name} pack. They stay here, and this folder can’t be changed.`
+					: `${capitalized(plural)} from Huxley’s built-in packs, in a folder for each pack. They stay here, and this folder can’t be changed.`
+				: undefined}
+		>
+			{#snippet actions()}
+				{#if canWrite && folder && !folder.system && !searching}
+					<Button size="sm" variant="ghost" onclick={() => newFolder(folder)}>
+						<FolderPlus size={14} /> New subfolder
+					</Button>
+					<Button size="sm" variant="ghost" onclick={() => editFolder(folder)}>
+						<Pencil size={14} /> Rename or move
+					</Button>
+					<form method="POST" action="?/deleteFolder" use:enhance={done(() => (selected = 'all'))}>
+						<input type="hidden" name="id" value={folder.id} />
+						<Button size="sm" variant="ghost" type="submit">
+							<Trash2 size={14} /> Delete folder
+						</Button>
+					</form>
+				{/if}
+				{#if canWrite && items.length > 0}
+					<Button
+						size="sm"
+						variant={choosing ? 'secondary' : 'ghost'}
+						onclick={() => {
+							choosing = !choosing;
+							chosen = [];
+						}}
+					>
+						{choosing ? 'Done moving' : `Move ${plural}`}
+					</Button>
+				{/if}
+			{/snippet}
+			{#if toolbar}<div class="mb-3 flex flex-wrap items-end gap-3">{@render toolbar()}</div>{/if}
+			{#if choosing}
+				<form
+					method="POST"
+					action="?/move"
+					class="mb-3 flex flex-wrap items-end gap-3 rounded-md border border-border p-3"
+					use:enhance={done(() => (chosen = []))}
+				>
+					{#each chosen as id (id)}<input type="hidden" name="itemId" value={id} />{/each}
+					<p class="text-sm text-fg-muted">
+						{chosen.length} chosen{chosenOrgs.size > 1 ? ', from several organizations' : ''}
+					</p>
+					<div class="w-64">
+						<Field label="Move to" for="folder-move-to">
+							<Select
+								id="folder-move-to"
+								name="folderId"
+								bind:value={moveTo}
+								options={moveOptions}
+							/>
+						</Field>
+					</div>
+					<Button type="submit" disabled={chosen.length === 0}>Move</Button>
+				</form>
+			{/if}
+			{#if shown.length === 0}
+				<EmptyState
+					title={items.length === 0 ? `No ${plural} yet` : 'Nothing here'}
+					description={items.length === 0
+						? emptyDescription
+						: searching
+							? `No ${plural.replace(/s$/, '')} matches.`
+							: `This folder has no ${plural}.`}
+				>
+					{#snippet icon()}{@render emptyIcon()}{/snippet}
+				</EmptyState>
+			{:else}
+				<ul class="flex flex-col divide-y divide-border" aria-label={capitalized(plural)}>
+					{#each shown as item (item.id)}
+						{@const inFolder = item.folderId ? byId.get(item.folderId) : undefined}
+						<li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+							{#if choosing}
+								<input
+									type="checkbox"
+									aria-label="Choose {item.name}"
+									disabled={item.system}
+									title={item.system ? `Built-in ${plural} stay in their System folder` : ''}
+									checked={chosen.includes(item.id)}
+									onchange={(e) => {
+										chosen = e.currentTarget.checked
+											? [...chosen, item.id]
+											: chosen.filter((c) => c !== item.id);
+									}}
+								/>
+							{/if}
+							<div class="flex min-w-0 flex-1 items-center justify-between gap-4">
+								{@render row(
+									item,
+									inFolder && (selected === 'all' || searching) ? path(inFolder) : undefined
+								)}
+							</div>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+	</div>
+</div>
+
+<Dialog
+	bind:open={folderOpen}
+	title={editing
+		? `Rename or move ${editing.name}`
+		: folderParent
+			? `New folder in ${byId.get(folderParent)?.name ?? 'folder'}`
+			: 'New folder'}
+>
+	<form
+		method="POST"
+		action={editing ? '?/updateFolder' : '?/createFolder'}
+		class="flex flex-col gap-4"
+		use:enhance={done(() => (folderOpen = false))}
+	>
+		{#if editing}<input type="hidden" name="id" value={editing.id} />{/if}
+		<Field label="Folder name" for="folder-name">
+			<Input id="folder-name" name="folderName" bind:value={folderName} required maxlength={100} />
+		</Field>
+		{#if !editing && orgs.length > 1}
+			<Field label="Organization" for="folder-org">
+				<Select
+					id="folder-org"
+					name="orgId"
+					options={orgOptions}
+					bind:value={folderOrg}
+					onchange={() => (folderParent = '')}
+				/>
+			</Field>
+		{:else if !editing}
+			<input type="hidden" name="orgId" value={folderOrg} />
+		{/if}
+		<Field label="Inside" for="folder-parent">
+			<Select
+				id="folder-parent"
+				name="parentId"
+				options={parentOptions}
+				bind:value={folderParent}
+			/>
+		</Field>
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (folderOpen = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Save</Button>
+		</div>
+	</form>
+</Dialog>
