@@ -67,7 +67,11 @@ timeout_seconds = 300
 
 Huxley sends the file to `POST /file` and asks `GET /file/{data_id}` for the result until it's finished. A file counts as clean only when MetaDefender reports no threat (`scan_all_result_i` 0) and doesn't block it. Any other result quarantines it, including one Huxley doesn't recognize. A rate-limited scan (253) is tried again later.
 
-> MetaDefender support has been tested against a stand-in built from OPSWAT's documented API, not yet against the real service.
+> MetaDefender **Cloud** has been tested against the real service: a harmless file comes back clean (`0`, `Allowed`), the EICAR test file is quarantined (`1 Infected`, `Blocked`), and a wrong key is reported as refused (401). MetaDefender **Core** has only been tested against a stand-in built from OPSWAT's documented API. It uses the same `POST /file` and `GET /file/{data_id}` calls.
+>
+> On Cloud, check whether your account enforces private scanning (`enforce_private_scan` at `GET /apikey/`). Free keys don't, so OPSWAT may keep uploaded files and their results where others can find them.
+
+To run the live check yourself: `HUXLEY_TEST_METADEFENDER_KEY_FILE=/path/to/key cargo test -p huxley-scan --test scanners real_metadefender`. Set `HUXLEY_TEST_METADEFENDER_URL` to test a Core server instead. It sends only the EICAR test string and one line of harmless text.
 
 ### All settings
 

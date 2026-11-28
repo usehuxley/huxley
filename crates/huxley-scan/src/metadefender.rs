@@ -2,10 +2,11 @@
 //! the body returns a `data_id`; `GET {url}/file/{data_id}` is asked until
 //! `process_info.progress_percentage` reaches 100.
 //!
-//! Only part of the result format is confirmed from OPSWAT's documentation
-//! (`scan_results.scan_all_result_i`: 0 no threat, 255 still scanning, 253
-//! not scanned because of a rate limit). So anything else counts as not
-//! clean: an unknown answer quarantines the file rather than passing it.
+//! Confirmed against the real Cloud service: 0 + `process_info.result`
+//! "Allowed" for a clean file, 1 ("Infected") + "Blocked" for EICAR, 401 for
+//! a wrong key. From OPSWAT's documentation: 255 still scanning, 253 not
+//! scanned because of a rate limit. Anything else counts as not clean: an
+//! unknown answer quarantines the file rather than passing it.
 
 use std::time::Duration;
 
