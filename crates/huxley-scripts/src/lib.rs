@@ -404,7 +404,7 @@ pub async fn find(
 ) -> ScriptResult<Option<ScriptSummary>> {
     Ok(sqlx::query_as(
         "SELECT s.id, s.org_id, s.key, s.name, s.description, s.language, s.current_version, \
-                s.archived, s.updated_at \
+                s.archived, s.folder_id, s.system, s.updated_at \
            FROM scripts s JOIN organizations o ON o.id = s.org_id \
           WHERE s.key = $1 AND NOT s.archived \
             AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
