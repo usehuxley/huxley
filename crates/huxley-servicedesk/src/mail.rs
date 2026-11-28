@@ -1282,6 +1282,24 @@ pub async fn smtp_for(
     }))
 }
 
+/// A Microsoft 365 mailbox's organization and Graph settings (`None` for
+/// other kinds): its replies can go out through Graph.
+pub async fn graph_for(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+) -> DeskResult<Option<(Uuid, GraphSettings)>> {
+    let row: Option<(Uuid, Option<Json>)> =
+        sqlx::query_as("SELECT org_id, graph FROM sd_mailboxes WHERE id = $1 AND kind = 'graph'")
+            .bind(mailbox)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.and_then(|(org, graph)| {
+        graph
+            .and_then(|g| serde_json::from_value(g).ok())
+            .map(|g| (org, g))
+    }))
+}
+
 /// Records that a note was emailed (or why it couldn't be).
 pub async fn replied(
     conn: &mut PgConnection,

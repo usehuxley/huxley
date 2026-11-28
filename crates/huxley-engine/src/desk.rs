@@ -105,6 +105,49 @@ impl Engine {
         .map_err(|e| error("email", format!("the mailbox's SMTP server: {e}")))
     }
 
+    /// Sends a reply through Microsoft Graph with the mailbox's connection:
+    /// the whole message (so its threading headers go too) as a draft, which
+    /// is then sent. Needs Mail.ReadWrite and Mail.Send.
+    async fn send_through_graph(
+        &self,
+        mailbox_org: Uuid,
+        settings: &mail::GraphSettings,
+        from_address: &str,
+        email: huxley_email::Email,
+    ) -> Result<(), String> {
+        let mime = huxley_email::reply_mime(email).map_err(|e| e.to_string())?;
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, mime);
+        let user = settings
+            .user
+            .clone()
+            .unwrap_or_else(|| from_address.to_owned());
+        let call = async |action: &str, inputs: Json| -> Result<Json, String> {
+            let request = json!({ "action": format!("msgraph/{action}"), "connection": settings.connection, "inputs": inputs });
+            match self.poll_action(mailbox_org, &request).await {
+                Ok(Ok(body)) => Ok(body),
+                Ok(Err(failure)) => Err(format!(
+                    "Microsoft Graph: {}",
+                    failure["message"].as_str().unwrap_or("the call failed")
+                )),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        let draft = call(
+            "createMailMessageMime",
+            json!({ "user": user, "body": encoded }),
+        )
+        .await?;
+        let id = draft["id"]
+            .as_str()
+            .ok_or("Microsoft Graph didn't return the draft's id")?;
+        if let Err(e) = call("sendMailMessage", json!({ "user": user, "message": id })).await {
+            // Don't leave the draft behind: the retry makes a new one.
+            let _ = call("deleteMailMessage", json!({ "user": user, "message": id })).await;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// `core.ticket.email_reply`: emails a public note to the ticket's
     /// requester from its mailbox, threaded so their answer comes back to
     /// the ticket. A note that shouldn't be emailed (internal, from the
@@ -131,8 +174,12 @@ impl Engine {
         let own = mail::smtp_for(&mut tx, reply.mailbox_id)
             .await
             .map_err(desk_error)?;
+        let graph = mail::graph_for(&mut tx, reply.mailbox_id)
+            .await
+            .map_err(desk_error)?;
         tx.commit().await.map_err(internal)?;
-        // The mailbox's own server if it has one, else the instance's.
+        // The mailbox's own SMTP server if it has one; else, for a Microsoft
+        // 365 mailbox, Graph; else the instance's mailer.
         let own_mailer = match own {
             Some((settings, secret)) => Some(
                 self.mailbox_mailer(reply.mailbox_id, &settings, secret)
@@ -140,18 +187,21 @@ impl Engine {
             ),
             None => None,
         };
+        let through_graph = if own_mailer.is_none() { graph } else { None };
         let mailer = match &own_mailer {
-            Some(m) => m,
-            None => self
-                .mailer
-                .as_ref()
-                .filter(|m| m.enabled())
-                .ok_or_else(|| {
-                    error(
-                        "email",
-                        "email isn't set up for this instance (email.smtp_url)",
-                    )
-                })?,
+            Some(m) => Some(m),
+            None if through_graph.is_some() => None,
+            None => Some(
+                self.mailer
+                    .as_ref()
+                    .filter(|m| m.enabled())
+                    .ok_or_else(|| {
+                        error(
+                            "email",
+                            "email isn't set up for this instance (email.smtp_url)",
+                        )
+                    })?,
+            ),
         };
         let mut paragraphs = String::new();
         for p in reply.text.split("\n\n") {
@@ -178,8 +228,14 @@ impl Engine {
             }),
             attachments: Vec::new(),
         };
-        let sent = mailer.send(email).await;
-        let failure = sent.as_ref().err().map(ToString::to_string);
+        let failure = match (mailer, &through_graph) {
+            (Some(mailer), _) => mailer.send(email).await.err().map(|e| e.to_string()),
+            (None, Some((mailbox_org, settings))) => self
+                .send_through_graph(*mailbox_org, settings, &reply.from_address, email)
+                .await
+                .err(),
+            (None, None) => Some("no way to send it".to_owned()),
+        };
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;

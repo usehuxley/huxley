@@ -226,66 +226,7 @@ impl Mailer {
                 Ok(())
             }
             Transport::Smtp(smtp) => {
-                let to: Mailbox = email.to.parse().map_err(|_| EmailError::InvalidRecipient)?;
-                let mut builder = Message::builder().to(to).subject(&email.subject);
-                builder = match &email.reply {
-                    None => builder.from(self.from.clone()),
-                    Some(reply) => {
-                        let from = Mailbox::new(
-                            Some(reply.from_name.clone()),
-                            reply
-                                .from_address
-                                .parse()
-                                .map_err(|_| EmailError::InvalidFrom)?,
-                        );
-                        let ids = |list: &[String]| {
-                            list.iter()
-                                .map(|id| format!("<{id}>"))
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        };
-                        let mut b = builder
-                            .from(from.clone())
-                            .reply_to(from)
-                            .message_id(Some(format!("<{}>", reply.message_id)));
-                        if !reply.in_reply_to.is_empty() {
-                            b = b.in_reply_to(ids(&reply.in_reply_to));
-                        }
-                        if !reply.references.is_empty() {
-                            b = b.references(ids(&reply.references));
-                        }
-                        b
-                    }
-                };
-                let body = MultiPart::alternative()
-                    .singlepart(
-                        lettre::message::SinglePart::builder()
-                            .header(ContentType::TEXT_PLAIN)
-                            .body(email.text),
-                    )
-                    .singlepart(
-                        lettre::message::SinglePart::builder()
-                            .header(ContentType::TEXT_HTML)
-                            .body(email.html),
-                    );
-                let body = if email.attachments.is_empty() {
-                    body
-                } else {
-                    let mut mixed = MultiPart::mixed().multipart(body);
-                    for a in email.attachments {
-                        let kind = ContentType::parse(&a.content_type).unwrap_or(
-                            ContentType::parse("application/octet-stream")
-                                .map_err(|e| EmailError::Send(e.to_string()))?,
-                        );
-                        mixed = mixed.singlepart(
-                            lettre::message::Attachment::new(a.filename).body(a.bytes, kind),
-                        );
-                    }
-                    mixed
-                };
-                let message = builder
-                    .multipart(body)
-                    .map_err(|e| EmailError::Send(e.to_string()))?;
+                let message = build(&self.from, email)?;
                 smtp.send(message)
                     .await
                     .map(|_| ())
@@ -305,6 +246,82 @@ impl Mailer {
             }
         });
     }
+}
+
+/// The message, from `from` (or the reply's mailbox).
+fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
+    let to: Mailbox = email.to.parse().map_err(|_| EmailError::InvalidRecipient)?;
+    let mut builder = Message::builder().to(to).subject(&email.subject);
+    builder = match &email.reply {
+        None => builder.from(from.clone()),
+        Some(reply) => {
+            let from = Mailbox::new(
+                Some(reply.from_name.clone()),
+                reply
+                    .from_address
+                    .parse()
+                    .map_err(|_| EmailError::InvalidFrom)?,
+            );
+            let ids = |list: &[String]| {
+                list.iter()
+                    .map(|id| format!("<{id}>"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let mut b = builder
+                .from(from.clone())
+                .reply_to(from)
+                .message_id(Some(format!("<{}>", reply.message_id)));
+            if !reply.in_reply_to.is_empty() {
+                b = b.in_reply_to(ids(&reply.in_reply_to));
+            }
+            if !reply.references.is_empty() {
+                b = b.references(ids(&reply.references));
+            }
+            b
+        }
+    };
+    let body = MultiPart::alternative()
+        .singlepart(
+            lettre::message::SinglePart::builder()
+                .header(ContentType::TEXT_PLAIN)
+                .body(email.text),
+        )
+        .singlepart(
+            lettre::message::SinglePart::builder()
+                .header(ContentType::TEXT_HTML)
+                .body(email.html),
+        );
+    let body = if email.attachments.is_empty() {
+        body
+    } else {
+        let mut mixed = MultiPart::mixed().multipart(body);
+        for a in email.attachments {
+            let kind = ContentType::parse(&a.content_type).unwrap_or(
+                ContentType::parse("application/octet-stream")
+                    .map_err(|e| EmailError::Send(e.to_string()))?,
+            );
+            mixed =
+                mixed.singlepart(lettre::message::Attachment::new(a.filename).body(a.bytes, kind));
+        }
+        mixed
+    };
+    builder
+        .multipart(body)
+        .map_err(|e| EmailError::Send(e.to_string()))
+}
+
+/// A reply from a mailbox as MIME (RFC 5322), for sending through an API
+/// that takes whole messages, such as Microsoft Graph. Its From is the
+/// reply's mailbox, so `email.reply` is required.
+pub fn reply_mime(email: Email) -> Result<Vec<u8>, EmailError> {
+    if email.reply.is_none() {
+        return Err(EmailError::InvalidFrom);
+    }
+    let unused: Mailbox = "Huxley <huxley@localhost.invalid>"
+        .parse()
+        .expect("valid mailbox");
+    Ok(build(&unused, email)?.formatted())
 }
 
 /// Escapes text for HTML element content and attribute values.

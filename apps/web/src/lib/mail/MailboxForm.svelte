@@ -87,7 +87,7 @@
 			label="Microsoft Graph connection"
 			for="mb-graph-connection"
 			error={errors.graph}
-			hint="The connection's key. Empty: the one this organization uses. It needs Mail.ReadWrite."
+			hint="The connection's key. Empty: the one this organization uses. It needs Mail.ReadWrite, and Mail.Send for replies."
 		>
 			<Input
 				id="mb-graph-connection"
@@ -171,7 +171,9 @@
 		</label>
 		{#if !useSmtp}
 			<p class="text-sm text-fg-muted">
-				Replies go out through Huxley's mail server, from this address.
+				{kind === 'graph'
+					? 'Replies go out through Microsoft Graph, from this mailbox (saved in its Sent Items).'
+					: "Replies go out through Huxley's mail server, from this address."}
 			</p>
 		{:else}
 			<div class="grid gap-4 sm:grid-cols-2">

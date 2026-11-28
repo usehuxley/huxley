@@ -28,6 +28,14 @@ const MSGRAPH: &str = include_str!("../../huxley-packs/builtin/msgraph/integrati
 struct Mailbox {
     messages: BTreeMap<String, (String, bool)>,
     tokens: Vec<String>,
+    /// Drafts made from MIME: (user, the decoded message).
+    drafts: Vec<(String, String)>,
+    /// Drafts sent: (user, draft id, its Content-Length).
+    sent: Vec<(String, String, Option<String>)>,
+    /// Refuse to send (as if Mail.Send were missing).
+    refuse_send: bool,
+    /// Messages deleted, by id.
+    deleted: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Mailbox>>;
@@ -91,10 +99,90 @@ fn message(id: &str, subject: &str) -> String {
     )
 }
 
+async fn draft(
+    State(state): State<Shared>,
+    Path(user): Path<String>,
+    headers: HeaderMap,
+    body: String,
+) -> (axum::http::StatusCode, axum::Json<Json>) {
+    let mut mailbox = state.lock().unwrap();
+    mailbox.tokens.push(bearer(&headers));
+    assert!(
+        headers
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.starts_with("text/plain")),
+        "{headers:?}"
+    );
+    let mime = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, body.trim())
+        .expect("the draft is base64");
+    mailbox
+        .drafts
+        .push((user, String::from_utf8(mime).expect("MIME is text")));
+    let id = format!("draft-{}", mailbox.drafts.len());
+    (
+        axum::http::StatusCode::CREATED,
+        axum::Json(json!({ "id": id })),
+    )
+}
+
+async fn send_draft(
+    State(state): State<Shared>,
+    Path((user, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> axum::http::StatusCode {
+    let mut mailbox = state.lock().unwrap();
+    mailbox.tokens.push(bearer(&headers));
+    if mailbox.refuse_send {
+        return axum::http::StatusCode::FORBIDDEN;
+    }
+    let length = headers
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    mailbox.sent.push((user, id, length));
+    axum::http::StatusCode::ACCEPTED
+}
+
+async fn delete_message(
+    State(state): State<Shared>,
+    Path((_, id)): Path<(String, String)>,
+) -> axum::http::StatusCode {
+    state.lock().unwrap().deleted.push(id);
+    axum::http::StatusCode::NO_CONTENT
+}
+
 /// Runs `core.mail.fetch` at `org` until it finishes: its output.
 async fn fetch(engine: &Engine, pools: &huxley_db::testing::TestPools, org: Uuid) -> Json {
-    let yaml = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: t, name: T }\nspec:\n  steps:\n    - id: fetch\n      type: core.mail.fetch\n  outputs:\n    result: \"{{ steps.fetch.output }}\"\n";
-    let document = serde_json::to_value(huxley_hwf::parse_yaml(yaml).unwrap()).unwrap();
+    step(engine, pools, org, "core.mail.fetch", json!({})).await
+}
+
+/// Runs one step at `org` until it finishes: its output.
+async fn step(
+    engine: &Engine,
+    pools: &huxley_db::testing::TestPools,
+    org: Uuid,
+    kind: &str,
+    input: Json,
+) -> Json {
+    match try_step(engine, pools, org, kind, input).await {
+        Ok(output) => output,
+        Err(error) => panic!("the run failed: {error}"),
+    }
+}
+
+/// Runs one step at `org` until it finishes: its output, or its error.
+async fn try_step(
+    engine: &Engine,
+    pools: &huxley_db::testing::TestPools,
+    org: Uuid,
+    kind: &str,
+    input: Json,
+) -> Result<Json, Json> {
+    let yaml = format!(
+        "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n  steps:\n    - id: it\n      type: {kind}\n      with: {input}\n  outputs:\n    result: \"{{{{ steps.it.output }}}}\"\n"
+    );
+    let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let id = engine
         .start_run(
@@ -123,8 +211,11 @@ async fn fetch(engine: &Engine, pools: &huxley_db::testing::TestPools, org: Uuid
                 .await
                 .unwrap();
         if status.is_finished() {
-            assert_eq!(status, RunStatus::Succeeded, "{error:?}");
-            return outputs.unwrap()["result"].clone();
+            return if status == RunStatus::Succeeded {
+                Ok(outputs.unwrap()["result"].clone())
+            } else {
+                Err(error.unwrap_or_default())
+            };
         }
         assert!(Instant::now() < deadline, "run didn't finish");
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -140,7 +231,12 @@ async fn mock_graph(state: Shared) -> u16 {
             get(list),
         )
         .route("/v1.0/users/{user}/messages/{id}/$value", get(mime))
-        .route("/v1.0/users/{user}/messages/{id}", patch(mark))
+        .route(
+            "/v1.0/users/{user}/messages/{id}",
+            patch(mark).delete(delete_message),
+        )
+        .route("/v1.0/users/{user}/messages", post(draft))
+        .route("/v1.0/users/{user}/messages/{id}/send", post(send_draft))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -296,4 +392,214 @@ async fn graph_mailboxes_fetch_unread_mail_and_mark_it_read() {
         (Some(1), Some(1)),
         "{second}"
     );
+}
+
+/// Ada's company (with her as a contact) below `root`, and a technician.
+async fn acme_and_tech(pools: &huxley_db::testing::TestPools, root: Uuid) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "servicedesk"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let client = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, 'client', 'Acme', '')",
+    )
+    .bind(client)
+    .bind(root)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let contact = huxley_crm::contacts::ContactInput {
+        first_name: "Ada".into(),
+        email: Some("ada@acme.example".into()),
+        ..Default::default()
+    };
+    huxley_crm::contacts::create(&mut tx, &ctx, client, &contact)
+        .await
+        .unwrap();
+    let tech = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, 'tess@msp.example', 'Tess Tech')",
+    )
+    .bind(tech)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    tech
+}
+
+/// A public note on `ticket` from `tech`.
+async fn public_note(
+    pools: &huxley_db::testing::TestPools,
+    tech: Uuid,
+    ticket: Uuid,
+    body: &str,
+) -> Uuid {
+    let ctx = RequestContext::system(Via::Ui).with_actor(huxley_core::Actor::User(tech));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let note = huxley_servicedesk::tickets::add_note(
+        &mut tx,
+        &ctx,
+        ticket,
+        &huxley_servicedesk::tickets::NewNote {
+            kind: "public".into(),
+            body: body.into(),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    note
+}
+
+async fn scalar<T>(pools: &huxley_db::testing::TestPools, sql: &'static str, id: Uuid) -> T
+where
+    T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
+{
+    sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+}
+
+/// An engine that may call the mock on localhost, without a mailer.
+fn engine(pools: &huxley_db::testing::TestPools, crypto: Crypto) -> Engine {
+    let config = EngineConfig {
+        egress: EgressConfig {
+            private_hosts: vec!["localhost".into()],
+            ..EgressConfig::default()
+        },
+        ..EngineConfig::default()
+    };
+    Engine::with_config(pools.app.clone(), crypto, &config).with_storage(Storage::memory())
+}
+
+/// The reply to Ada's "Printer jam" as MIME: to her, from the mailbox, with
+/// the ticket's token and threaded to her message.
+fn assert_reply(mime: &str, number: i64, note: Uuid) {
+    for header in [
+        "To: ada@acme.example".to_owned(),
+        format!("Subject: Re: Printer jam [HX#{number}]"),
+        "In-Reply-To: <one@acme.example>".to_owned(),
+        format!("Message-ID: <hx.{note}@contoso.example>"),
+    ] {
+        assert!(mime.contains(&header), "{header} not in:\n{mime}");
+    }
+    assert!(mime.contains("help@contoso.example>"), "{mime}");
+    assert!(mime.contains("Clearing it now."), "{mime}");
+}
+
+/// A Microsoft 365 mailbox replies through Graph (no SMTP anywhere): the
+/// whole message, with its threading headers, as a draft that's then sent.
+#[tokio::test]
+async fn graph_mailboxes_send_replies_through_graph() {
+    let Some(db) = isolated("graph_reply").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let tech = acme_and_tech(&pools, root).await;
+    let state: Shared = Arc::default();
+    state
+        .lock()
+        .unwrap()
+        .messages
+        .insert("AAA".into(), (message("one", "Printer jam"), false));
+    let port = mock_graph(state.clone()).await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    graph_mailbox(&pools, &crypto, root, port).await;
+    // No mailer: the instance can't send email at all.
+    let engine = engine(&pools, crypto);
+
+    // Ada's email becomes a ticket, and the technician answers it.
+    fetch(&engine, &pools, root).await;
+    let email: Uuid = sqlx::query_scalar("SELECT id FROM sd_inbound_emails")
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    let made = step(
+        &engine,
+        &pools,
+        root,
+        "core.ticket.from_email",
+        json!({ "email_id": email }),
+    )
+    .await;
+    let ticket = Uuid::parse_str(made["ticket_id"].as_str().unwrap()).unwrap();
+    let ticket_org: Uuid = scalar(
+        &pools,
+        "SELECT org_id FROM sd_tickets WHERE id = $1",
+        ticket,
+    )
+    .await;
+    let number: i64 = scalar(
+        &pools,
+        "SELECT number FROM sd_tickets WHERE id = $1",
+        ticket,
+    )
+    .await;
+    let note = public_note(&pools, tech, ticket, "Clearing it now.").await;
+    let reply = |note: Uuid| {
+        try_step(
+            &engine,
+            &pools,
+            ticket_org,
+            "core.ticket.email_reply",
+            json!({ "note_id": note }),
+        )
+    };
+    let replied = reply(note).await.unwrap();
+    assert_eq!(replied["sent"], true, "{replied}");
+
+    let (drafts, sent, tokens) = {
+        let m = state.lock().unwrap();
+        (m.drafts.clone(), m.sent.clone(), m.tokens.clone())
+    };
+    assert_eq!(drafts.len(), 1, "{drafts:?}");
+    let (user, mime) = &drafts[0];
+    assert_eq!(user, "help@contoso.example");
+    assert_reply(mime, number, note);
+    assert_eq!(
+        sent,
+        [(
+            "help@contoso.example".to_owned(),
+            "draft-1".to_owned(),
+            Some("0".to_owned())
+        )]
+    );
+    assert!(tokens.iter().all(|t| t == "Bearer graph-token"));
+    let emailed: Option<String> = scalar(
+        &pools,
+        "SELECT emailed_to FROM sd_ticket_notes WHERE id = $1",
+        note,
+    )
+    .await;
+    assert_eq!(emailed.as_deref(), Some("ada@acme.example"));
+
+    // When Graph won't send it (no Mail.Send, say), the step fails, and the
+    // draft isn't left behind.
+    state.lock().unwrap().refuse_send = true;
+    let second = public_note(&pools, tech, ticket, "Still on it.").await;
+    let failed = reply(second).await.unwrap_err();
+    assert!(
+        failed["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("Microsoft Graph")),
+        "{failed}"
+    );
+    let deleted = state.lock().unwrap().deleted.clone();
+    assert_eq!(deleted, ["draft-2"]);
+    let error: Option<String> = scalar(
+        &pools,
+        "SELECT email_error FROM sd_ticket_notes WHERE id = $1",
+        second,
+    )
+    .await;
+    assert!(error.is_some_and(|e| e.contains("Microsoft Graph")));
 }
