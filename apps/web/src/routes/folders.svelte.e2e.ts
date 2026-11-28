@@ -1,0 +1,123 @@
+import { expect, request, test, type Browser, type Page } from '@playwright/test';
+
+// Full-stack: needs the API and a bootstrapped owner.
+const ownerEmail = process.env.E2E_EMAIL;
+const ownerPassword = process.env.E2E_PASSWORD;
+const apiUrl = process.env.HUXLEY_API_URL;
+
+async function signIn(browser: Browser): Promise<Page> {
+	const page = await (await browser.newContext()).newPage();
+	await page.goto('/login');
+	await page.getByLabel('Email').fill(ownerEmail!);
+	await page.getByLabel('Password').fill(ownerPassword!);
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		/^Good (morning|afternoon|evening), /
+	);
+	return page;
+}
+
+/** How to make one item of each kind through the API. */
+const kinds = [
+	{
+		page: '/forms',
+		plural: 'forms',
+		create: (orgId: string, key: string, name: string): [string, object] => [
+			'/api/v1/forms',
+			{ orgId, form: { key, name, schema: { type: 'object', properties: {} }, ui: {} } }
+		]
+	},
+	{
+		page: '/scripts',
+		plural: 'scripts',
+		create: (orgId: string, key: string, name: string): [string, object] => [
+			'/api/v1/scripts',
+			{
+				orgId,
+				script: {
+					key,
+					name,
+					language: 'pwsh',
+					source: 'Write-Output 1\n',
+					parameters: { type: 'object', properties: {} }
+				}
+			}
+		]
+	},
+	{
+		page: '/datasets',
+		plural: 'datasets',
+		create: (orgId: string, key: string, name: string): [string, object] => [
+			'/api/v1/datasets',
+			{ orgId, dataset: { key, name, columns: [{ name: 'id', type: 'text' }], primaryKey: ['id'] } }
+		]
+	}
+];
+
+test.describe('folders', () => {
+	test.skip(!ownerEmail || !ownerPassword || !apiUrl, 'needs E2E_EMAIL, E2E_PASSWORD and the API');
+
+	for (const kind of kinds) {
+		test(`${kind.plural} are organized in folders`, async ({ browser }) => {
+			const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+			const name = `Folder ${kind.plural} ${stamp}`;
+			const api = await request.newContext({
+				baseURL: apiUrl,
+				extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+			});
+			await api.post('/api/v1/auth/login', {
+				data: { email: ownerEmail, password: ownerPassword }
+			});
+			const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+				id: string;
+				parentId: string | null;
+			}[];
+			const orgId = orgs.find((o) => o.parentId === null)!.id;
+			const [uri, body] = kind.create(orgId, `fold-${stamp}`, name);
+			const made = await api.post(uri, { data: body });
+			expect(made.status(), await made.text()).toBe(201);
+			await api.dispose();
+
+			const page = await signIn(browser);
+			await page.goto(kind.page);
+			const folders = page.getByRole('navigation', { name: 'Folders' });
+			await expect(async () => {
+				await folders.getByRole('button', { name: 'New folder' }).click();
+				await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+			}).toPass({ timeout: 15_000 });
+			await page.getByRole('dialog').getByLabel('Folder name').fill(`Team ${stamp}`);
+			await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText('Folder made.')).toBeVisible();
+
+			// Move the item into it, and find it there.
+			await page.getByRole('button', { name: `Move ${kind.plural}` }).click();
+			await page.getByLabel(`Choose ${name}`, { exact: true }).check();
+			const moveTo = page.getByLabel('Move to');
+			const team = await moveTo
+				.locator('option', { hasText: `Team ${stamp}` })
+				.getAttribute('value');
+			await moveTo.selectOption(team);
+			await page.getByRole('button', { name: 'Move', exact: true }).click();
+			await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
+			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
+			const list = page.getByRole('list', {
+				name: kind.plural.replace(/^./, (c) => c.toUpperCase())
+			});
+			await expect(list.getByRole('link', { name })).toBeVisible();
+
+			// A subfolder, then deleting the folder moves things back up.
+			await page.getByRole('button', { name: 'New subfolder' }).click();
+			await page.getByRole('dialog').getByLabel('Folder name').fill(`Inner ${stamp}`);
+			await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText('Folder made.')).toBeVisible();
+			await page.getByRole('button', { name: 'Delete folder' }).click();
+			await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
+			await expect(folders).not.toContainText(`Team ${stamp}`);
+			await expect(
+				folders.getByRole('button', { name: new RegExp(`^Inner ${stamp}`) })
+			).toBeVisible();
+			await folders.getByRole('button', { name: /^Unfiled/ }).click();
+			await expect(list.getByRole('link', { name })).toBeVisible();
+		});
+	}
+});

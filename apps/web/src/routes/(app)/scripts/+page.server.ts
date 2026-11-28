@@ -1,18 +1,20 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { folderActions, loadFolders } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [scripts, orgs] = await Promise.all([
+	const [scripts, orgs, folders] = await Promise.all([
 		client.GET('/api/v1/scripts'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		loadFolders(event, 'script')
 	]);
 	if (!scripts.data) error(503, 'Could not load scripts.');
-	return { scripts: scripts.data, orgs: orgs.data ?? [] };
+	return { scripts: scripts.data, orgs: orgs.data ?? [], folders };
 };
 
 const STARTERS = {
@@ -55,5 +57,7 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });
 		}
 		redirect(303, `/scripts/${data.id}`);
-	}
+	},
+
+	...folderActions('script', 'scripts')
 };
