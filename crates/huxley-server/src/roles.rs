@@ -328,10 +328,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
     let listen_db = huxley_db::connect_listen(db_config)?;
     pool_gauges(vec![("main", db.clone()), ("listen", listen_db.clone())]);
     let crypto = huxley_crypto::Crypto::new(db.clone(), config.crypto.key_ring()?);
-    crypto
-        .verify_keys()
-        .await
-        .context("stored data keys cannot be unwrapped with the configured key-encryption keys")?;
+    verify_keys(&crypto).await?;
 
     let shutdown = CancellationToken::new();
     shutdown::spawn_signal_listener(shutdown.clone());
@@ -535,6 +532,34 @@ async fn datasets_console(config: &Config) -> anyhow::Result<Option<huxley_db::s
         .map_err(|e| anyhow::anyhow!("datasets.console_url: {e}"))?;
     tracing::info!("datasets SQL console enabled");
     Ok(Some(pool))
+}
+
+/// Checks that every stored data key unwraps with the configured
+/// key-encryption keys. A database error (e.g. a dropped connection while
+/// starting) is tried again a few times, and isn't reported as a key
+/// problem.
+async fn verify_keys(crypto: &huxley_crypto::Crypto) -> anyhow::Result<()> {
+    let mut wait = Duration::from_millis(500);
+    for attempt in 1.. {
+        match crypto.verify_keys().await {
+            Ok(()) => return Ok(()),
+            Err(huxley_crypto::CryptoError::Db(e)) if attempt < 6 => {
+                tracing::warn!(error = %e, "couldn't check the stored data keys; trying again");
+                tokio::time::sleep(wait).await;
+                wait *= 2;
+            }
+            Err(e @ huxley_crypto::CryptoError::Db(_)) => {
+                return Err(anyhow::Error::new(e)
+                    .context("couldn't check the stored data keys: the database didn't answer"));
+            }
+            Err(e) => {
+                return Err(anyhow::Error::new(e).context(
+                    "stored data keys cannot be unwrapped with the configured key-encryption keys",
+                ));
+            }
+        }
+    }
+    unreachable!("the loop returns")
 }
 
 #[cfg(test)]
