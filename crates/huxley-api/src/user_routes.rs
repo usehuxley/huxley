@@ -160,7 +160,7 @@ pub async fn create_user(
     authed.require_instance(permissions::USER_CREATE)?;
     if body.invite && !state.auth.email_enabled() {
         return Err(ApiError::unavailable(
-            "Invitations need email: set email.smtp_url, email.from, and auth.public_url.",
+            "Invitations need email: set email.smtp_url or email.graph, email.from, and auth.public_url.",
         ));
     }
     let (password, generated) = match body.password {

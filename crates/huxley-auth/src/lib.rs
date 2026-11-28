@@ -224,7 +224,7 @@ pub enum AuthError {
     PasskeyNotFound,
     #[error("the link is invalid or has expired")]
     InvalidEmailToken,
-    #[error("email is not configured (email.smtp_url and auth.public_url)")]
+    #[error("email is not configured (email.smtp_url or email.graph, and auth.public_url)")]
     EmailNotConfigured,
     #[error("invalid token name")]
     InvalidTokenName,
