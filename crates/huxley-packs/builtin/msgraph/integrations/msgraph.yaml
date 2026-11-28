@@ -382,6 +382,44 @@ paths:
                 categories: { type: array, items: { type: string } }
       responses:
         "200": { description: The message, content: { application/json: { schema: { type: object } } } }
+    delete:
+      operationId: deleteMailMessage
+      summary: Delete a message (moved to Deleted Items)
+      tags: [Mail]
+      parameters: [{ $ref: "#/components/parameters/user" }, { $ref: "#/components/parameters/message" }]
+      responses:
+        "204": { description: Deleted }
+  /users/{user}/messages:
+    post:
+      operationId: createMailMessageMime
+      summary: Create a draft from a whole message (MIME), to send with sendMailMessage
+      description: The body is the message (RFC 5322 MIME), base64-encoded. Needs Mail.ReadWrite.
+      tags: [Mail]
+      parameters: [{ $ref: "#/components/parameters/user" }]
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema: { type: string, description: "The MIME message, base64-encoded" }
+      responses:
+        "201":
+          description: The draft
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  internetMessageId: { type: string }
+  /users/{user}/messages/{message}/send:
+    post:
+      operationId: sendMailMessage
+      summary: Send a draft message
+      description: Saves it to Sent Items. Needs Mail.Send.
+      tags: [Mail]
+      parameters: [{ $ref: "#/components/parameters/user" }, { $ref: "#/components/parameters/message" }]
+      responses:
+        "202": { description: Accepted for delivery }
   /subscribedSkus:
     get:
       operationId: listSubscribedSkus

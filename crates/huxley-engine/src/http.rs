@@ -67,9 +67,21 @@ fn build(
         HttpMethod::Head => reqwest::Method::HEAD,
         HttpMethod::Options => reqwest::Method::OPTIONS,
     };
+    // A POST, PUT or PATCH without a body still says so (Content-Length: 0):
+    // some APIs, such as Microsoft Graph's send, refuse one that doesn't.
+    let empty = spec.body.is_none()
+        && matches!(
+            method,
+            reqwest::Method::POST | reqwest::Method::PUT | reqwest::Method::PATCH
+        );
     let mut builder = egress.client.request(method, url);
     for (name, value) in &spec.headers {
         builder = builder.header(name.as_str(), value.as_str());
+    }
+    if empty {
+        builder = builder
+            .header(reqwest::header::CONTENT_LENGTH, "0")
+            .body(Vec::<u8>::new());
     }
     if let Some(body) = &spec.body {
         builder = match spec.body_type {

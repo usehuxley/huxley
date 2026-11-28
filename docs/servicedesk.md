@@ -288,7 +288,7 @@ A mailbox belongs to an organization, usually your MSP, and has an address. **Wh
 - **Read flags:** fetched messages are marked read.
 - **Errors:** if a mailbox can't be reached (a wrong password, say), its error is kept on the mailbox, and the other mailboxes are still fetched.
 
-**Microsoft 365.** For a `graph` mailbox, Huxley reads the mail through Microsoft Graph, using a Microsoft Graph connection (the built-in Microsoft Graph integration). The connection's app registration needs the **Mail.ReadWrite** application permission.
+**Microsoft 365.** For a `graph` mailbox, Huxley reads the mail through Microsoft Graph, using a Microsoft Graph connection (the built-in Microsoft Graph integration). The connection's app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.
 
 - **Settings:**
   - **Connection:** its key, or empty for the one the organization uses.
@@ -355,10 +355,11 @@ A public note written on a ticket is emailed to the ticket's requester by the *E
 
 Each note shows whether it was emailed, and to whom, or why sending failed. A failed send is retried by the workflow.
 
-**Which server sends it.** The email has the mailbox's address as its sender and as **Reply-To**. It goes out through one of two servers:
+**How it's sent.** The email has the mailbox's address as its sender and as **Reply-To**. It goes out the first of these ways that applies:
 
 - **The mailbox's own SMTP server**, if it has one. Tick **Send replies through this mailbox's own SMTP server** and give the server, security and port. It signs in with the IMAP username, or another one, and the mailbox's stored password. The reply then leaves from the mailbox's own account, which is often what its domain's SPF and DKIM already allow.
   - **Security:** TLS (port 465), STARTTLS (587), or none for a server on your own network.
+- **Microsoft Graph**, for a Microsoft 365 (`graph`) mailbox without its own SMTP server. Huxley sends the whole message, threading headers included, through the mailbox's Graph connection: it's created as a draft in that mailbox and then sent, so it's kept in its **Sent Items**. The connection's app registration needs **Mail.Send** (and **Mail.ReadWrite**, which fetching already needs). No SMTP server is involved. If Graph won't send it (say, **Mail.Send** is missing), the draft is deleted and the send is retried like any other.
 - **Otherwise, the instance's mail server** (`email.smtp_url`). That server must be allowed to send as the mailbox's address. If it isn't, the message may be rejected or marked as spam, so set up SPF and DKIM for that domain accordingly.
 
 **Tickets as records.** Tickets now also take attachments, custom fields and tags, like organizations and contacts do.
