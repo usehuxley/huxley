@@ -1,0 +1,29 @@
+# Folders
+
+Workflows, forms, scripts and datasets can each be organized into folders. Each kind has its own folder tree, shown beside its list.
+
+- **Folders belong to an organization** and can be nested. An item is in one folder of its kind and organization, or none (**Unfiled**).
+- **Permissions** are those of the items they hold, at the folder's organization:
+
+  | Folders of | See them | Make, rename, move, delete them; move items |
+  |---|---|---|
+  | Workflows | `workflow:read` | `workflow:write` |
+  | Forms | `form:submit` | `form:manage` |
+  | Scripts | `script:read` | `script:manage` |
+  | Datasets | `dataset:read` | `dataset:manage` |
+
+- **Deleting a folder** moves what was in it up a level. It never deletes an item.
+- **The System folder** of each kind holds the items installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made the first time a built-in pack installs something of that kind in an organization. It and its pack folders can't be renamed, moved or deleted, and you can't add folders or other items to them. Built-in items stay where they are, but can still be edited as usual.
+- **Other packs:** what a pack installs goes into a top-level folder named after the pack, in each kind's tree. You can rename, move or delete it like any other folder.
+
+## API
+
+| | |
+|---|---|
+| `GET /api/v1/folders?kind=form` | Folders of a kind (`workflow`, `form`, `script` or `dataset`), with how many items each holds directly |
+| `POST /api/v1/folders` | `{ "kind": "form", "orgId": ..., "folder": { "name": "HR", "parentId": null } }` |
+| `PATCH /api/v1/folders/{id}` | `{ "name": ..., "parentId": ... }`: rename or move |
+| `DELETE /api/v1/folders/{id}` | Delete; what was in it moves up |
+| `POST /api/v1/folders/move` | `{ "kind": "form", "itemIds": [...], "folderId": ... }` (`null`: unfiled), 1 to 500 items |
+
+Each workflow, form, script and dataset has `folderId` and `system` (installed from a built-in pack).

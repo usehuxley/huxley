@@ -79,6 +79,10 @@ pub struct ScriptSummary {
     pub language: Language,
     pub current_version: i32,
     pub archived: bool,
+    /// Its folder (none: unfiled).
+    pub folder_id: Option<Uuid>,
+    /// Installed from a built-in pack: it stays in its System folder.
+    pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -174,8 +178,7 @@ fn source(text: &str) -> ScriptResult<()> {
     Ok(())
 }
 
-const SUMMARY: &str =
-    "id, org_id, key, name, description, language, current_version, archived, updated_at";
+const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, archived, folder_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,
@@ -401,7 +404,7 @@ pub async fn find(
 ) -> ScriptResult<Option<ScriptSummary>> {
     Ok(sqlx::query_as(
         "SELECT s.id, s.org_id, s.key, s.name, s.description, s.language, s.current_version, \
-                s.archived, s.updated_at \
+                s.archived, s.folder_id, s.system, s.updated_at \
            FROM scripts s JOIN organizations o ON o.id = s.org_id \
           WHERE s.key = $1 AND NOT s.archived \
             AND o.path @> (SELECT path FROM organizations WHERE id = $2) \

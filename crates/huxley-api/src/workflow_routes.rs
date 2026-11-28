@@ -69,9 +69,7 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 
 pub(crate) fn map_workflow(e: WorkflowError) -> ApiError {
     match e {
-        WorkflowError::NotFound
-        | WorkflowError::VersionNotFound
-        | WorkflowError::FolderNotFound => ApiError::not_found(),
+        WorkflowError::NotFound | WorkflowError::VersionNotFound => ApiError::not_found(),
         WorkflowError::KeyTaken(_) | WorkflowError::Archived => ApiError::conflict(e.to_string()),
         WorkflowError::RevisionConflict(_) => ApiError::new(
             StatusCode::CONFLICT,
@@ -98,12 +96,6 @@ pub(crate) fn map_workflow(e: WorkflowError) -> ApiError {
         ),
         WorkflowError::InvalidRunAs => {
             ApiError::validation().with_field_error("serviceAccountId", e.to_string())
-        }
-        WorkflowError::FolderTaken(_) | WorkflowError::FolderRule(_) => {
-            ApiError::conflict(e.to_string())
-        }
-        WorkflowError::InvalidFolder(_) => {
-            ApiError::validation().with_field_error("name", e.to_string())
         }
         WorkflowError::Db(e) => ApiError::internal(&e),
     }

@@ -3410,6 +3410,68 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/folders': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every folder of a kind the caller can view, with how many items each
+		 *     holds.
+		 */
+		get: operations['list_folders'];
+		put?: never;
+		/** Makes a folder. */
+		post: operations['create_folder'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/folders/move': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Moves items into a folder (or out of any). Built-in items stay in their
+		 *     System folder, which holds nothing else.
+		 */
+		post: operations['move_folder_items'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/folders/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a folder; what was in it moves up to its parent. System folders
+		 *     can't be deleted.
+		 */
+		delete: operations['delete_folder'];
+		options?: never;
+		head?: never;
+		/** Renames or moves a folder. System folders stay as they are. */
+		patch: operations['update_folder'];
+		trace?: never;
+	};
 	'/api/v1/forms': {
 		parameters: {
 			query?: never;
@@ -9202,65 +9264,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/workflow-folders': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Every folder the caller can view, with how many workflows each holds. */
-		get: operations['list_workflow_folders'];
-		put?: never;
-		/** Makes a folder. */
-		post: operations['create_workflow_folder'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/workflow-folders/move': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Moves workflows into a folder (or out of any). Built-in workflows stay
-		 *     in the System folder, which holds nothing else.
-		 */
-		post: operations['move_workflows'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/workflow-folders/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		/**
-		 * Deletes a folder; what was in it moves up to its parent. The System
-		 *     folder can't be deleted.
-		 */
-		delete: operations['delete_workflow_folder'];
-		options?: never;
-		head?: never;
-		/** Renames or moves a folder. The System folder stays as it is. */
-		patch: operations['update_workflow_folder'];
-		trace?: never;
-	};
 	'/api/v1/workflows': {
 		parameters: {
 			query?: never;
@@ -12018,7 +12021,8 @@ export interface components {
 			orgId: string;
 		};
 		CreateFolderRequest: {
-			folder: components['schemas']['WorkflowFolderInput'];
+			folder: components['schemas']['FolderInput'];
+			kind: components['schemas']['FolderKind'];
 			/** Format: uuid */
 			orgId: string;
 		};
@@ -12310,6 +12314,11 @@ export interface components {
 			/** Format: date-time */
 			createdAt: string;
 			description?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its folder (none: unfiled).
+			 */
+			folderId?: string | null;
 			/** Format: uuid */
 			id: string;
 			key: string;
@@ -12317,6 +12326,8 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			primaryKey: string[];
+			/** @description Installed from a built-in pack: it stays in its System folder. */
+			system: boolean;
 			/** Format: date-time */
 			updatedAt: string;
 		};
@@ -12831,6 +12842,42 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
+		Folder: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: int64
+			 * @description Items directly in it.
+			 */
+			items: number;
+			kind: components['schemas']['FolderKind'];
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			parentId?: string | null;
+			/**
+			 * @description The System folder, or a built-in pack's folder inside it: built-in
+			 *     items, fixed in place.
+			 */
+			system: boolean;
+		};
+		/** @description A folder to make, or a folder's new name and place. */
+		FolderInput: {
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The folder it's in (none: the top level).
+			 */
+			parentId?: string | null;
+		};
+		/**
+		 * @description What a folder holds.
+		 * @enum {string}
+		 */
+		FolderKind: 'workflow' | 'form' | 'script' | 'dataset';
 		/**
 		 * @description Which forecast an open opportunity counts in.
 		 * @enum {string}
@@ -12868,6 +12915,11 @@ export interface components {
 			/** Format: date-time */
 			createdAt: string;
 			description?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its folder (none: unfiled).
+			 */
+			folderId?: string | null;
 			/** Format: uuid */
 			id: string;
 			key: string;
@@ -12885,6 +12937,8 @@ export interface components {
 			schema: {
 				[key: string]: unknown;
 			};
+			/** @description Installed from a built-in pack: it stays in its System folder. */
+			system: boolean;
 			/** @description UI hints: `order`, and per field `widget`, `help`, `placeholder`. */
 			ui: {
 				[key: string]: unknown;
@@ -14250,21 +14304,23 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		MoveItemsRequest: {
+			/**
+			 * Format: uuid
+			 * @description Where to: a folder of that kind and each item's organization, or none
+			 *     (unfiled).
+			 */
+			folderId?: string | null;
+			/** @description 1 to 500 items of that kind, all moved or none. */
+			itemIds: string[];
+			/** @description What's being moved: workflows, forms, scripts or datasets. */
+			kind: components['schemas']['FolderKind'];
+		};
 		MoveOrgRequest: {
 			/** Format: uuid */
 			parentId: string;
 			/** Format: int32 */
 			version: number;
-		};
-		MoveWorkflowsRequest: {
-			/**
-			 * Format: uuid
-			 * @description Where to: a folder of each workflow's organization, or none
-			 *     (unfiled).
-			 */
-			folderId?: string | null;
-			/** @description 1 to 500 workflows, all moved or none. */
-			workflowIds: string[];
 		};
 		MyWork: {
 			/**
@@ -17342,6 +17398,11 @@ export interface components {
 			/** Format: int32 */
 			currentVersion: number;
 			description?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its folder (none: unfiled).
+			 */
+			folderId?: string | null;
 			/** Format: uuid */
 			id: string;
 			key: string;
@@ -17349,6 +17410,8 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/** @description Installed from a built-in pack: it stays in its System folder. */
+			system: boolean;
 			/** Format: date-time */
 			updatedAt: string;
 		};
@@ -19250,36 +19313,6 @@ export interface components {
 			draft: {
 				[key: string]: unknown;
 			};
-		};
-		WorkflowFolder: {
-			/** Format: date-time */
-			createdAt: string;
-			/** Format: uuid */
-			id: string;
-			name: string;
-			/** Format: uuid */
-			orgId: string;
-			/** Format: uuid */
-			parentId?: string | null;
-			/**
-			 * @description The System folder, or a built-in pack's folder inside it: built-in
-			 *     workflows, fixed in place.
-			 */
-			system: boolean;
-			/**
-			 * Format: int64
-			 * @description Workflows directly in it.
-			 */
-			workflows: number;
-		};
-		/** @description A folder to make, or a folder's new name and place. */
-		WorkflowFolderInput: {
-			name: string;
-			/**
-			 * Format: uuid
-			 * @description The folder it's in (none: the top level).
-			 */
-			parentId?: string | null;
 		};
 		/** @enum {string} */
 		WorkflowStatus: 'active' | 'archived';
@@ -26216,6 +26249,181 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Expense'];
+				};
+			};
+		};
+	};
+	list_folders: {
+		parameters: {
+			query: {
+				/** @description What the folders hold. */
+				kind: components['schemas']['FolderKind'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Folder'][];
+				};
+			};
+		};
+	};
+	create_folder: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateFolderRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Folder'];
+				};
+			};
+			/** @description The name is taken there, or it's in a system folder */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	move_folder_items: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MoveItemsRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_folder: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_folder: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FolderInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Folder'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -38094,178 +38302,6 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
-			};
-		};
-	};
-	list_workflow_folders: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['WorkflowFolder'][];
-				};
-			};
-		};
-	};
-	create_workflow_folder: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['CreateFolderRequest'];
-			};
-		};
-		responses: {
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['WorkflowFolder'];
-				};
-			};
-			/** @description The name is taken there, or the System folder */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	move_workflows: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['MoveWorkflowsRequest'];
-			};
-		};
-		responses: {
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	delete_workflow_folder: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	update_workflow_folder: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['WorkflowFolderInput'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['WorkflowFolder'];
-				};
-			};
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
 			};
 		};
 	};

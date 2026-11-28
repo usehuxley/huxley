@@ -9040,6 +9040,215 @@
 				}
 			}
 		},
+		"/api/v1/folders": {
+			"get": {
+				"tags": ["folders"],
+				"summary": "Every folder of a kind the caller can view, with how many items each\nholds.",
+				"operationId": "list_folders",
+				"parameters": [
+					{
+						"name": "kind",
+						"in": "query",
+						"description": "What the folders hold.",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/FolderKind"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Folder"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["folders"],
+				"summary": "Makes a folder.",
+				"operationId": "create_folder",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateFolderRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Folder"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The name is taken there, or it's in a system folder",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/folders/move": {
+			"post": {
+				"tags": ["folders"],
+				"summary": "Moves items into a folder (or out of any). Built-in items stay in their\nSystem folder, which holds nothing else.",
+				"operationId": "move_folder_items",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MoveItemsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/folders/{id}": {
+			"delete": {
+				"tags": ["folders"],
+				"summary": "Deletes a folder; what was in it moves up to its parent. System folders\ncan't be deleted.",
+				"operationId": "delete_folder",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["folders"],
+				"summary": "Renames or moves a folder. System folders stay as they are.",
+				"operationId": "update_folder",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FolderInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Folder"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/forms": {
 			"get": {
 				"tags": ["forms"],
@@ -25354,204 +25563,6 @@
 				}
 			}
 		},
-		"/api/v1/workflow-folders": {
-			"get": {
-				"tags": ["workflows"],
-				"summary": "Every folder the caller can view, with how many workflows each holds.",
-				"operationId": "list_workflow_folders",
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "array",
-									"items": {
-										"$ref": "#/components/schemas/WorkflowFolder"
-									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"post": {
-				"tags": ["workflows"],
-				"summary": "Makes a folder.",
-				"operationId": "create_workflow_folder",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateFolderRequest"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"201": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkflowFolder"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "The name is taken there, or the System folder",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v1/workflow-folders/move": {
-			"post": {
-				"tags": ["workflows"],
-				"summary": "Moves workflows into a folder (or out of any). Built-in workflows stay\nin the System folder, which holds nothing else.",
-				"operationId": "move_workflows",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/MoveWorkflowsRequest"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"204": {},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v1/workflow-folders/{id}": {
-			"delete": {
-				"tags": ["workflows"],
-				"summary": "Deletes a folder; what was in it moves up to its parent. The System\nfolder can't be deleted.",
-				"operationId": "delete_workflow_folder",
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"responses": {
-					"204": {},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			},
-			"patch": {
-				"tags": ["workflows"],
-				"summary": "Renames or moves a folder. The System folder stays as it is.",
-				"operationId": "update_workflow_folder",
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/WorkflowFolderInput"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkflowFolder"
-								}
-							}
-						}
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
 		"/api/v1/workflows": {
 			"get": {
 				"tags": ["workflows"],
@@ -32551,10 +32562,13 @@
 			},
 			"CreateFolderRequest": {
 				"type": "object",
-				"required": ["orgId", "folder"],
+				"required": ["kind", "orgId", "folder"],
 				"properties": {
 					"folder": {
-						"$ref": "#/components/schemas/WorkflowFolderInput"
+						"$ref": "#/components/schemas/FolderInput"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/FolderKind"
 					},
 					"orgId": {
 						"type": "string",
@@ -33231,6 +33245,7 @@
 					"name",
 					"columns",
 					"primaryKey",
+					"system",
 					"createdAt",
 					"updatedAt"
 				],
@@ -33247,6 +33262,11 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its folder (none: unfiled)."
 					},
 					"id": {
 						"type": "string",
@@ -33267,6 +33287,10 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"system": {
+						"type": "boolean",
+						"description": "Installed from a built-in pack: it stays in its System folder."
 					},
 					"updatedAt": {
 						"type": "string",
@@ -34589,6 +34613,64 @@
 					}
 				}
 			},
+			"Folder": {
+				"type": "object",
+				"required": ["id", "orgId", "kind", "name", "system", "items", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"items": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Items directly in it."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/FolderKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"system": {
+						"type": "boolean",
+						"description": "The System folder, or a built-in pack's folder inside it: built-in\nitems, fixed in place."
+					}
+				}
+			},
+			"FolderInput": {
+				"type": "object",
+				"description": "A folder to make, or a folder's new name and place.",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The folder it's in (none: the top level)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"FolderKind": {
+				"type": "string",
+				"description": "What a folder holds.",
+				"enum": ["workflow", "form", "script", "dataset"]
+			},
 			"ForecastCategory": {
 				"type": "string",
 				"description": "Which forecast an open opportunity counts in.",
@@ -34662,6 +34744,7 @@
 					"ui",
 					"portal",
 					"archived",
+					"system",
 					"createdAt",
 					"updatedAt"
 				],
@@ -34679,6 +34762,11 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its folder (none: unfiled)."
 					},
 					"id": {
 						"type": "string",
@@ -34709,6 +34797,10 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"system": {
+						"type": "boolean",
+						"description": "Installed from a built-in pack: it stays in its System folder."
 					},
 					"ui": {
 						"type": "object",
@@ -37991,6 +38083,30 @@
 				},
 				"additionalProperties": false
 			},
+			"MoveItemsRequest": {
+				"type": "object",
+				"required": ["kind", "itemIds"],
+				"properties": {
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where to: a folder of that kind and each item's organization, or none\n(unfiled)."
+					},
+					"itemIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "1 to 500 items of that kind, all moved or none."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/FolderKind",
+						"description": "What's being moved: workflows, forms, scripts or datasets."
+					}
+				},
+				"additionalProperties": false
+			},
 			"MoveOrgRequest": {
 				"type": "object",
 				"required": ["parentId", "version"],
@@ -38004,26 +38120,6 @@
 						"format": "int32"
 					}
 				}
-			},
-			"MoveWorkflowsRequest": {
-				"type": "object",
-				"required": ["workflowIds"],
-				"properties": {
-					"folderId": {
-						"type": ["string", "null"],
-						"format": "uuid",
-						"description": "Where to: a folder of each workflow's organization, or none\n(unfiled)."
-					},
-					"workflowIds": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"format": "uuid"
-						},
-						"description": "1 to 500 workflows, all moved or none."
-					}
-				},
-				"additionalProperties": false
 			},
 			"MyWork": {
 				"type": "object",
@@ -45697,6 +45793,7 @@
 					"language",
 					"currentVersion",
 					"archived",
+					"system",
 					"updatedAt"
 				],
 				"properties": {
@@ -45709,6 +45806,11 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its folder (none: unfiled)."
 					},
 					"id": {
 						"type": "string",
@@ -45726,6 +45828,10 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"system": {
+						"type": "boolean",
+						"description": "Installed from a built-in pack: it stays in its System folder."
 					},
 					"updatedAt": {
 						"type": "string",
@@ -50232,56 +50338,6 @@
 				],
 				"description": "A workflow with its draft and the draft's problems."
 			},
-			"WorkflowFolder": {
-				"type": "object",
-				"required": ["id", "orgId", "name", "system", "workflows", "createdAt"],
-				"properties": {
-					"createdAt": {
-						"type": "string",
-						"format": "date-time"
-					},
-					"id": {
-						"type": "string",
-						"format": "uuid"
-					},
-					"name": {
-						"type": "string"
-					},
-					"orgId": {
-						"type": "string",
-						"format": "uuid"
-					},
-					"parentId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
-					"system": {
-						"type": "boolean",
-						"description": "The System folder, or a built-in pack's folder inside it: built-in\nworkflows, fixed in place."
-					},
-					"workflows": {
-						"type": "integer",
-						"format": "int64",
-						"description": "Workflows directly in it."
-					}
-				}
-			},
-			"WorkflowFolderInput": {
-				"type": "object",
-				"description": "A folder to make, or a folder's new name and place.",
-				"required": ["name"],
-				"properties": {
-					"name": {
-						"type": "string"
-					},
-					"parentId": {
-						"type": ["string", "null"],
-						"format": "uuid",
-						"description": "The folder it's in (none: the top level)."
-					}
-				},
-				"additionalProperties": false
-			},
 			"WorkflowStatus": {
 				"type": "string",
 				"enum": ["active", "archived"]
@@ -50509,6 +50565,10 @@
 		{
 			"name": "workflows",
 			"description": "Workflows, their versions, and their runs"
+		},
+		{
+			"name": "folders",
+			"description": "Folders that organize workflows, forms, scripts and datasets"
 		},
 		{
 			"name": "templates",

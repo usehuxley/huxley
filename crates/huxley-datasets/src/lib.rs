@@ -115,6 +115,10 @@ pub struct Dataset {
     pub description: Option<String>,
     pub columns: Vec<Column>,
     pub primary_key: Vec<String>,
+    /// Its folder (none: unfiled).
+    pub folder_id: Option<Uuid>,
+    /// Installed from a built-in pack: it stays in its System folder.
+    pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -130,6 +134,8 @@ struct Row {
     description: Option<String>,
     columns: Json,
     primary_key: Vec<String>,
+    folder_id: Option<Uuid>,
+    system: bool,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -144,14 +150,15 @@ impl Row {
             description: self.description,
             columns: serde_json::from_value(self.columns).unwrap_or_default(),
             primary_key: self.primary_key,
+            folder_id: self.folder_id,
+            system: self.system,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
     }
 }
 
-const COLUMNS: &str =
-    "id, org_id, key, name, description, columns, primary_key, created_at, updated_at";
+const COLUMNS: &str = "id, org_id, key, name, description, columns, primary_key, folder_id, system, created_at, updated_at";
 
 fn valid_key(key: &str) -> bool {
     (1..=63).contains(&key.len())

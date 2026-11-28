@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use huxley_core::RequestContext;
+use huxley_db::folders::{self, FolderKind};
 use huxley_packs::{Pack, Trust};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
@@ -563,21 +564,28 @@ pub async fn install(
                 "forms" => target.form(pack, key, at).await?,
                 "scripts" => target.script(pack, key, at).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
-                _ => {
-                    let id = target.workflow(expr, pack, key, at).await?;
-                    huxley_workflows::folders::file_installed(
-                        &mut *target.conn,
-                        id,
-                        org_id,
-                        matches!(trust, Trust::BuiltIn { .. }),
-                        &pack.manifest.name,
-                        at.is_none(),
-                    )
-                    .await
-                    .map_err(|e| content_error("workflows", key, e))?;
-                    id
-                }
+                _ => target.workflow(expr, pack, key, at).await?,
             };
+            let folder_kind = match kind {
+                "forms" => Some(FolderKind::Form),
+                "scripts" => Some(FolderKind::Script),
+                "datasets" => Some(FolderKind::Dataset),
+                "workflows" => Some(FolderKind::Workflow),
+                _ => None,
+            };
+            if let Some(folder_kind) = folder_kind {
+                folders::file_installed(
+                    &mut *target.conn,
+                    folder_kind,
+                    id,
+                    org_id,
+                    matches!(trust, Trust::BuiltIn { .. }),
+                    &pack.manifest.name,
+                    at.is_none(),
+                )
+                .await
+                .map_err(|e| content_error(kind, key, e))?;
+            }
             items
                 .entry(kind.to_owned())
                 .or_default()

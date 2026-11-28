@@ -16,7 +16,7 @@
 	import type { components } from '@usehuxley/api-client';
 	import type { PageProps } from './$types';
 
-	type WorkflowFolder = components['schemas']['WorkflowFolder'];
+	type WorkflowFolder = components['schemas']['Folder'];
 
 	let { data, form }: PageProps = $props();
 	let canWrite = $derived(data.user.grantedPermissions.includes('workflow:write'));
@@ -149,7 +149,7 @@
 						aria-hidden="true"
 					/>{/if}
 				<span class="min-w-0 flex-1 truncate">{f.name}</span>
-				<span class="text-xs text-fg-subtle">{f.workflows}</span>
+				<span class="text-xs text-fg-subtle">{f.items}</span>
 			</button>
 			<ul>{@render tree(f.id, org, depth + 1)}</ul>
 		</li>
