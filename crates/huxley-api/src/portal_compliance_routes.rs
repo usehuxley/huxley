@@ -6,6 +6,7 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_grc::requests::{self, Answer, EvidenceRequest, Responder};
 use huxley_grc::signoffs::{self, PortalProgram, PortalProgramDetail, SignInput, Signer, Signoff};
 use huxley_portal::Perm;
 use uuid::Uuid;
@@ -18,6 +19,14 @@ pub fn routes() -> Router<AppState> {
         .route("/compliance", get(list))
         .route("/compliance/{id}", get(get_one))
         .route("/compliance/{id}/signoff", post(sign))
+        .route("/compliance-requests", get(list_requests))
+}
+
+pub fn upload_routes(limit: usize) -> Router<AppState> {
+    Router::new().route(
+        "/compliance-requests/{id}",
+        post(answer_request).layer(axum::extract::DefaultBodyLimit::max(limit)),
+    )
 }
 
 async fn allowed(state: &AppState, authed: &PortalAuthed) -> ApiResult<bool> {
@@ -99,6 +108,104 @@ pub async fn sign(
     Ok(Json(
         crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
             signoffs::sign(tx, &ctx, who, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+fn responder(authed: &PortalAuthed) -> Responder {
+    Responder {
+        org_id: authed.principal.org_id,
+        contact_id: authed.principal.contact_id,
+    }
+}
+
+/// Evidence the company is asked for: open requests addressed to you or to
+/// nobody in particular, and answers waiting for review.
+#[utoipa::path(get, path = "/api/portal/v1/compliance-requests", operation_id = "portal_evidence_requests", tag = "portal",
+    responses((status = 200, body = Vec<EvidenceRequest>)))]
+pub async fn list_requests(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<Vec<EvidenceRequest>>> {
+    if !allowed(&state, &authed).await? {
+        return Ok(Json(Vec::new()));
+    }
+    let who = responder(&authed);
+    Ok(Json(
+        crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+            requests::for_contact(tx, who).await
+        })
+        .await?,
+    ))
+}
+
+/// Answers a request (multipart: a `file`, a `response` note, or both).
+#[utoipa::path(post, path = "/api/portal/v1/compliance-requests/{id}", operation_id = "portal_answer_evidence_request",
+    tag = "portal", params(("id" = Uuid, Path)),
+    request_body(content_type = "multipart/form-data", description = "`file` and/or `response`"),
+    responses((status = 200, body = EvidenceRequest)))]
+pub async fn answer_request(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Path(id): Path<Uuid>,
+    mut multipart: axum::extract::Multipart,
+) -> ApiResult<Json<EvidenceRequest>> {
+    if !allowed(&state, &authed).await? {
+        return Err(ApiError::not_found());
+    }
+    let mut response = None;
+    let mut file = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(e.body_text()))?
+    {
+        match field.name().unwrap_or_default() {
+            "file" => {
+                let name = field.file_name().unwrap_or("evidence").to_owned();
+                let kind = field
+                    .content_type()
+                    .unwrap_or("application/octet-stream")
+                    .to_owned();
+                let data = field
+                    .bytes()
+                    .await
+                    .map_err(|e| ApiError::bad_request(e.body_text()))?;
+                if !data.is_empty() {
+                    file = Some((name, kind, data));
+                }
+            }
+            "response" => {
+                response = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| ApiError::bad_request(e.body_text()))?,
+                );
+            }
+            _ => {}
+        }
+    }
+    let who = responder(&authed);
+    let ctx = authed.ctx.clone();
+    let storage = state.storage.clone();
+    Ok(Json(
+        crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+            requests::answer(
+                tx,
+                &storage,
+                &ctx,
+                who,
+                id,
+                Answer {
+                    response: response.as_deref(),
+                    file: file
+                        .as_ref()
+                        .map(|(n, k, d)| (n.as_str(), k.as_str(), d.clone())),
+                },
+            )
+            .await
         })
         .await?,
     ))

@@ -160,3 +160,99 @@ test.describe('compliance in the portal', () => {
 		await owner.dispose();
 	});
 });
+
+test.describe('evidence requests in the portal', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl || !mailpit,
+		'set E2E_EMAIL, E2E_PASSWORD, HUXLEY_API_URL and MAILPIT_URL'
+	);
+	test.skip(preset === 'automation', 'the crm module is off in this run');
+
+	test('a client answers an evidence request with a file, and staff accept it', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const owner: APIRequestContext = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await owner.post('/api/v1/auth/login', {
+			data: { email: ownerEmail, password: ownerPassword }
+		});
+		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
+		const orgs = await json<{ id: string; parentId: string | null }[]>(
+			owner.get('/api/v1/orgs'),
+			200
+		);
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await json<{ id: string }>(
+			owner.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Dental ${stamp}` }
+			})
+		);
+		const email = `lee-${stamp}@dental.example`;
+		const contact = await json<{ id: string }>(
+			owner.post(`/api/v1/orgs/${client.id}/contacts`, {
+				data: { firstName: 'Lee', lastName: 'Lin', email }
+			})
+		);
+		await json(
+			owner.post(`/api/v1/contacts/${contact.id}/portal-access`, {
+				data: { role: 'client_admin' }
+			})
+		);
+		const control = await json<{ id: string }>(
+			owner.post('/api/v1/grc/controls', {
+				data: { ref: `TR-${stamp}`, name: `Security training ${stamp}` }
+			})
+		);
+		const program = await json<{ id: string }>(
+			owner.post('/api/v1/grc/programs', {
+				data: { orgId: client.id, name: `Dental compliance ${stamp}` }
+			})
+		);
+		const asked = await json<{ id: string }>(
+			owner.post(`/api/v1/grc/programs/${program.id}/evidence-requests`, {
+				data: {
+					controlId: control.id,
+					title: `Training certificates ${stamp}`,
+					instructions: 'Everyone who finished this year’s course.',
+					contactId: contact.id
+				}
+			})
+		);
+
+		const link = new URL(await linkIn(email));
+		await page.goto(link.pathname + link.search);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('link', { name: 'Compliance' }).click();
+		const requests = page.getByRole('list', { name: 'Evidence requests' });
+		await expect(requests).toContainText(`Training certificates ${stamp}`);
+		await page.locator(`#file-${asked.id}`).setInputFiles({
+			name: 'certificates.pdf',
+			mimeType: 'application/pdf',
+			buffer: Buffer.from('%PDF-1.4 certificates')
+		});
+		await page.locator(`#response-${asked.id}`).fill('All twelve of us.');
+		await requests.getByRole('button', { name: 'Send' }).click();
+		await expect(page.getByText('Sent. Your IT provider will review it.')).toBeVisible();
+		await expect(requests).toContainText('Sent, waiting for review');
+
+		await json(
+			owner.post(`/api/v1/grc/evidence-requests/${asked.id}/decision`, {
+				data: { decision: 'accept' }
+			}),
+			200
+		);
+		const kept = await json<{ fileName: string; source: string; body: string }[]>(
+			owner.get(`/api/v1/grc/programs/${program.id}/controls/${control.id}/evidence`),
+			200
+		);
+		expect(kept[0].fileName).toBe('certificates.pdf');
+		expect(kept[0].source).toBe('portal');
+		expect(kept[0].body).toBe('All twelve of us.');
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Evidence requests' })).toHaveCount(0);
+		await owner.dispose();
+	});
+});

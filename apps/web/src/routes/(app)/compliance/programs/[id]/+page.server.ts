@@ -10,7 +10,7 @@ type ImplStatus = components['schemas']['ImplementationStatus'];
 type Responsibility = components['schemas']['Responsibility'];
 type ProgramStatus = components['schemas']['ComplianceProgramStatus'];
 
-const TABS = ['overview', 'requirements', 'controls', 'details'] as const;
+const TABS = ['overview', 'requirements', 'controls', 'requests', 'details'] as const;
 const STATUSES: RequirementStatus[] = ['met', 'partial', 'not_met', 'gap', 'not_applicable'];
 
 export const load: PageServerLoad = async (event) => {
@@ -28,7 +28,7 @@ export const load: PageServerLoad = async (event) => {
 		frameworks[0]?.versionId;
 	const status = STATUSES.find((s) => s === params.get('status'));
 	const q = params.get('q')?.trim() || undefined;
-	const [requirements, controls, catalog, signoff] = await Promise.all([
+	const [requirements, controls, catalog, signoff, requests, contacts] = await Promise.all([
 		versionId
 			? client.GET('/api/v1/grc/programs/{id}/requirements', {
 					params: { path: { id }, query: { versionId, status, q } }
@@ -36,7 +36,11 @@ export const load: PageServerLoad = async (event) => {
 			: Promise.resolve({ data: [] }),
 		client.GET('/api/v1/grc/programs/{id}/controls', { params: { path: { id } } }),
 		client.GET('/api/v1/grc/frameworks'),
-		client.GET('/api/v1/grc/programs/{id}/signoff', { params: { path: { id } } })
+		client.GET('/api/v1/grc/programs/{id}/signoff', { params: { path: { id } } }),
+		client.GET('/api/v1/grc/programs/{id}/evidence-requests', { params: { path: { id } } }),
+		user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read')
+			? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: program.data.orgId } } })
+			: Promise.resolve({ data: undefined })
 	]);
 	const inProgram = new Set(frameworks.map((f) => f.versionId));
 	return {
@@ -47,6 +51,11 @@ export const load: PageServerLoad = async (event) => {
 		requirements: requirements.data ?? [],
 		controls: controls.data ?? [],
 		signoff: signoff.data ?? null,
+		requests: requests.data ?? [],
+		contacts: (contacts.data?.items ?? []).map((c) => ({
+			value: c.id,
+			label: `${c.firstName} ${c.lastName}`.trim() || (c.email ?? 'Contact')
+		})),
 		addable: (catalog.data ?? []).flatMap((f) =>
 			f.versions
 				.filter((v) => !inProgram.has(v.id))
@@ -77,6 +86,48 @@ async function setFramework(event: Parameters<Actions[string]>[0], form: FormDat
 }
 
 export const actions: Actions = {
+	requestEvidence: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST(
+			'/api/v1/grc/programs/{id}/evidence-requests',
+			{
+				params: { path: { id: event.params.id } },
+				body: {
+					controlId: formString(form, 'controlId'),
+					title: formString(form, 'title'),
+					instructions: formString(form, 'instructions') || null,
+					contactId: formString(form, 'contactId') || null,
+					dueOn: formString(form, 'dueOn') || null
+				}
+			}
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not ask.');
+		return { message: 'Asked. The client sees it in their portal.' };
+	},
+	decideRequest: async (event) => {
+		const form = await event.request.formData();
+		const decision = formString(form, 'decision');
+		const { error: problem, response } = await api(event).POST(
+			'/api/v1/grc/evidence-requests/{id}/decision',
+			{
+				params: { path: { id: formString(form, 'requestId') } },
+				body: {
+					decision: decision === 'accept' ? 'accept' : decision === 'return' ? 'return' : 'cancel',
+					note: formString(form, 'note') || null,
+					validUntil: formString(form, 'validUntil') || null
+				}
+			}
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not do that.');
+		return {
+			message:
+				decision === 'accept'
+					? 'Kept as evidence.'
+					: decision === 'return'
+						? 'Sent back to the client.'
+						: 'Cancelled.'
+		};
+	},
 	requestSignoff: async (event) => {
 		const { error: problem, response } = await api(event).POST(
 			'/api/v1/grc/programs/{id}/signoff-request',

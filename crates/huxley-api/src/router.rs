@@ -157,7 +157,7 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(health::readyz))
         .nest("/api/v1", api_v1)
         // The client portal's own API: portal sessions only (ADR-040).
-        .nest("/api/portal/v1", portal_api())
+        .nest("/api/portal/v1", portal_api(&state))
         .nest("/scim/v2", scim_api())
         .fallback(not_found)
         .layer(stack);
@@ -178,8 +178,12 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// The client portal's API, with the anti-forgery header required.
-fn portal_api() -> Router<AppState> {
+fn portal_api(state: &AppState) -> Router<AppState> {
+    let upload_limit = usize::try_from(state.storage.max_upload_bytes())
+        .unwrap_or(usize::MAX)
+        .saturating_add(64 * 1024);
     crate::portal_routes::routes()
+        .merge(crate::portal_compliance_routes::upload_routes(upload_limit))
         .merge(crate::portal_ticket_routes::routes())
         .merge(crate::portal_sso_routes::portal_routes())
         .merge(crate::portal_catalog_routes::routes())

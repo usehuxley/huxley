@@ -286,7 +286,7 @@ pub struct Upload<'a> {
 }
 
 /// What an uploaded file is called, made safe.
-fn file_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     let name: String = name
         .rsplit(['/', '\\'])
         .next()
@@ -321,7 +321,7 @@ pub async fn add_file(
     if upload.data.is_empty() {
         return Err(GrcError::invalid("file", "the file is empty"));
     }
-    let name = file_name(upload.file_name);
+    let name = safe_name(upload.file_name);
     // Never served inline, so any type can be kept.
     let content_type: String = upload.content_type.chars().take(100).collect();
     let id = huxley_core::new_id();
@@ -362,6 +362,53 @@ pub async fn add_file(
         .await?;
     }
     supersede(&mut *conn, program, control, upload.supersedes, id).await?;
+    recorded(&mut *conn, ctx, &t, id, EvidenceKind::File, &title).await?;
+    get(conn, id).await
+}
+
+/// A file already in storage (a client's answer to a request) to keep as
+/// evidence.
+#[derive(Debug)]
+pub(crate) struct Adopted<'a> {
+    pub program: Uuid,
+    pub control: Uuid,
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    pub storage_key: &'a str,
+    pub file_name: &'a str,
+    pub content_type: &'a str,
+    pub size_bytes: i64,
+    pub valid_until: Option<Date>,
+}
+
+/// Keeps a file already in storage as evidence from the portal.
+pub(crate) async fn adopt_file(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    a: Adopted<'_>,
+) -> GrcResult<Evidence> {
+    let t = target(&mut *conn, a.program, a.control).await?;
+    let title = required("title", a.title, 300)?;
+    let id = huxley_core::new_id();
+    sqlx::query(
+        "INSERT INTO grc_evidence (id, program_id, org_id, control_id, kind, title, body, storage_key, file_name, \
+            content_type, size_bytes, source, collected_by, valid_until) \
+         VALUES ($1, $2, $3, $4, 'file', $5, $6, $7, $8, $9, $10, 'portal', $11, $12)",
+    )
+    .bind(id)
+    .bind(a.program)
+    .bind(t.org)
+    .bind(a.control)
+    .bind(&title)
+    .bind(a.body)
+    .bind(a.storage_key)
+    .bind(a.file_name)
+    .bind(a.content_type)
+    .bind(a.size_bytes)
+    .bind(ctx.actor.id())
+    .bind(a.valid_until)
+    .execute(&mut *conn)
+    .await?;
     recorded(&mut *conn, ctx, &t, id, EvidenceKind::File, &title).await?;
     get(conn, id).await
 }

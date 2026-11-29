@@ -565,6 +565,62 @@
 				}
 			}
 		},
+		"/api/portal/v1/compliance-requests": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Evidence the company is asked for: open requests addressed to you or to\nnobody in particular, and answers waiting for review.",
+				"operationId": "portal_evidence_requests",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/EvidenceRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/compliance-requests/{id}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Answers a request (multipart: a `file`, a `response` note, or both).",
+				"operationId": "portal_answer_evidence_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "`file` and/or `response`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EvidenceRequest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/portal/v1/compliance/{id}": {
 			"get": {
 				"tags": ["portal"],
@@ -10074,6 +10130,68 @@
 				}
 			}
 		},
+		"/api/v1/grc/evidence-requests/{id}/decision": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Accepts the client's answer as evidence, sends it back with a note, or\ncancels the request.",
+				"operationId": "decide_evidence_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EvidenceRequestDecisionInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EvidenceRequest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/evidence-requests/{id}/file": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The file a client sent, as a download.",
+				"operationId": "evidence_request_file",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The file's bytes"
+					}
+				}
+			}
+		},
 		"/api/v1/grc/evidence/{id}/file": {
 			"get": {
 				"tags": ["compliance"],
@@ -10691,6 +10809,74 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Evidence"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/evidence-requests": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_evidence_requests",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/EvidenceRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Asks the client for evidence of a control: they answer in the portal\n(`evidence.requested` lets a workflow email them).",
+				"operationId": "create_evidence_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EvidenceRequestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EvidenceRequest"
 								}
 							}
 						}
@@ -35772,6 +35958,146 @@
 			"EvidenceKind": {
 				"type": "string",
 				"enum": ["file", "link", "note", "test"]
+			},
+			"EvidenceRequest": {
+				"type": "object",
+				"required": [
+					"id",
+					"programId",
+					"programName",
+					"controlId",
+					"controlRef",
+					"controlName",
+					"title",
+					"status",
+					"createdAt"
+				],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"contactName": {
+						"type": ["string", "null"]
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"controlName": {
+						"type": "string"
+					},
+					"controlRef": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"evidenceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"fileName": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"instructions": {
+						"type": ["string", "null"]
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"programName": {
+						"type": "string"
+					},
+					"requestedByName": {
+						"type": ["string", "null"]
+					},
+					"response": {
+						"type": ["string", "null"]
+					},
+					"reviewNote": {
+						"type": ["string", "null"]
+					},
+					"sizeBytes": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/EvidenceRequestStatus"
+					},
+					"submittedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"submittedByName": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"EvidenceRequestDecision": {
+				"type": "string",
+				"enum": ["accept", "return", "cancel"]
+			},
+			"EvidenceRequestDecisionInput": {
+				"type": "object",
+				"required": ["decision"],
+				"properties": {
+					"decision": {
+						"$ref": "#/components/schemas/EvidenceRequestDecision"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"validUntil": {
+						"type": ["string", "null"],
+						"format": "date",
+						"description": "For accepted evidence: valid until."
+					}
+				},
+				"additionalProperties": false
+			},
+			"EvidenceRequestInput": {
+				"type": "object",
+				"required": ["controlId", "title"],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A contact of the program's company (any approver or admin when\nleft out)."
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"instructions": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"EvidenceRequestStatus": {
+				"type": "string",
+				"enum": ["open", "submitted", "accepted", "cancelled"]
 			},
 			"EvidenceSource": {
 				"type": "string",

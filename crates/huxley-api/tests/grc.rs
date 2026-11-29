@@ -1403,3 +1403,197 @@ async fn evidence_is_kept_superseded_and_tested() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+impl Setup {
+    /// Sends a portal multipart answer to an evidence request.
+    async fn portal_answer(
+        &self,
+        cookie: &str,
+        id: &str,
+        response: &str,
+        file: Option<&[u8]>,
+    ) -> (StatusCode, Value) {
+        let boundary = "huxleyboundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"response\"\r\n\r\n{response}\r\n"
+        )
+        .into_bytes();
+        if let Some(data) = file {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"backups.pdf\"\r\nContent-Type: application/pdf\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(data);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let req = Request::post(format!("/api/portal/v1/compliance-requests/{id}"))
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        self.send(req).await
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // asked, answered, returned, answered again, accepted
+async fn clients_answer_evidence_requests_in_the_portal() {
+    let Some(s) = setup().await else { return };
+    let (program, control) = s.small_program("Requests program").await;
+    let approver = s.portal_contact("client_approver").await;
+
+    let asked = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/programs/{program}/evidence-requests"),
+            Some(json!({ "controlId": control, "title": "Last month's backup report", "dueOn": "2030-01-31" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = asked["id"].as_str().unwrap().to_owned();
+    assert_eq!(asked["status"], "open");
+
+    let (_, open) = s
+        .call(&approver, "GET", "/api/portal/v1/compliance-requests", None)
+        .await;
+    assert_eq!(find(&open, "id", &id)["status"], "open");
+
+    // Nothing to send isn't an answer.
+    let (status, _) = s.portal_answer(&approver, &id, "", None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, answered) = s
+        .portal_answer(&approver, &id, "Attached.", Some(b"%PDF-1.4 backups"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answered}");
+    assert_eq!(answered["status"], "submitted");
+    assert_eq!(answered["fileName"], "backups.pdf");
+
+    // Not evidence until accepted.
+    let evidence = format!("/api/v1/grc/programs/{program}/controls/{control}/evidence");
+    assert_eq!(
+        s.ok("GET", &evidence, None, StatusCode::OK).await,
+        json!([])
+    );
+
+    // Sent back needs a note; then answered again and accepted.
+    let decision = format!("/api/v1/grc/evidence-requests/{id}/decision");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &decision,
+            Some(json!({ "decision": "return" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let returned = s
+        .ok(
+            "POST",
+            &decision,
+            Some(json!({ "decision": "return", "note": "That's October's; we need November's." })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(returned["status"], "open");
+    let (_, open) = s
+        .call(&approver, "GET", "/api/portal/v1/compliance-requests", None)
+        .await;
+    assert_eq!(
+        find(&open, "id", &id)["reviewNote"],
+        "That's October's; we need November's."
+    );
+    let (status, _) = s
+        .portal_answer(&approver, &id, "November's.", Some(b"%PDF-1.4 november"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let accepted = s
+        .ok(
+            "POST",
+            &decision,
+            Some(json!({ "decision": "accept", "validUntil": "2030-12-31" })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(accepted["status"], "accepted");
+    let kept = s.ok("GET", &evidence, None, StatusCode::OK).await;
+    assert_eq!(kept[0]["source"], "portal");
+    assert_eq!(kept[0]["fileName"], "backups.pdf");
+    assert_eq!(kept[0]["validUntil"], "2030-12-31");
+    let req = Request::get(format!(
+        "/api/v1/grc/evidence/{}/file",
+        kept[0]["id"].as_str().unwrap()
+    ))
+    .header("x-requested-with", "huxley")
+    .header("cookie", &s.owner)
+    .body(Body::empty())
+    .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"%PDF-1.4 november");
+
+    // Closed requests can't be answered, and leave the portal list.
+    let (status, _) = s.portal_answer(&approver, &id, "More?", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, open) = s
+        .call(&approver, "GET", "/api/portal/v1/compliance-requests", None)
+        .await;
+    assert!(
+        !open
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id.as_str())
+    );
+
+    // A request addressed to someone else isn't theirs to see.
+    let someone = s
+        .ok(
+            "POST",
+            &format!("/api/v1/orgs/{}/contacts", s.client),
+            Some(json!({ "firstName": "Kim", "lastName": "Elsewhere", "email": format!("{}@clinic.example", unique("kim").replace(' ', ".")) })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let theirs = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/programs/{program}/evidence-requests"),
+            Some(json!({ "controlId": control, "title": "Signed policy", "contactId": someone["id"] })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let (_, open) = s
+        .call(&approver, "GET", "/api/portal/v1/compliance-requests", None)
+        .await;
+    assert!(
+        !open
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == theirs["id"])
+    );
+    let (status, _) = s
+        .portal_answer(&approver, theirs["id"].as_str().unwrap(), "Not mine", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!(
+                "/api/v1/grc/evidence-requests/{}/decision",
+                theirs["id"].as_str().unwrap()
+            ),
+            Some(json!({ "decision": "cancel" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
