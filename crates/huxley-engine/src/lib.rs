@@ -10,6 +10,7 @@
 //! them; they begin once it commits.
 
 mod action;
+mod advisory;
 mod ai;
 pub mod approval;
 pub mod audit_stream;

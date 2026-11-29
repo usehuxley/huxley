@@ -110,3 +110,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [104](0104-auditor-links.md) | Auditors read a program through a short-lived, hashed, audited link, not an account | Accepted |
 | [105](0105-policies.md) | Policies are versioned with approval; people attest the published version, and a new version asks again | Accepted |
 | [106](0106-vendor-risk.md) | Vendor risk is kept per organization, apart from purchasing vendors | Accepted |
+| [107](0107-advisory-profiles-and-standards.md) | Client profiles and tiers per client, and an instance-wide standards library kept by key | Accepted |
+| [108](0108-alignment-checks-and-score.md) | Alignment is current state per client and standard, set by reviews and checks, and scored by priority | Accepted |

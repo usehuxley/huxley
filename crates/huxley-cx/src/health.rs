@@ -31,6 +31,7 @@ pub const FACTORS: &[(&str, &str, u8)] = &[
     ("reopens", "Tickets staying resolved", 2),
     ("volume", "Ticket volume", 1),
     ("renewal", "Agreement renewals", 1),
+    ("alignment", "Alignment with standards", 2),
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -176,7 +177,33 @@ pub async fn factors(conn: &mut PgConnection, company: Uuid, today: Date) -> CxR
     ));
     desk(&mut *conn, company, today, &mut out).await?;
     renewal(&mut *conn, company, today, &mut out).await?;
+    out.push(alignment(&mut *conn, company, today).await?);
     Ok(out)
+}
+
+/// The advisory alignment score (ADR-108): the latest in 180 days.
+async fn alignment(conn: &mut PgConnection, company: Uuid, today: Date) -> CxResult<Factor> {
+    let latest: Option<(Date, Option<f64>)> = sqlx::query_as(
+        "SELECT day, score::float8 FROM adv_alignment_scores WHERE org_id = $1 AND day > $2 AND day <= $3 \
+         ORDER BY day DESC LIMIT 1",
+    )
+    .bind(company)
+    .bind(today - Duration::days(180))
+    .bind(today)
+    .fetch_optional(conn)
+    .await?;
+    Ok(match latest {
+        Some((day, Some(score))) => factor(
+            "alignment",
+            Some(score),
+            format!("{score:.0}% aligned with the standards (as of {day})"),
+        ),
+        _ => factor(
+            "alignment",
+            None,
+            "No alignment review or check in 180 days".to_owned(),
+        ),
+    })
 }
 
 /// Satisfaction and net promoter answers.

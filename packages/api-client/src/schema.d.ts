@@ -981,6 +981,275 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/advisory/alignment-reviews': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Alignment reviews where you have `advisory:read`, open first. */
+		get: operations['list_alignment_reviews'];
+		put?: never;
+		post: operations['start_alignment_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/alignment-reviews/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_alignment_review'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/alignment-reviews/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['cancel_alignment_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/alignment-reviews/{id}/complete': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['complete_alignment_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/alignment-reviews/{id}/items/{standard_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['answer_alignment_review_item'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Client companies where you have `advisory:read`, with their tier,
+		 *     advisors and alignment.
+		 */
+		get: operations['list_advised_clients'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/alignment': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_alignment'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/alignment/{standard_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['set_alignment'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/checks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Runs the client's check workflows again (those that have recorded its
+		 *     standards), so a review starts from current data.
+		 */
+		post: operations['run_alignment_checks'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/profile': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_advisory_profile'];
+		put: operations['save_advisory_profile'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/stakeholders': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['add_stakeholder'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/stakeholders/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['remove_stakeholder'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/standards': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_standards'];
+		put?: never;
+		post: operations['create_standard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/standards/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_standard'];
+		/**
+		 * Changes a standard (its key stays). One from a pack is then kept as it
+		 *     is when the pack is reinstalled.
+		 */
+		put: operations['update_standard'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/tiers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_tiers'];
+		put?: never;
+		post: operations['create_tier'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/tiers/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_tier'];
+		post?: never;
+		delete: operations['delete_tier'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agreements': {
 		parameters: {
 			query?: never;
@@ -11600,6 +11869,85 @@ export interface components {
 			/** Format: int64 */
 			added: number;
 		};
+		/** @description A client in the advisory list. */
+		AdvisedClient: {
+			/**
+			 * Format: double
+			 * @description The latest alignment score, 0 to 100.
+			 */
+			alignment?: number | null;
+			/**
+			 * Format: int64
+			 * @description Standards due for review (or never reviewed) that apply to it.
+			 */
+			due: number;
+			/** Format: int64 */
+			misaligned: number;
+			name: string;
+			/** Format: int64 */
+			openReviews: number;
+			/** Format: uuid */
+			orgId: string;
+			tierName?: string | null;
+			vcioName?: string | null;
+			vcisoName?: string | null;
+		};
+		/** @description A client's profile. Every client has one; unsaved, it's empty. */
+		AdvisoryProfile: {
+			/** Format: uuid */
+			accountManagerId?: string | null;
+			accountManagerName?: string | null;
+			goals?: string | null;
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			priorities?: string | null;
+			stakeholders: components['schemas']['Stakeholder'][];
+			/** Format: uuid */
+			tierId?: string | null;
+			tierName?: string | null;
+			/** Format: date-time */
+			updatedAt?: string | null;
+			/** Format: uuid */
+			vcioId?: string | null;
+			vcioName?: string | null;
+			/** Format: uuid */
+			vcisoId?: string | null;
+			vcisoName?: string | null;
+		};
+		AdvisoryProfileInput: {
+			/** Format: uuid */
+			accountManagerId?: string | null;
+			goals?: string | null;
+			notes?: string | null;
+			priorities?: string | null;
+			/** Format: uuid */
+			tierId?: string | null;
+			/** Format: uuid */
+			vcioId?: string | null;
+			/** Format: uuid */
+			vcisoId?: string | null;
+		};
+		AdvisoryTier: {
+			/**
+			 * Format: int64
+			 * @description Clients on it.
+			 */
+			clients: number;
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			position: number;
+		};
+		AdvisoryTierInput: {
+			description?: string | null;
+			name: string;
+			/** Format: int32 */
+			position?: number;
+		};
 		AffectedAsset: {
 			/** Format: uuid */
 			id: string;
@@ -11844,6 +12192,99 @@ export interface components {
 			/** Format: date-time */
 			updatedAt: string;
 		};
+		/** @description A client's alignment with one standard. */
+		Alignment: {
+			category: string;
+			checkAligned?: boolean | null;
+			checkSummary?: string | null;
+			/** Format: uuid */
+			checkWorkflowId?: string | null;
+			checkWorkflowName?: string | null;
+			/** Format: date-time */
+			checkedAt?: string | null;
+			/** @description Never reviewed, or its review is due. */
+			due: boolean;
+			howToCheck?: string | null;
+			key: string;
+			/** Format: date */
+			nextReviewOn?: string | null;
+			notes?: string | null;
+			priority: components['schemas']['StandardPriority'];
+			question: string;
+			remedy?: string | null;
+			/** Format: date-time */
+			reviewedAt?: string | null;
+			reviewedByName?: string | null;
+			/** Format: uuid */
+			standardId: string;
+			status: components['schemas']['AlignmentStatus'];
+			why?: string | null;
+		};
+		AlignmentInput: {
+			notes?: string | null;
+			status: components['schemas']['AlignmentStatus'];
+		};
+		AlignmentReview: {
+			/** Format: int64 */
+			answered: number;
+			/** Format: uuid */
+			assigneeId?: string | null;
+			assigneeName?: string | null;
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: int64 */
+			items: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			overdue: boolean;
+			/** Format: double */
+			score?: number | null;
+			status: components['schemas']['AlignmentReviewStatus'];
+			title: string;
+		};
+		AlignmentReviewDetail: components['schemas']['AlignmentReview'] & {
+			items: components['schemas']['AlignmentReviewItem'][];
+		};
+		AlignmentReviewItem: {
+			answeredByName?: string | null;
+			category: string;
+			checkAligned?: boolean | null;
+			checkSummary?: string | null;
+			/** Format: date-time */
+			checkedAt?: string | null;
+			howToCheck?: string | null;
+			key: string;
+			notes?: string | null;
+			prefilled: boolean;
+			priority: components['schemas']['StandardPriority'];
+			question: string;
+			remedy?: string | null;
+			/** Format: uuid */
+			standardId: string;
+			status: components['schemas']['AlignmentStatus'];
+			why?: string | null;
+		};
+		/** @enum {string} */
+		AlignmentReviewStatus: 'open' | 'completed' | 'cancelled';
+		AlignmentScore: {
+			categories: components['schemas']['CategoryScore'][];
+			/**
+			 * Format: double
+			 * @description 0 to 100; none until something's been answered aligned or misaligned.
+			 */
+			score?: number | null;
+			/** @description The last year, oldest first. */
+			trend: components['schemas']['ScorePoint'][];
+		};
+		/** @enum {string} */
+		AlignmentStatus: 'aligned' | 'misaligned' | 'not_applicable' | 'not_reviewed';
 		AnalyticsCatalog: {
 			/** @description What `within` filters accept, e.g. `last_30_days`. */
 			ranges: string[];
@@ -13092,6 +13533,17 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		CategoryScore: {
+			/** Format: int64 */
+			aligned: number;
+			category: string;
+			/** Format: int64 */
+			misaligned: number;
+			/** Format: int64 */
+			notReviewed: number;
+			/** Format: double */
+			score?: number | null;
+		};
 		/** @description The first half of a WebAuthn ceremony. */
 		CeremonyView: {
 			/**
@@ -13294,10 +13746,24 @@ export interface components {
 			email: boolean;
 			inApp: boolean;
 		};
+		ChecksStarted: {
+			/**
+			 * @description Check workflows that couldn't run (archived, unpublished, or
+			 *     needing inputs).
+			 */
+			skipped: number;
+			/** @description Runs started. */
+			started: number;
+		};
 		/** @description One choice. */
 		Choice: {
 			label: string;
 			value: string;
+		};
+		/** @description A client's alignment: the score and each standard that applies. */
+		ClientAlignment: {
+			score: components['schemas']['AlignmentScore'];
+			standards: components['schemas']['Alignment'][];
 		};
 		ClientHealth: {
 			/** Format: date */
@@ -13793,6 +14259,12 @@ export interface components {
 			frameworks?: string[];
 			integrations?: string[];
 			scripts?: string[];
+			/**
+			 * @description Advisory standards (`standards/<key>.json`: a list of standards).
+			 *     Installing adds new ones and updates the pack's own, except those
+			 *     edited on the instance.
+			 */
+			standards?: string[];
 			templates?: string[];
 			workflows?: string[];
 		};
@@ -20166,6 +20638,12 @@ export interface components {
 			description: string;
 			key: string;
 		};
+		ScorePoint: {
+			/** Format: date */
+			day: string;
+			/** Format: double */
+			score?: number | null;
+		};
 		/** @description A script with its current version. */
 		Script: components['schemas']['ScriptSummary'] & {
 			parameters: {
@@ -20630,6 +21108,62 @@ export interface components {
 			/** @description Every stage, in the new order. */
 			ids: string[];
 		};
+		Stakeholder: {
+			/** Format: uuid */
+			contactId: string;
+			email?: string | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			notes?: string | null;
+			role: components['schemas']['StakeholderRole'];
+			title?: string | null;
+		};
+		StakeholderInput: {
+			/** Format: uuid */
+			contactId: string;
+			notes?: string | null;
+			role: components['schemas']['StakeholderRole'];
+		};
+		/** @enum {string} */
+		StakeholderRole: 'decision_maker' | 'finance' | 'technical' | 'champion' | 'other';
+		Standard: {
+			active: boolean;
+			category: string;
+			/** @description Changed here since the pack installed it. */
+			edited: boolean;
+			howToCheck?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			packKey?: string | null;
+			priority: components['schemas']['StandardPriority'];
+			question: string;
+			remedy?: string | null;
+			/** Format: int32 */
+			reviewIntervalDays: number;
+			/** @description Only for clients on these tiers; empty means every client. */
+			tierIds: string[];
+			/** Format: date-time */
+			updatedAt: string;
+			why?: string | null;
+		};
+		StandardInput: {
+			active?: boolean | null;
+			category: string;
+			howToCheck?: string | null;
+			/** @description Lowercase letters, digits, `.`, `_` and `-`, e.g. `identity.mfa-everyone`. */
+			key: string;
+			priority: components['schemas']['StandardPriority'];
+			question: string;
+			remedy?: string | null;
+			/** Format: int32 */
+			reviewIntervalDays?: number | null;
+			tierIds?: string[];
+			why?: string | null;
+		};
+		/** @enum {string} */
+		StandardPriority: 'low' | 'medium' | 'high' | 'critical';
 		StartConversation: {
 			context?: components['schemas']['ContextRef'] | null;
 			/**
@@ -20638,6 +21172,22 @@ export interface components {
 			 */
 			orgId: string;
 			text: string;
+		};
+		/**
+		 * @description Starts a review, optionally running the client's checks again first
+		 *     (`runChecks`; their results land as the runs finish).
+		 */
+		StartReview: {
+			/** @description Every standard that applies, not only those due. */
+			all?: boolean;
+			/** Format: uuid */
+			assigneeId?: string | null;
+			/** @description YYYY-MM-DD. */
+			dueOn?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			runChecks?: boolean;
+			title?: string | null;
 		};
 		StartRunRequest: {
 			from?: components['schemas']['RunFrom'] | null;
@@ -23835,6 +24385,500 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['SalesActivity'];
 				};
+			};
+		};
+	};
+	list_alignment_reviews: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				assigneeId?: string;
+				/** @description Only open ones. */
+				open?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReview'][];
+				};
+			};
+		};
+	};
+	start_alignment_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StartReview'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReview'];
+				};
+			};
+		};
+	};
+	get_alignment_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReviewDetail'];
+				};
+			};
+		};
+	};
+	cancel_alignment_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReview'];
+				};
+			};
+		};
+	};
+	complete_alignment_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReview'];
+				};
+			};
+		};
+	};
+	answer_alignment_review_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				standard_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AlignmentInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlignmentReviewItem'];
+				};
+			};
+		};
+	};
+	list_advised_clients: {
+		parameters: {
+			query?: {
+				/** @description Only the clients you advise (as vCIO, vCISO or account manager). */
+				mine?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisedClient'][];
+				};
+			};
+		};
+	};
+	get_alignment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ClientAlignment'];
+				};
+			};
+		};
+	};
+	set_alignment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				standard_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AlignmentInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Alignment'];
+				};
+			};
+		};
+	};
+	run_alignment_checks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChecksStarted'];
+				};
+			};
+		};
+	};
+	get_advisory_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryProfile'];
+				};
+			};
+		};
+	};
+	save_advisory_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AdvisoryProfileInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryProfile'];
+				};
+			};
+		};
+	};
+	add_stakeholder: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StakeholderInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryProfile'];
+				};
+			};
+		};
+	};
+	remove_stakeholder: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_standards: {
+		parameters: {
+			query?: {
+				category?: string;
+				/** @description Retired standards are left out unless asked for. */
+				inactive?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Standard'][];
+				};
+			};
+		};
+	};
+	create_standard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StandardInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Standard'];
+				};
+			};
+		};
+	};
+	get_standard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Standard'];
+				};
+			};
+		};
+	};
+	update_standard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StandardInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Standard'];
+				};
+			};
+		};
+	};
+	list_tiers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryTier'][];
+				};
+			};
+		};
+	};
+	create_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AdvisoryTierInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryTier'];
+				};
+			};
+		};
+	};
+	update_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AdvisoryTierInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryTier'];
+				};
+			};
+		};
+	};
+	delete_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

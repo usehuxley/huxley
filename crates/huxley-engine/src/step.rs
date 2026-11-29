@@ -268,6 +268,10 @@ impl Engine {
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),
             Step::GrcPolicyReviews(_) => self.grc_policy_reviews(org_id, input).await.into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
+            Step::AdvisoryRecordCheck(_) => self
+                .advisory_record_check(org_id, run_id, input)
+                .await
+                .into(),
             Step::SalesLogEmail(_) => self.sales_log_email(org_id, input).await.into(),
             Step::ScopeContext(_) => self.scope_context(org_id, input).await.into(),
             Step::ScopeWrite(_) => self.scope_write(org_id, input).await.into(),

@@ -129,6 +129,9 @@ permissions! {
     GRC_ASSESS = "grc:assess", Org, "Record how controls are implemented, keep evidence, and run assessments";
     GRC_MANAGE = "grc:manage", Instance, "Import compliance frameworks and keep the control set and its mappings";
     RISK_MANAGE = "risk:manage", Org, "Keep the risk register: risks, scores and treatments, and asking clients to accept risks";
+    ADVISORY_READ = "advisory:read", Org, "View client profiles, alignment with standards, and advisory plans";
+    ADVISORY_ADVISE = "advisory:advise", Org, "Run alignment and business reviews, and keep recommendations, roadmaps and budgets";
+    ADVISORY_MANAGE = "advisory:manage", Instance, "Keep the standards library, service tiers and review templates";
 }
 
 /// Wildcard granting every permission.

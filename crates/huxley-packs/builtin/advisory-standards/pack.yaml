@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/advisory-standards
+name: MSP standards library
+version: 1.0.0
+publisher: Huxley
+description: A starting library of technology and security standards to review clients against, in business language, each with how to check it and the usual remedy. Edit them to make them yours.
+contents:
+  standards: [msp-baseline]

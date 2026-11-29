@@ -12,7 +12,8 @@
 		['sla', 'SLA targets met'],
 		['reopens', 'Tickets staying resolved'],
 		['volume', 'Ticket volume'],
-		['renewal', 'Agreement renewals']
+		['renewal', 'Agreement renewals'],
+		['alignment', 'Alignment with standards']
 	];
 </script>
 

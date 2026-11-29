@@ -2102,6 +2102,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.advisory.record_check';
+			with: AdvisoryRecordCheck;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sales.log_email';
 			with: SalesLogEmail;
 	  }
@@ -3648,6 +3679,25 @@ export interface GrcPolicyReviews {
  */
 export interface GrcVendorReviews {
 	days?: unknown;
+}
+/**
+ * What an automatic check of a standard found
+ * (`core.advisory.record_check`): `standard` (its key, e.g.
+ * `identity.mfa-everyone`, or id), `aligned` (true or false), and
+ * optionally `org_id` (the client; default the run's organization), a
+ * `summary` and the `data` behind it. It becomes the client's alignment
+ * with the standard (unless marked not applicable), and a drift to
+ * misaligned raises `standard.misaligned`. Output: the alignment.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AdvisoryRecordCheck".
+ */
+export interface AdvisoryRecordCheck {
+	aligned: unknown;
+	data?: unknown;
+	org_id?: unknown;
+	standard: unknown;
+	summary?: unknown;
 }
 /**
  * An email to log (`core.sales.log_email`): `email_id`, from a mailbox's

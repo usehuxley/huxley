@@ -2129,6 +2129,700 @@
 				}
 			}
 		},
+		"/api/v1/advisory/alignment-reviews": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "Alignment reviews where you have `advisory:read`, open first.",
+				"operationId": "list_alignment_reviews",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "assigneeId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "open",
+						"in": "query",
+						"description": "Only open ones.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AlignmentReview"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "start_alignment_review",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StartReview"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlignmentReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/alignment-reviews/{id}": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_alignment_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlignmentReviewDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/alignment-reviews/{id}/cancel": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "cancel_alignment_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlignmentReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/alignment-reviews/{id}/complete": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "complete_alignment_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlignmentReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/alignment-reviews/{id}/items/{standard_id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "answer_alignment_review_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "standard_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AlignmentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AlignmentReviewItem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "Client companies where you have `advisory:read`, with their tier,\nadvisors and alignment.",
+				"operationId": "list_advised_clients",
+				"parameters": [
+					{
+						"name": "mine",
+						"in": "query",
+						"description": "Only the clients you advise (as vCIO, vCISO or account manager).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AdvisedClient"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/alignment": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_alignment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ClientAlignment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/alignment/{standard_id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "set_alignment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "standard_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AlignmentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Alignment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/checks": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Runs the client's check workflows again (those that have recorded its\nstandards), so a review starts from current data.",
+				"operationId": "run_alignment_checks",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ChecksStarted"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/profile": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_advisory_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryProfile"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "save_advisory_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AdvisoryProfileInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryProfile"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/stakeholders": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "add_stakeholder",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StakeholderInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryProfile"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/stakeholders/{id}": {
+			"delete": {
+				"tags": ["advisory"],
+				"operationId": "remove_stakeholder",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/standards": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_standards",
+				"parameters": [
+					{
+						"name": "category",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "inactive",
+						"in": "query",
+						"description": "Retired standards are left out unless asked for.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Standard"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "create_standard",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StandardInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Standard"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/standards/{id}": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_standard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Standard"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"summary": "Changes a standard (its key stays). One from a pack is then kept as it\nis when the pack is reinstalled.",
+				"operationId": "update_standard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StandardInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Standard"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/tiers": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_tiers",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AdvisoryTier"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "create_tier",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AdvisoryTierInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryTier"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/tiers/{id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "update_tier",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AdvisoryTierInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryTier"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["advisory"],
+				"operationId": "delete_tier",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/agreements": {
 			"get": {
 				"tags": ["agreements"],
@@ -31404,6 +32098,181 @@
 					}
 				}
 			},
+			"AdvisedClient": {
+				"type": "object",
+				"description": "A client in the advisory list.",
+				"required": ["orgId", "name", "misaligned", "due", "openReviews"],
+				"properties": {
+					"alignment": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "The latest alignment score, 0 to 100."
+					},
+					"due": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Standards due for review (or never reviewed) that apply to it."
+					},
+					"misaligned": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"name": {
+						"type": "string"
+					},
+					"openReviews": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"tierName": {
+						"type": ["string", "null"]
+					},
+					"vcioName": {
+						"type": ["string", "null"]
+					},
+					"vcisoName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AdvisoryProfile": {
+				"type": "object",
+				"description": "A client's profile. Every client has one; unsaved, it's empty.",
+				"required": ["orgId", "orgName", "stakeholders"],
+				"properties": {
+					"accountManagerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"accountManagerName": {
+						"type": ["string", "null"]
+					},
+					"goals": {
+						"type": ["string", "null"]
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"priorities": {
+						"type": ["string", "null"]
+					},
+					"stakeholders": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Stakeholder"
+						}
+					},
+					"tierId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"tierName": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"vcioId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vcioName": {
+						"type": ["string", "null"]
+					},
+					"vcisoId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vcisoName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AdvisoryProfileInput": {
+				"type": "object",
+				"properties": {
+					"accountManagerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"goals": {
+						"type": ["string", "null"]
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"priorities": {
+						"type": ["string", "null"]
+					},
+					"tierId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vcioId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vcisoId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AdvisoryTier": {
+				"type": "object",
+				"required": ["id", "name", "position", "clients"],
+				"properties": {
+					"clients": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Clients on it."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"AdvisoryTierInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
 			"AffectedAsset": {
 				"type": "object",
 				"required": ["id", "name", "typeName", "orgName"],
@@ -32026,6 +32895,268 @@
 						"format": "date-time"
 					}
 				}
+			},
+			"Alignment": {
+				"type": "object",
+				"description": "A client's alignment with one standard.",
+				"required": ["standardId", "key", "category", "question", "priority", "status", "due"],
+				"properties": {
+					"category": {
+						"type": "string"
+					},
+					"checkAligned": {
+						"type": ["boolean", "null"]
+					},
+					"checkSummary": {
+						"type": ["string", "null"]
+					},
+					"checkWorkflowId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"checkWorkflowName": {
+						"type": ["string", "null"]
+					},
+					"checkedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"due": {
+						"type": "boolean",
+						"description": "Never reviewed, or its review is due."
+					},
+					"howToCheck": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": "string"
+					},
+					"nextReviewOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"question": {
+						"type": "string"
+					},
+					"remedy": {
+						"type": ["string", "null"]
+					},
+					"reviewedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"reviewedByName": {
+						"type": ["string", "null"]
+					},
+					"standardId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"status": {
+						"$ref": "#/components/schemas/AlignmentStatus"
+					},
+					"why": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AlignmentInput": {
+				"type": "object",
+				"required": ["status"],
+				"properties": {
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/AlignmentStatus"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AlignmentReview": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"status",
+					"overdue",
+					"items",
+					"answered",
+					"createdAt"
+				],
+				"properties": {
+					"answered": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"assigneeId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"assigneeName": {
+						"type": ["string", "null"]
+					},
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"items": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"overdue": {
+						"type": "boolean"
+					},
+					"score": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"status": {
+						"$ref": "#/components/schemas/AlignmentReviewStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"AlignmentReviewDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/AlignmentReview"
+					},
+					{
+						"type": "object",
+						"required": ["items"],
+						"properties": {
+							"items": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/AlignmentReviewItem"
+								}
+							}
+						}
+					}
+				]
+			},
+			"AlignmentReviewItem": {
+				"type": "object",
+				"required": [
+					"standardId",
+					"key",
+					"category",
+					"question",
+					"priority",
+					"status",
+					"prefilled"
+				],
+				"properties": {
+					"answeredByName": {
+						"type": ["string", "null"]
+					},
+					"category": {
+						"type": "string"
+					},
+					"checkAligned": {
+						"type": ["boolean", "null"]
+					},
+					"checkSummary": {
+						"type": ["string", "null"]
+					},
+					"checkedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"howToCheck": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"prefilled": {
+						"type": "boolean"
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"question": {
+						"type": "string"
+					},
+					"remedy": {
+						"type": ["string", "null"]
+					},
+					"standardId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"status": {
+						"$ref": "#/components/schemas/AlignmentStatus"
+					},
+					"why": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AlignmentReviewStatus": {
+				"type": "string",
+				"enum": ["open", "completed", "cancelled"]
+			},
+			"AlignmentScore": {
+				"type": "object",
+				"required": ["categories", "trend"],
+				"properties": {
+					"categories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CategoryScore"
+						}
+					},
+					"score": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "0 to 100; none until something's been answered aligned or misaligned."
+					},
+					"trend": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScorePoint"
+						},
+						"description": "The last year, oldest first."
+					}
+				}
+			},
+			"AlignmentStatus": {
+				"type": "string",
+				"enum": ["aligned", "misaligned", "not_applicable", "not_reviewed"]
 			},
 			"AnalyticsCatalog": {
 				"type": "object",
@@ -35222,6 +36353,31 @@
 				},
 				"additionalProperties": false
 			},
+			"CategoryScore": {
+				"type": "object",
+				"required": ["category", "aligned", "misaligned", "notReviewed"],
+				"properties": {
+					"aligned": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"category": {
+						"type": "string"
+					},
+					"misaligned": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notReviewed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"score": {
+						"type": ["number", "null"],
+						"format": "double"
+					}
+				}
+			},
 			"CeremonyView": {
 				"type": "object",
 				"description": "The first half of a WebAuthn ceremony.",
@@ -35710,6 +36866,22 @@
 					}
 				}
 			},
+			"ChecksStarted": {
+				"type": "object",
+				"required": ["started", "skipped"],
+				"properties": {
+					"skipped": {
+						"type": "integer",
+						"description": "Check workflows that couldn't run (archived, unpublished, or\nneeding inputs).",
+						"minimum": 0
+					},
+					"started": {
+						"type": "integer",
+						"description": "Runs started.",
+						"minimum": 0
+					}
+				}
+			},
 			"Choice": {
 				"type": "object",
 				"description": "One choice.",
@@ -35720,6 +36892,22 @@
 					},
 					"value": {
 						"type": "string"
+					}
+				}
+			},
+			"ClientAlignment": {
+				"type": "object",
+				"description": "A client's alignment: the score and each standard that applies.",
+				"required": ["score", "standards"],
+				"properties": {
+					"score": {
+						"$ref": "#/components/schemas/AlignmentScore"
+					},
+					"standards": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Alignment"
+						}
 					}
 				}
 			},
@@ -36987,6 +38175,13 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"standards": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Advisory standards (`standards/<key>.json`: a list of standards).\nInstalling adds new ones and updates the pack's own, except those\nedited on the instance."
 					},
 					"templates": {
 						"type": "array",
@@ -52717,6 +53912,20 @@
 					}
 				}
 			},
+			"ScorePoint": {
+				"type": "object",
+				"required": ["day"],
+				"properties": {
+					"day": {
+						"type": "string",
+						"format": "date"
+					},
+					"score": {
+						"type": ["number", "null"],
+						"format": "double"
+					}
+				}
+			},
 			"Script": {
 				"allOf": [
 					{
@@ -53849,6 +55058,171 @@
 				},
 				"additionalProperties": false
 			},
+			"Stakeholder": {
+				"type": "object",
+				"required": ["id", "contactId", "name", "role"],
+				"properties": {
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"role": {
+						"$ref": "#/components/schemas/StakeholderRole"
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"StakeholderInput": {
+				"type": "object",
+				"required": ["contactId", "role"],
+				"properties": {
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"role": {
+						"$ref": "#/components/schemas/StakeholderRole"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StakeholderRole": {
+				"type": "string",
+				"enum": ["decision_maker", "finance", "technical", "champion", "other"]
+			},
+			"Standard": {
+				"type": "object",
+				"required": [
+					"id",
+					"key",
+					"category",
+					"question",
+					"priority",
+					"reviewIntervalDays",
+					"tierIds",
+					"active",
+					"edited",
+					"updatedAt"
+				],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"category": {
+						"type": "string"
+					},
+					"edited": {
+						"type": "boolean",
+						"description": "Changed here since the pack installed it."
+					},
+					"howToCheck": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"packKey": {
+						"type": ["string", "null"]
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"question": {
+						"type": "string"
+					},
+					"remedy": {
+						"type": ["string", "null"]
+					},
+					"reviewIntervalDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"tierIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Only for clients on these tiers; empty means every client."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"why": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"StandardInput": {
+				"type": "object",
+				"required": ["key", "category", "question", "priority"],
+				"properties": {
+					"active": {
+						"type": ["boolean", "null"]
+					},
+					"category": {
+						"type": "string"
+					},
+					"howToCheck": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": "string",
+						"description": "Lowercase letters, digits, `.`, `_` and `-`, e.g. `identity.mfa-everyone`."
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"question": {
+						"type": "string"
+					},
+					"remedy": {
+						"type": ["string", "null"]
+					},
+					"reviewIntervalDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"tierIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"why": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"StandardPriority": {
+				"type": "string",
+				"enum": ["low", "medium", "high", "critical"]
+			},
 			"StartConversation": {
 				"type": "object",
 				"required": ["orgId", "text"],
@@ -53871,6 +55245,36 @@
 					},
 					"text": {
 						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StartReview": {
+				"type": "object",
+				"description": "Starts a review, optionally running the client's checks again first\n(`runChecks`; their results land as the runs finish).",
+				"required": ["orgId"],
+				"properties": {
+					"all": {
+						"type": "boolean",
+						"description": "Every standard that applies, not only those due."
+					},
+					"assigneeId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"description": "YYYY-MM-DD."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"runChecks": {
+						"type": "boolean"
+					},
+					"title": {
+						"type": ["string", "null"]
 					}
 				},
 				"additionalProperties": false
@@ -57567,6 +58971,10 @@
 		{
 			"name": "compliance",
 			"description": "Governance, risk and compliance: frameworks and their requirements, and the control set mapped to them (the grc module)"
+		},
+		{
+			"name": "advisory",
+			"description": "vCIO and vCISO advisory: tiers, client profiles, the standards library and alignment (the advisory module)"
 		},
 		{
 			"name": "expenses",

@@ -220,6 +220,7 @@ impl Setup {
                 templates: vec!["starter".into()],
                 datasets: vec!["widget-counts".into()],
                 frameworks: vec!["widget-rules".into()],
+                standards: vec!["widget-standards".into()],
             },
             files: BTreeMap::new(),
         };
@@ -274,6 +275,15 @@ impl Setup {
                 format!("result = {greeting:?}\n").into_bytes(),
             ),
             ("templates/starter.yaml", template.to_string().into_bytes()),
+            (
+                "standards/widget-standards.json",
+                json!({ "standards": [{
+                    "key": "widgets.count-daily", "category": "Widgets",
+                    "question": format!("Are widgets counted daily ({version})?"), "priority": "low",
+                }] })
+                .to_string()
+                .into_bytes(),
+            ),
             (
                 "frameworks/widget-rules.json",
                 json!({
@@ -336,7 +346,7 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         .iter()
         .map(|i| i["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["add"; 7]);
+    assert_eq!(actions, ["add"; 8]);
 
     // Installing needs the version reviewed.
     let (status, _) = s.install(&s.owner, &review, "9.9.9").await;
@@ -391,6 +401,11 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     // The pack's framework is imported for the instance, a version per pack version.
     assert!(
         upgraded["items"]["frameworks"]["widget-rules"].is_string(),
+        "{upgraded}"
+    );
+    // And its standards, updated in place.
+    assert!(
+        upgraded["items"]["standards"]["widget-standards"].is_string(),
         "{upgraded}"
     );
     let dataset_id = upgraded["items"]["datasets"]["widget-counts"]

@@ -15,8 +15,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 8] = [
     "frameworks",
+    "standards",
     "datasets",
     "integrations",
     "workflows",
@@ -84,6 +85,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "scripts" => &c.scripts,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
+        "standards" => &c.standards,
         _ => &c.templates,
     }
 }
@@ -229,7 +231,11 @@ pub async fn review(
             let action = match existing(&mut *conn, org_id, kind, key).await? {
                 Some(id) if Some(id) == ours => "update",
                 Some(_) => "conflict",
-                None if ours.is_some() && matches!(kind, "templates" | "frameworks") => "update",
+                None if ours.is_some()
+                    && matches!(kind, "templates" | "frameworks" | "standards") =>
+                {
+                    "update"
+                }
                 None => "add",
             };
             items.push(ReviewItem {
@@ -396,6 +402,19 @@ impl Target<'_> {
         Ok(imported.version_id)
     }
 
+    /// Installs a pack's standards library (by its key in the pack).
+    async fn standards(&mut self, pack: &Pack, key: &str) -> Result<(), InstallError> {
+        let bad = |e: &dyn std::fmt::Display| content_error("standards", key, e);
+        let text = pack
+            .text(&format!("standards/{key}.json"))
+            .unwrap_or_default();
+        let lib = huxley_advisory::standards::read(text).map_err(|e| bad(&e))?;
+        huxley_advisory::standards::install(&mut *self.conn, self.ctx, &pack.manifest.key, &lib)
+            .await
+            .map_err(|e| bad(&e))?;
+        Ok(())
+    }
+
     async fn dataset(
         &mut self,
         pack: &Pack,
@@ -560,6 +579,7 @@ async fn current_ids(
 /// Installs (or upgrades) `pack` in `org_id`, in the caller's transaction.
 /// Items an earlier version added that this one doesn't are left in place
 /// (and still counted as the pack's).
+#[allow(clippy::too_many_lines)] // one pass per kind of content, in dependency order
 pub async fn install(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -581,13 +601,21 @@ pub async fn install(
         ctx,
         org_id,
     };
-    // Frameworks belong to the whole instance, and stay as imported.
-    for key in keys(pack, "frameworks") {
-        let id = target.framework(pack, key).await?;
-        items
-            .entry("frameworks".to_owned())
-            .or_default()
-            .insert(key.clone(), id);
+    // Frameworks (kept as imported) and standards belong to the whole
+    // instance.
+    for kind in ["frameworks", "standards"] {
+        for key in keys(pack, kind) {
+            let id = if kind == "frameworks" {
+                target.framework(pack, key).await?
+            } else {
+                target.standards(pack, key).await?;
+                huxley_core::new_id()
+            };
+            items
+                .entry(kind.to_owned())
+                .or_default()
+                .insert(key.clone(), id);
+        }
     }
     // Dependencies first: workflows may use the datasets, integrations,
     // forms and scripts.
