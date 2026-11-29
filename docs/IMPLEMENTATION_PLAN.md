@@ -27,7 +27,7 @@ This is a long-term project. The plan follows four rules:
 | **M4: Service Desk Alpha** | 5–6 | Ticketing, queues, SLA, email ingestion, client 360 + Actions, CMDB, KB, contracts |
 | **M5: Service Desk Beta** | 7–8 | Client portal, TypeScript SDK, AI ticket features, CSAT/NPS, client health, reporting |
 | **M6: Operations Suite** | 9–10 | Change mgmt, problem mgmt, project mgmt, sales/CPQ with quote approval and presales scoping, inventory, procurement |
-| **M7: 1.0** | 11–13 | Invoice generation + accounting sync (QBO/Xero) with internal approval, expenses, scale/HA hardening, stable APIs |
+| **M7: 1.0** | 11–14 | Invoice generation + accounting sync (QBO/Xero) with internal approval, expenses, scale/HA hardening, vCIO/vCISO advisory with business reviews, GRC, stable APIs |
 
 ---
 
@@ -381,6 +381,56 @@ This is a long-term project. The plan follows four rules:
 - **Community**: public pack registry, pack authoring docs, contribution guidelines for integrations.
 - **API stability**: freeze `/api/v1`, deprecation policy, semantic versioning, upgrade guides.
 - Accessibility audit (WCAG 2.2 AA), i18n framework with first community translations.
+
+The API freeze, the accessibility audit and the i18n framework run last, after Phase 14, since they cover every screen and API.
+
+---
+
+### Phase 14: Advisory (vCIO/vCISO) and GRC
+
+Two modules, `grc` (§8.18) and `advisory` (§8.17). GRC comes first, because advisory reviews draw on its controls, risks and posture.
+
+- **Frameworks and controls:**
+  - framework import from OSCAL and CSV/JSON, distributed as packs
+  - built-in NIST CSF 2.0, SP 800-53, SP 800-171 with CMMC 2.0, and the HIPAA Security Rule
+  - the MSP's control set, mapped across frameworks
+- **Compliance programs:** frameworks in scope per org, applicability and the Statement of Applicability, control status, and the shared responsibility matrix signed off in the portal.
+- **Evidence:**
+  - manual evidence with validity periods
+  - automated control tests as scheduled workflows or dataset queries, with built-in tests for M365, Entra ID and Intune
+  - evidence requests to clients through the portal
+- **Assessments:** self-assessments and audits with findings tracked as POA&M items; questionnaires (cyber insurance, security reviews) pre-filled from controls with cited AI suggestions; time-limited auditor access; posture scores and snapshots.
+- **Risk:** the register, configurable matrices, inherent and residual scores, treatments, client risk acceptance through an approval with expiry, review intervals, heat map.
+- **Policies and vendors:** the policy library, versions with approval, portal publishing and attestations; vendor assessments and documents with expiry.
+- **Advisory foundations:** client profiles, stakeholders and service tiers; the standards library pack; alignment reviews with automatic checks; the alignment score feeding client health.
+- **Planning:**
+  - recommendations and initiatives, with client decisions in the portal
+  - the roadmap, technology budget with scenarios and actuals, and asset lifecycle forecast
+  - approved initiatives become an opportunity and quote, a project, or tickets
+- **Business reviews (QBR/EBR):**
+  - cadence by tier, templates per audience (QBR, EBR, security review)
+  - assembled from live data and frozen at delivery
+  - AI executive summary with citations
+  - scheduling against calendars
+  - presentation mode, PDF and portal page
+  - decisions, action items and follow-up
+- Advisor and compliance dashboards, and report builder data sources for both modules.
+
+**Exit criteria:**
+- A healthcare client gets a HIPAA Security Rule program:
+  - applicability is set, and the shared responsibility matrix is signed off by the client in the portal
+  - its MFA control also counts for the client's NIST CSF 2.0 profile
+  - a nightly M365 MFA test records evidence, and a failure opens a ticket
+  - a self-assessment produces findings that are tracked as POA&M items
+- A risk the client won't fund is accepted by their named contact in the portal. The acceptance is recorded, and the risk comes back for review when it expires.
+- A quarterly review is created on the client's cadence, with prep tasks:
+  - it assembles the quarter's service, health, alignment, compliance, risk, roadmap and budget data
+  - AI drafts the executive summary, citing that data, and the vCIO edits it
+  - the vCIO presents it, and the client approves a recommendation, which becomes an opportunity and quote
+  - the action items carry into the next quarter's review
+- The MSP runs its own compliance program on the same module, for its own audit.
+
+Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the accessibility audit, and the i18n framework.
 
 **→ Release M7: Huxley 1.0**
 
