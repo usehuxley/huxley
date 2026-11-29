@@ -1463,7 +1463,7 @@ async fn clients_answer_evidence_requests_in_the_portal() {
     let (_, open) = s
         .call(&approver, "GET", "/api/portal/v1/compliance-requests", None)
         .await;
-    assert!(find(&open, "id", &id)["status"] == "open");
+    assert_eq!(find(&open, "id", &id)["status"], "open");
 
     // Nothing to send isn't an answer.
     let (status, _) = s.portal_answer(&approver, &id, "", None).await;
