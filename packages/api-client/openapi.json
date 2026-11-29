@@ -544,6 +544,105 @@
 				}
 			}
 		},
+		"/api/portal/v1/compliance": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The company's compliance programs.",
+				"operationId": "portal_compliance_programs",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PortalProgram"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/compliance/{id}": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "A program, with its shared responsibility matrix.",
+				"operationId": "portal_compliance_program",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalProgramDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/compliance/{id}/signoff": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Signs off the matrix: their typed name, agreeing, and the digest of\nthe matrix they read.",
+				"operationId": "portal_compliance_signoff",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SignInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Signoff"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The matrix changed since it was read",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/portal/v1/dashboards": {
 			"get": {
 				"tags": ["portal"],
@@ -10512,6 +10611,56 @@
 							}
 						}
 					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/signoff": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Whether the client has signed off the matrix, and whether it's changed\nsince.",
+				"operationId": "get_program_signoff",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SignoffStatus"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/signoff-request": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Asks the client to sign off the matrix in their portal.",
+				"operationId": "request_program_signoff",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
 				}
 			}
 		},
@@ -39289,6 +39438,35 @@
 					}
 				}
 			},
+			"MatrixRow": {
+				"type": "object",
+				"description": "One row of the matrix, as a client signs it.",
+				"required": ["controlId", "ref", "name", "responsibility", "status"],
+				"properties": {
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"responsibility": {
+						"$ref": "#/components/schemas/Responsibility"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ImplementationStatus"
+					},
+					"thirdParty": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"MeView": {
 				"allOf": [
 					{
@@ -41645,6 +41823,30 @@
 					}
 				}
 			},
+			"PortalFramework": {
+				"type": "object",
+				"required": ["name", "version", "score", "met", "applicable"],
+				"properties": {
+					"applicable": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"met": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"name": {
+						"type": "string"
+					},
+					"score": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"version": {
+						"type": "string"
+					}
+				}
+			},
 			"PortalGiveAccess": {
 				"type": "object",
 				"required": ["role"],
@@ -42102,6 +42304,51 @@
 						"$ref": "#/components/schemas/PortalRole"
 					}
 				}
+			},
+			"PortalProgram": {
+				"type": "object",
+				"description": "A program as a client contact sees it.",
+				"required": ["id", "name", "frameworks", "signoff"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalFramework"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"signoff": {
+						"$ref": "#/components/schemas/SignoffStatus"
+					}
+				}
+			},
+			"PortalProgramDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/PortalProgram"
+					},
+					{
+						"type": "object",
+						"required": ["matrix"],
+						"properties": {
+							"matrix": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/MatrixRow"
+								}
+							}
+						}
+					}
+				]
 			},
 			"PortalProject": {
 				"type": "object",
@@ -48149,6 +48396,25 @@
 					}
 				}
 			},
+			"SignInput": {
+				"type": "object",
+				"required": ["name", "digest", "agree"],
+				"properties": {
+					"agree": {
+						"type": "boolean",
+						"description": "They agree the matrix is how responsibility is shared."
+					},
+					"digest": {
+						"type": "string",
+						"description": "The digest of the matrix they read (from the program)."
+					},
+					"name": {
+						"type": "string",
+						"description": "Their full name, as their signature."
+					}
+				},
+				"additionalProperties": false
+			},
 			"Signature": {
 				"type": "object",
 				"description": "How a quote was answered in the portal, for staff.",
@@ -48183,6 +48449,52 @@
 					},
 					"userAgent": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"Signoff": {
+				"type": "object",
+				"required": ["id", "signerName", "signedAt", "current"],
+				"properties": {
+					"current": {
+						"type": "boolean",
+						"description": "Whether the matrix is still as signed."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"signedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"signerName": {
+						"type": "string"
+					}
+				}
+			},
+			"SignoffStatus": {
+				"type": "object",
+				"required": ["digest"],
+				"properties": {
+					"digest": {
+						"type": "string",
+						"description": "The digest of the matrix as it is now: send it back when signing."
+					},
+					"last": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Signoff"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"requestedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the client was last asked to sign, if they haven't since."
 					}
 				}
 			},

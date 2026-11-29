@@ -94,13 +94,16 @@ pub enum Perm {
     Quotes,
     /// See the company's invoices, what's owed, and pay them.
     Invoices,
+    /// See the company's compliance programs, and sign off the shared
+    /// responsibility matrix.
+    Compliance,
 }
 
 impl Role {
     pub fn can(self, perm: Perm) -> bool {
         match perm {
             Perm::TicketsOwn => true,
-            Perm::Approve | Perm::Projects | Perm::Quotes | Perm::Invoices => {
+            Perm::Approve | Perm::Projects | Perm::Quotes | Perm::Invoices | Perm::Compliance => {
                 matches!(self, Self::ClientApprover | Self::ClientAdmin)
             }
             Perm::TicketsCompany | Perm::Assets | Perm::ManageContacts | Perm::Dashboards => {
@@ -121,6 +124,7 @@ impl Role {
             (Perm::Projects, "portal.project:read"),
             (Perm::Quotes, "portal.quote:read"),
             (Perm::Invoices, "portal.invoice:read"),
+            (Perm::Compliance, "portal.compliance:read"),
         ]
         .into_iter()
         .filter(|(p, _)| self.can(*p))
@@ -176,8 +180,11 @@ mod tests {
                 "portal.dashboard:read",
                 "portal.project:read",
                 "portal.quote:read",
-                "portal.invoice:read"
+                "portal.invoice:read",
+                "portal.compliance:read"
             ]
         );
+        assert!(Role::ClientApprover.can(Perm::Compliance));
+        assert!(!Role::ClientUser.can(Perm::Compliance));
     }
 }

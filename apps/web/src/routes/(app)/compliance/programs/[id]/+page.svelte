@@ -263,6 +263,35 @@
 					shared responsibility matrix. {shared} of {data.controls.length} are the client's, shared or
 					a third party's.
 				</p>
+				{#if data.signoff && data.controls.length > 0}
+					<div
+						class="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm"
+						aria-label="Client sign-off"
+						role="status"
+					>
+						{#if data.signoff.last}
+							<span class="text-fg">
+								Signed off by {data.signoff.last.signerName} on
+								{new Date(data.signoff.last.signedAt).toLocaleDateString()}.
+							</span>
+							{#if !data.signoff.last.current}
+								<Badge tone="warning">Responsibilities changed since</Badge>
+							{/if}
+						{:else}
+							<span class="text-fg-muted">The client hasn't signed off this matrix.</span>
+						{/if}
+						{#if data.signoff.requestedAt}
+							<Badge tone="info">
+								Asked {new Date(data.signoff.requestedAt).toLocaleDateString()}
+							</Badge>
+						{/if}
+						{#if data.canAssess}
+							<form method="POST" action="?/requestSignoff" class="ml-auto" use:enhance={toasted()}>
+								<Button size="sm" type="submit">Ask the client to sign off</Button>
+							</form>
+						{/if}
+					</div>
+				{/if}
 				{#if data.controls.length === 0}
 					<EmptyState
 						title="No controls in scope"

@@ -101,3 +101,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [095](0095-prompt-injection.md) | Acting on AI output needs an approval, and outside text is fenced | Accepted |
 | [096](0096-compliance-frameworks.md) | Compliance frameworks are imported, immutable catalogs; one control set maps across them | Accepted |
 | [097](0097-compliance-programs.md) | A compliance program's requirement status is derived from its controls' implementation | Accepted |
+| [098](0098-matrix-signoff.md) | Clients sign off the responsibility matrix in the portal; the sign-off keeps what they signed | Accepted |

@@ -52,7 +52,7 @@ Client admins manage their own organization's portal access under **People**: no
 | Role | What they can do |
 |---|---|
 | **Client user** | Their own tickets: see, raise, reply. The service catalog and help articles. |
-| **Client approver** | As a client user, and approve what's sent to them. They also see the company's projects, quotes and invoices. |
+| **Client approver** | As a client user, and approve what's sent to them. They also see the company's projects, quotes, invoices and compliance programs, and sign off a program's responsibility matrix. |
 | **Client admin** | As a client approver, and also every ticket of their company, its devices, and their colleagues' portal access. |
 
 ## Tickets
@@ -119,6 +119,12 @@ Workflow **approval** steps can ask client contacts, who decide in the portal's 
 - **Publishing:** in a shared dashboard's editor, tick **Show it in the client portal**. A personal dashboard can be shared first (needs `dashboard:manage`). It shows in the portal of its organization and the organizations below it, so a dashboard at the MSP reaches every client.
 - **Their numbers only:** every widget is narrowed to the contact's company. Only tickets, time entries and assets show there, and only where those modules are on for the company. Other widgets show as unavailable.
 - **Range:** they can pick a range. The dashboard's own range is the default.
+
+## Compliance
+
+**Compliance** in the portal shows client approvers and admins their company's active compliance programs, with each framework's score, when the `grc` module is on (see [Compliance](./compliance.md)). **Who does what** shows the program's shared responsibility matrix: each control, whose responsibility it is, and how far along it is.
+
+When you ask them to sign off the matrix, they see **Your sign-off is needed**. They sign by typing their full name and agreeing.
 
 ## Two-factor sign-in
 

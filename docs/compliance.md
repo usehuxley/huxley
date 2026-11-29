@@ -121,6 +121,12 @@ A requirement's status follows the controls mapped to it, leaving out those not 
 
 Each framework's **score** is the share of applicable requirements that are met, with partly met ones counting half.
 
+### Client sign-off
+
+Ask the client to sign off the matrix with **Ask the client to sign off** on the **Controls** tab (ADR-098). Their approvers and admins see the request under **Compliance** in the client portal, read who does what, and sign by typing their name and agreeing. `grc.signoff_requested` fires when you ask, so a workflow can email them, and `grc.matrix_signed` fires when they sign.
+
+Each sign-off keeps the matrix exactly as signed. If a control's responsibility changes afterwards, the Controls tab shows **Responsibilities changed since**, and you can ask again. Progress on a control, such as a status moving to implemented, doesn't need a new sign-off.
+
 ### Statement of Applicability
 
 The **Statement of Applicability** link on each framework downloads a CSV: every requirement, whether it applies and why not, its status, and the controls behind it with theirs.
@@ -137,4 +143,4 @@ Technicians have `grc:read` and `grc:assess`; read-only users have `grc:read`.
 
 ## API and events
 
-The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, and `control.status_changed` when a control's status changes in a program. Every change is audited.
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, and `grc.signoff_requested` and `grc.matrix_signed`. Every change is audited.
