@@ -351,7 +351,7 @@ async fn clients_are_profiled_reviewed_and_scored() {
         )
         .await;
     // MFA was checked: prefilled as aligned. (It's due: checks don't set a review date.)
-    let mfa_item = find(&detail["items"], "key", &mfa_key);
+    let mfa_item = find(&detail["answers"], "key", &mfa_key);
     assert_eq!(mfa_item["status"], "aligned");
     assert_eq!(mfa_item["prefilled"], true);
     assert_eq!(mfa_item["checkSummary"], "12 of 12 users");

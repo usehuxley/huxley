@@ -68,7 +68,7 @@
 
 	<Card>
 		<ul class="divide-y divide-border" aria-label="Standards">
-			{#each r.items as i (i.standardId)}
+			{#each r.answers as i (i.standardId)}
 				<li class="flex flex-col gap-2 py-3">
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="flex-1 text-sm font-medium text-fg">{i.question}</span>

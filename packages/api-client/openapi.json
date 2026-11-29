@@ -35047,13 +35047,14 @@
 					},
 					{
 						"type": "object",
-						"required": ["items"],
+						"required": ["answers"],
 						"properties": {
-							"items": {
+							"answers": {
 								"type": "array",
 								"items": {
 									"$ref": "#/components/schemas/AlignmentReviewItem"
-								}
+								},
+								"description": "Each standard's answer (`items` on the review is how many)."
 							}
 						}
 					}

@@ -13070,7 +13070,8 @@ export interface components {
 			title: string;
 		};
 		AlignmentReviewDetail: components['schemas']['AlignmentReview'] & {
-			items: components['schemas']['AlignmentReviewItem'][];
+			/** @description Each standard's answer (`items` on the review is how many). */
+			answers: components['schemas']['AlignmentReviewItem'][];
 		};
 		AlignmentReviewItem: {
 			answeredByName?: string | null;
