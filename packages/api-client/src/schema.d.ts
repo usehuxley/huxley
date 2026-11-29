@@ -308,6 +308,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/compliance-requests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Evidence the company is asked for: open requests addressed to you or to
+		 *     nobody in particular, and answers waiting for review.
+		 */
+		get: operations['portal_evidence_requests'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/compliance-requests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Answers a request (multipart: a `file`, a `response` note, or both). */
+		post: operations['portal_answer_evidence_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/compliance/{id}': {
 		parameters: {
 			query?: never;
@@ -3754,6 +3791,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/evidence-requests/{id}/decision': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Accepts the client's answer as evidence, sends it back with a note, or
+		 *     cancels the request.
+		 */
+		post: operations['decide_evidence_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/evidence-requests/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The file a client sent, as a download. */
+		get: operations['evidence_request_file'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/evidence/{id}/file': {
 		parameters: {
 			query?: never;
@@ -4021,6 +4095,26 @@ export interface paths {
 		 *     `validUntil` as YYYY-MM-DD and `supersedes`).
 		 */
 		post: operations['upload_evidence'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/evidence-requests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_evidence_requests'];
+		put?: never;
+		/**
+		 * Asks the client for evidence of a control: they answer in the portal
+		 *     (`evidence.requested` lets a workflow email them).
+		 */
+		post: operations['create_evidence_request'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -13323,6 +13417,65 @@ export interface components {
 		};
 		/** @enum {string} */
 		EvidenceKind: 'file' | 'link' | 'note' | 'test';
+		EvidenceRequest: {
+			/** Format: uuid */
+			contactId?: string | null;
+			contactName?: string | null;
+			/** Format: uuid */
+			controlId: string;
+			controlName: string;
+			controlRef: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			evidenceId?: string | null;
+			fileName?: string | null;
+			/** Format: uuid */
+			id: string;
+			instructions?: string | null;
+			/** Format: uuid */
+			programId: string;
+			programName: string;
+			requestedByName?: string | null;
+			response?: string | null;
+			reviewNote?: string | null;
+			/** Format: int64 */
+			sizeBytes?: number | null;
+			status: components['schemas']['EvidenceRequestStatus'];
+			/** Format: date-time */
+			submittedAt?: string | null;
+			submittedByName?: string | null;
+			title: string;
+		};
+		/** @enum {string} */
+		EvidenceRequestDecision: 'accept' | 'return' | 'cancel';
+		EvidenceRequestDecisionInput: {
+			decision: components['schemas']['EvidenceRequestDecision'];
+			note?: string | null;
+			/**
+			 * Format: date
+			 * @description For accepted evidence: valid until.
+			 */
+			validUntil?: string | null;
+		};
+		EvidenceRequestInput: {
+			/**
+			 * Format: uuid
+			 * @description A contact of the program's company (any approver or admin when
+			 *     left out).
+			 */
+			contactId?: string | null;
+			/** Format: uuid */
+			controlId: string;
+			/** Format: date */
+			dueOn?: string | null;
+			instructions?: string | null;
+			title: string;
+		};
+		/** @enum {string} */
+		EvidenceRequestStatus: 'open' | 'submitted' | 'accepted' | 'cancelled';
 		/** @enum {string} */
 		EvidenceSource: 'staff' | 'portal' | 'workflow';
 		Expense: {
@@ -20920,6 +21073,51 @@ export interface operations {
 			};
 		};
 	};
+	portal_evidence_requests: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvidenceRequest'][];
+				};
+			};
+		};
+	};
+	portal_answer_evidence_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file` and/or `response` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvidenceRequest'];
+				};
+			};
+		};
+	};
 	portal_compliance_program: {
 		parameters: {
 			query?: never;
@@ -28130,6 +28328,51 @@ export interface operations {
 			};
 		};
 	};
+	decide_evidence_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EvidenceRequestDecisionInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvidenceRequest'];
+				};
+			};
+		};
+	};
+	evidence_request_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file's bytes */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	evidence_file: {
 		parameters: {
 			query?: never;
@@ -28555,6 +28798,52 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Evidence'];
+				};
+			};
+		};
+	};
+	list_evidence_requests: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvidenceRequest'][];
+				};
+			};
+		};
+	};
+	create_evidence_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EvidenceRequestInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvidenceRequest'];
 				};
 			};
 		};

@@ -13,6 +13,7 @@ use huxley_db::OrgScope;
 use huxley_grc::evidence::{
     self, ControlTest, ControlTestInput, Evidence, EvidenceInput, EvidenceSource, Upload,
 };
+use huxley_grc::requests::{self, DecisionInput, EvidenceRequest, RequestInput};
 use uuid::Uuid;
 
 use crate::authz::Authed;
@@ -30,6 +31,18 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/grc/programs/{id}/tests",
             get(list_tests).post(create_test),
+        )
+        .route(
+            "/grc/programs/{id}/evidence-requests",
+            get(list_evidence_requests).post(create_evidence_request),
+        )
+        .route(
+            "/grc/evidence-requests/{id}/decision",
+            post(decide_evidence_request),
+        )
+        .route(
+            "/grc/evidence-requests/{id}/file",
+            get(evidence_request_file),
         )
         .route(
             "/grc/control-tests/{id}",
@@ -312,4 +325,110 @@ pub async fn delete_test(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(get, path = "/api/v1/grc/programs/{id}/evidence-requests", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<EvidenceRequest>)))]
+pub async fn list_evidence_requests(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<EvidenceRequest>>> {
+    program_at(&state, &authed, id, permissions::GRC_READ).await?;
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            requests::list(tx, id).await
+        })
+        .await?,
+    ))
+}
+
+/// Asks the client for evidence of a control: they answer in the portal
+/// (`evidence.requested` lets a workflow email them).
+#[utoipa::path(post, path = "/api/v1/grc/programs/{id}/evidence-requests", tag = "compliance",
+    params(("id" = Uuid, Path)), request_body = RequestInput, responses((status = 201, body = EvidenceRequest)))]
+pub async fn create_evidence_request(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RequestInput>,
+) -> ApiResult<(StatusCode, Json<EvidenceRequest>)> {
+    program_at(&state, &authed, id, permissions::GRC_ASSESS).await?;
+    let ctx = authed.user.ctx.clone();
+    let r = scoped(&state, &OrgScope::System, async |tx| {
+        requests::create(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+async fn request_at(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+    permission: &str,
+) -> ApiResult<()> {
+    let program = scoped(state, &OrgScope::System, async |tx| {
+        requests::program_of(tx, id).await
+    })
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    program_at(state, authed, program, permission).await?;
+    Ok(())
+}
+
+/// Accepts the client's answer as evidence, sends it back with a note, or
+/// cancels the request.
+#[utoipa::path(post, path = "/api/v1/grc/evidence-requests/{id}/decision", tag = "compliance",
+    params(("id" = Uuid, Path)), request_body = DecisionInput, responses((status = 200, body = EvidenceRequest)))]
+pub async fn decide_evidence_request(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DecisionInput>,
+) -> ApiResult<Json<EvidenceRequest>> {
+    request_at(&state, &authed, id, permissions::GRC_ASSESS).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            requests::decide(tx, &ctx, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// The file a client sent, as a download.
+#[utoipa::path(get, path = "/api/v1/grc/evidence-requests/{id}/file", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 200, description = "The file's bytes")))]
+pub async fn evidence_request_file(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    request_at(&state, &authed, id, permissions::GRC_READ).await?;
+    let storage = state.storage.clone();
+    let (name, data) = scoped(&state, &OrgScope::System, async |tx| {
+        requests::file(tx, &storage, id).await
+    })
+    .await?;
+    Ok(download(&name, data))
+}
+
+/// Any file, as a download (never shown inline).
+pub(crate) fn download(name: &str, data: bytes::Bytes) -> impl IntoResponse + use<> {
+    let safe: String = name
+        .chars()
+        .filter(|c| (c.is_ascii_graphic() || *c == ' ') && *c != '"')
+        .collect();
+    (
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{safe}\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        data,
+    )
 }

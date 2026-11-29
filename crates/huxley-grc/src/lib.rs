@@ -19,6 +19,7 @@ pub mod format;
 pub mod frameworks;
 pub mod oscal;
 pub mod programs;
+pub mod requests;
 pub mod signoffs;
 
 /// The module's key in the registry.

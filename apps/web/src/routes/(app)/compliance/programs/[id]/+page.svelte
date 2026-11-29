@@ -82,6 +82,10 @@
 			{ value: 'overview', label: 'Overview' },
 			{ value: 'requirements', label: 'Requirements' },
 			{ value: 'controls', label: `Controls (${data.controls.length})` },
+			{
+				value: 'requests',
+				label: `Requests (${data.requests.filter((r) => r.status === 'submitted' || r.status === 'open').length})`
+			},
 			{ value: 'details', label: 'Details' }
 		]}
 	>
@@ -359,6 +363,146 @@
 						</div>
 					</Card>
 				{/if}
+			{:else if value === 'requests'}
+				<p class="mb-3 text-sm text-fg-muted">
+					Evidence asked of the client. They answer in their portal; nothing becomes evidence until
+					you accept it.
+				</p>
+				{#if data.canAssess && data.controls.length > 0}
+					<Card title="Ask for evidence">
+						<form
+							method="POST"
+							action="?/requestEvidence"
+							class="grid gap-3 sm:grid-cols-2"
+							use:enhance={toasted()}
+						>
+							<Field label="For control" for="req-control">
+								<Select
+									id="req-control"
+									name="controlId"
+									options={data.controls.map((c) => ({
+										value: c.controlId,
+										label: `${c.ref} · ${c.name}`
+									}))}
+								/>
+							</Field>
+							<Field label="Ask" for="req-contact">
+								<Select
+									id="req-contact"
+									name="contactId"
+									options={[{ value: '', label: 'Any approver or admin' }, ...data.contacts]}
+								/>
+							</Field>
+							<Field label="What you need" for="req-title" class="sm:col-span-2">
+								<Input
+									id="req-title"
+									name="title"
+									required
+									maxlength={300}
+									placeholder="Last month's backup report"
+								/>
+							</Field>
+							<Field label="Instructions" for="req-instructions" class="sm:col-span-2">
+								<Input id="req-instructions" name="instructions" maxlength={4000} />
+							</Field>
+							<Field label="Due" for="req-due">
+								<Input id="req-due" name="dueOn" type="date" />
+							</Field>
+							<div class="flex items-end"><Button type="submit" variant="primary">Ask</Button></div>
+						</form>
+					</Card>
+				{/if}
+				<Card>
+					{#if data.requests.length === 0}
+						<p class="text-sm text-fg-muted">No requests yet.</p>
+					{:else}
+						<ul class="divide-y divide-border" aria-label="Evidence requests">
+							{#each data.requests as r (r.id)}
+								<li class="flex flex-col gap-2 py-3">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="flex-1 text-sm font-medium text-fg">{r.title}</span>
+										<Badge
+											tone={r.status === 'submitted'
+												? 'info'
+												: r.status === 'accepted'
+													? 'success'
+													: r.status === 'open'
+														? 'warning'
+														: 'neutral'}
+										>
+											{{
+												open: 'Waiting on the client',
+												submitted: 'Answered',
+												accepted: 'Accepted',
+												cancelled: 'Cancelled'
+											}[r.status]}
+										</Badge>
+									</div>
+									<p class="text-xs text-fg-subtle">
+										{r.controlRef} · {r.contactName ?? 'any approver or admin'}{#if r.dueOn}
+											· due {r.dueOn}{/if}
+									</p>
+									{#if r.status === 'submitted'}
+										<div class="rounded-control bg-surface-sunken p-3 text-sm">
+											{#if r.response}<p class="whitespace-pre-line text-fg">{r.response}</p>{/if}
+											{#if r.fileName}
+												<!-- eslint-disable svelte/no-navigation-without-resolve -->
+												<a
+													href="/compliance/evidence-requests/{r.id}/file"
+													class="text-accent hover:underline"
+												>
+													{r.fileName}
+												</a>
+												<!-- eslint-enable svelte/no-navigation-without-resolve -->
+											{/if}
+											<p class="mt-1 text-xs text-fg-subtle">
+												From {r.submittedByName ?? 'the client'}
+											</p>
+										</div>
+										{#if data.canAssess}
+											<form
+												method="POST"
+												action="?/decideRequest"
+												class="flex flex-wrap items-end gap-2"
+												use:enhance={toasted()}
+											>
+												<input type="hidden" name="requestId" value={r.id} />
+												<Field label="Valid until" for="valid-{r.id}">
+													<Input id="valid-{r.id}" name="validUntil" type="date" />
+												</Field>
+												<Field label="Note (to send it back)" for="note-{r.id}">
+													<Input id="note-{r.id}" name="note" maxlength={2000} />
+												</Field>
+												<Button type="submit" name="decision" value="accept" variant="primary">
+													Accept as evidence
+												</Button>
+												<Button type="submit" name="decision" value="return">Send back</Button>
+											</form>
+										{/if}
+									{:else if r.status === 'open'}
+										{#if r.reviewNote}<p class="text-xs text-fg-muted">
+												Sent back: {r.reviewNote}
+											</p>{/if}
+										{#if data.canAssess}
+											<form method="POST" action="?/decideRequest" use:enhance={toasted()}>
+												<input type="hidden" name="requestId" value={r.id} />
+												<Button
+													size="sm"
+													variant="ghost"
+													type="submit"
+													name="decision"
+													value="cancel"
+												>
+													Cancel the request
+												</Button>
+											</form>
+										{/if}
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
 			{:else if value === 'details'}
 				<Card title="Details">
 					<form

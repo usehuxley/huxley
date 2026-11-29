@@ -139,6 +139,15 @@ Each piece can be **valid until** a date. Evidence isn't changed once it's kept.
 
 The **Compliance evidence reminders** pack (Settings → Packs) runs every morning and tells each program's owner about evidence that expires within 14 days, once per piece. It uses the **Find expiring evidence** step (`core.grc.expiring_evidence`), which raises `evidence.expiring`.
 
+### Asking the client for evidence
+
+Some evidence only the client has: training certificates, a signed policy, a report from their own systems. On the program's **Requests** tab, **Ask for evidence** for a control, from a named contact or from any of the company's approvers and admins, optionally by a date (ADR-100). `evidence.requested` fires, so a workflow can email them.
+
+They answer under **Compliance** in the portal with a file, a note, or both (`evidence.submitted`). Files are scanned like other uploads. An answer isn't evidence until you review it:
+- **Accept as evidence** keeps it as the control's evidence (source *portal*), optionally valid until a date.
+- **Send back** returns it to the client with a note saying what's needed instead.
+- **Cancel the request** withdraws it.
+
 ### Automated control tests
 
 A **control test** is a workflow that checks a control on its own schedule, for example a daily check that every Microsoft 365 user has MFA, and records what it found:
@@ -163,4 +172,4 @@ Technicians have `grc:read` and `grc:assess`; read-only users have `grc:read`.
 
 ## API and events
 
-The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, `grc.signoff_requested` and `grc.matrix_signed`. Evidence raises `evidence.added`, `evidence.expiring` and `control.failed`. Every change is audited.
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, `grc.signoff_requested` and `grc.matrix_signed`. Evidence raises `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted` and `control.failed`. Every change is audited.
