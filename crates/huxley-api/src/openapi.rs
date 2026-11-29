@@ -1462,4 +1462,38 @@ mod tests {
         let dupes: Vec<_> = seen.into_iter().filter(|(_, at)| at.len() > 1).collect();
         assert!(dupes.is_empty(), "duplicate operation ids: {dupes:?}");
     }
+
+    /// A struct flattened into another with a field of the same name
+    /// serializes both, and JSON keeps only the last: the schema's allOf
+    /// parts must not share a property.
+    #[test]
+    fn flattened_schemas_dont_repeat_a_field() {
+        let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let schemas = doc["components"]["schemas"].as_object().unwrap();
+        let props = |s: &serde_json::Value| -> Vec<String> {
+            let s = match s["$ref"].as_str() {
+                Some(r) => &schemas[r.trim_start_matches("#/components/schemas/")],
+                None => s,
+            };
+            s["properties"]
+                .as_object()
+                .map(|p| p.keys().cloned().collect())
+                .unwrap_or_default()
+        };
+        let mut clashes = Vec::new();
+        for (name, schema) in schemas {
+            let mut seen = std::collections::BTreeSet::new();
+            for part in schema["allOf"].as_array().into_iter().flatten() {
+                for p in props(part) {
+                    if !seen.insert(p.clone()) {
+                        clashes.push(format!("{name}.{p}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            clashes.is_empty(),
+            "fields repeated through flatten: {clashes:?}"
+        );
+    }
 }
