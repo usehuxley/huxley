@@ -173,8 +173,11 @@ pub struct RequirementHit {
 }
 
 fn digest(framework: &Framework) -> String {
-    let body = json!({ "requirements": framework.requirements, "profiles": framework.profiles });
-    let hash = Sha256::digest(body.to_string().as_bytes());
+    // A tuple of structs serializes in a fixed order, whatever serde_json's
+    // map features (a `json!` object's key order isn't fixed).
+    let body = serde_json::to_vec(&(&framework.requirements, &framework.profiles))
+        .unwrap_or_default();
+    let hash = Sha256::digest(&body);
     let mut out = String::with_capacity(64);
     for b in hash {
         let _ = write!(out, "{b:02x}");
@@ -607,4 +610,26 @@ pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> 
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The digest must not depend on serde_json's features: workspace
+    /// builds turn on `preserve_order`, single-crate builds don't, and a
+    /// built-in framework must digest the same in both.
+    #[test]
+    fn the_digest_is_fixed() {
+        let f: Framework = serde_json::from_value(json!({
+            "format": crate::format::FORMAT, "key": "demo", "name": "Demo", "version": "1",
+            "profiles": [{ "key": "core", "name": "Core", "requirements": ["A"] }],
+            "requirements": [{ "ref": "A", "title": "Access", "statement": "Use MFA." }]
+        }))
+        .unwrap();
+        assert_eq!(
+            digest(&f),
+            "4f7085c34cd283e8f5ea8332120841c35be8a1795a5bdde995a7565a1701947e"
+        );
+    }
 }
