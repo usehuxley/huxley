@@ -128,6 +128,7 @@ permissions! {
     GRC_READ = "grc:read", Org, "View compliance frameworks, controls and programs";
     GRC_ASSESS = "grc:assess", Org, "Record how controls are implemented, keep evidence, and run assessments";
     GRC_MANAGE = "grc:manage", Instance, "Import compliance frameworks and keep the control set and its mappings";
+    RISK_MANAGE = "risk:manage", Org, "Keep the risk register: risks, scores and treatments, and asking clients to accept risks";
 }
 
 /// Wildcard granting every permission.

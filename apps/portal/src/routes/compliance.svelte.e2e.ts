@@ -256,3 +256,83 @@ test.describe('evidence requests in the portal', () => {
 		await owner.dispose();
 	});
 });
+
+test.describe('risk acceptance in the portal', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl || !mailpit,
+		'set E2E_EMAIL, E2E_PASSWORD, HUXLEY_API_URL and MAILPIT_URL'
+	);
+	test.skip(preset === 'automation', 'the crm module is off in this run');
+
+	test('a client accepts a risk they choose not to fix', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const owner: APIRequestContext = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await owner.post('/api/v1/auth/login', {
+			data: { email: ownerEmail, password: ownerPassword }
+		});
+		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
+		const orgs = await json<{ id: string; parentId: string | null }[]>(
+			owner.get('/api/v1/orgs'),
+			200
+		);
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await json<{ id: string }>(
+			owner.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Bakery ${stamp}` }
+			})
+		);
+		const email = `sky-${stamp}@bakery.example`;
+		const contact = await json<{ id: string }>(
+			owner.post(`/api/v1/orgs/${client.id}/contacts`, {
+				data: { firstName: 'Sky', lastName: 'Baker', email }
+			})
+		);
+		await json(
+			owner.post(`/api/v1/contacts/${contact.id}/portal-access`, {
+				data: { role: 'client_approver' }
+			})
+		);
+		const risk = await json<{ id: string }>(
+			owner.post('/api/v1/grc/risks', {
+				data: {
+					orgId: client.id,
+					title: `Unsupported point-of-sale PC ${stamp}`,
+					inherentLikelihood: 4,
+					inherentImpact: 4
+				}
+			})
+		);
+		const until = new Date(Date.now() + 180 * 86_400_000).toISOString().slice(0, 10);
+		await json(
+			owner.post(`/api/v1/grc/risks/${risk.id}/acceptances`, {
+				data: {
+					contactId: contact.id,
+					expiresOn: until,
+					statement: 'The till PC runs Windows 10, which no longer gets security fixes.'
+				}
+			})
+		);
+
+		const link = new URL(await linkIn(email));
+		await page.goto(link.pathname + link.search);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('link', { name: 'Compliance' }).click();
+		const decide = page.getByRole('list', { name: 'Risks to decide' });
+		await expect(decide).toContainText(`Unsupported point-of-sale PC ${stamp}`);
+		await expect(decide).toContainText('no longer gets security fixes');
+		await decide.getByLabel('Your full name').fill('Sky Baker');
+		await decide.getByRole('button', { name: 'Accept the risk' }).click();
+		await expect(page.getByRole('list', { name: 'Accepted risks' })).toContainText('by Sky Baker');
+
+		const after = await json<{ status: string; treatment: string }>(
+			owner.get(`/api/v1/grc/risks/${risk.id}`),
+			200
+		);
+		expect(after.status).toBe('accepted');
+		expect(after.treatment).toBe('accept');
+		await owner.dispose();
+	});
+});

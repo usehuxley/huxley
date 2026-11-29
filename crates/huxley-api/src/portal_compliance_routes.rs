@@ -7,6 +7,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_grc::requests::{self, Answer, EvidenceRequest, Responder};
+use huxley_grc::risks::{self, AcceptanceDecision, Decider, PortalRiskAcceptance, RiskAcceptance};
 use huxley_grc::signoffs::{self, PortalProgram, PortalProgramDetail, SignInput, Signer, Signoff};
 use huxley_portal::Perm;
 use uuid::Uuid;
@@ -20,6 +21,8 @@ pub fn routes() -> Router<AppState> {
         .route("/compliance/{id}", get(get_one))
         .route("/compliance/{id}/signoff", post(sign))
         .route("/compliance-requests", get(list_requests))
+        .route("/risk-acceptances", get(list_risk_acceptances))
+        .route("/risk-acceptances/{id}", post(decide_risk_acceptance))
 }
 
 pub fn upload_routes(limit: usize) -> Router<AppState> {
@@ -206,6 +209,56 @@ pub async fn answer_request(
                 },
             )
             .await
+        })
+        .await?,
+    ))
+}
+
+fn decider(authed: &PortalAuthed) -> Decider {
+    Decider {
+        org_id: authed.principal.org_id,
+        contact_id: authed.principal.contact_id,
+        account_id: authed.principal.account_id,
+    }
+}
+
+/// Risks you're asked to accept, and those you've accepted (still in force).
+#[utoipa::path(get, path = "/api/portal/v1/risk-acceptances", operation_id = "portal_risk_acceptances", tag = "portal",
+    responses((status = 200, body = Vec<PortalRiskAcceptance>)))]
+pub async fn list_risk_acceptances(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<Vec<PortalRiskAcceptance>>> {
+    if !allowed(&state, &authed).await? {
+        return Ok(Json(Vec::new()));
+    }
+    let who = decider(&authed);
+    Ok(Json(
+        crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+            risks::for_contact(tx, who).await
+        })
+        .await?,
+    ))
+}
+
+/// Accepts (with your full name) or declines a risk.
+#[utoipa::path(post, path = "/api/portal/v1/risk-acceptances/{id}", operation_id = "portal_decide_risk_acceptance",
+    tag = "portal", params(("id" = Uuid, Path)), request_body = AcceptanceDecision,
+    responses((status = 200, body = RiskAcceptance)))]
+pub async fn decide_risk_acceptance(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<AcceptanceDecision>,
+) -> ApiResult<Json<RiskAcceptance>> {
+    if !allowed(&state, &authed).await? {
+        return Err(ApiError::not_found());
+    }
+    let who = decider(&authed);
+    let ctx = authed.ctx.clone();
+    Ok(Json(
+        crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+            risks::decide(tx, &ctx, who, id, &body).await
         })
         .await?,
     ))

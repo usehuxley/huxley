@@ -1,0 +1,199 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import { Plus } from '@lucide/svelte';
+	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { toasted } from '#lib/compliance/enhance.ts';
+	import { RISK_STATUSES, band, cellClass } from '#lib/compliance/risk.ts';
+	import { label } from '#lib/compliance/labels.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	let adding = $state(false);
+	let matrixId = $state('');
+	let matrix = $derived(
+		data.matrices.find((m) => m.id === matrixId) ??
+			data.matrices.find((m) => m.isDefault) ??
+			data.matrices[0]
+	);
+	// The heat map uses the default matrix's levels.
+	let heat = $derived(data.matrices.find((m) => m.isDefault) ?? data.matrices[0]);
+	const count = (l: number, i: number) =>
+		data.heatMap.find((c) => c.likelihood === l && c.impact === i)?.count ?? 0;
+	type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+	const tone = (t: string | null | undefined): Tone =>
+		t === 'success' || t === 'warning' || t === 'danger' || t === 'info' ? t : 'neutral';
+</script>
+
+<svelte:head>
+	<title>Risks · Huxley</title>
+</svelte:head>
+
+<div class="flex flex-col gap-5">
+	<div class="flex flex-wrap items-end gap-4">
+		<div>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Risks</h1>
+			<p class="mt-1 text-sm text-fg-subtle">
+				The risk register: each client's risks (and your own), scored before and after treatment.
+			</p>
+		</div>
+		{#if data.canManage}
+			<div class="ml-auto">
+				<Button variant="primary" onclick={() => (adding = true)}>
+					<Plus size={16} /> Add a risk
+				</Button>
+			</div>
+		{/if}
+	</div>
+
+	<form method="GET" class="flex flex-wrap items-center gap-2">
+		<label for="org" class="sr-only">Organization</label>
+		<Select
+			id="org"
+			name="org"
+			value={data.filters.orgId}
+			options={[{ value: '', label: 'Every organization' }, ...data.orgs]}
+		/>
+		<label for="status" class="sr-only">Status</label>
+		<Select
+			id="status"
+			name="status"
+			value={data.filters.status}
+			options={[{ value: '', label: 'Open (not closed)' }, ...RISK_STATUSES]}
+		/>
+		<label class="flex items-center gap-2 text-sm text-fg">
+			<input type="checkbox" name="over" checked={data.filters.overAppetite} /> Above appetite only
+		</label>
+		<Button type="submit">Show</Button>
+	</form>
+
+	<div class="grid gap-5 lg:grid-cols-[auto_1fr]">
+		{#if heat}
+			<Card title="Heat map" description="Current scores (residual where scored).">
+				<table class="text-center text-xs" aria-label="Heat map">
+					<tbody>
+						{#each [...heat.likelihood].reverse() as l (l.value)}
+							<tr>
+								<th scope="row" class="pr-2 text-right font-normal text-fg-muted">{l.label}</th>
+								{#each heat.impact as i (i.value)}
+									{@const n = count(l.value, i.value)}
+									<td
+										class="h-10 w-12 border border-surface {cellClass(
+											band(heat, l.value * i.value)?.tone
+										)}"
+										aria-label="{l.label}, {i.label}: {n}"
+									>
+										{n || ''}
+									</td>
+								{/each}
+							</tr>
+						{/each}
+						<tr>
+							<td></td>
+							{#each heat.impact as i (i.value)}
+								<th scope="col" class="w-12 pt-1 font-normal text-fg-muted">{i.label}</th>
+							{/each}
+						</tr>
+					</tbody>
+				</table>
+				<p class="mt-2 text-xs text-fg-subtle">Likelihood up, impact across.</p>
+			</Card>
+		{/if}
+
+		<Card>
+			{#if data.risks.length === 0}
+				<EmptyState
+					title="No risks"
+					description="Nothing matches, or nothing's been recorded yet."
+				/>
+			{:else}
+				<ul class="divide-y divide-border" aria-label="Risks">
+					{#each data.risks as r (r.id)}
+						<li class="flex flex-wrap items-center gap-3 py-2.5">
+							<div class="min-w-0 flex-1">
+								<a
+									href={resolve('/(app)/compliance/risks/[id]', { id: r.id })}
+									class="text-sm font-medium text-fg hover:underline"
+								>
+									{r.title}
+								</a>
+								<p class="text-xs text-fg-subtle">
+									{r.orgName}{#if r.programName}
+										· {r.programName}{/if} · {label(RISK_STATUSES, r.status)}{#if r.ownerName}
+										· {r.ownerName}{/if}
+								</p>
+							</div>
+							{#if r.reviewDue}<Badge tone="warning">Review due</Badge>{/if}
+							{#if r.overAppetite}<Badge tone="danger">Above appetite</Badge>{/if}
+							<Badge tone={tone(r.current.tone)}>
+								{r.current.band ?? 'Score'} · {r.current.value}
+							</Badge>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+	</div>
+</div>
+
+<Dialog bind:open={adding} title="Add a risk">
+	<form
+		id="risk-form"
+		method="POST"
+		action="?/create"
+		class="grid gap-3 sm:grid-cols-2"
+		use:enhance={toasted()}
+	>
+		<Field label="Organization" for="risk-org" class="sm:col-span-2">
+			<Select id="risk-org" name="orgId" options={data.orgs} />
+		</Field>
+		<Field label="Risk" for="risk-title" class="sm:col-span-2">
+			<Input
+				id="risk-title"
+				name="title"
+				required
+				maxlength={300}
+				placeholder="Ransomware on the file server"
+			/>
+		</Field>
+		<Field label="Description" for="risk-description" class="sm:col-span-2">
+			<Input id="risk-description" name="description" maxlength={10000} />
+		</Field>
+		{#if data.matrices.length > 1}
+			<Field label="Matrix" for="risk-matrix" class="sm:col-span-2">
+				<Select
+					id="risk-matrix"
+					name="matrixId"
+					bind:value={matrixId}
+					options={data.matrices.map((m) => ({ value: m.id, label: m.name }))}
+				/>
+			</Field>
+		{/if}
+		{#if matrix}
+			<Field label="Likelihood" for="risk-likelihood">
+				<Select
+					id="risk-likelihood"
+					name="likelihood"
+					options={matrix.likelihood.map((l) => ({
+						value: String(l.value),
+						label: `${l.value} · ${l.label}`
+					}))}
+				/>
+			</Field>
+			<Field label="Impact" for="risk-impact">
+				<Select
+					id="risk-impact"
+					name="impact"
+					options={matrix.impact.map((l) => ({
+						value: String(l.value),
+						label: `${l.value} · ${l.label}`
+					}))}
+				/>
+			</Field>
+		{/if}
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (adding = false)}>Cancel</Button>
+		<Button type="submit" form="risk-form" variant="primary">Add it</Button>
+	{/snippet}
+</Dialog>

@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs and evidence. Risk and policies build on them.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence and risk. Policies build on them.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -137,7 +137,7 @@ Open a control from a program's **Controls** tab to see its evidence there (ADR-
 
 Each piece can be **valid until** a date. Evidence isn't changed once it's kept. To update it, **Replace** it with newer evidence, and the old piece stays in the history marked as replaced. The matrix shows each control's current evidence, and how much has expired.
 
-The **Compliance evidence reminders** pack (Settings → Packs) runs every morning and tells each program's owner about evidence that expires within 14 days, once per piece. It uses the **Find expiring evidence** step (`core.grc.expiring_evidence`), which raises `evidence.expiring`.
+The **Compliance reminders** pack (Settings → Packs) runs every morning and tells each program's owner about evidence that expires within 14 days, once per piece. It uses the **Find expiring evidence** step (`core.grc.expiring_evidence`), which raises `evidence.expiring`.
 
 ### Asking the client for evidence
 
@@ -174,16 +174,54 @@ Each result becomes the control's evidence, replacing the test's last result. A 
 
 The **Statement of Applicability** link on each framework downloads a CSV: every requirement, whether it applies and why not, its status, and the controls behind it with theirs.
 
+## Risks
+
+**Advisory → Risks** is the risk register: each client's risks, and your own (ADR-101). A risk belongs to an organization, and optionally to one of its compliance programs.
+
+### Scoring
+
+Each risk is scored on a **risk matrix**: likelihood × impact.
+- The **inherent** score is before treatment. The **residual** score is after it. The current score is the residual one when it's set, and the inherent one otherwise.
+- The matrix's **bands** name each score (Low, Medium, High, Critical), and its **appetite** is the score above which a risk needs treatment. Risks above it are marked **Above appetite**.
+- Two matrices ship, a 5 × 5 (the default, appetite 9) and a 3 × 3. Administrators with `grc:manage` can change them or add others through the API (`/api/v1/grc/risk-matrices`).
+
+The **heat map** shows how many risks sit at each likelihood and impact, by current score.
+
+An optional yearly loss estimate (low to high) can go on each risk.
+
+### Treatment
+
+A risk's treatment is one of:
+- **mitigate**, with the controls that treat it;
+- **transfer**, to someone named, such as an insurer and policy;
+- **avoid**;
+- **accept**.
+
+Link the **controls** that treat it and the **assets** it affects (from the CMDB). Write the plan, and set the residual score once it's in place.
+
+### Client acceptance
+
+When a client chooses not to fix a risk, ask a named contact to accept it, under **Client acceptance** on the risk's page. You describe the risk in business terms (what could happen, what it could cost, what fixing it would take) and set when the acceptance lapses.
+- The contact sees it under **Compliance** in the portal, in **Risks for you to decide**. They accept it by typing their full name, or decline it.
+- Accepting sets the risk's status to **accepted** and its treatment to accept, and records who accepted it, when, and from where. That's your record that it was the client's decision.
+- When the acceptance lapses, the risk goes back to **identified**, and its review is due.
+- You can withdraw an acceptance, whether it's waiting or already given.
+
+### Reviews
+
+Each risk has a review interval (90 days by default). **Mark reviewed** sets the next review. The **Compliance reminders** pack tells each risk's owner when a review is due within a week, when a client's acceptance is about to lapse, and when one has. It uses the **Find risk reviews due** step (`core.grc.risk_reviews`).
+
 ## Permissions
 
 | Permission | Where | Allows |
 |---|---|---|
 | `grc:read` | Organization | Seeing frameworks and controls, and the programs there |
 | `grc:assess` | Organization | Starting programs, deciding applicability, and recording how controls are implemented |
-| `grc:manage` | Instance | Importing frameworks, and keeping the control set and its mappings |
+| `risk:manage` | Organization | Keeping the risk register, and asking clients to accept risks |
+| `grc:manage` | Instance | Importing frameworks, keeping the control set and its mappings, and risk matrices |
 
-Technicians have `grc:read` and `grc:assess`; read-only users have `grc:read`.
+Technicians have `grc:read`, `grc:assess` and `risk:manage`; read-only users have `grc:read`.
 
 ## API and events
 
-The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, `grc.signoff_requested` and `grc.matrix_signed`. Evidence raises `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted` and `control.failed`. Every change is audited.
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, `grc.signoff_requested` and `grc.matrix_signed`. Risks raise `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.requested`, `risk_acceptance.declined`, `risk_acceptance.expiring` and `risk_acceptance.expired`. Evidence raises `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted` and `control.failed`. Every change is audited.

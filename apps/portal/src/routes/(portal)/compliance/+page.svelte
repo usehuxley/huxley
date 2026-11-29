@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field } from '@usehuxley/ui';
+	import { Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -11,6 +11,68 @@
 
 <div class="mx-auto flex max-w-4xl flex-col gap-4">
 	<h1 class="text-2xl font-semibold text-fg">Compliance</h1>
+	{#if data.risks.some((r) => r.status === 'requested')}
+		<Card
+			title="Risks for you to decide"
+			description="Your IT provider recommends fixing these. If you choose not to for now, accepting records that it's your decision."
+		>
+			<ul class="flex flex-col divide-y divide-border" aria-label="Risks to decide">
+				{#each data.risks.filter((r) => r.status === 'requested') as r (r.id)}
+					<li class="flex flex-col gap-2 py-3">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="flex-1 font-medium text-fg">{r.title}</span>
+							{#if r.band}<Badge
+									tone={r.tone === 'danger'
+										? 'danger'
+										: r.tone === 'warning'
+											? 'warning'
+											: 'neutral'}
+								>
+									{r.band}
+								</Badge>{/if}
+						</div>
+						<p class="text-sm text-fg">{r.statement}</p>
+						<p class="text-xs text-fg-subtle">
+							Accepting holds until {new Date(`${r.expiresOn}T00:00:00`).toLocaleDateString()}, when
+							it's reviewed again.
+						</p>
+						<form method="POST" action="?/decideRisk" class="flex flex-col gap-2" use:enhance>
+							<input type="hidden" name="acceptanceId" value={r.id} />
+							<Field label="Your full name" for="risk-name-{r.id}">
+								<Input id="risk-name-{r.id}" name="name" maxlength={200} autocomplete="name" />
+							</Field>
+							<Field label="Anything to add" for="risk-reason-{r.id}">
+								<Input id="risk-reason-{r.id}" name="reason" maxlength={2000} />
+							</Field>
+							{#if form?.decided === r.id && form.message}
+								<p class="text-sm text-fg" role="status">{form.message}</p>
+							{/if}
+							<div class="flex gap-2">
+								<Button type="submit" name="decision" value="accept" variant="primary">
+									Accept the risk
+								</Button>
+								<Button type="submit" name="decision" value="decline">Decline</Button>
+							</div>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{/if}
+	{#if data.risks.some((r) => r.status === 'accepted')}
+		<Card title="Risks you've accepted">
+			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Accepted risks">
+				{#each data.risks.filter((r) => r.status === 'accepted') as r (r.id)}
+					<li class="py-2">
+						<span class="font-medium text-fg">{r.title}</span>
+						<span class="text-fg-muted">
+							· by {r.signerName} · until {new Date(`${r.expiresOn}T00:00:00`).toLocaleDateString()}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{/if}
 	{#if data.requests.length > 0}
 		<Card
 			title="Evidence you're asked for"

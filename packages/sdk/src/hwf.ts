@@ -2009,6 +2009,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.grc.risk_reviews';
+			with?: GrcRiskReviews;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sales.log_email';
 			with: SalesLogEmail;
 	  }
@@ -3524,6 +3555,18 @@ export interface GrcExpiringEvidence {
 	days?: unknown;
 }
 /**
+ * Risk reminders (`core.grc.risk_reviews`), in the run's organization and
+ * below: risks whose review is due within `days` (default 7), client
+ * acceptances expiring within `days`, and acceptances that have lapsed
+ * (their risks go back to identified). Each is announced once
+ * (`risk.review_due`, `risk_acceptance.expiring`,
+ * `risk_acceptance.expired`). Output: `{ reminders: [...] }`, each with
+ * the risk owner as a `recipient`.
+ */
+export interface GrcRiskReviews {
+	days?: unknown;
+}
+/**
  * An email to log (`core.sales.log_email`): `email_id`, from a mailbox's
  * `email.received`. It's filed as an activity on each contact it's from or
  * to (on their client's latest open opportunity, if any) and on open leads
@@ -3792,6 +3835,21 @@ export interface CompanyRef1 {
  * via the `definition` "GrcExpiringEvidence".
  */
 export interface GrcExpiringEvidence1 {
+	days?: unknown;
+}
+/**
+ * Risk reminders (`core.grc.risk_reviews`), in the run's organization and
+ * below: risks whose review is due within `days` (default 7), client
+ * acceptances expiring within `days`, and acceptances that have lapsed
+ * (their risks go back to identified). Each is announced once
+ * (`risk.review_due`, `risk_acceptance.expiring`,
+ * `risk_acceptance.expired`). Output: `{ reminders: [...] }`, each with
+ * the risk owner as a `recipient`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRiskReviews".
+ */
+export interface GrcRiskReviews1 {
 	days?: unknown;
 }
 /**

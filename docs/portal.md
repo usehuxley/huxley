@@ -126,6 +126,8 @@ Workflow **approval** steps can ask client contacts, who decide in the portal's 
 
 When you ask them to sign off the matrix, they see **Your sign-off is needed**. They sign by typing their full name and agreeing.
 
+When you ask a contact to accept a risk, they see it under **Risks for you to decide**, with your description of it and when the acceptance would lapse. They accept it by typing their full name, or decline it. Risks they've accepted are listed below.
+
 When you ask the company for evidence, it shows at the top of **Compliance** as **Evidence you're asked for**: the contact you named sees it, or every approver and admin when you named nobody. They answer with a file, a note, or both, and you review it before it counts.
 
 ## Two-factor sign-in

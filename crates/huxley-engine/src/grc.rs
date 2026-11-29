@@ -101,4 +101,27 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         Ok(json!({ "evidence": found }))
     }
+
+    /// `core.grc.risk_reviews`: risk reviews due, and acceptances lapsing,
+    /// in the run's organization and below.
+    pub(crate) async fn grc_risk_reviews(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        self.require_grc(org_id).await?;
+        let days = match &input["days"] {
+            Json::Null => 7,
+            v => v
+                .as_i64()
+                .and_then(|d| i32::try_from(d).ok())
+                .filter(|d| (0..=365).contains(d))
+                .ok_or_else(|| error("input", "days is 0 to 365"))?,
+        };
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let found = huxley_grc::risks::reminders(&mut tx, days)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!({ "reminders": found }))
+    }
 }

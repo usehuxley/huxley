@@ -446,6 +446,14 @@
 			{/if}
 			{#if value === 'compliance' && data.programs}
 				<Card title="Compliance programs">
+					{#snippet actions()}
+						<a
+							href="{resolve('/(app)/compliance/risks')}?org={data.org.id}"
+							class="text-sm text-accent hover:underline"
+						>
+							Risks
+						</a>
+					{/snippet}
 					{#if data.programs.length === 0}
 						<p class="text-sm text-fg-muted">No compliance programs for {data.org.name} yet.</p>
 					{:else}

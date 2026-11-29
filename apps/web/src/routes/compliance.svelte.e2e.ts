@@ -343,3 +343,49 @@ test.describe('compliance evidence', () => {
 		expect((await download).suggestedFilename()).toBe('mfa.csv');
 	});
 });
+
+test.describe('risks', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a risk is added, scored and treated', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Risks');
+		await page.getByRole('button', { name: 'Add a risk' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a risk' });
+		await add.locator('#risk-title').fill(`No offsite backups ${stamp}`);
+		await add.locator('#risk-likelihood').selectOption('4');
+		await add.locator('#risk-impact').selectOption('5');
+		await add.getByRole('button', { name: 'Add it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`No offsite backups ${stamp}`);
+		await expect(page.getByText('Inherent Critical · 20')).toBeVisible();
+		await expect(page.getByText('Above appetite')).toBeVisible();
+
+		// Treated by transferring part of it to insurance.
+		await page.locator('#rl').selectOption('2');
+		await page.locator('#ri').selectOption('3');
+		await page.locator('#treatment').selectOption('transfer');
+		await page.locator('#transferred').fill('Cyber insurance, policy CY-1');
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByText('Residual Medium · 6')).toBeVisible();
+		await expect(page.getByText('Above appetite')).toHaveCount(0);
+
+		await openFromMenu(page, 'Risks');
+		await expect(page.getByRole('list', { name: 'Risks' })).toContainText(
+			`No offsite backups ${stamp}`
+		);
+		await expect(page.getByRole('table', { name: 'Heat map' })).toBeVisible();
+	});
+});
