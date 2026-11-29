@@ -2564,6 +2564,7 @@ impl Setup {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
 async fn vendors_keep_documents_risks_and_reminders() {
     let Some(s) = setup().await else { return };
     let (status, _) = s
