@@ -73,6 +73,7 @@ pub mod portal_ticket_routes;
 pub mod problem;
 pub mod problem_routes;
 pub mod project_routes;
+mod public_audit_routes;
 mod public_form_routes;
 pub mod purchasing_routes;
 pub mod quote_routes;

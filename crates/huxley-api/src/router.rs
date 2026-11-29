@@ -225,6 +225,15 @@ fn hook_routes() -> Router<AppState> {
             "/public/forms/{token}",
             axum::routing::get(public_form_routes::form).post(public_form_routes::submit),
         )
+        // Auditors' read-only links to a compliance program.
+        .route(
+            "/public/audit/{token}",
+            axum::routing::get(crate::public_audit_routes::open),
+        )
+        .route(
+            "/public/audit/{token}/evidence/{evidence_id}",
+            axum::routing::get(crate::public_audit_routes::evidence_file),
+        )
         // Callback URLs of parked wait_for_callback steps.
         .route(
             "/callbacks/{token}",

@@ -12,6 +12,7 @@
 //!   everywhere it maps.
 
 pub mod assessments;
+pub mod audit_links;
 pub mod builtin;
 pub mod controls;
 pub mod csv;

@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::OrgScope;
 use huxley_grc::MODULE;
+use huxley_grc::audit_links::{self, AuditLink, AuditLinkInput, NewAuditLink};
 use huxley_grc::programs::{
     self, ApplicabilityInput, FrameworkChoice, ImplementationInput, Program, ProgramControl,
     ProgramFilter, ProgramInput, ProgramRequirement, ProgramRequirementFilter, ProgramUpdate,
@@ -48,6 +49,11 @@ pub fn routes() -> Router<AppState> {
             "/grc/programs/{id}/controls/{control_id}",
             put(set_program_control),
         )
+        .route(
+            "/grc/programs/{id}/audit-links",
+            get(list_audit_links).post(create_audit_link),
+        )
+        .route("/grc/audit-links/{id}/revoke", post(revoke_audit_link))
         .route("/grc/programs/{id}/signoff", get(get_program_signoff))
         .route(
             "/grc/programs/{id}/signoff-request",
@@ -341,5 +347,61 @@ pub async fn statement_of_applicability(
             ),
         ],
         csv,
+    ))
+}
+
+#[utoipa::path(get, path = "/api/v1/grc/programs/{id}/audit-links", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<AuditLink>)))]
+pub async fn list_audit_links(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<AuditLink>>> {
+    program_at(&state, &authed, id, permissions::GRC_READ).await?;
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            audit_links::list(tx, id).await
+        })
+        .await?,
+    ))
+}
+
+/// Makes a read-only link for an auditor (its token is shown only now).
+#[utoipa::path(post, path = "/api/v1/grc/programs/{id}/audit-links", tag = "compliance",
+    params(("id" = Uuid, Path)), request_body = AuditLinkInput, responses((status = 201, body = NewAuditLink)))]
+pub async fn create_audit_link(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<AuditLinkInput>,
+) -> ApiResult<(StatusCode, Json<NewAuditLink>)> {
+    program_at(&state, &authed, id, permissions::GRC_ASSESS).await?;
+    let ctx = authed.user.ctx.clone();
+    let link = scoped(&state, &OrgScope::System, async |tx| {
+        audit_links::create(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(link)))
+}
+
+#[utoipa::path(post, path = "/api/v1/grc/audit-links/{id}/revoke", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 200, body = AuditLink)))]
+pub async fn revoke_audit_link(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<AuditLink>> {
+    let program = scoped(&state, &OrgScope::System, async |tx| {
+        audit_links::program_of(tx, id).await
+    })
+    .await?
+    .ok_or_else(crate::ApiError::not_found)?;
+    program_at(&state, &authed, program, permissions::GRC_ASSESS).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            audit_links::revoke(tx, &ctx, id).await
+        })
+        .await?,
     ))
 }

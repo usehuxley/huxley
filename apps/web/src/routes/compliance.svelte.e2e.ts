@@ -538,3 +538,98 @@ test.describe('questionnaires', () => {
 		await expect(page.getByText('Submitted', { exact: true })).toBeVisible();
 	});
 });
+
+test.describe('auditor links', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('an auditor reads the program without signing in, until the link is off', async ({
+		page,
+		browser
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const imported = await ok<{ versionId: string }>(
+			api.post('/api/v1/grc/frameworks/import', {
+				multipart: {
+					file: {
+						name: 'u.json',
+						mimeType: 'application/json',
+						buffer: Buffer.from(
+							JSON.stringify({
+								format: 'huxley.framework/v1',
+								key: `au-${stamp}`,
+								name: `Audited rules ${stamp}`,
+								version: '1',
+								requirements: [{ ref: 'U-1', title: 'Logging', statement: 'Keep logs a year.' }]
+							})
+						)
+					}
+				}
+			})
+		);
+		const reqs = await ok<{ id: string }[]>(
+			api.get(`/api/v1/grc/framework-versions/${imported.versionId}/requirements`)
+		);
+		const control = await ok<{ id: string }>(
+			api.post('/api/v1/grc/controls', { data: { ref: `LOG-${stamp}`, name: 'Central logging' } })
+		);
+		await ok(
+			api.post(`/api/v1/grc/controls/${control.id}/mappings`, {
+				data: { requirementIds: [reqs[0].id] }
+			})
+		);
+		const program = await ok<{ id: string }>(
+			api.post('/api/v1/grc/programs', {
+				data: {
+					orgId: root,
+					name: `SOC 2 ${stamp}`,
+					frameworks: [{ versionId: imported.versionId }]
+				}
+			})
+		);
+		await ok(
+			api.post(`/api/v1/grc/programs/${program.id}/controls/${control.id}/evidence`, {
+				data: { kind: 'note', title: `Retention set to 400 days ${stamp}`, body: 'In the SIEM.' }
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/compliance/programs/${program.id}?tab=details`);
+		await page.locator('#audit-label').fill('Example Audit LLP');
+		await page.getByRole('button', { name: 'Make a link' }).click();
+		const shown = page.getByLabel('New audit link');
+		await expect(shown).toContainText('/audit/hxau_');
+		const url = (await shown.textContent())!.trim();
+
+		const auditor = await browser.newContext();
+		const view = await auditor.newPage();
+		await view.goto(url);
+		await expect(view.getByRole('heading', { level: 1 })).toHaveText(`SOC 2 ${stamp}`);
+		await expect(view.getByText('Read-only audit view for Example Audit LLP')).toBeVisible();
+		await expect(view.getByRole('table', { name: /Statement of Applicability/ })).toContainText(
+			'U-1'
+		);
+		await expect(view.getByText(`Retention set to 400 days ${stamp}`)).toBeVisible();
+
+		await expect(page.getByRole('list', { name: 'Audit links' })).toContainText(
+			'Example Audit LLP'
+		);
+		await page.getByRole('button', { name: 'Turn off' }).click();
+		await expect(page.getByRole('list', { name: 'Audit links' })).toContainText('Ended');
+		const after = await view.goto(url);
+		expect(after?.status()).toBe(404);
+		await auditor.close();
+	});
+});

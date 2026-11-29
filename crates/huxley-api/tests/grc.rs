@@ -2195,3 +2195,104 @@ async fn questionnaires_are_prefilled_from_the_program() {
         "{csv}"
     );
 }
+
+#[tokio::test]
+async fn auditors_read_a_program_through_a_link_until_it_ends() {
+    let Some(s) = setup().await else { return };
+    let (program, control) = s.small_program("Audited program").await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{program}/controls/{control}"),
+        Some(json!({ "status": "implemented", "responsibility": "shared", "version": 0 })),
+        StatusCode::OK,
+    )
+    .await;
+    let (_, file) = s
+        .upload_evidence(
+            &program,
+            &control,
+            &[("title", "MFA policy")],
+            b"%PDF-1.4 policy",
+        )
+        .await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/programs/{program}/audit-links"),
+            Some(json!({ "label": "Audit firm", "days": 365 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "at most 90 days");
+    let link = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/programs/{program}/audit-links"),
+            Some(json!({ "label": "Audit firm", "days": 14 })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let token = link["token"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("hxau_"));
+
+    // No session needed: the token is the credential.
+    let public = |path: String| {
+        Request::get(path)
+            .header("x-forwarded-for", "203.0.113.9")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, view) = s.send(public(format!("/public/audit/{token}"))).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["label"], "Audit firm");
+    assert_eq!(view["frameworks"][0]["requirements"][0]["status"], "met");
+    let shown = &view["controls"][0];
+    assert_eq!(shown["responsibility"], "shared");
+    assert_eq!(shown["evidence"][0]["title"], "MFA policy");
+    let response = s
+        .app
+        .clone()
+        .oneshot(public(format!(
+            "/public/audit/{token}/evidence/{}",
+            file["id"].as_str().unwrap()
+        )))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let links = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{program}/audit-links"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(links[0]["views"], 1);
+    assert!(links[0].get("token").is_none(), "the token is shown once");
+    let viewed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action IN ('grc_audit_link.viewed', 'grc_audit_link.file_downloaded') \
+           AND target_id = $1",
+    )
+    .bind(Uuid::parse_str(&program).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(viewed, 2);
+
+    // Revoked, it's gone; so is a made-up one.
+    s.ok(
+        "POST",
+        &format!(
+            "/api/v1/grc/audit-links/{}/revoke",
+            link["id"].as_str().unwrap()
+        ),
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    let (status, _) = s.send(public(format!("/public/audit/{token}"))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = s.send(public("/public/audit/hxau_nope".to_owned())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
