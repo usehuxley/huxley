@@ -17,6 +17,7 @@ Huxley is a free, open-source, self-hostable platform for MSPs, MSSPs, and servi
 - **PSA**: ticketing, assets/CMDB, knowledge, contracts, change management, project management, inventory
 - **Sales and procurement**: pipeline, CPQ, purchase and sales orders
 - **Customer experience**: CSAT, NPS, client health
+- **Advisory and GRC**: vCIO/vCISO standards, roadmaps, budgets and business reviews (QBR/EBR); compliance frameworks, controls, evidence, risk and policies
 - **Analytics**: custom widgets, reports, dashboards
 - **Billing**: invoice generation, synced to accounting systems (QuickBooks Online, Xero, etc.) through integrations
 - **Client portal**
@@ -462,6 +463,8 @@ Everything outside the core platform is a **feature module** that an administrat
 | `expenses` | Expense tracking, reimbursement, billable expenses (§8.16) | none |
 | `portal` | Client portal | `crm` |
 | `workforce` | Skills, certifications, availability, timesheets (§8.15) | none |
+| `advisory` | vCIO/vCISO: standards and alignment reviews, recommendations, roadmaps, technology budgets, business reviews (QBR/EBR) (§8.17) | `crm` |
+| `grc` | Compliance frameworks, controls, evidence, assessments, risk register, policies, vendor risk (§8.18) | none |
 
 **How a module plugs in.** Each module registers a manifest with the platform's module registry:
 - its permissions
@@ -560,6 +563,7 @@ All AI features go through a **provider abstraction** (BYOK). Supported provider
 | **Auto-documentation** | On resolve, draft a resolution summary, time-entry notes, and an optional KB article draft (enters the review workflow). Draft time entries from a technician's ticket activity for them to confirm on their timesheet. |
 | **Client health** | See §8.9. |
 | **AI assistant** | Chat in the app (side panel, context-aware of the current page: ticket, client, workflow). Uses Huxley's MCP tools under the **user's own permissions**. Can answer questions, run Actions (with confirmation), and build workflows. |
+| **Advisory and GRC** | Draft business review summaries and talking points that cite the review's data (§8.17). Suggest recommendations from misalignments and risks. Suggest which evidence supports which control, pre-fill questionnaires with cited answers, draft policies from templates, and suggest risks from findings (§8.18). Everything is a draft for a person to confirm. |
 
 Guardrails:
 
@@ -665,6 +669,7 @@ Huxley **generates** invoices from the work and sales it tracks, then **syncs** 
   - Service catalog: forms that trigger workflows.
   - Assets, KB, published dashboards/widgets.
   - Quotes (accept), invoices (view, with links to the accounting system's view/pay page when available), project status, change approvals.
+  - Advisory and GRC: the roadmap and budget, decisions on recommendations, business review pages, compliance status and the shared responsibility matrix, evidence requests, risk acceptance, and policy attestation (§8.17, §8.18).
   - Company-admin contacts can manage their colleagues' access.
 
 ### 8.14 Project management
@@ -764,6 +769,120 @@ The `expenses` module tracks money people spend. It covers the MSP's own costs, 
 - **Billing:** approved billable expenses are invoice sources (§8.11). They're marked billed once invoiced, so nothing is billed twice.
 - **Cards and imports:** company card transactions can be imported (CSV, or through integrations) and matched to entries.
 - **Events** (`expense.submitted`, `expense.approved`, `expense_report.approved`, `expense.reimbursed`) let workflows automate the rest.
+
+### 8.17 Advisory: vCIO and vCISO
+
+The `advisory` module covers the strategic side of managed services: the vCIO and vCISO work of reviewing a client's technology and security, planning what to change, budgeting for it, and presenting it in business reviews. It uses the data other modules already hold (tickets, SLAs, CSAT, client health, assets, warranties, agreements, compliance and risk) rather than asking anyone to type it in again.
+
+- **Client profile:**
+  - Business goals and priorities, key stakeholders (decision maker, finance, technical contact, champion), and the advisors assigned (vCIO, vCISO, account manager).
+  - A **service tier** that sets the review cadence and which review templates apply.
+  - A one-page **strategic plan** per client: goals, alignment and risk posture, the roadmap and the budget.
+- **Standards and alignment reviews:**
+  - A **standards library** of the MSP's best practices, in categories such as *Identity*, *Backup*, *Endpoint*, *Network* and *Business continuity*. Each standard has:
+    - the question, and why it matters, in business language
+    - how to check it, its priority, and the usual remedy
+    - optional scope to client types or tiers, inherited down the org tree
+  - The library ships as a built-in pack that the MSP edits.
+  - **Alignment reviews** check a client against the standards. Each standard is marked aligned, misaligned, not applicable (with a reason) or not reviewed, with notes and evidence. Reviews are assigned as tasks with due dates, and each standard has its own review interval (quarterly, annually).
+  - **Automatic checks:** a standard can have a check, either a workflow or a dataset query. Examples: MFA enforced for every M365 user, backups succeeded in the last 24 hours, no unsupported operating systems in the CMDB. Checks run on a schedule and before each review, pre-fill the answer with the data as evidence, and raise `standard.misaligned` when a client drifts.
+  - An **alignment score** per client and category, with a trend. It feeds client health (§8.9).
+- **Recommendations and initiatives:**
+  - A **recommendation** comes from a misalignment, a risk (§8.18), an expiring warranty or end-of-life asset (§8.5, §8.7), a ticket trend, or is written by hand. It has a business-language description, priority, estimated one-time and recurring cost, effort, and a target quarter.
+  - Related recommendations group into **initiatives**, such as *Zero-trust identity* or *Server refresh 2027*.
+  - The client approves, defers or declines each one, in a review meeting or in the portal. A decline is recorded with who declined and when, and can raise a risk acceptance (§8.18).
+  - An approved initiative becomes an opportunity and quote (§8.10, with presales scoping), a project from a template (§8.14), or tickets. Its status follows that work.
+- **Roadmap:** initiatives on a multi-year quarterly timeline per client, with status, cost and dependencies. Advisors drag to reschedule. The client sees it in the portal.
+- **Technology budget:**
+  - A multi-year budget per client, built from the roadmap (one-time and recurring), current agreements (§8.7), and the lifecycle forecast.
+  - By category, quarter and year, with scenarios such as *minimum* and *recommended*.
+  - Actuals fill in as quotes are accepted and invoices go out (§8.11). Exportable.
+- **Asset lifecycle forecast:** from the CMDB and warranties, the hardware and software reaching end of warranty, end of support, or a configured age, with replacement costs from the catalog. It feeds recommendations and the budget.
+- **Business reviews (QBR and EBR):**
+  - **Cadence:** each tier has a review schedule, for example quarterly business reviews for one tier and twice-yearly executive business reviews for another. A system workflow creates the next review, assigns its prep tasks, and raises `review.due` ahead of time.
+  - **Templates** define the agenda and sections:
+    - service summary (ticket volume, SLA, CSAT, top issues) and client health
+    - alignment score and what changed
+    - security and compliance posture, and top risks (§8.18)
+    - roadmap progress, budget, and recommendations for decision
+    - custom sections: text, report widgets (§8.12), dataset queries
+  - Templates are written per audience: an EBR for executives is short and business-level, a QBR carries more operational detail, and a security review is for the vCISO.
+  - **Preparation:**
+    - The review is assembled from live data for its period, then frozen as a snapshot so it doesn't change after delivery.
+    - AI drafts an executive summary and talking points that cite the data (§8.8), for the advisor to edit.
+    - Internal review before it's sent is optional, using the same review model as quotes (§8.10).
+  - **Scheduling:** times are proposed from attendees' calendars (§8.15), invites are sent, and the meeting is linked to the review.
+  - **Delivery:** a presentation mode in the app, a branded PDF, and a portal page the client can come back to.
+  - **During and after:**
+    - attendance and notes
+    - a decision on each recommendation, recorded per item
+    - action items for the MSP or the client, with owners and due dates
+    - a follow-up summary to attendees
+    - open action items carry into the next review
+  - Every past review per client stays available, with what was decided.
+- **vCISO work** uses the same reviews, recommendations and roadmap, with the `grc` module (§8.18) providing frameworks, controls, risks and policies. The security review template covers posture by framework, control status, open risks and acceptances, security incidents, awareness-training results and vulnerability trends (from integrations, through datasets), and cyber-insurance questionnaire readiness.
+- **Advisor workload:** a dashboard of upcoming reviews, overdue preparation, clients past their review cadence, stale alignment reviews, and decisions waiting on clients.
+- **Events:** `review.scheduled`, `review.due`, `review.delivered`, `standard.misaligned`, `recommendation.approved`, `recommendation.declined`, `initiative.status_changed`, `action_item.overdue`.
+- **Permissions:**
+  - `advisory:read`
+  - `advisory:manage`: the standards library, templates and tiers.
+  - `advisory:advise`: run reviews and manage recommendations, roadmaps and budgets, scoped to the clients one advises.
+
+### 8.18 Governance, risk and compliance (GRC)
+
+The `grc` module tracks compliance with frameworks and manages risk. It serves client organizations, as the MSP's vCISO or compliance service, and the MSP itself, for its own SOC 2, ISO 27001 or Cyber Essentials work. Any org in the tree can run its own compliance program.
+
+- **Frameworks:**
+  - A framework is versioned content: its requirements in a hierarchy (for example function → category → subcategory), with identifiers, titles, guidance and, where the framework has them, assessment objectives.
+  - Frameworks are imported from **OSCAL** catalogs (NIST's machine-readable format) or CSV/JSON, and distributed as packs. They update without a Huxley release, and a new version sits beside the old one with a mapping between them.
+  - **Built in**, where the licence allows redistribution: NIST CSF 2.0, NIST SP 800-53 Rev. 5, NIST SP 800-171 Rev. 3 with CMMC 2.0, and the HIPAA Security Rule. Other government frameworks (such as the ASD Essential Eight and UK Cyber Essentials) are added after checking each licence.
+  - **Bring your own copy:** frameworks whose text is copyrighted or licence-restricted (ISO/IEC 27001, SOC 2 Trust Services Criteria, PCI DSS, CIS Controls) are not shipped with their text. The MSP imports its licensed copy, and Huxley can ship identifiers and mappings where that's permitted (§18.2).
+- **Controls and mappings:**
+  - The MSP keeps a **control set**: the controls it implements, such as *MFA for all users* or *Immutable backups*. Each is mapped to requirements in any number of frameworks, so implementing it once counts towards every framework it maps to.
+  - Mappings between frameworks ship from authoritative sources where they exist (NIST OLIR, the CSF 2.0 informative references), and can be edited.
+  - An advisory standard (§8.17) can satisfy a control, so an alignment check is also compliance evidence.
+- **Compliance programs:**
+  - **Scope:** per org, the frameworks in scope and their version, level or profile (CMMC Level 2, a CSF target profile), with notes on the systems, sites and data covered.
+  - **Applicability:** each requirement is applicable or not, with a justification. A **Statement of Applicability** is generated from this.
+  - **Implementation status** per control: not started, planned, partial, implemented, or not applicable, with an owner.
+  - **Responsibility** per control: MSP, client, shared, or a third party. This forms the **shared responsibility matrix**, which the client reviews and signs off in the portal.
+  - Maturity or target levels where a framework uses them (CSF tiers, Essential Eight maturity levels).
+- **Evidence:**
+  - **Manual:** files, links, notes, KB articles or client documentation attached to controls, with a collection date and a validity period. `evidence.expiring` fires before it lapses.
+  - **Automated (continuous control monitoring):** control tests are workflows or dataset queries run on a schedule. Each run records its result and the data behind it as evidence. A failure raises `control.failed`, which a workflow can turn into a ticket. Built-in tests cover M365, Entra ID, Intune and RMM data, through datasets.
+  - **Requests:** evidence requested from client contacts through the portal, with due dates and reminders.
+  - Collected evidence can't be edited, only superseded by newer evidence. Every change is audited.
+- **Assessments and audits:**
+  - An **assessment** is a point-in-time evaluation of a program against a framework: a self-assessment, internal audit, readiness review, or an external audit. Each requirement is scored met, partially met, not met or not applicable, with findings.
+  - **Findings** become **plan of action and milestones (POA&M)** items, with an owner, due date and milestones, linked to tickets, projects or recommendations (§8.17).
+  - **Questionnaires** for cyber-insurance applications and customer or vendor security questionnaires are built on forms (§6.8). Answers are pre-filled from controls and evidence, with AI suggestions that cite their sources.
+  - **Auditor access:** a time-limited, read-only portal role scoped to one program's controls and evidence. Every view is audited.
+  - Assessments are kept as snapshots so they can be compared over time. Each framework gets a posture score with a trend.
+- **Risk management:**
+  - A **risk register** per org. Each risk has a title, description, category and owner, the assets and services affected (from the CMDB), threats and vulnerabilities, and linked controls.
+  - **Scoring:** likelihood × impact on a configurable matrix (3×3 or 5×5, with labelled levels and an appetite threshold), as inherent and residual scores. A quantitative estimate (an annual loss range) is optional.
+  - **Treatment:** mitigate (with linked controls, recommendations and tasks), transfer (for example to insurance, with the policy recorded), avoid, or accept.
+  - **Risk acceptance:** a client accepting a risk goes through an approval step to a named client contact, in the portal or by email link, with the risk described in business terms. Who accepted it and when is recorded, and the acceptance expires for review. This gives the MSP a record that the client chose not to fix something.
+  - Risks are raised from assessment findings, failed controls, vulnerability data, incidents, declined recommendations, or by hand.
+  - Each risk has a review interval (`risk.review_due`). Views include a heat map, top risks, and trends.
+- **Policies:**
+  - A policy library with templates in a built-in pack (acceptable use, access control, incident response, backup, business continuity), mapped to the controls they support.
+  - Versions go through review and approval, and are published to the client's portal.
+  - **Attestations:** contacts or staff acknowledge a policy version. Acknowledgements are tracked with reminders and count as evidence.
+  - `policy.review_due` reminds owners of the annual review.
+- **Vendor risk:**
+  - Third parties, from the vendors in procurement (§8.10) or added for a client, with a criticality and the data they handle.
+  - Assessed by questionnaire, with documents such as SOC 2 reports and insurance certificates kept with their expiry dates, and linked risks.
+  - Covers the MSP's own suppliers and each client's.
+- **Security incidents:** tickets of a security type link to the risks, controls and program they touch, for post-incident review and for reporting obligations.
+- **Reporting:** posture per framework and client, gaps, the Statement of Applicability, a POA&M export (CSV, XLSX), control status, the risk register and heat map, and policy attestations. These are report builder data sources (§8.12) and business review sections (§8.17). Assessment results can be exported as OSCAL.
+- **Events:** `control.failed`, `control.status_changed`, `evidence.expiring`, `evidence.requested`, `assessment.completed`, `finding.created`, `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.expiring`, `policy.published`, `policy.attestation_overdue`.
+- **Permissions:**
+  - `grc:read`
+  - `grc:manage`: frameworks, the control set, templates and matrices.
+  - `grc:assess`: control status, evidence and assessments.
+  - `risk:manage`
+  - Portal roles: `risk:accept` and policy attestation for client contacts, and `grc:audit` for auditors.
 
 ## 9. Custom Datasets
 
@@ -982,6 +1101,18 @@ billing:    billing_runs, invoices, invoice_lines, credit_memos, billed_sources,
             tax_codes, accounting_mappings, accounting_sync_records,
             payment_status (synced from accounting)
 
+advisory:   client_profiles, stakeholders, service_tiers, standards, standard_checks,
+            alignment_reviews, alignment_answers, recommendations, initiatives,
+            tech_budgets, budget_lines, review_templates, business_reviews,
+            review_snapshots, review_decisions, action_items
+
+grc:        frameworks, framework_versions, requirements, controls, control_mappings,
+            programs, program_frameworks, applicability, control_implementations,
+            evidence, control_tests, control_test_runs, assessments,
+            assessment_results, findings, poam_items, risk_matrices, risks,
+            risk_treatments, risk_acceptances, policies, policy_versions,
+            attestations, vendor_assessments, questionnaires
+
 reporting:  data_sources(semantic), widgets, dashboards, reports, publications,
             report_schedules
 ```
@@ -1034,6 +1165,8 @@ huxley/                              # main monorepo (MIT)
 │   ├── huxley-modules-cx/           # csat, nps, health
 │   ├── huxley-modules-sales/        # pipeline, cpq, orders, POs
 │   ├── huxley-modules-billing/      # invoice generation, accounting sync
+│   ├── huxley-modules-advisory/     # vCIO/vCISO: standards, roadmaps, business reviews
+│   ├── huxley-modules-grc/          # frameworks, controls, evidence, risk, policies
 │   └── huxley-modules-reporting/    # semantic layer, widgets, dashboards
 ├── migrations/                      # sqlx migrations (ordered, per module prefix)
 ├── apps/
@@ -1140,7 +1273,13 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | Question | Decision | Where reflected |
 |---|---|---|
 | Skills, certifications and timesheets (2026-11-24) | Added as the `workforce` module. Skills, certifications and availability come in Phase 5, with dispatch. Timesheets come in Phase 6, with agreements. Dashboards are in Phase 7, and AI dispatch and skill gaps in Phase 8. | §8.15, plan Phases 5–8 |
+| vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 
 ### 18.2 Still open
 
-None currently. New questions get added here as they come up.
+| Question | Proposed default |
+|---|---|
+| Framework content licensing (§8.18) | Ship full text only for frameworks whose licence allows redistribution (NIST publications, the HIPAA Security Rule, and other government frameworks once each licence is checked). For ISO/IEC 27001, SOC 2, PCI DSS and CIS Controls, ship nothing by default; the MSP imports its licensed copy. Revisit shipping identifiers and mappings for those once each licence is checked. |
+| Business review export formats (§8.17) | Presentation mode in the app, a branded PDF, and a portal page. No PowerPoint export at first. |
+
+New questions get added here as they come up.
