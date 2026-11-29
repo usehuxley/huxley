@@ -616,7 +616,7 @@ pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> 
 mod tests {
     use super::*;
 
-    /// The digest must not depend on serde_json's features: workspace
+    /// The digest must not depend on `serde_json`'s features: workspace
     /// builds turn on `preserve_order`, single-crate builds don't, and a
     /// built-in framework must digest the same in both.
     #[test]
