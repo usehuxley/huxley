@@ -11,6 +11,7 @@
 		House,
 		Inbox,
 		Settings,
+		ShieldCheck,
 		Workflow
 	} from '@lucide/svelte';
 	import {
@@ -36,7 +37,7 @@
 		return show ? [{ href, label }] : [];
 	}
 
-	// Five spaces, each with its own menu. Modules arrive phase by phase
+	// Six spaces, each with its own menu. Modules arrive phase by phase
 	// (docs/IMPLEMENTATION_PLAN.md) and appear only when on and permitted.
 	let spaces: Space[] = $derived.by(() => {
 		const desk = on('servicedesk') && can('ticket:read');
@@ -114,6 +115,29 @@
 							...item(can('script:read'), '/scripts', 'Scripts'),
 							...item(can('integration:read'), '/integrations', 'Integrations'),
 							...item(can('dataset:read'), '/datasets', 'Datasets')
+						]
+					}
+				]
+			},
+			{
+				id: 'advisory',
+				label: 'Advisory',
+				icon: ShieldCheck,
+				href: '/compliance/frameworks',
+				paths: ['/compliance'],
+				menu: [
+					{
+						items: [
+							...item(
+								on('grc') && (can('grc:read') || can('grc:manage')),
+								'/compliance/frameworks',
+								'Frameworks'
+							),
+							...item(
+								on('grc') && (can('grc:read') || can('grc:manage')),
+								'/compliance/controls',
+								'Controls'
+							)
 						]
 					}
 				]

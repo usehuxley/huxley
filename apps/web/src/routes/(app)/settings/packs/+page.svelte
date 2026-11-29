@@ -15,7 +15,8 @@
 		forms: 'Form',
 		scripts: 'Script',
 		templates: 'Template',
-		datasets: 'Dataset (its definition; rows are kept)'
+		datasets: 'Dataset (its definition; rows are kept)',
+		frameworks: 'Compliance framework (for the whole instance)'
 	};
 	const actions: Record<string, string> = {
 		add: 'Adds',

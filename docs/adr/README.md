@@ -99,3 +99,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [093](0093-pack-registries.md) | Pack registries are static, hash-pinned indexes, optionally signed | Accepted |
 | [094](0094-upload-scanning.md) | Uploads are scanned for malware by an operator-configured scanner (off, ClamAV or MetaDefender) | Accepted |
 | [095](0095-prompt-injection.md) | Acting on AI output needs an approval, and outside text is fenced | Accepted |
+| [096](0096-compliance-frameworks.md) | Compliance frameworks are imported, immutable catalogs; one control set maps across them | Accepted |

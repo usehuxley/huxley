@@ -1,0 +1,478 @@
+{
+ "format": "huxley.framework/v1",
+ "key": "hipaa-security",
+ "name": "HIPAA Security Rule",
+ "version": "2013",
+ "publisher": "U.S. Department of Health and Human Services",
+ "description": "The Security Standards for the Protection of Electronic Protected Health Information (45 CFR Part 164, Subpart C), as amended in 2013: standards and their required and addressable implementation specifications. Statements are short summaries of the regulation; read the regulation itself for its exact wording.",
+ "url": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+ "licence": "U.S. federal regulation (public domain)",
+ "requirements": [
+  {
+   "ref": "164.308",
+   "title": "Administrative safeguards",
+   "kind": "Section",
+   "assessable": false,
+   "statement": "Administrative actions, policies and procedures to manage the selection, development, implementation and maintenance of security measures to protect electronic protected health information (ePHI), and to manage the conduct of the workforce in relation to protecting it.",
+   "children": [
+    {
+     "ref": "164.308(a)(1)",
+     "title": "Security management process",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures to prevent, detect, contain and correct security violations.",
+     "children": [
+      {
+       "ref": "164.308(a)(1)(ii)(A)",
+       "title": "Risk analysis",
+       "kind": "Implementation specification (required)",
+       "statement": "Conduct an accurate and thorough assessment of the potential risks and vulnerabilities to the confidentiality, integrity and availability of ePHI held by the organization."
+      },
+      {
+       "ref": "164.308(a)(1)(ii)(B)",
+       "title": "Risk management",
+       "kind": "Implementation specification (required)",
+       "statement": "Implement security measures sufficient to reduce risks and vulnerabilities to a reasonable and appropriate level."
+      },
+      {
+       "ref": "164.308(a)(1)(ii)(C)",
+       "title": "Sanction policy",
+       "kind": "Implementation specification (required)",
+       "statement": "Apply appropriate sanctions against workforce members who fail to comply with the security policies and procedures."
+      },
+      {
+       "ref": "164.308(a)(1)(ii)(D)",
+       "title": "Information system activity review",
+       "kind": "Implementation specification (required)",
+       "statement": "Implement procedures to regularly review records of information system activity, such as audit logs, access reports and security incident tracking reports."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(2)",
+     "title": "Assigned security responsibility",
+     "kind": "Standard",
+     "statement": "Identify the security official responsible for developing and implementing the security policies and procedures.",
+     "children": []
+    },
+    {
+     "ref": "164.308(a)(3)",
+     "title": "Workforce security",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures to ensure that all workforce members have appropriate access to ePHI, and to prevent those who should not have access from obtaining it.",
+     "children": [
+      {
+       "ref": "164.308(a)(3)(ii)(A)",
+       "title": "Authorization and/or supervision",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement procedures for the authorization and/or supervision of workforce members who work with ePHI or in locations where it might be accessed."
+      },
+      {
+       "ref": "164.308(a)(3)(ii)(B)",
+       "title": "Workforce clearance procedure",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement procedures to determine that a workforce member's access to ePHI is appropriate."
+      },
+      {
+       "ref": "164.308(a)(3)(ii)(C)",
+       "title": "Termination procedures",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement procedures for terminating access to ePHI when a workforce member's employment ends or access is no longer appropriate."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(4)",
+     "title": "Information access management",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures for authorizing access to ePHI consistent with the Privacy Rule.",
+     "children": [
+      {
+       "ref": "164.308(a)(4)(ii)(A)",
+       "title": "Isolating health care clearinghouse functions",
+       "kind": "Implementation specification (required)",
+       "statement": "If a health care clearinghouse is part of a larger organization, implement policies and procedures that protect the clearinghouse's ePHI from unauthorized access by the larger organization."
+      },
+      {
+       "ref": "164.308(a)(4)(ii)(B)",
+       "title": "Access authorization",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement policies and procedures for granting access to ePHI, for example through access to a workstation, transaction, program or process."
+      },
+      {
+       "ref": "164.308(a)(4)(ii)(C)",
+       "title": "Access establishment and modification",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement policies and procedures to establish, document, review and modify a user's right of access to a workstation, transaction, program or process."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(5)",
+     "title": "Security awareness and training",
+     "kind": "Standard",
+     "statement": "Implement a security awareness and training program for all members of the workforce, including management.",
+     "children": [
+      {
+       "ref": "164.308(a)(5)(ii)(A)",
+       "title": "Security reminders",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Periodic security updates."
+      },
+      {
+       "ref": "164.308(a)(5)(ii)(B)",
+       "title": "Protection from malicious software",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Procedures for guarding against, detecting and reporting malicious software."
+      },
+      {
+       "ref": "164.308(a)(5)(ii)(C)",
+       "title": "Log-in monitoring",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Procedures for monitoring log-in attempts and reporting discrepancies."
+      },
+      {
+       "ref": "164.308(a)(5)(ii)(D)",
+       "title": "Password management",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Procedures for creating, changing and safeguarding passwords."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(6)",
+     "title": "Security incident procedures",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures to address security incidents.",
+     "children": [
+      {
+       "ref": "164.308(a)(6)(ii)",
+       "title": "Response and reporting",
+       "kind": "Implementation specification (required)",
+       "statement": "Identify and respond to suspected or known security incidents; mitigate, to the extent practicable, their harmful effects; and document security incidents and their outcomes."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(7)",
+     "title": "Contingency plan",
+     "kind": "Standard",
+     "statement": "Establish (and implement as needed) policies and procedures for responding to an emergency or other occurrence, such as fire, vandalism, system failure or natural disaster, that damages systems containing ePHI.",
+     "children": [
+      {
+       "ref": "164.308(a)(7)(ii)(A)",
+       "title": "Data backup plan",
+       "kind": "Implementation specification (required)",
+       "statement": "Establish and implement procedures to create and maintain retrievable exact copies of ePHI."
+      },
+      {
+       "ref": "164.308(a)(7)(ii)(B)",
+       "title": "Disaster recovery plan",
+       "kind": "Implementation specification (required)",
+       "statement": "Establish (and implement as needed) procedures to restore any loss of data."
+      },
+      {
+       "ref": "164.308(a)(7)(ii)(C)",
+       "title": "Emergency mode operation plan",
+       "kind": "Implementation specification (required)",
+       "statement": "Establish (and implement as needed) procedures to enable continuation of critical business processes for the protection of ePHI while operating in emergency mode."
+      },
+      {
+       "ref": "164.308(a)(7)(ii)(D)",
+       "title": "Testing and revision procedures",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement procedures for periodic testing and revision of contingency plans."
+      },
+      {
+       "ref": "164.308(a)(7)(ii)(E)",
+       "title": "Applications and data criticality analysis",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Assess the relative criticality of specific applications and data in support of other contingency plan components."
+      }
+     ]
+    },
+    {
+     "ref": "164.308(a)(8)",
+     "title": "Evaluation",
+     "kind": "Standard",
+     "statement": "Perform a periodic technical and nontechnical evaluation, based initially on the Security Rule's standards and subsequently in response to environmental or operational changes affecting the security of ePHI, that establishes the extent to which security policies and procedures meet the rule's requirements.",
+     "children": []
+    },
+    {
+     "ref": "164.308(b)(1)",
+     "title": "Business associate contracts and other arrangements",
+     "kind": "Standard",
+     "statement": "A covered entity may permit a business associate to create, receive, maintain or transmit ePHI on its behalf only with satisfactory assurances that the business associate will appropriately safeguard it.",
+     "children": [
+      {
+       "ref": "164.308(b)(3)",
+       "title": "Written contract or other arrangement",
+       "kind": "Implementation specification (required)",
+       "statement": "Document the satisfactory assurances through a written contract or other arrangement with the business associate that meets the requirements of 164.314(a)."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ref": "164.310",
+   "title": "Physical safeguards",
+   "kind": "Section",
+   "assessable": false,
+   "statement": "Physical measures, policies and procedures to protect electronic information systems, and related buildings and equipment, from natural and environmental hazards and unauthorized intrusion.",
+   "children": [
+    {
+     "ref": "164.310(a)(1)",
+     "title": "Facility access controls",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures to limit physical access to electronic information systems and the facilities in which they are housed, while ensuring that properly authorized access is allowed.",
+     "children": [
+      {
+       "ref": "164.310(a)(2)(i)",
+       "title": "Contingency operations",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Establish (and implement as needed) procedures that allow facility access in support of restoration of lost data under the disaster recovery and emergency mode operations plans."
+      },
+      {
+       "ref": "164.310(a)(2)(ii)",
+       "title": "Facility security plan",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement policies and procedures to safeguard the facility and the equipment in it from unauthorized physical access, tampering and theft."
+      },
+      {
+       "ref": "164.310(a)(2)(iii)",
+       "title": "Access control and validation procedures",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement procedures to control and validate a person's access to facilities based on their role or function, including visitor control and control of access to software programs for testing and revision."
+      },
+      {
+       "ref": "164.310(a)(2)(iv)",
+       "title": "Maintenance records",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement policies and procedures to document repairs and modifications to the physical components of a facility that are related to security, such as hardware, walls, doors and locks."
+      }
+     ]
+    },
+    {
+     "ref": "164.310(b)",
+     "title": "Workstation use",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures that specify the proper functions to be performed, the manner in which they are to be performed, and the physical attributes of the surroundings of workstations that can access ePHI.",
+     "children": []
+    },
+    {
+     "ref": "164.310(c)",
+     "title": "Workstation security",
+     "kind": "Standard",
+     "statement": "Implement physical safeguards for all workstations that access ePHI, to restrict access to authorized users.",
+     "children": []
+    },
+    {
+     "ref": "164.310(d)(1)",
+     "title": "Device and media controls",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures that govern the receipt and removal of hardware and electronic media that contain ePHI into and out of a facility, and their movement within it.",
+     "children": [
+      {
+       "ref": "164.310(d)(2)(i)",
+       "title": "Disposal",
+       "kind": "Implementation specification (required)",
+       "statement": "Implement policies and procedures to address the final disposition of ePHI and/or the hardware or electronic media on which it is stored."
+      },
+      {
+       "ref": "164.310(d)(2)(ii)",
+       "title": "Media re-use",
+       "kind": "Implementation specification (required)",
+       "statement": "Implement procedures for removal of ePHI from electronic media before the media are made available for re-use."
+      },
+      {
+       "ref": "164.310(d)(2)(iii)",
+       "title": "Accountability",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Maintain a record of the movements of hardware and electronic media and any person responsible for them."
+      },
+      {
+       "ref": "164.310(d)(2)(iv)",
+       "title": "Data backup and storage",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Create a retrievable, exact copy of ePHI, when needed, before movement of equipment."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ref": "164.312",
+   "title": "Technical safeguards",
+   "kind": "Section",
+   "assessable": false,
+   "statement": "The technology, and the policy and procedures for its use, that protect ePHI and control access to it.",
+   "children": [
+    {
+     "ref": "164.312(a)(1)",
+     "title": "Access control",
+     "kind": "Standard",
+     "statement": "Implement technical policies and procedures for electronic information systems that maintain ePHI to allow access only to those persons or software programs that have been granted access rights.",
+     "children": [
+      {
+       "ref": "164.312(a)(2)(i)",
+       "title": "Unique user identification",
+       "kind": "Implementation specification (required)",
+       "statement": "Assign a unique name and/or number for identifying and tracking user identity."
+      },
+      {
+       "ref": "164.312(a)(2)(ii)",
+       "title": "Emergency access procedure",
+       "kind": "Implementation specification (required)",
+       "statement": "Establish (and implement as needed) procedures for obtaining necessary ePHI during an emergency."
+      },
+      {
+       "ref": "164.312(a)(2)(iii)",
+       "title": "Automatic logoff",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement electronic procedures that terminate an electronic session after a predetermined time of inactivity."
+      },
+      {
+       "ref": "164.312(a)(2)(iv)",
+       "title": "Encryption and decryption",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement a mechanism to encrypt and decrypt ePHI."
+      }
+     ]
+    },
+    {
+     "ref": "164.312(b)",
+     "title": "Audit controls",
+     "kind": "Standard",
+     "statement": "Implement hardware, software and/or procedural mechanisms that record and examine activity in information systems that contain or use ePHI.",
+     "children": []
+    },
+    {
+     "ref": "164.312(c)(1)",
+     "title": "Integrity",
+     "kind": "Standard",
+     "statement": "Implement policies and procedures to protect ePHI from improper alteration or destruction.",
+     "children": [
+      {
+       "ref": "164.312(c)(2)",
+       "title": "Mechanism to authenticate electronic protected health information",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement electronic mechanisms to corroborate that ePHI has not been altered or destroyed in an unauthorized manner."
+      }
+     ]
+    },
+    {
+     "ref": "164.312(d)",
+     "title": "Person or entity authentication",
+     "kind": "Standard",
+     "statement": "Implement procedures to verify that a person or entity seeking access to ePHI is the one claimed.",
+     "children": []
+    },
+    {
+     "ref": "164.312(e)(1)",
+     "title": "Transmission security",
+     "kind": "Standard",
+     "statement": "Implement technical security measures to guard against unauthorized access to ePHI that is being transmitted over an electronic communications network.",
+     "children": [
+      {
+       "ref": "164.312(e)(2)(i)",
+       "title": "Integrity controls",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement security measures to ensure that electronically transmitted ePHI is not improperly modified without detection until disposed of."
+      },
+      {
+       "ref": "164.312(e)(2)(ii)",
+       "title": "Encryption",
+       "kind": "Implementation specification (addressable)",
+       "statement": "Implement a mechanism to encrypt ePHI whenever deemed appropriate."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ref": "164.314",
+   "title": "Organizational requirements",
+   "kind": "Section",
+   "assessable": false,
+   "statement": "Requirements for business associate contracts and group health plans.",
+   "children": [
+    {
+     "ref": "164.314(a)(1)",
+     "title": "Business associate contracts or other arrangements",
+     "kind": "Standard",
+     "statement": "The contract or other arrangement between a covered entity and its business associate (or a business associate and its subcontractor) must meet the requirements of 164.314(a)(2).",
+     "children": [
+      {
+       "ref": "164.314(a)(2)(i)",
+       "title": "Business associate contracts",
+       "kind": "Implementation specification (required)",
+       "statement": "The contract must provide that the business associate will comply with the Security Rule, ensure its subcontractors agree to the same, and report security incidents, including breaches of unsecured PHI, to the covered entity."
+      },
+      {
+       "ref": "164.314(a)(2)(ii)",
+       "title": "Other arrangements",
+       "kind": "Implementation specification (required)",
+       "statement": "Where the covered entity and its business associate are both governmental entities, the requirements may be met through other arrangements that meet 164.504(e)(3)."
+      }
+     ]
+    },
+    {
+     "ref": "164.314(b)(1)",
+     "title": "Requirements for group health plans",
+     "kind": "Standard",
+     "statement": "A group health plan must ensure that its plan documents require the plan sponsor to reasonably and appropriately safeguard ePHI created, received, maintained or transmitted to or by the plan sponsor on behalf of the plan.",
+     "children": [
+      {
+       "ref": "164.314(b)(2)",
+       "title": "Implementation specifications",
+       "kind": "Implementation specification (required)",
+       "statement": "The plan documents must require the plan sponsor to implement safeguards, ensure adequate separation, ensure agents agree to safeguards, and report security incidents."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ref": "164.316",
+   "title": "Policies and procedures and documentation requirements",
+   "kind": "Section",
+   "assessable": false,
+   "statement": "Requirements for the policies, procedures and documentation that support the Security Rule.",
+   "children": [
+    {
+     "ref": "164.316(a)",
+     "title": "Policies and procedures",
+     "kind": "Standard",
+     "statement": "Implement reasonable and appropriate policies and procedures to comply with the standards, implementation specifications and other requirements of the Security Rule.",
+     "children": []
+    },
+    {
+     "ref": "164.316(b)(1)",
+     "title": "Documentation",
+     "kind": "Standard",
+     "statement": "Maintain the policies and procedures in written (which may be electronic) form, and keep a written record of any action, activity or assessment the rule requires to be documented.",
+     "children": [
+      {
+       "ref": "164.316(b)(2)(i)",
+       "title": "Time limit",
+       "kind": "Implementation specification (required)",
+       "statement": "Retain the documentation for six years from the date of its creation or the date when it last was in effect, whichever is later."
+      },
+      {
+       "ref": "164.316(b)(2)(ii)",
+       "title": "Availability",
+       "kind": "Implementation specification (required)",
+       "statement": "Make documentation available to those persons responsible for implementing the procedures to which it pertains."
+      },
+      {
+       "ref": "164.316(b)(2)(iii)",
+       "title": "Updates",
+       "kind": "Implementation specification (required)",
+       "statement": "Review documentation periodically, and update it as needed in response to environmental or operational changes affecting the security of ePHI."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

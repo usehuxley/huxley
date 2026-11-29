@@ -106,6 +106,7 @@ export default defineConfig({
 					{ text: 'Purchasing', link: '/purchasing' },
 					{ text: 'Invoicing', link: '/billing' },
 					{ text: 'Expenses', link: '/expenses' },
+					{ text: 'Compliance', link: '/compliance' },
 					{ text: 'Client portal', link: '/portal' },
 					{ text: 'Satisfaction and NPS', link: '/csat' },
 					{ text: 'Client health', link: '/health' },

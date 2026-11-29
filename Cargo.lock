@@ -2385,6 +2385,7 @@ dependencies = [
  "huxley-expenses",
  "huxley-expr",
  "huxley-forms",
+ "huxley-grc",
  "huxley-hwf",
  "huxley-integrations",
  "huxley-inventory",
@@ -2820,6 +2821,24 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "huxley-grc"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "huxley-core",
+ "huxley-db",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
  "utoipa",
  "uuid",
 ]

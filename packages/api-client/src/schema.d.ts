@@ -3618,6 +3618,229 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/controls': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_controls'];
+		put?: never;
+		post: operations['create_control'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/controls/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_control'];
+		/** Changes a control (send the `version` you read). */
+		put: operations['update_control'];
+		post?: never;
+		delete: operations['delete_control'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/controls/{id}/mappings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Maps the control to requirements (adding to its mappings). */
+		post: operations['map_control'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/controls/{id}/mappings/{requirement_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['unmap_control'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/framework-versions/{id}/current': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Makes a version the one new programs use. */
+		post: operations['make_framework_version_current'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/framework-versions/{id}/requirements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A version's requirements in document order, with the controls mapped
+		 *     to each.
+		 */
+		get: operations['list_requirements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/frameworks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_frameworks'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/frameworks/builtin': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_builtin_frameworks'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/frameworks/builtin/{key}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Installs a built-in framework (doing nothing when it's already there). */
+		post: operations['install_builtin_framework'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/frameworks/import': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Imports a framework (multipart: a `file` part, OSCAL catalog JSON, a
+		 *     Huxley framework JSON, or CSV; and optional `key`, `name`, `version`,
+		 *     `publisher` and `licence` parts, which a CSV needs).
+		 */
+		post: operations['import_framework'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/frameworks/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_framework'];
+		put?: never;
+		post?: never;
+		/** Removes a framework, its versions, and the control mappings to it. */
+		delete: operations['delete_framework'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/requirements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Requirements to map a control to: assessable ones matching the text. */
+		get: operations['search_requirements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/requirements/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_requirement'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -11117,6 +11340,20 @@ export interface components {
 			contentType: string;
 			required: boolean;
 		};
+		/** @description A built-in framework, and whether this version is installed. */
+		BuiltInFramework: components['schemas']['BuiltInFrameworkInfo'] & {
+			installed: boolean;
+		};
+		/** @description A framework Huxley can install without an upload. */
+		BuiltInFrameworkInfo: {
+			description: string;
+			key: string;
+			licence: string;
+			name: string;
+			publisher: string;
+			url: string;
+			version: string;
+		};
 		BuiltInPack: {
 			contents: components['schemas']['Contents'];
 			description: string;
@@ -11746,6 +11983,83 @@ export interface components {
 			/** @description How it went (a call's outcome, say). */
 			outcome?: string | null;
 		};
+		ComplianceControl: {
+			active: boolean;
+			category?: string | null;
+			description?: string | null;
+			/** @description Mappings by framework (current and older versions together). */
+			frameworks: components['schemas']['ControlFrameworkCount'][];
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		ComplianceControlDetail: components['schemas']['ComplianceControl'] & {
+			mappings: components['schemas']['ControlMapping'][];
+		};
+		ComplianceControlInput: {
+			active?: boolean;
+			category?: string | null;
+			description?: string | null;
+			name: string;
+			ref: string;
+			/**
+			 * Format: int32
+			 * @description The version read, when changing one.
+			 */
+			version?: number | null;
+		};
+		ComplianceFramework: {
+			builtin: boolean;
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			licence?: string | null;
+			name: string;
+			publisher?: string | null;
+			url?: string | null;
+			/** @description Newest first; the current one is marked. */
+			versions: components['schemas']['FrameworkVersion'][];
+		};
+		ComplianceRequirement: {
+			assessable: boolean;
+			controls: components['schemas']['MappedControl'][];
+			/** Format: int32 */
+			depth: number;
+			/** Format: uuid */
+			id: string;
+			kind?: string | null;
+			/** Format: uuid */
+			parentId?: string | null;
+			ref: string;
+			statement?: string | null;
+			title?: string | null;
+		};
+		/** @description One requirement in full, with where it sits. */
+		ComplianceRequirementDetail: {
+			assessable: boolean;
+			controls: components['schemas']['MappedControl'][];
+			/** Format: uuid */
+			frameworkId: string;
+			frameworkName: string;
+			guidance?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind?: string | null;
+			/** Format: uuid */
+			parentId?: string | null;
+			ref: string;
+			statement?: string | null;
+			title?: string | null;
+			version: string;
+			/** Format: uuid */
+			versionId: string;
+		};
 		ConfirmPasswordResetRequest: {
 			/** Format: password */
 			newPassword: string;
@@ -11912,6 +12226,12 @@ export interface components {
 			 */
 			datasets?: string[];
 			forms?: string[];
+			/**
+			 * @description Compliance frameworks (`frameworks/<key>.json`: a Huxley framework
+			 *     document or an OSCAL catalog). Installing imports the version for
+			 *     the whole instance; one already there is left as it is.
+			 */
+			frameworks?: string[];
 			integrations?: string[];
 			scripts?: string[];
 			templates?: string[];
@@ -11923,6 +12243,33 @@ export interface components {
 			id: string;
 			/** @description `ticket` or `client`. */
 			kind: string;
+		};
+		/** @description How many requirements a control maps to, per framework. */
+		ControlFrameworkCount: {
+			/** Format: int64 */
+			count: number;
+			/** Format: uuid */
+			frameworkId: string;
+			name: string;
+		};
+		/** @description A requirement a control maps to. */
+		ControlMapping: {
+			/** @description Whether it's in the framework's current version. */
+			current: boolean;
+			/** Format: uuid */
+			frameworkId: string;
+			frameworkName: string;
+			ref: string;
+			/** Format: uuid */
+			requirementId: string;
+			statement?: string | null;
+			title?: string | null;
+			version: string;
+			/** Format: uuid */
+			versionId: string;
+		};
+		ControlMappingInput: {
+			requirementIds: string[];
 		};
 		Conversation: {
 			/** Format: uuid */
@@ -12966,6 +13313,57 @@ export interface components {
 			ui?: {
 				[key: string]: unknown;
 			};
+		};
+		/** @description The result of an import. */
+		FrameworkImport: {
+			/**
+			 * Format: int64
+			 * @description Control mappings carried over from the previous current version,
+			 *     by matching requirement refs.
+			 */
+			carriedMappings: number;
+			/** @description False when this exact version was already there. */
+			created: boolean;
+			/** Format: uuid */
+			frameworkId: string;
+			/** Format: uuid */
+			versionId: string;
+		};
+		FrameworkProfile: {
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: int64 */
+			requirementCount: number;
+		};
+		/**
+		 * @description Where a framework version came from.
+		 * @enum {string}
+		 */
+		FrameworkSource: 'builtin' | 'import' | 'pack';
+		FrameworkVersion: {
+			/**
+			 * Format: int64
+			 * @description Requirements to implement (not headings).
+			 */
+			assessableCount: number;
+			current: boolean;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			importedAt: string;
+			/**
+			 * Format: int64
+			 * @description Of those, how many at least one control maps to.
+			 */
+			mappedCount: number;
+			profiles: components['schemas']['FrameworkProfile'][];
+			/** Format: int32 */
+			requirementCount: number;
+			source: components['schemas']['FrameworkSource'];
+			version: string;
 		};
 		FreezeCreated: {
 			/** Format: uuid */
@@ -14106,6 +14504,13 @@ export interface components {
 			status: string;
 			typeKey: string;
 			typeName: string;
+		};
+		/** @description A control, as shown beside a requirement. */
+		MappedControl: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
 		};
 		/** @enum {string} */
 		MappingKind: 'customer' | 'item' | 'tax_code' | 'class' | 'supplier' | 'account';
@@ -16483,6 +16888,20 @@ export interface components {
 			 * @description A skill, at `minLevel` or above (1 learning … 4 expert).
 			 */
 			skillId?: string | null;
+		};
+		/** @description A requirement found by search, for picking one to map. */
+		RequirementSearchHit: {
+			/** Format: uuid */
+			frameworkId: string;
+			frameworkName: string;
+			/** Format: uuid */
+			id: string;
+			ref: string;
+			statement?: string | null;
+			title?: string | null;
+			version: string;
+			/** Format: uuid */
+			versionId: string;
 		};
 		ResolveCommentRequest: {
 			resolved: boolean;
@@ -26765,6 +27184,373 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_controls: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceControl'][];
+				};
+			};
+		};
+	};
+	create_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ComplianceControlInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceControlDetail'];
+				};
+			};
+		};
+	};
+	get_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceControlDetail'];
+				};
+			};
+		};
+	};
+	update_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ComplianceControlInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceControlDetail'];
+				};
+			};
+		};
+	};
+	delete_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	map_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ControlMappingInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceControlDetail'];
+				};
+			};
+		};
+	};
+	unmap_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				requirement_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	make_framework_version_current: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_requirements: {
+		parameters: {
+			query?: {
+				/** @description Text in the ref, title or statement. */
+				q?: string;
+				/** @description Only requirements in this profile. */
+				profileId?: string;
+				/** @description Only assessable requirements no control maps to. */
+				unmapped?: boolean;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceRequirement'][];
+				};
+			};
+		};
+	};
+	list_frameworks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceFramework'][];
+				};
+			};
+		};
+	};
+	list_builtin_frameworks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BuiltInFramework'][];
+				};
+			};
+		};
+	};
+	install_builtin_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FrameworkImport'];
+				};
+			};
+		};
+	};
+	import_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description A `file` part, and identity parts for CSV */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FrameworkImport'];
+				};
+			};
+		};
+	};
+	get_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceFramework'];
+				};
+			};
+		};
+	};
+	delete_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	search_requirements: {
+		parameters: {
+			query: {
+				/** @description Text in the ref, title or statement. */
+				q: string;
+				/** @description One framework version (otherwise every framework's current one). */
+				versionId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RequirementSearchHit'][];
+				};
+			};
+		};
+	};
+	get_requirement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceRequirementDetail'];
 				};
 			};
 		};
