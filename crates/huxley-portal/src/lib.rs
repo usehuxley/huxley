@@ -180,8 +180,11 @@ mod tests {
                 "portal.dashboard:read",
                 "portal.project:read",
                 "portal.quote:read",
-                "portal.invoice:read"
+                "portal.invoice:read",
+                "portal.compliance:read"
             ]
         );
+        assert!(Role::ClientApprover.can(Perm::Compliance));
+        assert!(!Role::ClientUser.can(Perm::Compliance));
     }
 }
