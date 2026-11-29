@@ -2836,6 +2836,7 @@ dependencies = [
  "huxley-db",
  "huxley-storage",
  "proptest",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.1",
