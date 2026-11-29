@@ -6,7 +6,9 @@ info:
     Users, groups, licenses and mail in a Microsoft 365 tenant, through an
     Entra app registration with application permissions (for example
     User.ReadWrite.All, Group.ReadWrite.All, Organization.Read.All,
-    Mail.Send, and Mail.ReadWrite to fetch a service desk mailbox). Set the tenant to the directory (tenant) ID or a verified
+    Mail.Send, Mail.ReadWrite to fetch a service desk mailbox, and for compliance checks
+    UserAuthenticationMethod.Read.All, DeviceManagementManagedDevices.Read.All and
+    Policy.Read.All). Set the tenant to the directory (tenant) ID or a verified
     domain.
 servers:
   - url: https://graph.microsoft.com/v1.0
@@ -485,5 +487,107 @@ paths:
         - { name: member, in: path, required: true, description: The member's ID, schema: { type: string } }
       responses:
         "204": { description: Removed }
+  /reports/authenticationMethods/userRegistrationDetails:
+    get:
+      operationId: listUserRegistrationDetails
+      summary: List users' authentication method registration (MFA, passwordless, self-service password reset)
+      description: Needs AuditLog.Read.All or UserAuthenticationMethod.Read.All, and Entra ID P1 or P2 in the tenant.
+      tags: [Security]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/top" }]
+      responses:
+        "200":
+          description: Each user's registration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  value:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        userPrincipalName: { type: string }
+                        userDisplayName: { type: string }
+                        userType: { type: string }
+                        isAdmin: { type: boolean }
+                        isMfaCapable: { type: boolean }
+                        isMfaRegistered: { type: boolean }
+                        isPasswordlessCapable: { type: boolean }
+                        isSsprRegistered: { type: boolean }
+                        methodsRegistered: { type: array, items: { type: string } }
+                  "@odata.nextLink": { type: string }
+  /deviceManagement/managedDevices:
+    get:
+      operationId: listManagedDevices
+      summary: List Intune managed devices, with their compliance state and encryption
+      description: Needs DeviceManagementManagedDevices.Read.All.
+      tags: [Security]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/top" }]
+      responses:
+        "200":
+          description: The devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  value:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        deviceName: { type: string }
+                        userPrincipalName: { type: string }
+                        operatingSystem: { type: string }
+                        osVersion: { type: string }
+                        complianceState: { type: string, description: "compliant, noncompliant, conflict, error, inGracePeriod, configManager or unknown" }
+                        isEncrypted: { type: boolean }
+                        lastSyncDateTime: { type: string }
+                  "@odata.nextLink": { type: string }
+  /identity/conditionalAccess/policies:
+    get:
+      operationId: listConditionalAccessPolicies
+      summary: List Conditional Access policies
+      description: Needs Policy.Read.All.
+      tags: [Security]
+      responses:
+        "200":
+          description: The policies
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  value:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                        state: { type: string, description: "enabled, disabled or enabledForReportingButNotEnforced" }
+                        grantControls: { type: object }
+                        conditions: { type: object }
+                  "@odata.nextLink": { type: string }
+  /policies/identitySecurityDefaultsEnforcementPolicy:
+    get:
+      operationId: getSecurityDefaults
+      summary: Whether Entra ID security defaults are on
+      description: Needs Policy.Read.All.
+      tags: [Security]
+      responses:
+        "200":
+          description: The policy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  displayName: { type: string }
+                  isEnabled: { type: boolean }
 security:
   - app: [https://graph.microsoft.com/.default]

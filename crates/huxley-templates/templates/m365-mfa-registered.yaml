@@ -1,0 +1,37 @@
+template:
+  key: m365-mfa-registered
+  name: "Compliance test: MFA registered for every Microsoft 365 user"
+  description: >-
+    Every morning, checks Entra ID that every member account has MFA registered, and records the
+    result as a compliance control test. Needs the Microsoft Graph integration with
+    UserAuthenticationMethod.Read.All, and Entra ID P1 or P2.
+  category: Compliance
+  bindings:
+    - { key: test_id, label: Control test ID, kind: text, default: "", help: "From the control's page in the compliance program" }
+    - { key: cron, label: When, kind: text, default: "0 6 * * *", help: "A cron schedule" }
+workflow:
+  apiVersion: usehuxley.io/v1
+  kind: Workflow
+  metadata: { key: m365-mfa-registered, name: "Compliance test: MFA registered for every user" }
+  spec:
+    triggers:
+      - { type: schedule, cron: "%{cron}" }
+    steps:
+      - id: users
+        type: integration.action
+        action: msgraph/listUserRegistrationDetails
+        all_pages: true
+        max_pages: 50
+        with: { $filter: "userType eq 'member'" }
+      - id: record
+        type: core.grc.record_test
+        with:
+          test_id: "%{test_id}"
+          passed: "{{ steps.users.output.items | rejectattr('isMfaRegistered') | list | length == 0 }}"
+          summary: >-
+            {{ steps.users.output.items | rejectattr('isMfaRegistered') | list | length }} of
+            {{ steps.users.output.items | length }} member accounts have no MFA registered.
+          data:
+            accounts: "{{ steps.users.output.items | length }}"
+            without_mfa: "{{ (steps.users.output.items | rejectattr('isMfaRegistered') | map(attribute='userPrincipalName') | list)[:200] }}"
+            truncated: "{{ steps.users.output.truncated }}"

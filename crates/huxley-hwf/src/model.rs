@@ -474,6 +474,9 @@ pub enum Step {
     /// Announce compliance evidence about to expire (the `grc` module).
     #[serde(rename = "core.grc.expiring_evidence")]
     GrcExpiringEvidence(GrcExpiringEvidenceStep),
+    /// Find risk reviews due and acceptances lapsing (the `grc` module).
+    #[serde(rename = "core.grc.risk_reviews")]
+    GrcRiskReviews(GrcRiskReviewsStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -957,6 +960,11 @@ step!(GrcExpiringEvidenceStep {
     pub expiring: GrcExpiringEvidence,
 });
 
+step!(GrcRiskReviewsStep {
+    #[serde(default, rename = "with")]
+    pub reviews: GrcRiskReviews,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1112,6 +1120,7 @@ impl Step {
             ExpenseSyncResult,
             GrcRecordTest,
             GrcExpiringEvidence,
+            GrcRiskReviews,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1196,6 +1205,7 @@ impl Step {
             Self::ExpenseSyncResult(_) => "core.expense.sync_result",
             Self::GrcRecordTest(_) => "core.grc.record_test",
             Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
+            Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -2036,6 +2046,20 @@ pub struct GrcRecordTest {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrcExpiringEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+}
+
+/// Risk reminders (`core.grc.risk_reviews`), in the run's organization and
+/// below: risks whose review is due within `days` (default 7), client
+/// acceptances expiring within `days`, and acceptances that have lapsed
+/// (their risks go back to identified). Each is announced once
+/// (`risk.review_due`, `risk_acceptance.expiring`,
+/// `risk_acceptance.expired`). Output: `{ reminders: [...] }`, each with
+/// the risk owner as a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRiskReviews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<Value>,
 }

@@ -1,0 +1,36 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: risk-reviews
+  name: Remind risk owners about reviews and lapsing acceptances
+  description: >-
+    Every morning at 8:00, tells each risk's owner when its review is due
+    within a week, when a client's acceptance of it is about to expire, and
+    when an acceptance has lapsed (the risk is back to identified).
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * *"
+  steps:
+    - id: find
+      type: core.grc.risk_reviews
+      with:
+        days: 7
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.reminders | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: >-
+              {% if item.kind == 'review_due' %}Risk review due {{ item.on }}{% elif item.kind == 'acceptance_expiring' %}Risk
+              acceptance expires {{ item.on }}{% else %}Risk acceptance lapsed{% endif %}: {{ item.title }}
+            message: >-
+              {{ item.orgName }}.{% if item.kind == 'acceptance_expired' %} The client's acceptance has run out, so the
+              risk is open again: treat it, or ask them to accept it again.{% endif %}
+            url: "/compliance/risks/{{ item.riskId }}"
+  outputs:
+    reminded: "{{ steps.find.output.reminders | length }}"

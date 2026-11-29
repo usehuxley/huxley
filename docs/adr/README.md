@@ -104,3 +104,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [098](0098-matrix-signoff.md) | Clients sign off the responsibility matrix in the portal; the sign-off keeps what they signed | Accepted |
 | [099](0099-compliance-evidence.md) | Compliance evidence is append-only; control tests are workflows that record results | Accepted |
 | [100](0100-evidence-requests.md) | Evidence asked of clients becomes evidence only once staff accept it | Accepted |
+| [101](0101-risk-register.md) | Risks are scored on configurable matrices; only the client accepts a risk, and acceptance lapses | Accepted |

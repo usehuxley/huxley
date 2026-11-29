@@ -1597,3 +1597,267 @@ async fn clients_answer_evidence_requests_in_the_portal() {
         .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // scored, treated, accepted by the client, lapsed
+async fn risks_are_scored_treated_and_accepted_by_the_client() {
+    let Some(s) = setup().await else { return };
+    let matrices = s
+        .ok("GET", "/api/v1/grc/risk-matrices", None, StatusCode::OK)
+        .await;
+    assert_eq!(matrices[0]["isDefault"], true);
+    assert_eq!(matrices[0]["name"], "5 × 5");
+    let (program, control) = s.small_program("Risk program").await;
+
+    // Out of range levels are refused.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/grc/risks",
+            Some(json!({ "orgId": s.client, "title": "x", "inherentLikelihood": 6, "inherentImpact": 1 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let risk = s
+        .ok(
+            "POST",
+            "/api/v1/grc/risks",
+            Some(json!({
+                "orgId": s.client, "programId": program, "title": "Ransomware on the file server",
+                "inherentLikelihood": 4, "inherentImpact": 5, "controlIds": [control],
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = risk["id"].as_str().unwrap().to_owned();
+    assert_eq!(risk["inherent"]["value"], 20);
+    assert_eq!(risk["inherent"]["band"], "Critical");
+    assert_eq!(risk["overAppetite"], true);
+    assert_eq!(risk["controls"][0]["id"], control.as_str());
+
+    // Residual needs both halves; transfer needs who to.
+    let base = json!({ "orgId": s.client, "programId": program, "title": "Ransomware on the file server",
+        "inherentLikelihood": 4, "inherentImpact": 5, "controlIds": [control] });
+    let with = |extra: Value| {
+        let mut b = base.clone();
+        b.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/risks/{id}"),
+            Some(with(json!({ "residualLikelihood": 2 }))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/risks/{id}"),
+            Some(with(json!({ "treatment": "transfer" }))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/risks/{id}"),
+            Some(with(json!({ "status": "accepted" }))),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "only the client accepts"
+    );
+    let treated = s
+        .ok(
+            "PUT",
+            &format!("/api/v1/grc/risks/{id}"),
+            Some(with(
+                json!({ "residualLikelihood": 2, "residualImpact": 4, "treatment": "mitigate",
+                "status": "treating", "version": risk["version"] }),
+            )),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(treated["current"]["value"], 8);
+    assert_eq!(treated["overAppetite"], false);
+    let changed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE event_type = 'risk.score_changed' AND subject_id = $1",
+    )
+    .bind(Uuid::parse_str(&id).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(changed, 1);
+
+    let list = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/risks?orgId={}", s.client),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert!(
+        list["risks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id.as_str())
+    );
+    assert!(
+        list["heatMap"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["likelihood"] == 2 && c["impact"] == 4)
+    );
+
+    // The client accepts it in the portal.
+    let approver = s.portal_contact("client_approver").await;
+    let (_, me) = s.call(&approver, "GET", "/api/portal/v1/me", None).await;
+    let contact = me["contactId"].as_str().unwrap().to_owned();
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/risks/{id}/acceptances"),
+            Some(json!({ "contactId": contact, "statement": "x", "expiresOn": "2000-01-01" })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the date must be ahead"
+    );
+    let soon = (time::OffsetDateTime::now_utc().date() + time::Duration::days(3)).to_string();
+    let asked = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/risks/{id}/acceptances"),
+            Some(json!({ "contactId": contact, "expiresOn": soon,
+                "statement": "Replacing the file server costs $12,000; until then a ransomware attack could stop work for days." })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/risks/{id}/acceptances"),
+            Some(json!({ "contactId": contact, "statement": "again", "expiresOn": soon })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "one at a time");
+    let (_, waiting) = s
+        .call(&approver, "GET", "/api/portal/v1/risk-acceptances", None)
+        .await;
+    assert_eq!(
+        find(&waiting, "id", asked["id"].as_str().unwrap())["title"],
+        "Ransomware on the file server"
+    );
+    let decide = format!(
+        "/api/portal/v1/risk-acceptances/{}",
+        asked["id"].as_str().unwrap()
+    );
+    let (status, _) = s
+        .call(&approver, "POST", &decide, Some(json!({ "accept": true })))
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "accepting needs their name"
+    );
+    let (status, decided) = s
+        .call(
+            &approver,
+            "POST",
+            &decide,
+            Some(json!({ "accept": true, "name": "Pat Client" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    let accepted = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/risks/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(accepted["status"], "accepted");
+    assert_eq!(accepted["treatment"], "accept");
+
+    // Reminders: the acceptance is expiring; once lapsed, the risk reopens.
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let first = huxley_grc::risks::reminders(&mut tx, 7).await.unwrap();
+    assert!(
+        first
+            .iter()
+            .any(|r| r.risk_id.to_string() == id && r.kind == "acceptance_expiring")
+    );
+    let again = huxley_grc::risks::reminders(&mut tx, 7).await.unwrap();
+    assert!(
+        !again
+            .iter()
+            .any(|r| r.risk_id.to_string() == id && r.kind == "acceptance_expiring")
+    );
+    sqlx::query("UPDATE grc_risk_acceptances SET expires_on = current_date WHERE id = $1")
+        .bind(Uuid::parse_str(asked["id"].as_str().unwrap()).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let lapsed = huxley_grc::risks::reminders(&mut tx, 7).await.unwrap();
+    assert!(
+        lapsed
+            .iter()
+            .any(|r| r.risk_id.to_string() == id && r.kind == "acceptance_expired")
+    );
+    tx.commit().await.unwrap();
+    let reopened = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/risks/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(reopened["status"], "identified");
+    assert_eq!(reopened["reviewDue"], true);
+
+    // Reviewing moves the next review on.
+    let reviewed = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/risks/{id}/review"),
+            Some(json!({ "note": "Still open." })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(reviewed["reviewDue"], false);
+
+    // Read-only users see risks but can't change them.
+    let reader = login(&s.app, &user(&s.pools, Some(("read_only", s.client))).await).await;
+    let (status, _) = s
+        .call(&reader, "GET", &format!("/api/v1/grc/risks/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s
+        .call(
+            &reader,
+            "POST",
+            &format!("/api/v1/grc/risks/{id}/review"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

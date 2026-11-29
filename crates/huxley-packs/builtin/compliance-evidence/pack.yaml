@@ -1,9 +1,9 @@
 apiVersion: usehuxley.io/v1
 kind: Pack
 key: huxley/compliance-evidence
-name: Compliance evidence reminders
-version: 1.0.0
+name: Compliance reminders
+version: 1.1.0
 publisher: Huxley
-description: Tells compliance program owners when evidence is about to expire, so it can be collected again in time.
+description: Tells compliance program owners when evidence is about to expire, and risk owners when reviews are due or a client's risk acceptance is lapsing.
 contents:
-  workflows: [evidence-expiring]
+  workflows: [evidence-expiring, risk-reviews]

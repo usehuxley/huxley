@@ -129,6 +129,7 @@
 					{
 						items: [
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
+							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(
 								on('grc') && (can('grc:read') || can('grc:manage')),
 								'/compliance/frameworks',

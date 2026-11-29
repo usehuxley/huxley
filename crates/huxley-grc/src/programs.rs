@@ -30,6 +30,10 @@ use crate::{GrcError, GrcResult, required, text};
 pub(crate) mod date {
     time::serde::format_description!(ymd, Date, "[year]-[month]-[day]");
     pub(crate) use ymd::option;
+
+    pub(crate) mod required {
+        pub(crate) use super::ymd::{deserialize, serialize};
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]

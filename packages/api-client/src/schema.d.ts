@@ -770,6 +770,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/risk-acceptances': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Risks you're asked to accept, and those you've accepted (still in force). */
+		get: operations['portal_risk_acceptances'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/risk-acceptances/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Accepts (with your full name) or declines a risk. */
+		post: operations['portal_decide_risk_acceptance'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/surveys/{token}': {
 		parameters: {
 			query?: never;
@@ -4275,6 +4309,132 @@ export interface paths {
 		get: operations['get_requirement'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risk-acceptances/{id}/withdraw': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Withdraws an acceptance (waiting, or given: the risk goes back to
+		 *     identified).
+		 */
+		post: operations['withdraw_risk_acceptance'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risk-matrices': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_risk_matrices'];
+		put?: never;
+		post: operations['create_risk_matrix'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risk-matrices/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_risk_matrix'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Risks where you have `grc:read`, highest current score first. */
+		get: operations['list_risks'];
+		put?: never;
+		post: operations['create_risk'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risks/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_risk'];
+		/** Changes a risk (send the `version` read). */
+		put: operations['update_risk'];
+		post?: never;
+		delete: operations['delete_risk'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risks/{id}/acceptances': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_risk_acceptances'];
+		put?: never;
+		/**
+		 * Asks a client contact to accept the risk in the portal
+		 *     (`risk_acceptance.requested` lets a workflow email them).
+		 */
+		post: operations['request_risk_acceptance'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/risks/{id}/review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Records a review of the risk: the next is due a review interval from
+		 *     today.
+		 */
+		post: operations['review_risk'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10659,6 +10819,26 @@ export interface components {
 			/** Format: uuid */
 			workTypeId: string;
 		};
+		AcceptanceDecision: {
+			accept: boolean;
+			/** @description Their full name, as their signature (when accepting). */
+			name?: string | null;
+			reason?: string | null;
+		};
+		AcceptanceRequest: {
+			/**
+			 * Format: uuid
+			 * @description A contact of the risk's organization.
+			 */
+			contactId: string;
+			/** Format: date */
+			expiresOn: string;
+			/**
+			 * @description The risk, what it could cost, and what not fixing it means, in
+			 *     business terms: what the contact reads and accepts.
+			 */
+			statement: string;
+		};
 		AccountingMapping: {
 			/** Format: uuid */
 			id: string;
@@ -14080,6 +14260,15 @@ export interface components {
 			status: string;
 			version: string;
 		};
+		/** @description How many risks sit in each cell (by current score). */
+		HeatCell: {
+			/** Format: int64 */
+			count: number;
+			/** Format: int32 */
+			impact: number;
+			/** Format: int32 */
+			likelihood: number;
+		};
 		HoldRequest: {
 			onHold: boolean;
 			reason?: string | null;
@@ -16539,6 +16728,12 @@ export interface components {
 				[key: string]: unknown;
 			};
 		};
+		/** @description A risk waiting on a contact, as the portal shows it. */
+		PortalRiskAcceptance: components['schemas']['RiskAcceptance'] & {
+			band?: string | null;
+			title: string;
+			tone?: string | null;
+		};
 		/**
 		 * @description A portal account's role at its company.
 		 * @enum {string}
@@ -17879,8 +18074,169 @@ export interface components {
 			/** @description The quote as sent, lines and totals included. */
 			snapshot: Record<string, never>;
 		};
+		Risk: {
+			annualLossHigh?: string | null;
+			annualLossLow?: string | null;
+			assets: components['schemas']['RiskAssetRef'][];
+			category?: string | null;
+			controls: components['schemas']['RiskControlRef'][];
+			currency: string;
+			/** @description Residual when scored, else inherent. */
+			current: components['schemas']['RiskScore'];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			inherent: components['schemas']['RiskScore'];
+			/** Format: uuid */
+			matrixId: string;
+			/** Format: date */
+			nextReviewOn: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** @description Whether the current score is above the matrix's appetite. */
+			overAppetite: boolean;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/** Format: uuid */
+			programId?: string | null;
+			programName?: string | null;
+			residual?: components['schemas']['RiskScore'] | null;
+			reviewDue: boolean;
+			/** Format: int32 */
+			reviewIntervalDays: number;
+			source: components['schemas']['RiskSource'];
+			/** Format: uuid */
+			sourceRef?: string | null;
+			status: components['schemas']['RiskStatus'];
+			title: string;
+			transferredTo?: string | null;
+			treatment?: components['schemas']['Treatment'] | null;
+			treatmentPlan?: string | null;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		RiskAcceptance: {
+			/** Format: uuid */
+			contactId: string;
+			contactName?: string | null;
+			/** Format: date-time */
+			decidedAt?: string | null;
+			/** Format: date */
+			expiresOn: string;
+			/** Format: uuid */
+			id: string;
+			reason?: string | null;
+			/** Format: date-time */
+			requestedAt: string;
+			requestedByName?: string | null;
+			/** Format: uuid */
+			riskId: string;
+			signerName?: string | null;
+			statement: string;
+			status: components['schemas']['RiskAcceptanceStatus'];
+		};
+		/** @enum {string} */
+		RiskAcceptanceStatus: 'requested' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
+		RiskAssetRef: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		RiskBand: {
+			label: string;
+			/** Format: int32 */
+			max: number;
+			/** Format: int32 */
+			min: number;
+			/** @description How it's shown: success, warning or danger. */
+			tone: string;
+		};
 		RiskBody: {
 			risk: components['schemas']['ScopeRisk'];
+		};
+		RiskControlRef: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
+		};
+		RiskInput: {
+			annualLossHigh?: string | null;
+			annualLossLow?: string | null;
+			assetIds?: string[];
+			category?: string | null;
+			controlIds?: string[];
+			currency?: string | null;
+			description?: string | null;
+			/** Format: int32 */
+			inherentImpact: number;
+			/** Format: int32 */
+			inherentLikelihood: number;
+			/**
+			 * Format: uuid
+			 * @description Default: the default matrix.
+			 */
+			matrixId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: uuid */
+			programId?: string | null;
+			/** Format: int32 */
+			residualImpact?: number | null;
+			/** Format: int32 */
+			residualLikelihood?: number | null;
+			/** Format: int32 */
+			reviewIntervalDays?: number | null;
+			source?: components['schemas']['RiskSource'] | null;
+			/** Format: uuid */
+			sourceRef?: string | null;
+			status?: components['schemas']['RiskStatus'] | null;
+			title: string;
+			transferredTo?: string | null;
+			treatment?: components['schemas']['Treatment'] | null;
+			treatmentPlan?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version read, when changing one.
+			 */
+			version?: number | null;
+		};
+		RiskLevel: {
+			description?: string | null;
+			label: string;
+			/** Format: int32 */
+			value: number;
+		};
+		/** @description Risks, and how they fall on the heat map. */
+		RiskList: {
+			heatMap: components['schemas']['HeatCell'][];
+			risks: components['schemas']['Risk'][];
+		};
+		RiskMatrix: {
+			/** Format: int32 */
+			appetite: number;
+			bands: components['schemas']['RiskBand'][];
+			/** Format: uuid */
+			id: string;
+			impact: components['schemas']['RiskLevel'][];
+			isDefault: boolean;
+			likelihood: components['schemas']['RiskLevel'][];
+			name: string;
+		};
+		RiskMatrixInput: {
+			/** Format: int32 */
+			appetite: number;
+			bands: components['schemas']['RiskBand'][];
+			impact: components['schemas']['RiskLevel'][];
+			isDefault?: boolean;
+			likelihood: components['schemas']['RiskLevel'][];
+			name: string;
 		};
 		RiskOption: {
 			key: string;
@@ -17893,6 +18249,27 @@ export interface components {
 			options: components['schemas']['RiskOption'][];
 			question: string;
 		};
+		RiskReviewInput: {
+			note?: string | null;
+		};
+		/** @description A score on a matrix. */
+		RiskScore: {
+			band?: string | null;
+			/** Format: int32 */
+			impact: number;
+			/** Format: int32 */
+			likelihood: number;
+			tone?: string | null;
+			/**
+			 * Format: int32
+			 * @description Likelihood × impact.
+			 */
+			value: number;
+		};
+		/** @enum {string} */
+		RiskSource: 'manual' | 'finding' | 'control_test' | 'recommendation' | 'incident';
+		/** @enum {string} */
+		RiskStatus: 'identified' | 'treating' | 'accepted' | 'closed';
 		Role: {
 			description: string;
 			/** Format: uuid */
@@ -20049,6 +20426,8 @@ export interface components {
 		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
+		/** @enum {string} */
+		Treatment: 'mitigate' | 'transfer' | 'avoid' | 'accept';
 		/** @description How often the AI's suggestions matched where tickets ended up. */
 		TriageAgreement: {
 			/**
@@ -21814,6 +22193,50 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalRequest'][];
+				};
+			};
+		};
+	};
+	portal_risk_acceptances: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalRiskAcceptance'][];
+				};
+			};
+		};
+	};
+	portal_decide_risk_acceptance: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AcceptanceDecision'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskAcceptance'];
 				};
 			};
 		};
@@ -29069,6 +29492,280 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ComplianceRequirementDetail'];
+				};
+			};
+		};
+	};
+	withdraw_risk_acceptance: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskAcceptance'];
+				};
+			};
+		};
+	};
+	list_risk_matrices: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskMatrix'][];
+				};
+			};
+		};
+	};
+	create_risk_matrix: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RiskMatrixInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskMatrix'];
+				};
+			};
+		};
+	};
+	update_risk_matrix: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RiskMatrixInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskMatrix'];
+				};
+			};
+		};
+	};
+	list_risks: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				programId?: string;
+				status?: components['schemas']['RiskStatus'];
+				/** @description Closed risks are left out unless asked for (or filtered by status). */
+				closed?: boolean;
+				/** @description Only those above the matrix's appetite. */
+				overAppetite?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskList'];
+				};
+			};
+		};
+	};
+	create_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RiskInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Risk'];
+				};
+			};
+		};
+	};
+	get_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Risk'];
+				};
+			};
+		};
+	};
+	update_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RiskInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Risk'];
+				};
+			};
+		};
+	};
+	delete_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_risk_acceptances: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskAcceptance'][];
+				};
+			};
+		};
+	};
+	request_risk_acceptance: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AcceptanceRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RiskAcceptance'];
+				};
+			};
+		};
+	};
+	review_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RiskReviewInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Risk'];
 				};
 			};
 		};

@@ -57,7 +57,7 @@
 					<Input
 						id={`binding-${binding.key}`}
 						name={`binding.${binding.key}`}
-						value={binding.default ?? ''}
+						value={data.prefill[binding.key] ?? binding.default ?? ''}
 						required={!binding.default}
 					/>
 				</Field>

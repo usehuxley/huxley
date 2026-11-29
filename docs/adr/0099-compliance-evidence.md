@@ -13,7 +13,7 @@ Compliance programs (ADR-097) need evidence that each control is in place: docum
 - **Validity:** each piece can be valid until a date. Evidence counts as current when it's neither superseded nor past its date.
 - **Files** go to object storage, are queued for the malware scan (`file_scans` source `evidence`, ADR-094), and are always served as downloads (`application/octet-stream`, attachment), so any file type can be kept. A quarantined file is removed, and its record becomes a note saying so.
 - **Control tests are workflows** (engine first). A test record names the control, a validity period and optionally its workflow. The workflow runs on its own trigger and ends with `core.grc.record_test`. The result becomes test evidence, superseding the test's previous result. A pass is valid for the validity period; a failure raises `control.failed`. Paused tests refuse results.
-- **Expiry reminders are a pack.** `core.grc.expiring_evidence` announces evidence expiring within N days, once per piece (`evidence.expiring`, with the program owner as a recipient). The built-in **Compliance evidence reminders** pack runs it daily and notifies owners.
+- **Expiry reminders are a pack.** `core.grc.expiring_evidence` announces evidence expiring within N days, once per piece (`evidence.expiring`, with the program owner as a recipient). The built-in **Compliance reminders** pack runs it daily and notifies owners.
 
 ## Consequences
 

@@ -1473,6 +1473,66 @@
 				}
 			}
 		},
+		"/api/portal/v1/risk-acceptances": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Risks you're asked to accept, and those you've accepted (still in force).",
+				"operationId": "portal_risk_acceptances",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PortalRiskAcceptance"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/risk-acceptances/{id}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Accepts (with your full name) or declines a risk.",
+				"operationId": "portal_decide_risk_acceptance",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AcceptanceDecision"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskAcceptance"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -11229,6 +11289,397 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/ComplianceRequirementDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risk-acceptances/{id}/withdraw": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Withdraws an acceptance (waiting, or given: the risk goes back to\nidentified).",
+				"operationId": "withdraw_risk_acceptance",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskAcceptance"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risk-matrices": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_risk_matrices",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RiskMatrix"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_risk_matrix",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RiskMatrixInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskMatrix"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risk-matrices/{id}": {
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "update_risk_matrix",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RiskMatrixInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskMatrix"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risks": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Risks where you have `grc:read`, highest current score first.",
+				"operationId": "list_risks",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "programId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/RiskStatus"
+						}
+					},
+					{
+						"name": "closed",
+						"in": "query",
+						"description": "Closed risks are left out unless asked for (or filtered by status).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "overAppetite",
+						"in": "query",
+						"description": "Only those above the matrix's appetite.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskList"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_risk",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RiskInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Risk"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risks/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Risk"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Changes a risk (send the `version` read).",
+				"operationId": "update_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RiskInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Risk"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/risks/{id}/acceptances": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_risk_acceptances",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RiskAcceptance"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Asks a client contact to accept the risk in the portal\n(`risk_acceptance.requested` lets a workflow email them).",
+				"operationId": "request_risk_acceptance",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AcceptanceRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RiskAcceptance"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/risks/{id}/review": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Records a review of the risk: the next is due a review interval from\ntoday.",
+				"operationId": "review_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RiskReviewInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Risk"
 								}
 							}
 						}
@@ -29021,6 +29472,43 @@
 				},
 				"additionalProperties": false
 			},
+			"AcceptanceDecision": {
+				"type": "object",
+				"required": ["accept"],
+				"properties": {
+					"accept": {
+						"type": "boolean"
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "Their full name, as their signature (when accepting)."
+					},
+					"reason": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"AcceptanceRequest": {
+				"type": "object",
+				"required": ["contactId", "statement", "expiresOn"],
+				"properties": {
+					"contactId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A contact of the risk's organization."
+					},
+					"expiresOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"statement": {
+						"type": "string",
+						"description": "The risk, what it could cost, and what not fixing it means, in\nbusiness terms: what the contact reads and accepts."
+					}
+				},
+				"additionalProperties": false
+			},
 			"AccountingMapping": {
 				"type": "object",
 				"required": ["id", "kind", "localKey", "remoteId"],
@@ -37483,6 +37971,25 @@
 					}
 				}
 			},
+			"HeatCell": {
+				"type": "object",
+				"description": "How many risks sit in each cell (by current score).",
+				"required": ["likelihood", "impact", "count"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"impact": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"likelihood": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
 			"HoldRequest": {
 				"type": "object",
 				"required": ["onHold"],
@@ -43482,6 +43989,29 @@
 				},
 				"additionalProperties": false
 			},
+			"PortalRiskAcceptance": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/RiskAcceptance"
+					},
+					{
+						"type": "object",
+						"required": ["title"],
+						"properties": {
+							"band": {
+								"type": ["string", "null"]
+							},
+							"title": {
+								"type": "string"
+							},
+							"tone": {
+								"type": ["string", "null"]
+							}
+						}
+					}
+				],
+				"description": "A risk waiting on a contact, as the portal shows it."
+			},
 			"PortalRole": {
 				"type": "string",
 				"description": "A portal account's role at its company.",
@@ -46825,12 +47355,504 @@
 					}
 				}
 			},
+			"Risk": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"matrixId",
+					"title",
+					"inherent",
+					"current",
+					"overAppetite",
+					"status",
+					"currency",
+					"reviewIntervalDays",
+					"nextReviewOn",
+					"reviewDue",
+					"source",
+					"version",
+					"updatedAt",
+					"controls",
+					"assets"
+				],
+				"properties": {
+					"annualLossHigh": {
+						"type": ["string", "null"]
+					},
+					"annualLossLow": {
+						"type": ["string", "null"]
+					},
+					"assets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskAssetRef"
+						}
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskControlRef"
+						}
+					},
+					"currency": {
+						"type": "string"
+					},
+					"current": {
+						"$ref": "#/components/schemas/RiskScore",
+						"description": "Residual when scored, else inherent."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"inherent": {
+						"$ref": "#/components/schemas/RiskScore"
+					},
+					"matrixId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"nextReviewOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"overAppetite": {
+						"type": "boolean",
+						"description": "Whether the current score is above the matrix's appetite."
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"programName": {
+						"type": ["string", "null"]
+					},
+					"residual": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RiskScore"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"reviewDue": {
+						"type": "boolean"
+					},
+					"reviewIntervalDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"source": {
+						"$ref": "#/components/schemas/RiskSource"
+					},
+					"sourceRef": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"status": {
+						"$ref": "#/components/schemas/RiskStatus"
+					},
+					"title": {
+						"type": "string"
+					},
+					"transferredTo": {
+						"type": ["string", "null"]
+					},
+					"treatment": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Treatment"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"treatmentPlan": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"RiskAcceptance": {
+				"type": "object",
+				"required": [
+					"id",
+					"riskId",
+					"contactId",
+					"statement",
+					"expiresOn",
+					"status",
+					"requestedAt"
+				],
+				"properties": {
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"contactName": {
+						"type": ["string", "null"]
+					},
+					"decidedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"expiresOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reason": {
+						"type": ["string", "null"]
+					},
+					"requestedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"requestedByName": {
+						"type": ["string", "null"]
+					},
+					"riskId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"signerName": {
+						"type": ["string", "null"]
+					},
+					"statement": {
+						"type": "string"
+					},
+					"status": {
+						"$ref": "#/components/schemas/RiskAcceptanceStatus"
+					}
+				}
+			},
+			"RiskAcceptanceStatus": {
+				"type": "string",
+				"enum": ["requested", "accepted", "declined", "withdrawn", "expired"]
+			},
+			"RiskAssetRef": {
+				"type": "object",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"RiskBand": {
+				"type": "object",
+				"required": ["min", "max", "label", "tone"],
+				"properties": {
+					"label": {
+						"type": "string"
+					},
+					"max": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"min": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"tone": {
+						"type": "string",
+						"description": "How it's shown: success, warning or danger."
+					}
+				},
+				"additionalProperties": false
+			},
 			"RiskBody": {
 				"type": "object",
 				"required": ["risk"],
 				"properties": {
 					"risk": {
 						"$ref": "#/components/schemas/ScopeRisk"
+					}
+				},
+				"additionalProperties": false
+			},
+			"RiskControlRef": {
+				"type": "object",
+				"required": ["id", "ref", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					}
+				}
+			},
+			"RiskInput": {
+				"type": "object",
+				"required": ["orgId", "title", "inherentLikelihood", "inherentImpact"],
+				"properties": {
+					"annualLossHigh": {
+						"type": ["string", "null"]
+					},
+					"annualLossLow": {
+						"type": ["string", "null"]
+					},
+					"assetIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"controlIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"inherentImpact": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"inherentLikelihood": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"matrixId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Default: the default matrix."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"residualImpact": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"residualLikelihood": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"reviewIntervalDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"source": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RiskSource"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"sourceRef": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RiskStatus",
+								"description": "identified, treating or closed (accepted comes from the client)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": "string"
+					},
+					"transferredTo": {
+						"type": ["string", "null"]
+					},
+					"treatment": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Treatment"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"treatmentPlan": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version read, when changing one."
+					}
+				},
+				"additionalProperties": false
+			},
+			"RiskLevel": {
+				"type": "object",
+				"required": ["value", "label"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"label": {
+						"type": "string"
+					},
+					"value": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"RiskList": {
+				"type": "object",
+				"description": "Risks, and how they fall on the heat map.",
+				"required": ["risks", "heatMap"],
+				"properties": {
+					"heatMap": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/HeatCell"
+						}
+					},
+					"risks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Risk"
+						}
+					}
+				}
+			},
+			"RiskMatrix": {
+				"type": "object",
+				"required": ["id", "name", "likelihood", "impact", "bands", "appetite", "isDefault"],
+				"properties": {
+					"appetite": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"bands": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskBand"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"impact": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskLevel"
+						}
+					},
+					"isDefault": {
+						"type": "boolean"
+					},
+					"likelihood": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskLevel"
+						}
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"RiskMatrixInput": {
+				"type": "object",
+				"required": ["name", "likelihood", "impact", "bands", "appetite"],
+				"properties": {
+					"appetite": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"bands": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskBand"
+						}
+					},
+					"impact": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskLevel"
+						}
+					},
+					"isDefault": {
+						"type": "boolean"
+					},
+					"likelihood": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RiskLevel"
+						}
+					},
+					"name": {
+						"type": "string"
 					}
 				},
 				"additionalProperties": false
@@ -46868,6 +47890,49 @@
 						"type": "string"
 					}
 				}
+			},
+			"RiskReviewInput": {
+				"type": "object",
+				"properties": {
+					"note": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"RiskScore": {
+				"type": "object",
+				"description": "A score on a matrix.",
+				"required": ["likelihood", "impact", "value"],
+				"properties": {
+					"band": {
+						"type": ["string", "null"]
+					},
+					"impact": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"likelihood": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"tone": {
+						"type": ["string", "null"]
+					},
+					"value": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Likelihood × impact."
+					}
+				}
+			},
+			"RiskSource": {
+				"type": "string",
+				"enum": ["manual", "finding", "control_test", "recommendation", "incident"]
+			},
+			"RiskStatus": {
+				"type": "string",
+				"enum": ["identified", "treating", "accepted", "closed"]
 			},
 			"Role": {
 				"type": "object",
@@ -52059,6 +53124,10 @@
 			"Tracking": {
 				"type": "string",
 				"enum": ["none", "serial", "lot"]
+			},
+			"Treatment": {
+				"type": "string",
+				"enum": ["mitigate", "transfer", "avoid", "accept"]
 			},
 			"TriageAgreement": {
 				"type": "object",
