@@ -3808,6 +3808,167 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/programs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Programs where you have `grc:read`, optionally for one organization. */
+		get: operations['list_programs'];
+		put?: never;
+		post: operations['create_program'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_program'];
+		/** Changes a program's details, or archives it (send the `version` read). */
+		put: operations['update_program'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/applicability': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Decides whether requirements apply (a justification is needed when
+		 *     they don't); `applicable: null` returns them to the default.
+		 */
+		put: operations['set_program_applicability'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/controls': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The controls in the program's scope: the shared responsibility matrix. */
+		get: operations['list_program_controls'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/controls/{control_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Records a control's implementation in the program (send the `version`
+		 *     read; 0 when there was none).
+		 */
+		put: operations['set_program_control'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/frameworks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Adds a framework version to the program, or changes its profile. */
+		post: operations['set_program_framework'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/frameworks/{version_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['remove_program_framework'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/requirements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A framework's requirements in the program: applicability, status, and
+		 *     the controls behind each.
+		 */
+		get: operations['list_program_requirements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/statement-of-applicability': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The Statement of Applicability for one framework in the program (CSV). */
+		get: operations['statement_of_applicability'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/requirements': {
 		parameters: {
 			query?: never;
@@ -10650,6 +10811,17 @@ export interface components {
 			name: string;
 			scopes: string[];
 		};
+		ApplicabilityInput: {
+			/** @description `null` goes back to the default. */
+			applicable?: boolean | null;
+			/** @description Needed when they don't apply. */
+			justification?: string | null;
+			requirementIds: string[];
+		};
+		ApplicabilityResult: {
+			/** Format: int64 */
+			changed: number;
+		};
 		Appointment: {
 			/** Format: date-time */
 			endsAt: string;
@@ -12026,6 +12198,47 @@ export interface components {
 			/** @description Newest first; the current one is marked. */
 			versions: components['schemas']['FrameworkVersion'][];
 		};
+		ComplianceProgram: {
+			description?: string | null;
+			frameworks: components['schemas']['ProgramFramework'][];
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			scope?: string | null;
+			status: components['schemas']['ComplianceProgramStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		ComplianceProgramInput: {
+			description?: string | null;
+			frameworks?: components['schemas']['FrameworkChoice'][];
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			scope?: string | null;
+		};
+		/** @enum {string} */
+		ComplianceProgramStatus: 'active' | 'archived';
+		ComplianceProgramUpdate: {
+			description?: string | null;
+			name: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			scope?: string | null;
+			status: components['schemas']['ComplianceProgramStatus'];
+			/** Format: int32 */
+			version: number;
+		};
 		ComplianceRequirement: {
 			assessable: boolean;
 			controls: components['schemas']['MappedControl'][];
@@ -13314,6 +13527,12 @@ export interface components {
 				[key: string]: unknown;
 			};
 		};
+		FrameworkChoice: {
+			/** Format: uuid */
+			profileId?: string | null;
+			/** Format: uuid */
+			versionId: string;
+		};
 		/** @description The result of an import. */
 		FrameworkImport: {
 			/**
@@ -13489,6 +13708,23 @@ export interface components {
 			viaKind: string;
 			viaName: string;
 		};
+		ImplementationInput: {
+			notes?: string | null;
+			/** Format: uuid */
+			ownerId?: string | null;
+			responsibility: components['schemas']['Responsibility'];
+			status: components['schemas']['ImplementationStatus'];
+			/** Format: date */
+			targetDate?: string | null;
+			thirdParty?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version read (0 when none was recorded).
+			 */
+			version: number;
+		};
+		/** @enum {string} */
+		ImplementationStatus: 'not_started' | 'planned' | 'partial' | 'implemented' | 'not_applicable';
 		ImportRequest: {
 			/** @description Defaults to one made from the spec's title. */
 			key?: string | null;
@@ -15932,6 +16168,26 @@ export interface components {
 			answer?: components['schemas']['AnalyticsResult'] | null;
 			problem?: string | null;
 		};
+		/** @description How a framework stands in a program. */
+		Posture: {
+			/** Format: int64 */
+			applicable: number;
+			/** Format: int64 */
+			gap: number;
+			/** Format: int64 */
+			met: number;
+			/** Format: int64 */
+			notApplicable: number;
+			/** Format: int64 */
+			notMet: number;
+			/** Format: int64 */
+			partial: number;
+			/**
+			 * Format: int64
+			 * @description Met, with partial counting half, over applicable: 0 to 100.
+			 */
+			score: number;
+		};
 		/** @description A kind with the user's effective channels. */
 		Preference: {
 			description: string;
@@ -15992,6 +16248,68 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 			workaround: string;
+		};
+		ProgramControl: {
+			category?: string | null;
+			/** Format: uuid */
+			controlId: string;
+			description?: string | null;
+			name: string;
+			notes?: string | null;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			ref: string;
+			/**
+			 * Format: int64
+			 * @description Applicable requirements in the program it maps to.
+			 */
+			requirementCount: number;
+			responsibility: components['schemas']['Responsibility'];
+			status: components['schemas']['ImplementationStatus'];
+			/** Format: date */
+			targetDate?: string | null;
+			thirdParty?: string | null;
+			/** Format: date-time */
+			updatedAt?: string | null;
+			/**
+			 * Format: int32
+			 * @description The implementation's version (0 when none is recorded yet).
+			 */
+			version: number;
+		};
+		ProgramFramework: {
+			/** @description Whether this is the framework's current version. */
+			current: boolean;
+			/** Format: uuid */
+			frameworkId: string;
+			frameworkName: string;
+			posture: components['schemas']['Posture'];
+			/** Format: uuid */
+			profileId?: string | null;
+			profileName?: string | null;
+			version: string;
+			/** Format: uuid */
+			versionId: string;
+		};
+		ProgramRequirement: {
+			applicable: boolean;
+			assessable: boolean;
+			controls: components['schemas']['RequirementControl'][];
+			/** @description Whether applicability was decided here (rather than the default). */
+			decided: boolean;
+			/** Format: int32 */
+			depth: number;
+			/** Format: uuid */
+			id: string;
+			justification?: string | null;
+			kind?: string | null;
+			/** Format: uuid */
+			parentId?: string | null;
+			ref: string;
+			statement?: string | null;
+			status?: components['schemas']['RequirementStatus'] | null;
+			title?: string | null;
 		};
 		Progress: {
 			/** Format: int64 */
@@ -16889,6 +17207,14 @@ export interface components {
 			 */
 			skillId?: string | null;
 		};
+		/** @description A control as it stands against one requirement in a program. */
+		RequirementControl: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
+			status: components['schemas']['ImplementationStatus'];
+		};
 		/** @description A requirement found by search, for picking one to map. */
 		RequirementSearchHit: {
 			/** Format: uuid */
@@ -16903,6 +17229,11 @@ export interface components {
 			/** Format: uuid */
 			versionId: string;
 		};
+		/**
+		 * @description Where a requirement stands in a program.
+		 * @enum {string}
+		 */
+		RequirementStatus: 'met' | 'partial' | 'not_met' | 'gap' | 'not_applicable';
 		ResolveCommentRequest: {
 			resolved: boolean;
 		};
@@ -16932,6 +17263,8 @@ export interface components {
 			/** @description The effective value; always `null` for secrets. */
 			value?: unknown;
 		};
+		/** @enum {string} */
+		Responsibility: 'msp' | 'client' | 'shared' | 'third_party';
 		ResumeRunResponse: {
 			/** @description False unless the run had failed. */
 			resumed: boolean;
@@ -27507,6 +27840,264 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	list_programs: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				/** @description Archived ones are left out unless asked for. */
+				archived?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceProgram'][];
+				};
+			};
+		};
+	};
+	create_program: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ComplianceProgramInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceProgram'];
+				};
+			};
+		};
+	};
+	get_program: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceProgram'];
+				};
+			};
+		};
+	};
+	update_program: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ComplianceProgramUpdate'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceProgram'];
+				};
+			};
+		};
+	};
+	set_program_applicability: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplicabilityInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApplicabilityResult'];
+				};
+			};
+		};
+	};
+	list_program_controls: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProgramControl'][];
+				};
+			};
+		};
+	};
+	set_program_control: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				control_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ImplementationInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProgramControl'];
+				};
+			};
+		};
+	};
+	set_program_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FrameworkChoice'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceProgram'];
+				};
+			};
+		};
+	};
+	remove_program_framework: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_program_requirements: {
+		parameters: {
+			query: {
+				/** @description The framework version (one in the program). */
+				versionId: string;
+				status?: components['schemas']['RequirementStatus'];
+				q?: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProgramRequirement'][];
+				};
+			};
+		};
+	};
+	statement_of_applicability: {
+		parameters: {
+			query: {
+				versionId: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/csv': string;
+				};
 			};
 		};
 	};

@@ -26,6 +26,7 @@ const SPACE_OF: Record<string, string> = {
 	Activities: 'Business',
 	People: 'Business',
 	Timesheets: 'Business',
+	Programs: 'Advisory',
 	Frameworks: 'Advisory',
 	Controls: 'Advisory'
 };

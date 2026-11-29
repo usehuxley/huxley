@@ -34,31 +34,43 @@ export const load: PageServerLoad = async (event) => {
 	const has = (module: string, permission: string) =>
 		user.activeModules.includes(module) && user.grantedPermissions.includes(permission);
 	const showAgreements = has('contracts', 'agreement:read');
-	const [vault, documents, assets, agreements, workTypes, assetTypes, products, slaPolicies] =
-		await Promise.all([
-			has('vault', 'vault:read')
-				? client.GET('/api/v1/vault/items', { params: { query: { orgId: id } } })
-				: Promise.resolve({ data: undefined }),
-			has('knowledge', 'kb:read')
-				? client.GET('/api/v1/kb/articles', { params: { query: { orgId: id, limit: 200 } } })
-				: Promise.resolve({ data: undefined }),
-			has('cmdb', 'asset:read')
-				? client.GET('/api/v1/assets', { params: { query: { orgId: id, limit: 500 } } })
-				: Promise.resolve({ data: undefined }),
-			showAgreements
-				? client.GET('/api/v1/agreements', { params: { query: { orgId: id } } })
-				: Promise.resolve({ data: undefined }),
-			showAgreements ? client.GET('/api/v1/work-types') : Promise.resolve({ data: undefined }),
-			showAgreements && user.activeModules.includes('cmdb')
-				? client.GET('/api/v1/asset-types')
-				: Promise.resolve({ data: undefined }),
-			showAgreements && user.grantedPermissions.includes('catalog:read')
-				? client.GET('/api/v1/catalog/products', { params: { query: { active: true } } })
-				: Promise.resolve({ data: undefined }),
-			showAgreements && user.activeModules.includes('servicedesk')
-				? client.GET('/api/v1/servicedesk/sla-policies')
-				: Promise.resolve({ data: undefined })
-		]);
+	const [
+		vault,
+		documents,
+		assets,
+		agreements,
+		workTypes,
+		assetTypes,
+		products,
+		slaPolicies,
+		programs
+	] = await Promise.all([
+		has('vault', 'vault:read')
+			? client.GET('/api/v1/vault/items', { params: { query: { orgId: id } } })
+			: Promise.resolve({ data: undefined }),
+		has('knowledge', 'kb:read')
+			? client.GET('/api/v1/kb/articles', { params: { query: { orgId: id, limit: 200 } } })
+			: Promise.resolve({ data: undefined }),
+		has('cmdb', 'asset:read')
+			? client.GET('/api/v1/assets', { params: { query: { orgId: id, limit: 500 } } })
+			: Promise.resolve({ data: undefined }),
+		showAgreements
+			? client.GET('/api/v1/agreements', { params: { query: { orgId: id } } })
+			: Promise.resolve({ data: undefined }),
+		showAgreements ? client.GET('/api/v1/work-types') : Promise.resolve({ data: undefined }),
+		showAgreements && user.activeModules.includes('cmdb')
+			? client.GET('/api/v1/asset-types')
+			: Promise.resolve({ data: undefined }),
+		showAgreements && user.grantedPermissions.includes('catalog:read')
+			? client.GET('/api/v1/catalog/products', { params: { query: { active: true } } })
+			: Promise.resolve({ data: undefined }),
+		showAgreements && user.activeModules.includes('servicedesk')
+			? client.GET('/api/v1/servicedesk/sla-policies')
+			: Promise.resolve({ data: undefined }),
+		has('grc', 'grc:read')
+			? client.GET('/api/v1/grc/programs', { params: { query: { orgId: id } } })
+			: Promise.resolve({ data: undefined })
+	]);
 	const showPortal = has('portal', 'crm:read');
 	const health = has('cx', 'crm:read')
 		? await client.GET('/api/v1/orgs/{id}/health', { params: { path: { id } } })
@@ -91,6 +103,7 @@ export const load: PageServerLoad = async (event) => {
 		contacts: contacts.data,
 		actions,
 		vault: vault.data ?? null,
+		programs: programs.data ?? null,
 		documents: documents.data?.items ?? null,
 		assets: assets.data?.items ?? null,
 		portal: showPortal

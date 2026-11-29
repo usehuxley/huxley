@@ -153,6 +153,9 @@
 			...(data.agreements
 				? [{ value: 'agreements', label: `Agreements (${data.agreements.length})` }]
 				: []),
+			...(data.programs
+				? [{ value: 'compliance', label: `Compliance (${data.programs.length})` }]
+				: []),
 			...(data.portal ? [{ value: 'portal', label: 'Portal' }] : [])
 		]}
 	>
@@ -440,6 +443,32 @@
 						? (form.agreement.errors ?? {})
 						: {}}
 				/>
+			{/if}
+			{#if value === 'compliance' && data.programs}
+				<Card title="Compliance programs">
+					{#if data.programs.length === 0}
+						<p class="text-sm text-fg-muted">No compliance programs for {data.org.name} yet.</p>
+					{:else}
+						<ul class="divide-y divide-border" aria-label="Compliance programs">
+							{#each data.programs as p (p.id)}
+								<li class="flex flex-wrap items-center gap-3 py-2">
+									<a
+										href={resolve('/(app)/compliance/programs/[id]', { id: p.id })}
+										class="flex-1 text-sm font-medium text-fg hover:underline"
+									>
+										{p.name}
+									</a>
+									{#each p.frameworks as f (f.versionId)}
+										<span class="text-sm text-fg-muted">
+											{f.frameworkName}:
+											<span class="font-semibold text-fg">{f.posture.score}%</span>
+										</span>
+									{/each}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
 			{/if}
 			{#if value === 'vault' && data.vault}
 				<VaultPanel items={data.vault} canManage={data.canManageVault} />

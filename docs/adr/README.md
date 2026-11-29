@@ -100,3 +100,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [094](0094-upload-scanning.md) | Uploads are scanned for malware by an operator-configured scanner (off, ClamAV or MetaDefender) | Accepted |
 | [095](0095-prompt-injection.md) | Acting on AI output needs an approval, and outside text is fenced | Accepted |
 | [096](0096-compliance-frameworks.md) | Compliance frameworks are imported, immutable catalogs; one control set maps across them | Accepted |
+| [097](0097-compliance-programs.md) | A compliance program's requirement status is derived from its controls' implementation | Accepted |

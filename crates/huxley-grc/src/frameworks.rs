@@ -592,7 +592,7 @@ pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> 
             .fetch_optional(&mut *conn)
             .await
             .map_err(|e| match &e {
-                sqlx::Error::Database(d) if d.is_foreign_key_violation() => GrcError::Conflict(
+                sqlx::Error::Database(d) if crate::in_use(d.as_ref()) => GrcError::Conflict(
                     "compliance programs use this framework; take it out of them first".into(),
                 ),
                 _ => GrcError::Sqlx(e),
