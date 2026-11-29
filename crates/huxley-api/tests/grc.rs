@@ -2096,6 +2096,13 @@ async fn questionnaires_are_prefilled_from_the_program() {
     )
     .await;
 
+    // Other runs' controls of the same name (the test database is shared)
+    // would match too.
+    sqlx::query("UPDATE grc_controls SET active = false WHERE name = 'Multi-factor authentication for remote access' AND id <> $1")
+        .bind(Uuid::parse_str(&control).unwrap())
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
     let q = s
         .ok(
             "POST",
