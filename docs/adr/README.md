@@ -108,3 +108,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [102](0102-assessments.md) | Assessments start from the controls' suggestions and freeze when completed; findings are the POA&M | Accepted |
 | [103](0103-questionnaires.md) | Questionnaire answers are suggested from controls by shared words, and always confirmed by a person | Accepted |
 | [104](0104-auditor-links.md) | Auditors read a program through a short-lived, hashed, audited link, not an account | Accepted |
+| [105](0105-policies.md) | Policies are versioned with approval; people attest the published version, and a new version asks again | Accepted |

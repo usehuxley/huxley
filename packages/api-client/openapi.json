@@ -1324,6 +1324,58 @@
 				}
 			}
 		},
+		"/api/portal/v1/policies": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Policies you're asked to read, and those you have.",
+				"operationId": "portal_policies",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PolicyToRead"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/policies/{attestation_id}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Records that you've read a policy.",
+				"operationId": "portal_attest_policy",
+				"parameters": [
+					{
+						"name": "attestation_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalAttestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/portal/v1/projects": {
 			"get": {
 				"tags": ["portal"],
@@ -10726,6 +10778,431 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/my-policies": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Policies you're asked to read (and have).",
+				"operationId": "my_policies",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PolicyToRead"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/my-policies/{attestation_id}": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Records that you've read the policy.",
+				"operationId": "attest_my_policy",
+				"parameters": [
+					{
+						"name": "attestation_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PolicyAttestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/policies": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_compliance_policies",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "retired",
+						"in": "query",
+						"description": "Retired policies are left out unless asked for.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CompliancePolicy"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Starts a policy, from a built-in template or your own text.",
+				"operationId": "create_compliance_policy",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CompliancePolicyInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_compliance_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicyDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "update_compliance_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CompliancePolicyInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/approve": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Approves the latest draft.",
+				"operationId": "approve_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/attestations": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_policy_attestations",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PolicyAttestation"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Asks client contacts and staff to read the published version.",
+				"operationId": "request_policy_attestations",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PolicyAttestationRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PolicyAttestationsAsked"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/draft": {
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Saves the draft text (a new version once one is published).",
+				"operationId": "save_policy_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PolicyDraftInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/publish": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Publishes the approved version.",
+				"operationId": "publish_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/retire": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Retires the policy.",
+				"operationId": "retire_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policies/{id}/review": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Records a review: the next is due a review interval from today.",
+				"operationId": "review_policy",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CompliancePolicy"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/policy-templates": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_policy_templates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CompliancePolicyTemplate"
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -35382,6 +35859,215 @@
 					}
 				}
 			},
+			"CompliancePolicy": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"status",
+					"latestVersion",
+					"latestStatus",
+					"reviewIntervalDays",
+					"reviewDue",
+					"attestationsRequested",
+					"attestationsDone",
+					"controls"
+				],
+				"properties": {
+					"attestationsDone": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"attestationsRequested": {
+						"type": "integer",
+						"format": "int64",
+						"description": "For the published version: how many were asked, and have read it."
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PolicyControl"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"latestStatus": {
+						"$ref": "#/components/schemas/PolicyVersionStatus"
+					},
+					"latestVersion": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"nextReviewOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"programName": {
+						"type": ["string", "null"]
+					},
+					"publishedVersion": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"reviewDue": {
+						"type": "boolean"
+					},
+					"reviewIntervalDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"status": {
+						"$ref": "#/components/schemas/PolicyStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"CompliancePolicyDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/CompliancePolicy"
+					},
+					{
+						"type": "object",
+						"required": ["versions"],
+						"properties": {
+							"versions": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/CompliancePolicyVersion"
+								}
+							}
+						}
+					}
+				]
+			},
+			"CompliancePolicyInput": {
+				"type": "object",
+				"required": ["orgId", "title"],
+				"properties": {
+					"body": {
+						"type": ["string", "null"]
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"controlIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"reviewIntervalDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"template": {
+						"type": ["string", "null"],
+						"description": "Start from a built-in template (its text, with the organization's\nname filled in), or give `body`."
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"CompliancePolicyTemplate": {
+				"type": "object",
+				"description": "A built-in policy to start from.",
+				"required": ["key", "title", "category"],
+				"properties": {
+					"category": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"CompliancePolicyVersion": {
+				"type": "object",
+				"required": ["version", "body", "html", "status", "createdAt"],
+				"properties": {
+					"approvedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"approvedByName": {
+						"type": ["string", "null"]
+					},
+					"body": {
+						"type": "string"
+					},
+					"changes": {
+						"type": ["string", "null"]
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"html": {
+						"type": "string",
+						"description": "The body as HTML, safe to show."
+					},
+					"publishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/PolicyVersionStatus"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
 			"ComplianceProgram": {
 				"type": "object",
 				"required": [
@@ -44109,6 +44795,124 @@
 					}
 				}
 			},
+			"PolicyAttestInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string",
+						"description": "Your full name."
+					}
+				},
+				"additionalProperties": false
+			},
+			"PolicyAttestation": {
+				"type": "object",
+				"required": ["id", "policyId", "version", "requestedAt"],
+				"properties": {
+					"attestedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"policyId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"requestedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"signerName": {
+						"type": ["string", "null"]
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"who": {
+						"type": ["string", "null"],
+						"description": "The contact's or user's name."
+					}
+				}
+			},
+			"PolicyAttestationRequest": {
+				"type": "object",
+				"properties": {
+					"allPortalContacts": {
+						"type": "boolean",
+						"description": "Every contact of the organization with portal access."
+					},
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Client contacts of the policy's organization."
+					},
+					"userIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Staff users."
+					}
+				},
+				"additionalProperties": false
+			},
+			"PolicyAttestationsAsked": {
+				"type": "object",
+				"required": ["asked"],
+				"properties": {
+					"asked": {
+						"type": "integer",
+						"format": "int64",
+						"minimum": 0
+					}
+				}
+			},
+			"PolicyControl": {
+				"type": "object",
+				"required": ["id", "ref", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					}
+				}
+			},
+			"PolicyDraftInput": {
+				"type": "object",
+				"required": ["body"],
+				"properties": {
+					"body": {
+						"type": "string"
+					},
+					"changes": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
 			"PolicyInput": {
 				"type": "object",
 				"required": ["name"],
@@ -44188,6 +44992,47 @@
 						"type": "string"
 					}
 				}
+			},
+			"PolicyStatus": {
+				"type": "string",
+				"enum": ["draft", "published", "retired"]
+			},
+			"PolicyToRead": {
+				"type": "object",
+				"description": "A policy someone is asked to read, with its text.",
+				"required": ["attestationId", "policyId", "title", "orgName", "version", "html"],
+				"properties": {
+					"attestationId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"attestedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"html": {
+						"type": "string",
+						"description": "The text as HTML, safe to show."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"policyId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"PolicyVersionStatus": {
+				"type": "string",
+				"enum": ["draft", "approved", "published", "superseded"]
 			},
 			"PortalAccessResult": {
 				"type": "object",
@@ -44434,6 +45279,17 @@
 						}
 					}
 				}
+			},
+			"PortalAttestInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string",
+						"description": "Your full name."
+					}
+				},
+				"additionalProperties": false
 			},
 			"PortalBranding": {
 				"type": "object",

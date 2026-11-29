@@ -58,6 +58,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::grc_risk_routes::routes())
         .merge(crate::grc_assessment_routes::routes())
         .merge(crate::grc_questionnaire_routes::routes())
+        .merge(crate::grc_policy_routes::routes())
 }
 
 /// Instance administration: data retention, audit streaming and upload

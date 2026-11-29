@@ -6,6 +6,7 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_grc::policies::{self, PolicyToRead, Reader};
 use huxley_grc::requests::{self, Answer, EvidenceRequest, Responder};
 use huxley_grc::risks::{self, AcceptanceDecision, Decider, PortalRiskAcceptance, RiskAcceptance};
 use huxley_grc::signoffs::{self, PortalProgram, PortalProgramDetail, SignInput, Signer, Signoff};
@@ -22,6 +23,8 @@ pub fn routes() -> Router<AppState> {
         .route("/compliance/{id}/signoff", post(sign))
         .route("/compliance-requests", get(list_requests))
         .route("/risk-acceptances", get(list_risk_acceptances))
+        .route("/policies", get(list_policies_to_read))
+        .route("/policies/{attestation_id}", post(attest_policy))
         .route("/risk-acceptances/{id}", post(decide_risk_acceptance))
 }
 
@@ -262,4 +265,73 @@ pub async fn decide_risk_acceptance(
         })
         .await?,
     ))
+}
+
+/// Policies you're asked to read, and those you have.
+#[utoipa::path(get, path = "/api/portal/v1/policies", operation_id = "portal_policies", tag = "portal",
+    responses((status = 200, body = Vec<PolicyToRead>)))]
+pub async fn list_policies_to_read(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<Vec<PolicyToRead>>> {
+    if !grc_on(&state, &authed).await? {
+        return Ok(Json(Vec::new()));
+    }
+    let who = Reader::Contact {
+        org_id: authed.principal.org_id,
+        contact_id: authed.principal.contact_id,
+        account_id: authed.principal.account_id,
+    };
+    Ok(Json(
+        crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+            policies::to_read(tx, who).await
+        })
+        .await?,
+    ))
+}
+
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortalAttestInput {
+    /// Your full name.
+    pub name: String,
+}
+
+/// Records that you've read a policy.
+#[utoipa::path(post, path = "/api/portal/v1/policies/{attestation_id}", operation_id = "portal_attest_policy",
+    tag = "portal", params(("attestation_id" = Uuid, Path)), request_body = PortalAttestInput,
+    responses((status = 204)))]
+pub async fn attest_policy(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Path(attestation): Path<Uuid>,
+    Json(body): Json<PortalAttestInput>,
+) -> ApiResult<axum::http::StatusCode> {
+    if !grc_on(&state, &authed).await? {
+        return Err(ApiError::not_found());
+    }
+    let who = Reader::Contact {
+        org_id: authed.principal.org_id,
+        contact_id: authed.principal.contact_id,
+        account_id: authed.principal.account_id,
+    };
+    let ctx = authed.ctx.clone();
+    crate::grc_routes::scoped(&state, &authed.scope(), async |tx| {
+        policies::attest(tx, &ctx, who, attestation, &body.name).await
+    })
+    .await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+/// Whether the grc module is on for the contact's company (any portal
+/// user may read the policies they're asked to).
+async fn grc_on(state: &AppState, authed: &PortalAuthed) -> ApiResult<bool> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let on = huxley_modules::is_active_at(&mut tx, huxley_grc::MODULE, authed.principal.org_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(on)
 }

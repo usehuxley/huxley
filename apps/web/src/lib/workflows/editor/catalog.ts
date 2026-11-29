@@ -718,6 +718,16 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
 	},
 	{
+		type: 'core.grc.policy_reviews',
+		label: 'Find policy reviews due',
+		description:
+			'Published policies whose review is due, once each, with how many people have not read them and each owner to tell.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { days: 14 } },
+		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:

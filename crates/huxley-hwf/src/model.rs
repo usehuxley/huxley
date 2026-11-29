@@ -477,6 +477,9 @@ pub enum Step {
     /// Find risk reviews due and acceptances lapsing (the `grc` module).
     #[serde(rename = "core.grc.risk_reviews")]
     GrcRiskReviews(GrcRiskReviewsStep),
+    /// Find policy reviews due (the `grc` module).
+    #[serde(rename = "core.grc.policy_reviews")]
+    GrcPolicyReviews(GrcPolicyReviewsStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -965,6 +968,11 @@ step!(GrcRiskReviewsStep {
     pub reviews: GrcRiskReviews,
 });
 
+step!(GrcPolicyReviewsStep {
+    #[serde(default, rename = "with")]
+    pub reviews: GrcPolicyReviews,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1121,6 +1129,7 @@ impl Step {
             GrcRecordTest,
             GrcExpiringEvidence,
             GrcRiskReviews,
+            GrcPolicyReviews,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1206,6 +1215,7 @@ impl Step {
             Self::GrcRecordTest(_) => "core.grc.record_test",
             Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
+            Self::GrcPolicyReviews(_) => "core.grc.policy_reviews",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -2060,6 +2070,18 @@ pub struct GrcExpiringEvidence {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrcRiskReviews {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+}
+
+/// Policy reminders (`core.grc.policy_reviews`), in the run's organization
+/// and below: published policies whose review is due within `days`
+/// (default 14), each announced once (`policy.review_due`), with how many
+/// people haven't read them. Output: `{ reminders: [...] }`, each with the
+/// policy owner as a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcPolicyReviews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<Value>,
 }

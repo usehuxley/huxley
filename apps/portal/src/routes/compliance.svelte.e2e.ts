@@ -336,3 +336,73 @@ test.describe('risk acceptance in the portal', () => {
 		await owner.dispose();
 	});
 });
+
+test.describe('policies in the portal', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl || !mailpit,
+		'set E2E_EMAIL, E2E_PASSWORD, HUXLEY_API_URL and MAILPIT_URL'
+	);
+	test.skip(preset === 'automation', 'the crm module is off in this run');
+
+	test('a client user reads a published policy', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const owner: APIRequestContext = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await owner.post('/api/v1/auth/login', {
+			data: { email: ownerEmail, password: ownerPassword }
+		});
+		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
+		const orgs = await json<{ id: string; parentId: string | null }[]>(
+			owner.get('/api/v1/orgs'),
+			200
+		);
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await json<{ id: string }>(
+			owner.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Florist ${stamp}` }
+			})
+		);
+		const email = `jo-${stamp}@florist.example`;
+		const contact = await json<{ id: string }>(
+			owner.post(`/api/v1/orgs/${client.id}/contacts`, {
+				data: { firstName: 'Jo', lastName: 'Fleur', email }
+			})
+		);
+		await json(
+			owner.post(`/api/v1/contacts/${contact.id}/portal-access`, { data: { role: 'client_user' } })
+		);
+		const policy = await json<{ id: string }>(
+			owner.post('/api/v1/grc/policies', {
+				data: { orgId: client.id, title: `Acceptable use ${stamp}`, template: 'acceptable-use' }
+			})
+		);
+		await json(owner.post(`/api/v1/grc/policies/${policy.id}/approve`), 200);
+		await json(owner.post(`/api/v1/grc/policies/${policy.id}/publish`), 200);
+		await json(
+			owner.post(`/api/v1/grc/policies/${policy.id}/attestations`, {
+				data: { allPortalContacts: true }
+			}),
+			200
+		);
+
+		const link = new URL(await linkIn(email));
+		await page.goto(link.pathname + link.search);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('link', { name: 'Policies' }).click();
+		await expect(page.getByRole('document', { name: `Acceptable use ${stamp}` })).toContainText(
+			`Florist ${stamp}`
+		);
+		await page.getByLabel('Your full name').fill('Jo Fleur');
+		await page.getByRole('button', { name: "I've read it" }).click();
+		await expect(page.getByText('Thank you, that’s recorded.')).toBeVisible();
+
+		const read = await json<{ attestedAt: string | null; signerName: string }[]>(
+			owner.get(`/api/v1/grc/policies/${policy.id}/attestations`),
+			200
+		);
+		expect(read[0].signerName).toBe('Jo Fleur');
+		await owner.dispose();
+	});
+});

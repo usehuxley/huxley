@@ -504,6 +504,14 @@
       },
       "type": "object"
     },
+    "GrcPolicyReviews": {
+      "additionalProperties": false,
+      "description": "Policy reminders (`core.grc.policy_reviews`), in the run's organization\nand below: published policies whose review is due within `days`\n(default 14), each announced once (`policy.review_due`), with how many\npeople haven't read them. Output: `{ reminders: [...] }`, each with the\npolicy owner as a `recipient`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
     "GrcRecordTest": {
       "additionalProperties": false,
       "description": "What a compliance control test found (`core.grc.record_test`):\n`test_id` (the control test this workflow runs for), `passed` (true or\nfalse), and optionally a `summary` and the `data` behind the result.\nIt's kept as the control's evidence in the program, valid for the\ntest's validity period when it passed; a failure raises\n`control.failed`. Output: the evidence.",
@@ -5223,6 +5231,73 @@
             },
             "with": {
               "$ref": "#/$defs/GrcRiskReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find policy reviews due (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.policy_reviews",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcPolicyReviews",
               "default": {}
             }
           },

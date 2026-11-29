@@ -84,6 +84,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.grc.record_test': ListChecks,
 	'core.grc.expiring_evidence': ListChecks,
 	'core.grc.risk_reviews': ListChecks,
+	'core.grc.policy_reviews': ListChecks,
 	'core.sales.log_email': ListChecks,
 	'core.scope.context': ListChecks,
 	'core.scope.write': ListChecks,

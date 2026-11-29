@@ -633,3 +633,50 @@ test.describe('auditor links', () => {
 		await auditor.close();
 	});
 });
+
+test.describe('policies', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a policy from a template is approved, published and read', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Policies');
+		await page.getByRole('button', { name: 'Start a policy' }).click();
+		const add = page.getByRole('dialog', { name: 'Start a policy' });
+		await add.locator('#pol-template').selectOption('backup');
+		await add.locator('#pol-title').fill(`Backup policy ${stamp}`);
+		await add.getByRole('button', { name: 'Start it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Backup policy ${stamp}`);
+		await expect(page.locator('#body')).toHaveValue(/At least three copies of data/);
+
+		await page.getByRole('button', { name: 'Approve' }).click();
+		await page.getByRole('button', { name: 'Publish' }).click();
+		await expect(page.getByText('Version 1 published', { exact: true })).toBeVisible();
+		await expect(page.getByRole('document', { name: 'Policy' })).toContainText('Backup policy');
+
+		await page.getByLabel('Me', { exact: true }).check();
+		await page.getByRole('button', { name: 'Ask them to read it' }).click();
+		await expect(page.getByRole('list', { name: 'Attestations' })).toContainText('Not yet');
+
+		await openFromMenu(page, 'Policies to read');
+		const card = page
+			.locator('section, div')
+			.filter({ hasText: `Backup policy ${stamp}` })
+			.first();
+		await expect(card).toBeVisible();
+		await page.getByRole('button', { name: "I've read it" }).first().click();
+		await expect(page.getByText('Recorded. Thank you.')).toBeVisible();
+	});
+});

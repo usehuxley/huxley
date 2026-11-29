@@ -2040,6 +2040,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.grc.policy_reviews';
+			with?: GrcPolicyReviews;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sales.log_email';
 			with: SalesLogEmail;
 	  }
@@ -3567,6 +3598,16 @@ export interface GrcRiskReviews {
 	days?: unknown;
 }
 /**
+ * Policy reminders (`core.grc.policy_reviews`), in the run's organization
+ * and below: published policies whose review is due within `days`
+ * (default 14), each announced once (`policy.review_due`), with how many
+ * people haven't read them. Output: `{ reminders: [...] }`, each with the
+ * policy owner as a `recipient`.
+ */
+export interface GrcPolicyReviews {
+	days?: unknown;
+}
+/**
  * An email to log (`core.sales.log_email`): `email_id`, from a mailbox's
  * `email.received`. It's filed as an activity on each contact it's from or
  * to (on their client's latest open opportunity, if any) and on open leads
@@ -3835,6 +3876,19 @@ export interface CompanyRef1 {
  * via the `definition` "GrcExpiringEvidence".
  */
 export interface GrcExpiringEvidence1 {
+	days?: unknown;
+}
+/**
+ * Policy reminders (`core.grc.policy_reviews`), in the run's organization
+ * and below: published policies whose review is due within `days`
+ * (default 14), each announced once (`policy.review_due`), with how many
+ * people haven't read them. Output: `{ reminders: [...] }`, each with the
+ * policy owner as a `recipient`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcPolicyReviews".
+ */
+export interface GrcPolicyReviews1 {
 	days?: unknown;
 }
 /**
