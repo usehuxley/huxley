@@ -2,11 +2,12 @@ import { expect, request, test, type APIResponse, type Page } from '@playwright/
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-096): a built-in framework, a CSV import, and a control
-// mapped across both. The grc module needs no others, so this runs in
-// every preset.
+// mapped across both. It turns the grc module on, so it stays out of the
+// run where every module must stay off.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
+const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
 	await page.goto('/login');
@@ -29,6 +30,7 @@ test.describe('compliance', () => {
 		!ownerEmail || !ownerPassword || !apiUrl,
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
 	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
 
 	test('a control mapped to NIST CSF and an imported framework', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
