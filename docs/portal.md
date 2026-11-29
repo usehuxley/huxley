@@ -130,6 +130,10 @@ When you ask a contact to accept a risk, they see it under **Risks for you to de
 
 When you ask the company for evidence, it shows at the top of **Compliance** as **Evidence you're asked for**: the contact you named sees it, or every approver and admin when you named nobody. They answer with a file, a note, or both, and you review it before it counts.
 
+## Policies
+
+**Policies** shows every portal user (any role) the policies they've been asked to read, when the `grc` module is on. They read each one and record that they have with their name. See [Compliance](./compliance.md#policies).
+
 ## Two-factor sign-in
 
 Contacts can add a code from an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others) to signing in with a link or password: **Profile**, **Manage two-factor sign-in**.

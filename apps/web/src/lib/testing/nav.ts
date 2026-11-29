@@ -29,6 +29,8 @@ const SPACE_OF: Record<string, string> = {
 	Programs: 'Advisory',
 	Risks: 'Advisory',
 	Questionnaires: 'Advisory',
+	Policies: 'Advisory',
+	'Policies to read': 'Advisory',
 	Frameworks: 'Advisory',
 	Controls: 'Advisory'
 };

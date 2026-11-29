@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence, assessments and risk.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence, assessments, risk and policies.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -242,6 +242,16 @@ When a client chooses not to fix a risk, ask a named contact to accept it, under
 ### Reviews
 
 Each risk has a review interval (90 days by default). **Mark reviewed** sets the next review. The **Compliance reminders** pack tells each risk's owner when a review is due within a week, when a client's acceptance is about to lapse, and when one has. It uses the **Find risk reviews due** step (`core.grc.risk_reviews`).
+
+## Policies
+
+**Advisory → Policies** holds each organization's policies, a client's or your own (ADR-105).
+- **Start a policy** from a template (acceptable use, access control, incident response, backup, business continuity), with the organization's name filled in, or from a blank page. Policies are written in Markdown.
+- **Versions:** edit the draft, then **Approve** and **Publish** it (approving and publishing need `grc:manage`). Editing a published policy starts a new version; the published one stays until the new one is published.
+- **Who's read it:** ask the organization's contacts (everyone with portal access, or chosen ones) and staff to read the published version. Contacts read it under **Policies** in the portal, and staff under **Advisory → Policies to read**. Each records that they've read it with their name. The policy shows who has, and who hasn't yet.
+- Link the **controls** a policy supports. Each policy has a review interval (a year by default): **Mark reviewed** sets the next review, and the **Compliance reminders** pack (the **Find policy reviews due** step, `core.grc.policy_reviews`) tells the owner when one is due, with how many haven't read it.
+
+`policy.published`, `policy.attestation_requested` (with the contacts and staff asked, so a workflow can email them), `policy.attested` and `policy.review_due` let workflows act on them.
 
 ## Permissions
 

@@ -2303,3 +2303,228 @@ async fn auditors_read_a_program_through_a_link_until_it_ends() {
     let (status, _) = s.send(public("/public/audit/hxau_nope".to_owned())).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // drafted, approved, published, read, revised
+async fn policies_are_published_and_attested() {
+    let Some(s) = setup().await else { return };
+    let templates = s
+        .ok("GET", "/api/v1/grc/policy-templates", None, StatusCode::OK)
+        .await;
+    assert!(
+        templates
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["key"] == "acceptable-use")
+    );
+    let policy = s
+        .ok(
+            "POST",
+            "/api/v1/grc/policies",
+            Some(json!({ "orgId": s.client, "title": "Acceptable use", "template": "acceptable-use" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = policy["id"].as_str().unwrap().to_owned();
+    let detail = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/policies/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let body = detail["versions"][0]["body"].as_str().unwrap();
+    assert!(
+        !body.contains("{organization}"),
+        "the client's name is filled in"
+    );
+    assert!(
+        detail["versions"][0]["html"]
+            .as_str()
+            .unwrap()
+            .contains("<h1>")
+    );
+
+    // Publishing needs approval first; asking people needs it published.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/publish"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Some(json!({ "allPortalContacts": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    s.ok(
+        "POST",
+        &format!("/api/v1/grc/policies/{id}/approve"),
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    let published = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/publish"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(published["status"], "published");
+    assert_eq!(published["publishedVersion"], 1);
+
+    // A client user (any portal role) and a staff member are asked to read it.
+    let pat = s.portal_contact("client_user").await;
+    let (_, me) = s.call(&pat, "GET", "/api/portal/v1/me", None).await;
+    let tech_email = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech_email).await;
+    let (_, tech_me) = s.call(&tech, "GET", "/api/v1/auth/me", None).await;
+    let tech_id = tech_me["user"]["id"]
+        .as_str()
+        .or(tech_me["id"].as_str())
+        .unwrap()
+        .to_owned();
+    let asked = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Some(json!({ "contactIds": [me["contactId"]], "userIds": [tech_id] })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(asked["asked"], 2);
+    let again = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Some(json!({ "contactIds": [me["contactId"]] })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(again["asked"], 0, "already asked");
+
+    let (_, to_read) = s.call(&pat, "GET", "/api/portal/v1/policies", None).await;
+    let mine = &to_read[0];
+    assert!(
+        mine["html"]
+            .as_str()
+            .unwrap()
+            .contains("Acceptable use policy")
+    );
+    let (status, _) = s
+        .call(
+            &pat,
+            "POST",
+            &format!(
+                "/api/portal/v1/policies/{}",
+                mine["attestationId"].as_str().unwrap()
+            ),
+            Some(json!({ "name": "Pat Client" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = s
+        .call(
+            &pat,
+            "POST",
+            &format!(
+                "/api/portal/v1/policies/{}",
+                mine["attestationId"].as_str().unwrap()
+            ),
+            Some(json!({ "name": "Pat Client" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, staff) = s.call(&tech, "GET", "/api/v1/grc/my-policies", None).await;
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!(
+                "/api/v1/grc/my-policies/{}",
+                staff[0]["attestationId"].as_str().unwrap()
+            ),
+            Some(json!({ "name": "Tech" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let now = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/policies/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(
+        (
+            now["attestationsRequested"].as_i64(),
+            now["attestationsDone"].as_i64()
+        ),
+        (Some(2), Some(2))
+    );
+
+    // A revision is a new draft; the published one stays until it's replaced.
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/policies/{id}/draft"),
+        Some(json!({ "body": "# Acceptable use policy\n\nRevised.", "changes": "Shorter." })),
+        StatusCode::OK,
+    )
+    .await;
+    let revised = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/policies/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(revised["latestVersion"], 2);
+    assert_eq!(revised["latestStatus"], "draft");
+    assert_eq!(revised["publishedVersion"], 1);
+    s.ok(
+        "POST",
+        &format!("/api/v1/grc/policies/{id}/approve"),
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    let v2 = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/publish"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(v2["publishedVersion"], 2);
+    assert_eq!(
+        v2["attestationsRequested"], 0,
+        "version 2 hasn't been asked yet"
+    );
+    let (_, to_read) = s.call(&pat, "GET", "/api/portal/v1/policies", None).await;
+    assert_eq!(to_read, json!([]), "the old version isn't current any more");
+
+    // Technicians can draft but not approve.
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/approve"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

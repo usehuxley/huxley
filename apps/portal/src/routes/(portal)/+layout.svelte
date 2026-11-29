@@ -9,6 +9,7 @@
 		ClipboardList,
 		FileText,
 		Receipt,
+		ScrollText,
 		ShieldCheck,
 		FolderKanban,
 		House,
@@ -36,7 +37,8 @@
 			{ href: '/projects', label: 'Projects', icon: FolderKanban, module: 'projects' },
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
 			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
-			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' }
+			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' },
+			{ href: '/policies', label: 'Policies', icon: ScrollText, module: 'grc' }
 		]
 			.filter((item) =>
 				item.module === 'approvals'

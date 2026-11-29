@@ -10,7 +10,7 @@ pub mod categories;
 pub mod embeddings;
 pub mod highlight;
 pub mod links;
-mod markdown;
+pub mod markdown;
 pub mod portal;
 
 pub use markdown::render;

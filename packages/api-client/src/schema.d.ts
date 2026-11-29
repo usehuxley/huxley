@@ -686,6 +686,40 @@ export interface paths {
 		patch: operations['portal_change_access'];
 		trace?: never;
 	};
+	'/api/portal/v1/policies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Policies you're asked to read, and those you have. */
+		get: operations['portal_policies'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/policies/{attestation_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records that you've read a policy. */
+		post: operations['portal_attest_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/projects': {
 		parameters: {
 			query?: never;
@@ -4101,6 +4135,191 @@ export interface paths {
 		post?: never;
 		/** Removes a framework, its versions, and the control mappings to it. */
 		delete: operations['delete_framework'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/my-policies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Policies you're asked to read (and have). */
+		get: operations['my_policies'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/my-policies/{attestation_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records that you've read the policy. */
+		post: operations['attest_my_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_compliance_policies'];
+		put?: never;
+		/** Starts a policy, from a built-in template or your own text. */
+		post: operations['create_compliance_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_compliance_policy'];
+		put: operations['update_compliance_policy'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves the latest draft. */
+		post: operations['approve_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/attestations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_policy_attestations'];
+		put?: never;
+		/** Asks client contacts and staff to read the published version. */
+		post: operations['request_policy_attestations'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Saves the draft text (a new version once one is published). */
+		put: operations['save_policy_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Publishes the approved version. */
+		post: operations['publish_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/retire': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Retires the policy. */
+		post: operations['retire_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policies/{id}/review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a review: the next is due a review interval from today. */
+		post: operations['review_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/policy-templates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_policy_templates'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -13141,6 +13360,85 @@ export interface components {
 			/** @description Newest first; the current one is marked. */
 			versions: components['schemas']['FrameworkVersion'][];
 		};
+		CompliancePolicy: {
+			/** Format: int64 */
+			attestationsDone: number;
+			/**
+			 * Format: int64
+			 * @description For the published version: how many were asked, and have read it.
+			 */
+			attestationsRequested: number;
+			category?: string | null;
+			controls: components['schemas']['PolicyControl'][];
+			/** Format: uuid */
+			id: string;
+			latestStatus: components['schemas']['PolicyVersionStatus'];
+			/** Format: int32 */
+			latestVersion: number;
+			/** Format: date */
+			nextReviewOn?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/** Format: uuid */
+			programId?: string | null;
+			programName?: string | null;
+			/** Format: int32 */
+			publishedVersion?: number | null;
+			reviewDue: boolean;
+			/** Format: int32 */
+			reviewIntervalDays: number;
+			status: components['schemas']['PolicyStatus'];
+			title: string;
+		};
+		CompliancePolicyDetail: components['schemas']['CompliancePolicy'] & {
+			versions: components['schemas']['CompliancePolicyVersion'][];
+		};
+		CompliancePolicyInput: {
+			body?: string | null;
+			category?: string | null;
+			controlIds?: string[];
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: uuid */
+			programId?: string | null;
+			/** Format: int32 */
+			reviewIntervalDays?: number | null;
+			/**
+			 * @description Start from a built-in template (its text, with the organization's
+			 *     name filled in), or give `body`.
+			 */
+			template?: string | null;
+			title: string;
+		};
+		/** @description A built-in policy to start from. */
+		CompliancePolicyTemplate: {
+			category: string;
+			key: string;
+			title: string;
+		};
+		CompliancePolicyVersion: {
+			/** Format: date-time */
+			approvedAt?: string | null;
+			approvedByName?: string | null;
+			body: string;
+			changes?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			/** @description The body as HTML, safe to show. */
+			html: string;
+			/** Format: date-time */
+			publishedAt?: string | null;
+			status: components['schemas']['PolicyVersionStatus'];
+			/** Format: int32 */
+			version: number;
+		};
 		ComplianceProgram: {
 			description?: string | null;
 			frameworks: components['schemas']['ProgramFramework'][];
@@ -16787,6 +17085,51 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		PolicyAttestInput: {
+			/** @description Your full name. */
+			name: string;
+		};
+		PolicyAttestation: {
+			/** Format: date-time */
+			attestedAt?: string | null;
+			/** Format: uuid */
+			contactId?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			policyId: string;
+			/** Format: date-time */
+			requestedAt: string;
+			signerName?: string | null;
+			/** Format: uuid */
+			userId?: string | null;
+			/** Format: int32 */
+			version: number;
+			/** @description The contact's or user's name. */
+			who?: string | null;
+		};
+		PolicyAttestationRequest: {
+			/** @description Every contact of the organization with portal access. */
+			allPortalContacts?: boolean;
+			/** @description Client contacts of the policy's organization. */
+			contactIds?: string[];
+			/** @description Staff users. */
+			userIds?: string[];
+		};
+		PolicyAttestationsAsked: {
+			/** Format: int64 */
+			asked: number;
+		};
+		PolicyControl: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
+		};
+		PolicyDraftInput: {
+			body: string;
+			changes?: string | null;
+		};
 		PolicyInput: {
 			description?: string | null;
 			/** @description Days its clocks don't count (replaces the list when given). */
@@ -16819,6 +17162,25 @@ export interface components {
 			isRoot: boolean;
 			name: string;
 		};
+		/** @enum {string} */
+		PolicyStatus: 'draft' | 'published' | 'retired';
+		/** @description A policy someone is asked to read, with its text. */
+		PolicyToRead: {
+			/** Format: uuid */
+			attestationId: string;
+			/** Format: date-time */
+			attestedAt?: string | null;
+			/** @description The text as HTML, safe to show. */
+			html: string;
+			orgName: string;
+			/** Format: uuid */
+			policyId: string;
+			title: string;
+			/** Format: int32 */
+			version: number;
+		};
+		/** @enum {string} */
+		PolicyVersionStatus: 'draft' | 'approved' | 'published' | 'superseded';
 		/** @description An account, and whether an email went out. */
 		PortalAccessResult: {
 			account: components['schemas']['PortalAccount'];
@@ -16920,6 +17282,10 @@ export interface components {
 		PortalArticles: {
 			articles: components['schemas']['PortalArticleSummary'][];
 			categories: components['schemas']['PortalArticleCategory'][];
+		};
+		PortalAttestInput: {
+			/** @description Your full name. */
+			name: string;
 		};
 		PortalBranding: {
 			/** @description `#rrggbb`. */
@@ -22701,6 +23067,48 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	portal_policies: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PolicyToRead'][];
+				};
+			};
+		};
+	};
+	portal_attest_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				attestation_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalAttestInput'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
@@ -29769,6 +30177,314 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	my_policies: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PolicyToRead'][];
+				};
+			};
+		};
+	};
+	attest_my_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				attestation_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PolicyAttestInput'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_compliance_policies: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				/** @description Retired policies are left out unless asked for. */
+				retired?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'][];
+				};
+			};
+		};
+	};
+	create_compliance_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CompliancePolicyInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	get_compliance_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicyDetail'];
+				};
+			};
+		};
+	};
+	update_compliance_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CompliancePolicyInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	approve_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	list_policy_attestations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PolicyAttestation'][];
+				};
+			};
+		};
+	};
+	request_policy_attestations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PolicyAttestationRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PolicyAttestationsAsked'];
+				};
+			};
+		};
+	};
+	save_policy_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PolicyDraftInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	publish_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	retire_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	review_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicy'];
+				};
+			};
+		};
+	};
+	list_policy_templates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CompliancePolicyTemplate'][];
+				};
 			};
 		};
 	};

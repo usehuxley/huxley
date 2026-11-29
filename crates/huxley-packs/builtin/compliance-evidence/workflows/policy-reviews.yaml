@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: policy-reviews
+  name: Remind policy owners about reviews
+  description: >-
+    Every Monday at 8:00, tells each published policy's owner when its
+    yearly (or other) review is due within two weeks, and how many people
+    still haven't read it.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * 1"
+  steps:
+    - id: find
+      type: core.grc.policy_reviews
+      with:
+        days: 14
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.reminders | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: "Policy review due {{ item.reviewOn }}: {{ item.title }}"
+            message: >-
+              {{ item.orgName }}.{% if item.unread %} {{ item.unread }} people haven't read the current version yet.{% endif %}
+            url: "/compliance/policies/{{ item.policyId }}"
+  outputs:
+    reminded: "{{ steps.find.output.reminders | length }}"

@@ -269,6 +269,10 @@ const SOURCES: &[Source] = &[
                 "workflows/risk-reviews.yaml",
                 include_str!("../builtin/compliance-evidence/workflows/risk-reviews.yaml"),
             ),
+            (
+                "workflows/policy-reviews.yaml",
+                include_str!("../builtin/compliance-evidence/workflows/policy-reviews.yaml"),
+            ),
         ],
     },
     Source {
