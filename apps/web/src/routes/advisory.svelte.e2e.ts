@@ -96,6 +96,9 @@ test.describe('advisory', () => {
 			.filter({ hasText: 'Are servers and their data backed up every day' });
 		await backups.getByLabel('Aligned', { exact: true }).check();
 		await backups.getByRole('button', { name: 'Save' }).click();
+		// Both answers saved before completing.
+		await expect(backups.getByText('Aligned', { exact: true }).last()).toBeVisible();
+		await expect(page.getByText(/\b2 of \d+ answered/)).toBeVisible();
 		await page.getByRole('button', { name: 'Complete it' }).click();
 		// Critical misaligned (4), critical aligned (4): 50%.
 		await expect(page.getByText('Completed: 50% aligned').first()).toBeVisible();

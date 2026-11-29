@@ -613,7 +613,8 @@ async fn review_at(state: &AppState, authed: &Authed, id: Uuid, permission: &str
 pub struct AlignmentReviewDetail {
     #[serde(flatten)]
     pub review: AlignmentReview,
-    pub items: Vec<ReviewItem>,
+    /// Each standard's answer (`items` on the review is how many).
+    pub answers: Vec<ReviewItem>,
 }
 
 #[utoipa::path(get, path = "/api/v1/advisory/alignment-reviews/{id}", tag = "advisory",
@@ -628,7 +629,7 @@ pub async fn get_alignment_review(
         scoped(&state, &OrgScope::System, async |tx| {
             Ok(AlignmentReviewDetail {
                 review: alignment::review(tx, id).await?,
-                items: alignment::items(tx, id).await?,
+                answers: alignment::items(tx, id).await?,
             })
         })
         .await?,
