@@ -39,6 +39,7 @@ mod grc_program_routes;
 mod grc_questionnaire_routes;
 mod grc_risk_routes;
 mod grc_routes;
+mod grc_vendor_routes;
 pub mod health;
 mod hook_routes;
 pub mod idempotency;

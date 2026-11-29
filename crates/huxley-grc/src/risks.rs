@@ -368,6 +368,8 @@ struct Row {
     org_name: String,
     program_id: Option<Uuid>,
     program_name: Option<String>,
+    vendor_id: Option<Uuid>,
+    vendor_name: Option<String>,
     matrix_id: Uuid,
     title: String,
     description: Option<String>,
@@ -405,6 +407,9 @@ pub struct Risk {
     pub org_name: String,
     pub program_id: Option<Uuid>,
     pub program_name: Option<String>,
+    /// The vendor it's about, if any.
+    pub vendor_id: Option<Uuid>,
+    pub vendor_name: Option<String>,
     pub matrix_id: Uuid,
     pub title: String,
     pub description: Option<String>,
@@ -471,6 +476,8 @@ impl Row {
             org_name: self.org_name,
             program_id: self.program_id,
             program_name: self.program_name,
+            vendor_id: self.vendor_id,
+            vendor_name: self.vendor_name,
             matrix_id: self.matrix_id,
             title: self.title,
             description: self.description,
@@ -499,7 +506,7 @@ impl Row {
     }
 }
 
-const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p.name AS program_name, r.matrix_id, \
+const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p.name AS program_name, r.vendor_id, vn.name AS vendor_name, r.matrix_id, \
         r.title, r.description, r.category, r.owner_id, u.display_name AS owner_name, r.inherent_likelihood, \
         r.inherent_impact, r.residual_likelihood, r.residual_impact, r.treatment, r.treatment_plan, r.transferred_to, \
         r.status, r.annual_loss_low, r.annual_loss_high, r.currency, r.review_interval_days, r.next_review_on, \
@@ -509,7 +516,8 @@ const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p
         coalesce((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name) ORDER BY lower(a.name)) \
             FROM grc_risk_assets ra JOIN assets a ON a.id = ra.asset_id WHERE ra.risk_id = r.id), '[]') AS assets \
      FROM grc_risks r JOIN organizations o ON o.id = r.org_id \
-       LEFT JOIN grc_programs p ON p.id = r.program_id LEFT JOIN users u ON u.id = r.owner_id";
+       LEFT JOIN grc_programs p ON p.id = r.program_id LEFT JOIN users u ON u.id = r.owner_id \
+       LEFT JOIN grc_vendors vn ON vn.id = r.vendor_id";
 
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -517,6 +525,7 @@ const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p
 pub struct RiskFilter {
     pub org_id: Option<Uuid>,
     pub program_id: Option<Uuid>,
+    pub vendor_id: Option<Uuid>,
     pub status: Option<Status>,
     /// Closed risks are left out unless asked for (or filtered by status).
     #[serde(default)]
@@ -540,6 +549,9 @@ pub async fn list(conn: &mut PgConnection, f: &RiskFilter) -> GrcResult<Vec<Risk
     if f.program_id.is_some() {
         let _ = write!(sql, " AND r.program_id = ${}", next());
     }
+    if f.vendor_id.is_some() {
+        let _ = write!(sql, " AND r.vendor_id = ${}", next());
+    }
     if f.status.is_some() {
         let _ = write!(sql, " AND r.status = ${}", next());
     } else if !f.closed {
@@ -552,6 +564,9 @@ pub async fn list(conn: &mut PgConnection, f: &RiskFilter) -> GrcResult<Vec<Risk
     }
     if let Some(p) = f.program_id {
         q = q.bind(p);
+    }
+    if let Some(v) = f.vendor_id {
+        q = q.bind(v);
     }
     if let Some(s) = f.status {
         q = q.bind(s);
@@ -597,6 +612,9 @@ pub struct RiskInput {
     pub org_id: Uuid,
     #[serde(default)]
     pub program_id: Option<Uuid>,
+    /// A vendor of the same organization the risk is about.
+    #[serde(default)]
+    pub vendor_id: Option<Uuid>,
     /// Default: the default matrix.
     #[serde(default)]
     pub matrix_id: Option<Uuid>,
@@ -743,6 +761,21 @@ async fn clean(
             ));
         }
     }
+    if let Some(v) = input.vendor_id {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM grc_vendors WHERE id = $1 AND org_id = $2)",
+        )
+        .bind(v)
+        .bind(input.org_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !ok {
+            return Err(GrcError::invalid(
+                "vendorId",
+                "a vendor of the same organization",
+            ));
+        }
+    }
     if let Some(owner) = input.owner_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
             .bind(owner)
@@ -866,9 +899,9 @@ pub async fn create(
         "INSERT INTO grc_risks (id, org_id, program_id, matrix_id, title, description, category, owner_id, \
             inherent_likelihood, inherent_impact, residual_likelihood, residual_impact, treatment, treatment_plan, \
             transferred_to, status, annual_loss_low, annual_loss_high, currency, review_interval_days, next_review_on, \
-            source, source_ref, created_by) \
+            source, source_ref, created_by, vendor_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, \
-            current_date + $20, $21, $22, $23)",
+            current_date + $20, $21, $22, $23, $24)",
     )
     .bind(id)
     .bind(input.org_id)
@@ -893,6 +926,7 @@ pub async fn create(
     .bind(input.source.unwrap_or(Source::Manual))
     .bind(input.source_ref)
     .bind(ctx.actor.id())
+    .bind(input.vendor_id)
     .execute(&mut *conn)
     .await?;
     link(
@@ -941,7 +975,7 @@ pub async fn update(
             owner_id = $7, inherent_likelihood = $8, inherent_impact = $9, residual_likelihood = $10, \
             residual_impact = $11, treatment = $12, treatment_plan = $13, transferred_to = $14, status = $15, \
             annual_loss_low = $16, annual_loss_high = $17, currency = $18, review_interval_days = $19, \
-            version = version + 1, updated_at = now() WHERE id = $1",
+            vendor_id = $20, version = version + 1, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(input.program_id)
@@ -962,6 +996,7 @@ pub async fn update(
     .bind(input.annual_loss_high)
     .bind(&c.currency)
     .bind(c.interval)
+    .bind(input.vendor_id)
     .execute(&mut *conn)
     .await?;
     link(

@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: vendor-reviews
+  name: Remind vendor owners about reviews and expiring documents
+  description: >-
+    Every Monday at 8:00, tells each vendor's owner when its review is due
+    within 30 days, or when one of its documents (a SOC 2 report, an
+    insurance certificate) expires within 30 days.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * 1"
+  steps:
+    - id: find
+      type: core.grc.vendor_reviews
+      with:
+        days: 30
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.reminders | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: >-
+              {% if item.kind == 'review_due' %}Vendor review due {{ item.on }}: {{ item.vendor }}{% else %}{{ item.vendor }}: {{ item.document }} expires {{ item.on }}{% endif %}
+            message: "{{ item.orgName }}."
+            url: "/compliance/vendors/{{ item.vendorId }}"
+  outputs:
+    reminded: "{{ steps.find.output.reminders | length }}"

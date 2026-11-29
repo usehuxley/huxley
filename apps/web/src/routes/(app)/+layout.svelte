@@ -132,6 +132,7 @@
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),
 							...item(on('grc') && can('grc:read'), '/compliance/policies', 'Policies'),
+							...item(on('grc') && can('grc:read'), '/compliance/vendors', 'Vendor risk'),
 							...item(on('grc'), '/compliance/my-policies', 'Policies to read'),
 							...item(
 								on('grc') && (can('grc:read') || can('grc:manage')),

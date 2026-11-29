@@ -26,6 +26,7 @@ pub mod questionnaires;
 pub mod requests;
 pub mod risks;
 pub mod signoffs;
+pub mod vendors;
 
 /// The module's key in the registry.
 pub const MODULE: &str = "grc";

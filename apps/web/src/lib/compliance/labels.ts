@@ -54,3 +54,24 @@ export function implTone(status: string): BadgeTone {
 			return 'neutral';
 	}
 }
+
+export const VENDOR_CRITICALITY = [
+	{ value: 'critical', label: 'Critical' },
+	{ value: 'high', label: 'High' },
+	{ value: 'medium', label: 'Medium' },
+	{ value: 'low', label: 'Low' }
+] as const;
+
+export function criticalityTone(c: string): BadgeTone {
+	return c === 'critical' ? 'danger' : c === 'high' ? 'warning' : 'neutral';
+}
+
+export const VENDOR_DOCUMENT_KINDS = [
+	{ value: 'soc2_report', label: 'SOC 2 report' },
+	{ value: 'iso_certificate', label: 'ISO certificate' },
+	{ value: 'insurance_certificate', label: 'Insurance certificate' },
+	{ value: 'dpa', label: 'Data processing agreement' },
+	{ value: 'pen_test', label: 'Penetration test' },
+	{ value: 'questionnaire', label: 'Security questionnaire' },
+	{ value: 'other', label: 'Other' }
+] as const;

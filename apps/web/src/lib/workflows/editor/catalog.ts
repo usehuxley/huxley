@@ -728,6 +728,16 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
 	},
 	{
+		type: 'core.grc.vendor_reviews',
+		label: 'Find vendor reviews due',
+		description:
+			'Vendors whose review is due and vendor documents (SOC 2 reports, insurance certificates) about to expire, once each, with each owner to tell.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { days: 30 } },
+		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:

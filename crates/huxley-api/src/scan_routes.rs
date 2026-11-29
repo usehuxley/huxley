@@ -184,6 +184,14 @@ pub async fn remove(
                 Err(e) => return Err(db(e)),
             }
         }
+        "vendor_document" => {
+            match huxley_grc::vendors::delete_document(&mut tx, &state.storage, ctx, scan.record_id)
+                .await
+            {
+                Ok(()) | Err(huxley_grc::GrcError::NotFound) => {}
+                Err(e) => return Err(db(e)),
+            }
+        }
         "evidence" => {
             match huxley_grc::evidence::drop_file(&mut tx, &state.storage, ctx, scan.record_id)
                 .await

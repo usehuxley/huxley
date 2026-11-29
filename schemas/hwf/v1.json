@@ -535,6 +535,14 @@
       },
       "type": "object"
     },
+    "GrcVendorReviews": {
+      "additionalProperties": false,
+      "description": "Vendor reminders (`core.grc.vendor_reviews`), in the run's organization\nand below: active vendors whose review is due within `days` (default\n30), and their documents (SOC 2 reports, insurance certificates…)\nexpiring within `days`, each announced once (`vendor.review_due`,\n`vendor_document.expiring`). Output: `{ reminders: [...] }`, each with a\n`kind` and the vendor owner as a `recipient`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
     "HealthCompute": {
       "additionalProperties": false,
       "description": "Client health for today (`core.health.compute`): each client company in\nthe run's organization and below gets a score, 0 to 100, from weighted\nfactors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,\nrenewals, sentiment), with the reasons; those that dropped 10 points or\nmore from a week before emit `client.health_declining`, and those whose\nmessages turned negative emit `client.sentiment_declining` (at most\nweekly). It takes nothing. Output: `{ companies, declining: [{ org_id,\nname, score, previous, reasons }], sentiment_falling: [{ org_id, name,\nrecent, previous, explanations }] }`.",
@@ -5298,6 +5306,73 @@
             },
             "with": {
               "$ref": "#/$defs/GrcPolicyReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find vendor reviews due and vendor documents expiring (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.vendor_reviews",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcVendorReviews",
               "default": {}
             }
           },

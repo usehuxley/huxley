@@ -2528,3 +2528,207 @@ async fn policies_are_published_and_attested() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+impl Setup {
+    /// Sends a multipart upload to `uri` as the owner.
+    async fn upload(&self, uri: &str, fields: &[(&str, &str)], data: &[u8]) -> (StatusCode, Value) {
+        let boundary = "huxleyboundary";
+        let mut body = Vec::new();
+        for (k, v) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"soc2.pdf\"\r\nContent-Type: application/pdf\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(data);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let req = Request::post(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", &self.owner)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        self.send(req).await
+    }
+}
+
+#[tokio::test]
+async fn vendors_keep_documents_risks_and_reminders() {
+    let Some(s) = setup().await else { return };
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(json!({ "orgId": s.client, "name": "Backups R Us", "criticality": "high", "website": "ftp://x" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let vendor = s
+        .ok(
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(json!({
+                "orgId": s.client, "name": "Backups R Us", "criticality": "high",
+                "website": "https://backups.example", "service": "Offsite backup",
+                "dataHandled": "Patient records (PHI)",
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = vendor["id"].as_str().unwrap().to_owned();
+    assert_eq!(vendor["criticality"], "high");
+    assert_eq!(vendor["reviewDue"], false);
+
+    // A document, with an expiry soon.
+    let soon = (time::OffsetDateTime::now_utc().date() + time::Duration::days(10)).to_string();
+    let (status, doc) = s
+        .upload(
+            &format!("/api/v1/grc/vendors/{id}/documents"),
+            &[
+                ("title", "SOC 2 Type II 2026"),
+                ("kind", "soc2_report"),
+                ("validUntil", &soon),
+            ],
+            b"%PDF-1.4 report",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{doc}");
+    assert_eq!(doc["kind"], "soc2_report");
+    let (status, _) = s
+        .upload(
+            &format!("/api/v1/grc/vendors/{id}/documents"),
+            &[("kind", "nonsense")],
+            b"x",
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let docs = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/vendors/{id}/documents"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(docs.as_array().unwrap().len(), 1);
+    let doc_id = doc["id"].as_str().unwrap();
+    let req = Request::get(format!("/api/v1/grc/vendor-documents/{doc_id}/file"))
+        .header("cookie", &s.owner)
+        .body(Body::empty())
+        .unwrap();
+    let resp = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        &resp.into_body().collect().await.unwrap().to_bytes()[..],
+        b"%PDF-1.4 report"
+    );
+
+    // A risk about the vendor counts on it; vendors of another org are refused.
+    let risk = s
+        .ok(
+            "POST",
+            "/api/v1/grc/risks",
+            Some(
+                json!({ "orgId": s.client, "vendorId": id, "title": "Backup vendor breach",
+                "inherentLikelihood": 2, "inherentImpact": 5 }),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(risk["vendorName"], "Backups R Us");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/grc/risks",
+            Some(json!({ "orgId": s.provider, "vendorId": id, "title": "x",
+                "inherentLikelihood": 1, "inherentImpact": 1 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let v = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/vendors/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(v["openRisks"], 1);
+    assert_eq!(v["documents"], 1);
+    let by_vendor = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/risks?vendorId={id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(by_vendor["risks"].as_array().unwrap().len(), 1);
+
+    // Reminders: the document expiring, once.
+    let vid = Uuid::parse_str(&id).unwrap();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::Orgs(vec![s.client]))
+        .await
+        .unwrap();
+    let found = huxley_grc::vendors::reminders(&mut tx, 30).await.unwrap();
+    let mine: Vec<_> = found.iter().filter(|r| r.vendor_id == vid).collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].kind, "document_expiring");
+    let again = huxley_grc::vendors::reminders(&mut tx, 30).await.unwrap();
+    assert!(again.iter().all(|r| r.vendor_id != vid));
+    tx.commit().await.unwrap();
+
+    // Reviewing; then a read-only user can see but not change.
+    let reviewed = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/vendors/{id}/review"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(reviewed["reviewDue"], false);
+    let reader = login(&s.app, &user(&s.pools, Some(("read_only", s.client))).await).await;
+    let (status, _) = s
+        .call(&reader, "GET", &format!("/api/v1/grc/vendors/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s
+        .call(
+            &reader,
+            "POST",
+            &format!("/api/v1/grc/vendors/{id}/review"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .call(
+            &reader,
+            "DELETE",
+            &format!("/api/v1/grc/vendor-documents/{doc_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    s.ok(
+        "DELETE",
+        &format!("/api/v1/grc/vendor-documents/{doc_id}"),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+}

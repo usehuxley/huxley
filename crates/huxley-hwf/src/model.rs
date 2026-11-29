@@ -480,6 +480,9 @@ pub enum Step {
     /// Find policy reviews due (the `grc` module).
     #[serde(rename = "core.grc.policy_reviews")]
     GrcPolicyReviews(GrcPolicyReviewsStep),
+    /// Find vendor reviews due and vendor documents expiring (the `grc` module).
+    #[serde(rename = "core.grc.vendor_reviews")]
+    GrcVendorReviews(GrcVendorReviewsStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -973,6 +976,11 @@ step!(GrcPolicyReviewsStep {
     pub reviews: GrcPolicyReviews,
 });
 
+step!(GrcVendorReviewsStep {
+    #[serde(default, rename = "with")]
+    pub reviews: GrcVendorReviews,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1130,6 +1138,7 @@ impl Step {
             GrcExpiringEvidence,
             GrcRiskReviews,
             GrcPolicyReviews,
+            GrcVendorReviews,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1216,6 +1225,7 @@ impl Step {
             Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
             Self::GrcPolicyReviews(_) => "core.grc.policy_reviews",
+            Self::GrcVendorReviews(_) => "core.grc.vendor_reviews",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -2082,6 +2092,19 @@ pub struct GrcRiskReviews {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrcPolicyReviews {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+}
+
+/// Vendor reminders (`core.grc.vendor_reviews`), in the run's organization
+/// and below: active vendors whose review is due within `days` (default
+/// 30), and their documents (SOC 2 reports, insurance certificates…)
+/// expiring within `days`, each announced once (`vendor.review_due`,
+/// `vendor_document.expiring`). Output: `{ reminders: [...] }`, each with a
+/// `kind` and the vendor owner as a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcVendorReviews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<Value>,
 }

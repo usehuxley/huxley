@@ -2071,6 +2071,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.grc.vendor_reviews';
+			with?: GrcVendorReviews;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sales.log_email';
 			with: SalesLogEmail;
 	  }
@@ -3608,6 +3639,17 @@ export interface GrcPolicyReviews {
 	days?: unknown;
 }
 /**
+ * Vendor reminders (`core.grc.vendor_reviews`), in the run's organization
+ * and below: active vendors whose review is due within `days` (default
+ * 30), and their documents (SOC 2 reports, insurance certificates…)
+ * expiring within `days`, each announced once (`vendor.review_due`,
+ * `vendor_document.expiring`). Output: `{ reminders: [...] }`, each with a
+ * `kind` and the vendor owner as a `recipient`.
+ */
+export interface GrcVendorReviews {
+	days?: unknown;
+}
+/**
  * An email to log (`core.sales.log_email`): `email_id`, from a mailbox's
  * `email.received`. It's filed as an activity on each contact it's from or
  * to (on their client's latest open opportunity, if any) and on open leads
@@ -3904,6 +3946,20 @@ export interface GrcPolicyReviews1 {
  * via the `definition` "GrcRiskReviews".
  */
 export interface GrcRiskReviews1 {
+	days?: unknown;
+}
+/**
+ * Vendor reminders (`core.grc.vendor_reviews`), in the run's organization
+ * and below: active vendors whose review is due within `days` (default
+ * 30), and their documents (SOC 2 reports, insurance certificates…)
+ * expiring within `days`, each announced once (`vendor.review_due`,
+ * `vendor_document.expiring`). Output: `{ reminders: [...] }`, each with a
+ * `kind` and the vendor owner as a `recipient`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcVendorReviews".
+ */
+export interface GrcVendorReviews1 {
 	days?: unknown;
 }
 /**

@@ -680,3 +680,57 @@ test.describe('policies', () => {
 		await expect(page.getByText('Recorded. Thank you.')).toBeVisible();
 	});
 });
+
+test.describe('vendor risk', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a vendor gets a SOC 2 report and a risk', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Vendor risk');
+		await page.getByRole('button', { name: 'Add a vendor' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a vendor' });
+		await add.locator('#vendor-name').fill(`Backups ${stamp}`);
+		await add.locator('#vendor-criticality').selectOption('critical');
+		await add.locator('#vendor-service').fill('Offsite backup');
+		await add.getByRole('button', { name: 'Add it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Backups ${stamp}`);
+		const vendorUrl = page.url();
+
+		await page.locator('#doc-title').fill('SOC 2 Type II');
+		await page.locator('#doc-kind').selectOption('soc2_report');
+		await page.locator('#doc-valid').fill('2020-01-31');
+		await page.locator('#doc-file').setInputFiles({
+			name: 'soc2.pdf',
+			mimeType: 'application/pdf',
+			buffer: Buffer.from('%PDF-1.4 soc2')
+		});
+		await page.getByRole('button', { name: 'Keep it' }).click();
+		const docs = page.getByRole('list', { name: 'Documents' });
+		await expect(docs).toContainText('SOC 2 Type II');
+		await expect(docs).toContainText('Expired');
+
+		await page.getByRole('link', { name: `Add a risk about Backups ${stamp}` }).click();
+		const risk = page.getByRole('dialog', { name: 'Add a risk' });
+		await expect(risk.locator('#risk-vendor')).toHaveValue(/.+/);
+		await risk.locator('#risk-title').fill(`Backup vendor breach ${stamp}`);
+		await risk.getByRole('button', { name: 'Add it' }).click();
+		await expect(page.locator('#vendor')).toHaveValue(/.+/);
+		await page.goto(vendorUrl);
+		await expect(page.getByRole('list', { name: 'Vendor risks' })).toContainText(
+			`Backup vendor breach ${stamp}`
+		);
+	});
+});

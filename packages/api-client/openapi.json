@@ -12634,6 +12634,15 @@
 						}
 					},
 					{
+						"name": "vendorId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
 						"name": "status",
 						"in": "query",
 						"required": false,
@@ -12881,6 +12890,271 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Risk"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/vendor-documents/{id}": {
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_vendor_document",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/vendor-documents/{id}/file": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "vendor_document_file",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The file"
+					}
+				}
+			}
+		},
+		"/api/v1/grc/vendors": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Vendors where you have `grc:read`, most critical first.",
+				"operationId": "list_grc_vendors",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "offboarded",
+						"in": "query",
+						"description": "Offboarded vendors are left out unless asked for.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/GrcVendor"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_grc_vendor",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GrcVendorInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GrcVendor"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/vendors/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_grc_vendor",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GrcVendor"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "update_grc_vendor",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GrcVendorInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GrcVendor"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/vendors/{id}/documents": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_vendor_documents",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/GrcVendorDocument"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Keeps a document about the vendor (multipart: `file`, `title`, `kind`,\nand optionally `validUntil` as YYYY-MM-DD).",
+				"operationId": "upload_vendor_document",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "`file`, `title`, `kind`, `validUntil`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GrcVendorDocument"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/vendors/{id}/review": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Records that the vendor was reviewed; the next review is due a review\ninterval from today.",
+				"operationId": "review_grc_vendor",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GrcVendor"
 								}
 							}
 						}
@@ -40039,6 +40313,202 @@
 				},
 				"additionalProperties": false
 			},
+			"GrcVendor": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"criticality",
+					"status",
+					"reviewIntervalDays",
+					"nextReviewOn",
+					"reviewDue",
+					"documents",
+					"expiredDocuments",
+					"openRisks",
+					"versionMarker"
+				],
+				"properties": {
+					"criticality": {
+						"$ref": "#/components/schemas/GrcVendorCriticality"
+					},
+					"dataHandled": {
+						"type": ["string", "null"]
+					},
+					"documents": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"expiredDocuments": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Documents past their date."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"nextReviewOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"openRisks": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Open risks about the vendor."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"reviewDue": {
+						"type": "boolean"
+					},
+					"reviewIntervalDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"service": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/GrcVendorStatus"
+					},
+					"versionMarker": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"website": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"GrcVendorCriticality": {
+				"type": "string",
+				"enum": ["low", "medium", "high", "critical"]
+			},
+			"GrcVendorDocument": {
+				"type": "object",
+				"required": ["id", "vendorId", "kind", "title", "expired", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"expired": {
+						"type": "boolean"
+					},
+					"fileName": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/GrcVendorDocumentKind"
+					},
+					"sizeBytes": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"title": {
+						"type": "string"
+					},
+					"uploadedByName": {
+						"type": ["string", "null"]
+					},
+					"validUntil": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"vendorId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"GrcVendorDocumentKind": {
+				"type": "string",
+				"enum": [
+					"soc2_report",
+					"iso_certificate",
+					"insurance_certificate",
+					"dpa",
+					"pen_test",
+					"questionnaire",
+					"other"
+				]
+			},
+			"GrcVendorInput": {
+				"type": "object",
+				"required": ["orgId", "name", "criticality"],
+				"properties": {
+					"criticality": {
+						"$ref": "#/components/schemas/GrcVendorCriticality"
+					},
+					"dataHandled": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"reviewIntervalDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"service": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/GrcVendorStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"website": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"GrcVendorStatus": {
+				"type": "string",
+				"enum": ["active", "offboarded"]
+			},
 			"Health": {
 				"type": "object",
 				"required": ["level", "reasons"],
@@ -50008,6 +50478,14 @@
 						"type": "string",
 						"format": "date-time"
 					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vendor it's about, if any."
+					},
+					"vendorName": {
+						"type": ["string", "null"]
+					},
 					"version": {
 						"type": "integer",
 						"format": "int32"
@@ -50248,6 +50726,11 @@
 					},
 					"treatmentPlan": {
 						"type": ["string", "null"]
+					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A vendor of the same organization the risk is about."
 					},
 					"version": {
 						"type": ["integer", "null"],
