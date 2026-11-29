@@ -3672,6 +3672,22 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/control-tests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_test'];
+		post?: never;
+		delete: operations['delete_test'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/controls': {
 		parameters: {
 			query?: never;
@@ -3733,6 +3749,23 @@ export interface paths {
 		put?: never;
 		post?: never;
 		delete: operations['unmap_control'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/evidence/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** An evidence file, as a download. */
+		get: operations['evidence_file'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -3953,6 +3986,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/programs/{id}/controls/{control_id}/evidence': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A control's evidence in the program, newest first (superseded and
+		 *     expired pieces included, marked as not current).
+		 */
+		get: operations['list_evidence'];
+		put?: never;
+		/** Adds a note or a link as evidence. */
+		post: operations['add_evidence'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/controls/{control_id}/evidence/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Uploads a file as evidence (multipart: `file`, `title`, and optionally
+		 *     `validUntil` as YYYY-MM-DD and `supersedes`).
+		 */
+		post: operations['upload_evidence'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/programs/{id}/frameworks': {
 		parameters: {
 			query?: never;
@@ -4054,6 +4128,26 @@ export interface paths {
 		get: operations['statement_of_applicability'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/tests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_tests'];
+		put?: never;
+		/**
+		 * Adds a control test: a workflow that checks the control and records
+		 *     what it found with `core.grc.record_test` (passing this test's id).
+		 */
+		post: operations['create_test'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -12575,6 +12669,36 @@ export interface components {
 		ControlMappingInput: {
 			requirementIds: string[];
 		};
+		ControlTest: {
+			active: boolean;
+			/** Format: uuid */
+			controlId: string;
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			lastResult?: string | null;
+			/** Format: date-time */
+			lastRunAt?: string | null;
+			name: string;
+			/** Format: uuid */
+			programId: string;
+			/** Format: int32 */
+			validityDays: number;
+			/** Format: uuid */
+			workflowId?: string | null;
+			workflowName?: string | null;
+		};
+		ControlTestInput: {
+			active?: boolean;
+			/** Format: uuid */
+			controlId: string;
+			description?: string | null;
+			name: string;
+			/** Format: int32 */
+			validityDays?: number;
+			/** Format: uuid */
+			workflowId?: string | null;
+		};
 		Conversation: {
 			/** Format: uuid */
 			id: string;
@@ -13152,6 +13276,55 @@ export interface components {
 			key: string;
 			label: string;
 		};
+		Evidence: {
+			body?: string | null;
+			/** Format: date-time */
+			collectedAt: string;
+			collectedByName?: string | null;
+			contentType?: string | null;
+			/** Format: uuid */
+			controlId: string;
+			/** @description Neither superseded nor past its date. */
+			current: boolean;
+			/** @description What a test found. */
+			data?: Record<string, never> | null;
+			fileName?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['EvidenceKind'];
+			passed?: boolean | null;
+			/** Format: uuid */
+			programId: string;
+			/** Format: int64 */
+			sizeBytes?: number | null;
+			source: components['schemas']['EvidenceSource'];
+			/** Format: uuid */
+			supersededBy?: string | null;
+			/** Format: uuid */
+			testId?: string | null;
+			title: string;
+			url?: string | null;
+			/** Format: date */
+			validUntil?: string | null;
+		};
+		EvidenceInput: {
+			body?: string | null;
+			/** @description `note` or `link` (files are uploaded). */
+			kind: components['schemas']['EvidenceKind'];
+			/**
+			 * Format: uuid
+			 * @description Evidence this replaces.
+			 */
+			supersedes?: string | null;
+			title: string;
+			url?: string | null;
+			/** Format: date */
+			validUntil?: string | null;
+		};
+		/** @enum {string} */
+		EvidenceKind: 'file' | 'link' | 'note' | 'test';
+		/** @enum {string} */
+		EvidenceSource: 'staff' | 'portal' | 'workflow';
 		Expense: {
 			/** @description What was paid, tax included. */
 			amount: string;
@@ -16378,6 +16551,16 @@ export interface components {
 			/** Format: uuid */
 			controlId: string;
 			description?: string | null;
+			/**
+			 * Format: int64
+			 * @description Current evidence (not superseded, not past its date).
+			 */
+			evidenceCount: number;
+			/**
+			 * Format: int64
+			 * @description Evidence past its date and not replaced.
+			 */
+			expiredCount: number;
 			name: string;
 			notes?: string | null;
 			/** Format: uuid */
@@ -16393,6 +16576,11 @@ export interface components {
 			status: components['schemas']['ImplementationStatus'];
 			/** Format: date */
 			targetDate?: string | null;
+			/**
+			 * @description Whether every active test with a result last passed (None: no
+			 *     results yet).
+			 */
+			testsPassing?: boolean | null;
 			thirdParty?: string | null;
 			/** Format: date-time */
 			updatedAt?: string | null;
@@ -27746,6 +27934,50 @@ export interface operations {
 			};
 		};
 	};
+	update_test: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ControlTestInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ControlTest'];
+				};
+			};
+		};
+	};
+	delete_test: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	list_controls: {
 		parameters: {
 			query?: never;
@@ -27891,6 +28123,26 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	evidence_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file's bytes */
+			200: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -28232,6 +28484,81 @@ export interface operations {
 			};
 		};
 	};
+	list_evidence: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				control_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Evidence'][];
+				};
+			};
+		};
+	};
+	add_evidence: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				control_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EvidenceInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Evidence'];
+				};
+			};
+		};
+	};
+	upload_evidence: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				control_id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file`, `title`, `validUntil`, `supersedes` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Evidence'];
+				};
+			};
+		};
+	};
 	set_program_framework: {
 		parameters: {
 			query?: never;
@@ -28362,6 +28689,52 @@ export interface operations {
 				};
 				content: {
 					'text/csv': string;
+				};
+			};
+		};
+	};
+	list_tests: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ControlTest'][];
+				};
+			};
+		};
+	};
+	create_test: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ControlTestInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ControlTest'];
 				};
 			};
 		};

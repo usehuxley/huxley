@@ -40,6 +40,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
     entity_routes::attachment_routes(limit)
         .merge(crate::expense_routes::routes(limit))
         .merge(crate::grc_routes::upload_routes(limit))
+        .merge(crate::grc_evidence_routes::upload_routes(limit))
 }
 
 fn business_routes() -> Router<AppState> {
@@ -53,6 +54,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::billing_routes::routes())
         .merge(crate::grc_routes::routes())
         .merge(crate::grc_program_routes::routes())
+        .merge(crate::grc_evidence_routes::routes())
 }
 
 /// Instance administration: data retention, audit streaming and upload

@@ -61,7 +61,7 @@ pub fn routes() -> Router<AppState> {
 
 /// The program's organization, checking `permission` there (404 when
 /// there's no such program, or it can't be seen).
-async fn program_at(
+pub(crate) async fn program_at(
     state: &AppState,
     authed: &Authed,
     id: Uuid,

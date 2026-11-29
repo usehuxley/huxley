@@ -12,6 +12,7 @@ use crate::DbError;
 pub enum Source {
     Attachment,
     Receipt,
+    Evidence,
 }
 
 impl Source {
@@ -19,6 +20,7 @@ impl Source {
         match self {
             Self::Attachment => "attachment",
             Self::Receipt => "receipt",
+            Self::Evidence => "evidence",
         }
     }
 }

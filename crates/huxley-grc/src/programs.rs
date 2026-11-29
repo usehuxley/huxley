@@ -299,6 +299,13 @@ pub struct ProgramControl {
     pub version: i32,
     /// Applicable requirements in the program it maps to.
     pub requirement_count: i64,
+    /// Current evidence (not superseded, not past its date).
+    pub evidence_count: i64,
+    /// Evidence past its date and not replaced.
+    pub expired_count: i64,
+    /// Whether every active test with a result last passed (None: no
+    /// results yet).
+    pub tests_passing: Option<bool>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated_at: Option<OffsetDateTime>,
 }
@@ -813,12 +820,20 @@ pub async fn controls(conn: &mut PgConnection, id: Uuid) -> GrcResult<Vec<Progra
             SELECT m.control_id, count(DISTINCT m.requirement_id) AS n FROM grc_control_mappings m \
             WHERE m.requirement_id IN (SELECT id FROM applicable) GROUP BY m.control_id \
             UNION ALL \
-            SELECT i.control_id, 0 FROM grc_control_implementations i WHERE i.program_id = $1), \
+            SELECT i.control_id, 0 FROM grc_control_implementations i WHERE i.program_id = $1 \
+            UNION ALL \
+            SELECT t.control_id, 0 FROM grc_control_tests t WHERE t.program_id = $1), \
          counted AS (SELECT control_id, max(n) AS n FROM scoped GROUP BY control_id) \
          SELECT c.id AS control_id, c.ref, c.name, c.category, c.description, \
             coalesce(i.status, 'not_started') AS status, coalesce(i.responsibility, 'msp') AS responsibility, \
             i.third_party, i.owner_id, u.display_name AS owner_name, i.notes, i.target_date, \
-            coalesce(i.version, 0) AS version, counted.n AS requirement_count, i.updated_at \
+            coalesce(i.version, 0) AS version, counted.n AS requirement_count, i.updated_at, \
+            (SELECT count(*) FROM grc_evidence e WHERE e.program_id = $1 AND e.control_id = c.id \
+               AND e.superseded_by IS NULL AND (e.valid_until IS NULL OR e.valid_until >= current_date)) AS evidence_count, \
+            (SELECT count(*) FROM grc_evidence e WHERE e.program_id = $1 AND e.control_id = c.id \
+               AND e.superseded_by IS NULL AND e.valid_until < current_date) AS expired_count, \
+            (SELECT bool_and(t.last_result = 'pass') FROM grc_control_tests t WHERE t.program_id = $1 \
+               AND t.control_id = c.id AND t.active AND t.last_result IS NOT NULL) AS tests_passing \
          FROM counted JOIN grc_controls c ON c.id = counted.control_id \
          LEFT JOIN grc_control_implementations i ON i.program_id = $1 AND i.control_id = c.id \
          LEFT JOIN users u ON u.id = i.owner_id \

@@ -1947,6 +1947,68 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.grc.record_test';
+			with: GrcRecordTest;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.grc.expiring_evidence';
+			with?: GrcExpiringEvidence;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sales.log_email';
 			with: SalesLogEmail;
 	  }
@@ -3436,6 +3498,32 @@ export interface ExpenseSyncResult {
 	report_id: unknown;
 }
 /**
+ * What a compliance control test found (`core.grc.record_test`):
+ * `test_id` (the control test this workflow runs for), `passed` (true or
+ * false), and optionally a `summary` and the `data` behind the result.
+ * It's kept as the control's evidence in the program, valid for the
+ * test's validity period when it passed; a failure raises
+ * `control.failed`. Output: the evidence.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRecordTest".
+ */
+export interface GrcRecordTest {
+	data?: unknown;
+	passed: unknown;
+	summary?: unknown;
+	test_id: unknown;
+}
+/**
+ * Compliance evidence about to expire (`core.grc.expiring_evidence`), in
+ * the run's organization and below: current evidence whose valid-until
+ * date is within `days` (default 14). Each piece raises
+ * `evidence.expiring` once. Output: `{ evidence: [...] }`.
+ */
+export interface GrcExpiringEvidence {
+	days?: unknown;
+}
+/**
  * An email to log (`core.sales.log_email`): `email_id`, from a mailbox's
  * `email.received`. It's filed as an activity on each contact it's from or
  * to (on their client's latest open opportunity, if any) and on open leads
@@ -3693,6 +3781,18 @@ export interface Settings {
  */
 export interface CompanyRef1 {
 	org_id?: string | null;
+}
+/**
+ * Compliance evidence about to expire (`core.grc.expiring_evidence`), in
+ * the run's organization and below: current evidence whose valid-until
+ * date is within `days` (default 14). Each piece raises
+ * `evidence.expiring` once. Output: `{ evidence: [...] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcExpiringEvidence".
+ */
+export interface GrcExpiringEvidence1 {
+	days?: unknown;
 }
 /**
  * Client health for today (`core.health.compute`): each client company in

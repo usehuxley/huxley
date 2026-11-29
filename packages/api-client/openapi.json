@@ -9822,6 +9822,62 @@
 				}
 			}
 		},
+		"/api/v1/grc/control-tests/{id}": {
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "update_test",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ControlTestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ControlTest"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_test",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/grc/controls": {
 			"get": {
 				"tags": ["compliance"],
@@ -10015,6 +10071,29 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/evidence/{id}/file": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "An evidence file, as a download.",
+				"operationId": "evidence_file",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The file's bytes"
+					}
 				}
 			}
 		},
@@ -10488,6 +10567,137 @@
 				}
 			}
 		},
+		"/api/v1/grc/programs/{id}/controls/{control_id}/evidence": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "A control's evidence in the program, newest first (superseded and\nexpired pieces included, marked as not current).",
+				"operationId": "list_evidence",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "control_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Evidence"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Adds a note or a link as evidence.",
+				"operationId": "add_evidence",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "control_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EvidenceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Evidence"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/controls/{control_id}/evidence/file": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Uploads a file as evidence (multipart: `file`, `title`, and optionally\n`validUntil` as YYYY-MM-DD and `supersedes`).",
+				"operationId": "upload_evidence",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "control_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "`file`, `title`, `validUntil`, `supersedes`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Evidence"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/programs/{id}/frameworks": {
 			"post": {
 				"tags": ["compliance"],
@@ -10695,6 +10905,74 @@
 							"text/csv": {
 								"schema": {
 									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/tests": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_tests",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ControlTest"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Adds a control test: a workflow that checks the control and records\nwhat it found with `core.grc.record_test` (passing this test's id).",
+				"operationId": "create_test",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ControlTestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ControlTest"
 								}
 							}
 						}
@@ -33913,6 +34191,79 @@
 				},
 				"additionalProperties": false
 			},
+			"ControlTest": {
+				"type": "object",
+				"required": ["id", "programId", "controlId", "name", "validityDays", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastResult": {
+						"type": ["string", "null"]
+					},
+					"lastRunAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"name": {
+						"type": "string"
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"validityDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"workflowId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"workflowName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"ControlTestInput": {
+				"type": "object",
+				"required": ["controlId", "name"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"validityDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"workflowId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Conversation": {
 				"type": "object",
 				"required": ["id", "orgId", "title", "messages", "pending"],
@@ -35306,6 +35657,125 @@
 						"type": "string"
 					}
 				}
+			},
+			"Evidence": {
+				"type": "object",
+				"required": [
+					"id",
+					"programId",
+					"controlId",
+					"kind",
+					"title",
+					"source",
+					"collectedAt",
+					"current"
+				],
+				"properties": {
+					"body": {
+						"type": ["string", "null"]
+					},
+					"collectedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"collectedByName": {
+						"type": ["string", "null"]
+					},
+					"contentType": {
+						"type": ["string", "null"]
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"current": {
+						"type": "boolean",
+						"description": "Neither superseded nor past its date."
+					},
+					"data": {
+						"type": ["object", "null"],
+						"description": "What a test found."
+					},
+					"fileName": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/EvidenceKind"
+					},
+					"passed": {
+						"type": ["boolean", "null"]
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"sizeBytes": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"source": {
+						"$ref": "#/components/schemas/EvidenceSource"
+					},
+					"supersededBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"testId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					},
+					"url": {
+						"type": ["string", "null"]
+					},
+					"validUntil": {
+						"type": ["string", "null"],
+						"format": "date"
+					}
+				}
+			},
+			"EvidenceInput": {
+				"type": "object",
+				"required": ["kind", "title"],
+				"properties": {
+					"body": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"$ref": "#/components/schemas/EvidenceKind",
+						"description": "`note` or `link` (files are uploaded)."
+					},
+					"supersedes": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Evidence this replaces."
+					},
+					"title": {
+						"type": "string"
+					},
+					"url": {
+						"type": ["string", "null"]
+					},
+					"validUntil": {
+						"type": ["string", "null"],
+						"format": "date"
+					}
+				},
+				"additionalProperties": false
+			},
+			"EvidenceKind": {
+				"type": "string",
+				"enum": ["file", "link", "note", "test"]
+			},
+			"EvidenceSource": {
+				"type": "string",
+				"enum": ["staff", "portal", "workflow"]
 			},
 			"Expense": {
 				"type": "object",
@@ -43098,7 +43568,9 @@
 					"status",
 					"responsibility",
 					"version",
-					"requirementCount"
+					"requirementCount",
+					"evidenceCount",
+					"expiredCount"
 				],
 				"properties": {
 					"category": {
@@ -43110,6 +43582,16 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"evidenceCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Current evidence (not superseded, not past its date)."
+					},
+					"expiredCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Evidence past its date and not replaced."
 					},
 					"name": {
 						"type": "string"
@@ -43141,6 +43623,10 @@
 					"targetDate": {
 						"type": ["string", "null"],
 						"format": "date"
+					},
+					"testsPassing": {
+						"type": ["boolean", "null"],
+						"description": "Whether every active test with a result last passed (None: no\nresults yet)."
 					},
 					"thirdParty": {
 						"type": ["string", "null"]

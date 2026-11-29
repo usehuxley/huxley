@@ -468,6 +468,12 @@ pub enum Step {
     /// Record how sending an expense report to accounting went (the `billing` module).
     #[serde(rename = "core.expense.sync_result")]
     ExpenseSyncResult(ExpenseSyncResultStep),
+    /// Record what a compliance control test found (the `grc` module).
+    #[serde(rename = "core.grc.record_test")]
+    GrcRecordTest(GrcRecordTestStep),
+    /// Announce compliance evidence about to expire (the `grc` module).
+    #[serde(rename = "core.grc.expiring_evidence")]
+    GrcExpiringEvidence(GrcExpiringEvidenceStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -941,6 +947,16 @@ step!(ExpenseSyncResultStep {
     pub result: ExpenseSyncResult,
 });
 
+step!(GrcRecordTestStep {
+    #[serde(rename = "with")]
+    pub record: GrcRecordTest,
+});
+
+step!(GrcExpiringEvidenceStep {
+    #[serde(default, rename = "with")]
+    pub expiring: GrcExpiringEvidence,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1094,6 +1110,8 @@ impl Step {
             ExpenseReadReceipt,
             ExpenseReportDecide,
             ExpenseSyncResult,
+            GrcRecordTest,
+            GrcExpiringEvidence,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1176,6 +1194,8 @@ impl Step {
             Self::ExpenseReadReceipt(_) => "core.expense.read_receipt",
             Self::ExpenseReportDecide(_) => "core.expense.report_decide",
             Self::ExpenseSyncResult(_) => "core.expense.sync_result",
+            Self::GrcRecordTest(_) => "core.grc.record_test",
+            Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -1990,6 +2010,34 @@ pub struct ExpenseSyncResult {
     pub remote_url: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Value>,
+}
+
+/// What a compliance control test found (`core.grc.record_test`):
+/// `test_id` (the control test this workflow runs for), `passed` (true or
+/// false), and optionally a `summary` and the `data` behind the result.
+/// It's kept as the control's evidence in the program, valid for the
+/// test's validity period when it passed; a failure raises
+/// `control.failed`. Output: the evidence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRecordTest {
+    pub test_id: Value,
+    pub passed: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+/// Compliance evidence about to expire (`core.grc.expiring_evidence`), in
+/// the run's organization and below: current evidence whose valid-until
+/// date is within `days` (default 14). Each piece raises
+/// `evidence.expiring` once. Output: `{ evidence: [...] }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcExpiringEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
 }
 
 /// An email to log (`core.sales.log_email`): `email_id`, from a mailbox's

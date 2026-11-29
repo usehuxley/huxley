@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls and compliance programs. Evidence, risk and policies build on them.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs and evidence. Risk and policies build on them.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -127,6 +127,26 @@ Ask the client to sign off the matrix with **Ask the client to sign off** on the
 
 Each sign-off keeps the matrix exactly as signed. If a control's responsibility changes afterwards, the Controls tab shows **Responsibilities changed since**, and you can ask again. Progress on a control, such as a status moving to implemented, doesn't need a new sign-off.
 
+### Evidence
+
+Open a control from a program's **Controls** tab to see its evidence there (ADR-099). Evidence is one of:
+- a **note**, such as what you checked and how;
+- a **link**, such as a report in another system;
+- a **file**, scanned for malware like other uploads and always downloaded rather than shown in the browser;
+- a **test result**, recorded by an automated test.
+
+Each piece can be **valid until** a date. Evidence isn't changed once it's kept. To update it, **Replace** it with newer evidence, and the old piece stays in the history marked as replaced. The matrix shows each control's current evidence, and how much has expired.
+
+The **Compliance evidence reminders** pack (Settings → Packs) runs every morning and tells each program's owner about evidence that expires within 14 days, once per piece. It uses the **Find expiring evidence** step (`core.grc.expiring_evidence`), which raises `evidence.expiring`.
+
+### Automated control tests
+
+A **control test** is a workflow that checks a control on its own schedule, for example a daily check that every Microsoft 365 user has MFA, and records what it found:
+1. On the control's page in the program, **Add the test**: its name, how many days a pass counts as evidence, and optionally the workflow.
+2. In the workflow, end with **Record a control test** (`core.grc.record_test`), passing the test's ID (shown on the test), whether it `passed`, a `summary`, and the `data` behind the result.
+
+Each result becomes the control's evidence, replacing the test's last result. A pass is valid for the test's validity period. A failure raises `control.failed`, which a workflow can turn into a ticket. **Pause** a test to stop recording its results.
+
 ### Statement of Applicability
 
 The **Statement of Applicability** link on each framework downloads a CSV: every requirement, whether it applies and why not, its status, and the controls behind it with theirs.
@@ -143,4 +163,4 @@ Technicians have `grc:read` and `grc:assess`; read-only users have `grc:read`.
 
 ## API and events
 
-The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, and `grc.signoff_requested` and `grc.matrix_signed`. Every change is audited.
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, `control.status_changed` when a control's status changes in a program, `grc.signoff_requested` and `grc.matrix_signed`. Evidence raises `evidence.added`, `evidence.expiring` and `control.failed`. Every change is audited.

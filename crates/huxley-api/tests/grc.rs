@@ -1103,3 +1103,300 @@ async fn clients_sign_off_the_responsibility_matrix_in_the_portal() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+impl Setup {
+    /// A program for the client with one framework requirement and one
+    /// control mapped to it: `(program, control)`.
+    async fn small_program(&self, name: &str) -> (String, String) {
+        let key = unique(name).to_lowercase().replace(' ', "-");
+        let doc = json!({
+            "format": "huxley.framework/v1", "key": key, "name": format!("{name} {key}"), "version": "1",
+            "requirements": [{ "ref": "E-1", "statement": "Use MFA." }]
+        });
+        let (_, imported) = self.import("e.json", doc.to_string().as_bytes(), &[]).await;
+        let version = imported["versionId"].as_str().unwrap().to_owned();
+        let reqs = self
+            .ok(
+                "GET",
+                &format!("/api/v1/grc/framework-versions/{version}/requirements"),
+                None,
+                StatusCode::OK,
+            )
+            .await;
+        let control = self
+            .ok(
+                "POST",
+                "/api/v1/grc/controls",
+                Some(json!({ "ref": unique("EV").replace(' ', "-"), "name": "MFA" })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let c = control["id"].as_str().unwrap().to_owned();
+        self.ok(
+            "POST",
+            &format!("/api/v1/grc/controls/{c}/mappings"),
+            Some(json!({ "requirementIds": [reqs[0]["id"]] })),
+            StatusCode::OK,
+        )
+        .await;
+        let program = self
+            .ok(
+                "POST",
+                "/api/v1/grc/programs",
+                Some(json!({ "orgId": self.client, "name": name, "frameworks": [{ "versionId": version }] })),
+                StatusCode::CREATED,
+            )
+            .await;
+        (program["id"].as_str().unwrap().to_owned(), c)
+    }
+
+    async fn upload_evidence(
+        &self,
+        program: &str,
+        control: &str,
+        fields: &[(&str, &str)],
+        data: &[u8],
+    ) -> (StatusCode, Value) {
+        let boundary = "huxleyboundary";
+        let mut body = Vec::new();
+        for (k, v) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"policy.pdf\"\r\nContent-Type: application/pdf\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(data);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let req = Request::post(format!(
+            "/api/v1/grc/programs/{program}/controls/{control}/evidence/file"
+        ))
+        .header("x-requested-with", "huxley")
+        .header("cookie", &self.owner)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+        self.send(req).await
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // notes, links, files, tests and expiry
+async fn evidence_is_kept_superseded_and_tested() {
+    let Some(s) = setup().await else { return };
+    let (p, c) = s.small_program("Evidence program").await;
+    let evidence = format!("/api/v1/grc/programs/{p}/controls/{c}/evidence");
+
+    // A note needs words; a link needs to be a link.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &evidence,
+            Some(json!({ "kind": "note", "title": "Empty" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &evidence,
+            Some(json!({ "kind": "link", "title": "Bad", "url": "javascript:alert(1)" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let note = s
+        .ok(
+            "POST",
+            &evidence,
+            Some(json!({ "kind": "note", "title": "Checked", "body": "Every account has MFA.", "validUntil": "2020-01-01" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(note["current"], false, "past its date");
+
+    // A file supersedes the note.
+    let (status, file) = s
+        .upload_evidence(
+            &p,
+            &c,
+            &[
+                ("title", "MFA policy"),
+                ("supersedes", note["id"].as_str().unwrap()),
+            ],
+            b"%PDF-1.4 policy",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    assert_eq!(file["kind"], "file");
+    let req = Request::get(format!(
+        "/api/v1/grc/evidence/{}/file",
+        file["id"].as_str().unwrap()
+    ))
+    .header("x-requested-with", "huxley")
+    .header("cookie", &s.owner)
+    .body(Body::empty())
+    .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+    let list = s.ok("GET", &evidence, None, StatusCode::OK).await;
+    assert_eq!(
+        find(&list, "id", note["id"].as_str().unwrap())["supersededBy"],
+        file["id"]
+    );
+
+    // A control test, its failure, then a pass.
+    let test = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/programs/{p}/tests"),
+            Some(json!({ "controlId": c, "name": "MFA registered", "validityDays": 7 })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let t: Uuid = test["id"].as_str().unwrap().parse().unwrap();
+    let ctx = RequestContext::system(Via::Workflow);
+    let record = async |passed: bool| {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let e = huxley_grc::evidence::record_test(
+            &mut tx,
+            &ctx,
+            t,
+            &huxley_grc::evidence::TestResult {
+                passed,
+                summary: Some(
+                    if passed {
+                        "0 without MFA"
+                    } else {
+                        "3 without MFA"
+                    }
+                    .into(),
+                ),
+                data: Some(json!({ "without": if passed { 0 } else { 3 } })),
+                run_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        e
+    };
+    let failed = record(false).await;
+    assert_eq!(failed.passed, Some(false));
+    assert!(failed.valid_until.is_none());
+    let passed = record(true).await;
+    assert!(passed.valid_until.is_some());
+    let list = s.ok("GET", &evidence, None, StatusCode::OK).await;
+    assert_eq!(
+        find(&list, "id", &failed.id.to_string())["supersededBy"],
+        passed.id.to_string().as_str()
+    );
+    let matrix = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/controls"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let row = find(&matrix, "controlId", &c);
+    assert_eq!(row["testsPassing"], true);
+    assert_eq!(
+        row["evidenceCount"], 2,
+        "the file and the passing test: {row}"
+    );
+    let failures: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE event_type = 'control.failed' AND payload->>'testId' = $1",
+    )
+    .bind(t.to_string())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(failures, 1);
+
+    // A paused test records nothing.
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/control-tests/{t}"),
+        Some(
+            json!({ "controlId": c, "name": "MFA registered", "validityDays": 7, "active": false }),
+        ),
+        StatusCode::OK,
+    )
+    .await;
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let paused = huxley_grc::evidence::record_test(
+        &mut tx,
+        &ctx,
+        t,
+        &huxley_grc::evidence::TestResult {
+            passed: true,
+            summary: None,
+            data: None,
+            run_id: None,
+        },
+    )
+    .await;
+    assert!(matches!(paused, Err(huxley_grc::GrcError::Conflict(_))));
+    drop(tx);
+
+    // Expiring evidence is announced once.
+    let soon = s
+        .ok(
+            "POST",
+            &evidence,
+            Some(json!({ "kind": "link", "title": "Pen test report", "url": "https://example.com/report",
+                "validUntil": (time::OffsetDateTime::now_utc().date() + time::Duration::days(3)).to_string() })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let first = huxley_grc::evidence::announce_expiring(&mut tx, 14)
+        .await
+        .unwrap();
+    let again = huxley_grc::evidence::announce_expiring(&mut tx, 14)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        first
+            .iter()
+            .any(|e| e.evidence.id.to_string() == soon["id"].as_str().unwrap())
+    );
+    assert!(
+        !again
+            .iter()
+            .any(|e| e.evidence.id.to_string() == soon["id"].as_str().unwrap())
+    );
+
+    // Read-only users see evidence but can't add it.
+    let reader = login(&s.app, &user(&s.pools, Some(("read_only", s.client))).await).await;
+    let (status, _) = s.call(&reader, "GET", &evidence, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s
+        .call(
+            &reader,
+            "POST",
+            &evidence,
+            Some(json!({ "kind": "note", "title": "x", "body": "y" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

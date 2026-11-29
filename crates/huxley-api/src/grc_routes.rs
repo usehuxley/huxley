@@ -72,11 +72,19 @@ pub fn upload_routes(limit: usize) -> Router<AppState> {
 
 pub(crate) fn map(e: GrcError) -> ApiError {
     match e {
-        GrcError::NotFound => ApiError::not_found(),
+        GrcError::NotFound | GrcError::Storage(huxley_storage::StorageError::NotFound) => {
+            ApiError::not_found()
+        }
         GrcError::Invalid { field, message } => {
             ApiError::validation().with_field_error(format!("/{field}"), message)
         }
         GrcError::Conflict(message) => ApiError::conflict(message),
+        GrcError::TooLarge(mb) => {
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too-large", "File too large")
+                .with_detail(format!("Evidence files can be up to {mb} MB."))
+        }
+        GrcError::Withheld(scan) => ApiError::withheld(&scan),
+        GrcError::Storage(e) => ApiError::internal(&e),
         GrcError::Db(e) => ApiError::internal(&e),
         GrcError::Sqlx(e) => ApiError::internal(&e),
     }

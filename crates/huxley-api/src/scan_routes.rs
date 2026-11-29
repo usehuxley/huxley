@@ -176,6 +176,14 @@ pub async fn remove(
                 Err(e) => return Err(crate::entity_routes::map_entity(e)),
             }
         }
+        "evidence" => {
+            match huxley_grc::evidence::drop_file(&mut tx, &state.storage, ctx, scan.record_id)
+                .await
+            {
+                Ok(()) | Err(huxley_grc::GrcError::NotFound) => {}
+                Err(e) => return Err(db(e)),
+            }
+        }
         _ => match huxley_expenses::entries::drop_receipt(
             &mut tx,
             &state.storage,
