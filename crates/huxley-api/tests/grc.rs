@@ -2069,6 +2069,7 @@ async fn assessments_freeze_a_score_and_raise_findings() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // created, suggested, answered, submitted, exported
 async fn questionnaires_are_prefilled_from_the_program() {
     let Some(s) = setup().await else { return };
     let (program, control) = s.small_program("Questioned program").await;
