@@ -18,6 +18,7 @@ pub mod format;
 pub mod frameworks;
 pub mod oscal;
 pub mod programs;
+pub mod signoffs;
 
 /// The module's key in the registry.
 pub const MODULE: &str = "grc";

@@ -9,6 +9,7 @@
 		ClipboardList,
 		FileText,
 		Receipt,
+		ShieldCheck,
 		FolderKanban,
 		House,
 		Ticket,
@@ -34,7 +35,8 @@
 			{ href: '/dashboards', label: 'Reports', icon: ChartColumn, module: 'dashboards' },
 			{ href: '/projects', label: 'Projects', icon: FolderKanban, module: 'projects' },
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
-			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' }
+			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
+			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' }
 		]
 			.filter((item) =>
 				item.module === 'approvals'
@@ -52,7 +54,10 @@
 									: item.module === 'invoices'
 										? data.me.permissions.includes('portal.invoice:read') &&
 											data.me.modules.includes('billing')
-										: item.module === null || data.me.modules.includes(item.module)
+										: item.module === 'compliance'
+											? data.me.permissions.includes('portal.compliance:read') &&
+												data.me.modules.includes('grc')
+											: item.module === null || data.me.modules.includes(item.module)
 			)
 			.map((item) => ({ href: item.href, label: item.label, icon: item.icon }))
 	);

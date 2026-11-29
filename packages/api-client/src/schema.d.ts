@@ -291,6 +291,60 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/compliance': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The company's compliance programs. */
+		get: operations['portal_compliance_programs'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/compliance/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A program, with its shared responsibility matrix. */
+		get: operations['portal_compliance_program'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/compliance/{id}/signoff': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Signs off the matrix: their typed name, agreeing, and the digest of
+		 *     the matrix they read.
+		 */
+		post: operations['portal_compliance_signoff'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/dashboards': {
 		parameters: {
 			query?: never;
@@ -3946,6 +4000,43 @@ export interface paths {
 		get: operations['list_program_requirements'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/signoff': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether the client has signed off the matrix, and whether it's changed
+		 *     since.
+		 */
+		get: operations['get_program_signoff'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/signoff-request': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Asks the client to sign off the matrix in their portal. */
+		post: operations['request_program_signoff'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -14763,6 +14854,17 @@ export interface components {
 			/** Format: int32 */
 			urgency: number;
 		};
+		/** @description One row of the matrix, as a client signs it. */
+		MatrixRow: {
+			/** Format: uuid */
+			controlId: string;
+			description?: string | null;
+			name: string;
+			ref: string;
+			responsibility: components['schemas']['Responsibility'];
+			status: components['schemas']['ImplementationStatus'];
+			thirdParty?: string | null;
+		};
 		/** @description The signed-in user plus permission hints for the UI. */
 		MeView: components['schemas']['UserView'] & {
 			/** @description Feature modules that are enabled and released. */
@@ -15806,6 +15908,16 @@ export interface components {
 				[key: string]: unknown;
 			};
 		};
+		PortalFramework: {
+			/** Format: int64 */
+			applicable: number;
+			/** Format: int64 */
+			met: number;
+			name: string;
+			/** Format: int64 */
+			score: number;
+			version: string;
+		};
 		PortalGiveAccess: {
 			role: components['schemas']['PortalRole'];
 		};
@@ -15973,6 +16085,18 @@ export interface components {
 			orgId: string;
 			orgName: string;
 			role: components['schemas']['PortalRole'];
+		};
+		/** @description A program as a client contact sees it. */
+		PortalProgram: {
+			description?: string | null;
+			frameworks: components['schemas']['PortalFramework'][];
+			/** Format: uuid */
+			id: string;
+			name: string;
+			signoff: components['schemas']['SignoffStatus'];
+		};
+		PortalProgramDetail: components['schemas']['PortalProgram'] & {
+			matrix: components['schemas']['MatrixRow'][];
 		};
 		/** @description What a client's portal shows of a project. */
 		PortalProject: {
@@ -18353,6 +18477,14 @@ export interface components {
 			/** @description Send the browser here; the provider returns it to the callback. */
 			authorizeUrl: string;
 		};
+		SignInput: {
+			/** @description They agree the matrix is how responsibility is shared. */
+			agree: boolean;
+			/** @description The digest of the matrix they read (from the program). */
+			digest: string;
+			/** @description Their full name, as their signature. */
+			name: string;
+		};
 		/** @description How a quote was answered in the portal, for staff. */
 		Signature: {
 			accepted: boolean;
@@ -18367,6 +18499,25 @@ export interface components {
 			/** Format: date-time */
 			signedAt: string;
 			userAgent?: string | null;
+		};
+		Signoff: {
+			/** @description Whether the matrix is still as signed. */
+			current: boolean;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			signedAt: string;
+			signerName: string;
+		};
+		SignoffStatus: {
+			/** @description The digest of the matrix as it is now: send it back when signing. */
+			digest: string;
+			last?: components['schemas']['Signoff'] | null;
+			/**
+			 * Format: date-time
+			 * @description When the client was last asked to sign, if they haven't since.
+			 */
+			requestedAt?: string | null;
 		};
 		SimilarTickets: {
 			/**
@@ -20553,6 +20704,80 @@ export interface operations {
 			};
 			/** @description The answers don't fit */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_compliance_programs: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalProgram'][];
+				};
+			};
+		};
+	};
+	portal_compliance_program: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalProgramDetail'];
+				};
+			};
+		};
+	};
+	portal_compliance_signoff: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SignInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Signoff'];
+				};
+			};
+			/** @description The matrix changed since it was read */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -28075,6 +28300,46 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['ProgramRequirement'][];
 				};
+			};
+		};
+	};
+	get_program_signoff: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SignoffStatus'];
+				};
+			};
+		};
+	};
+	request_program_signoff: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

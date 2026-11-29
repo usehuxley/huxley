@@ -16,6 +16,7 @@ use huxley_grc::programs::{
     self, ApplicabilityInput, FrameworkChoice, ImplementationInput, Program, ProgramControl,
     ProgramFilter, ProgramInput, ProgramRequirement, ProgramRequirementFilter, ProgramUpdate,
 };
+use huxley_grc::signoffs::{self, SignoffStatus};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -46,6 +47,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/grc/programs/{id}/controls/{control_id}",
             put(set_program_control),
+        )
+        .route("/grc/programs/{id}/signoff", get(get_program_signoff))
+        .route(
+            "/grc/programs/{id}/signoff-request",
+            post(request_program_signoff),
         )
         .route(
             "/grc/programs/{id}/statement-of-applicability",
@@ -267,6 +273,41 @@ pub async fn set_program_control(
         })
         .await?,
     ))
+}
+
+/// Whether the client has signed off the matrix, and whether it's changed
+/// since.
+#[utoipa::path(get, path = "/api/v1/grc/programs/{id}/signoff", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 200, body = SignoffStatus)))]
+pub async fn get_program_signoff(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<SignoffStatus>> {
+    program_at(&state, &authed, id, permissions::GRC_READ).await?;
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            signoffs::status(tx, id).await
+        })
+        .await?,
+    ))
+}
+
+/// Asks the client to sign off the matrix in their portal.
+#[utoipa::path(post, path = "/api/v1/grc/programs/{id}/signoff-request", tag = "compliance",
+    params(("id" = Uuid, Path)), responses((status = 204)))]
+pub async fn request_program_signoff(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    program_at(&state, &authed, id, permissions::GRC_ASSESS).await?;
+    let ctx = authed.user.ctx.clone();
+    scoped(&state, &OrgScope::System, async |tx| {
+        signoffs::request(tx, &ctx, id).await
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

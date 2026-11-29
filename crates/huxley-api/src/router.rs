@@ -189,6 +189,7 @@ fn portal_api() -> Router<AppState> {
         .merge(crate::portal_project_routes::routes())
         .merge(crate::portal_quote_routes::routes())
         .merge(crate::portal_invoice_routes::routes())
+        .merge(crate::portal_compliance_routes::routes())
         .merge(crate::csat_routes::portal_routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))

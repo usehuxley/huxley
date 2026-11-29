@@ -28,14 +28,15 @@ export const load: PageServerLoad = async (event) => {
 		frameworks[0]?.versionId;
 	const status = STATUSES.find((s) => s === params.get('status'));
 	const q = params.get('q')?.trim() || undefined;
-	const [requirements, controls, catalog] = await Promise.all([
+	const [requirements, controls, catalog, signoff] = await Promise.all([
 		versionId
 			? client.GET('/api/v1/grc/programs/{id}/requirements', {
 					params: { path: { id }, query: { versionId, status, q } }
 				})
 			: Promise.resolve({ data: [] }),
 		client.GET('/api/v1/grc/programs/{id}/controls', { params: { path: { id } } }),
-		client.GET('/api/v1/grc/frameworks')
+		client.GET('/api/v1/grc/frameworks'),
+		client.GET('/api/v1/grc/programs/{id}/signoff', { params: { path: { id } } })
 	]);
 	const inProgram = new Set(frameworks.map((f) => f.versionId));
 	return {
@@ -45,6 +46,7 @@ export const load: PageServerLoad = async (event) => {
 		filters: { status: status ?? '', q: q ?? '' },
 		requirements: requirements.data ?? [],
 		controls: controls.data ?? [],
+		signoff: signoff.data ?? null,
 		addable: (catalog.data ?? []).flatMap((f) =>
 			f.versions
 				.filter((v) => !inProgram.has(v.id))
@@ -75,6 +77,14 @@ async function setFramework(event: Parameters<Actions[string]>[0], form: FormDat
 }
 
 export const actions: Actions = {
+	requestSignoff: async (event) => {
+		const { error: problem, response } = await api(event).POST(
+			'/api/v1/grc/programs/{id}/signoff-request',
+			{ params: { path: { id: event.params.id } } }
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not ask them.');
+		return { message: 'Asked. The client sees it in their portal.' };
+	},
 	setFramework: async (event) => setFramework(event, await event.request.formData()),
 	removeFramework: async (event) => {
 		const form = await event.request.formData();

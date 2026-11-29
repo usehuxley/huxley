@@ -883,3 +883,223 @@ async fn programs_are_seen_where_grc_read_is_held() {
     let (_, listed) = s.call(&outsider, "GET", "/api/v1/grc/programs", None).await;
     assert!(!listed.as_array().unwrap().iter().any(|x| x["id"] == p));
 }
+
+impl Setup {
+    /// A client contact with portal access, signed in: their portal cookie.
+    async fn portal_contact(&self, role: &str) -> String {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        for module in ["crm", "portal"] {
+            huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let email = format!("{}@clinic.example", unique("pat").replace(' ', "."));
+        let contact = self
+            .ok(
+                "POST",
+                &format!("/api/v1/orgs/{}/contacts", self.client),
+                Some(json!({ "firstName": "Pat", "lastName": "Client", "email": email })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let invited = self
+            .ok(
+                "POST",
+                &format!(
+                    "/api/v1/contacts/{}/portal-access",
+                    contact["id"].as_str().unwrap()
+                ),
+                Some(json!({ "role": role })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let account: Uuid = invited["account"]["id"].as_str().unwrap().parse().unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let secret = huxley_portal::signin::issue_link(&mut tx, account)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let req = Request::post("/api/portal/v1/auth/redeem")
+            .header("x-requested-with", "huxley")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "token": secret }).to_string()))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        res.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // asked, read, signed, then changed
+async fn clients_sign_off_the_responsibility_matrix_in_the_portal() {
+    let Some(s) = setup().await else { return };
+    let key = unique("signed-rules").to_lowercase().replace(' ', "-");
+    let doc = json!({
+        "format": "huxley.framework/v1", "key": key, "name": format!("Signed rules {key}"), "version": "1",
+        "requirements": [{ "ref": "S-1", "statement": "Back up daily." }]
+    });
+    let (_, imported) = s.import("s.json", doc.to_string().as_bytes(), &[]).await;
+    let version = imported["versionId"].as_str().unwrap().to_owned();
+    let reqs = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/framework-versions/{version}/requirements"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let control = s
+        .ok(
+            "POST",
+            "/api/v1/grc/controls",
+            Some(json!({ "ref": unique("BK").replace(' ', "-"), "name": "Daily backups" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let c = control["id"].as_str().unwrap().to_owned();
+    s.ok(
+        "POST",
+        &format!("/api/v1/grc/controls/{c}/mappings"),
+        Some(json!({ "requirementIds": [reqs[0]["id"]] })),
+        StatusCode::OK,
+    )
+    .await;
+    let program = s
+        .ok(
+            "POST",
+            "/api/v1/grc/programs",
+            Some(json!({ "orgId": s.client, "name": "Signed program", "frameworks": [{ "versionId": version }] })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let p = program["id"].as_str().unwrap().to_owned();
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{p}/controls/{c}"),
+        Some(json!({ "status": "planned", "responsibility": "client", "version": 0 })),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        "POST",
+        &format!("/api/v1/grc/programs/{p}/signoff-request"),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    // A plain client user doesn't see compliance; an approver does.
+    let user_cookie = s.portal_contact("client_user").await;
+    let (_, none) = s
+        .call(&user_cookie, "GET", "/api/portal/v1/compliance", None)
+        .await;
+    assert_eq!(none, json!([]));
+    let approver = s.portal_contact("client_approver").await;
+    let (status, list) = s
+        .call(&approver, "GET", "/api/portal/v1/compliance", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let mine = find(&list, "id", &p);
+    assert!(mine["signoff"]["requestedAt"].is_string());
+    let (status, detail) = s
+        .call(
+            &approver,
+            "GET",
+            &format!("/api/portal/v1/compliance/{p}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["matrix"][0]["responsibility"], "client");
+    let digest = detail["signoff"]["digest"].as_str().unwrap().to_owned();
+
+    // Signing what they read; a stale digest is refused.
+    let (status, _) = s
+        .call(
+            &approver,
+            "POST",
+            &format!("/api/portal/v1/compliance/{p}/signoff"),
+            Some(json!({ "name": "Pat Client", "digest": "stale", "agree": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, signed) = s
+        .call(
+            &approver,
+            "POST",
+            &format!("/api/portal/v1/compliance/{p}/signoff"),
+            Some(json!({ "name": "Pat Client", "digest": digest, "agree": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+
+    let state = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/signoff"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(state["last"]["signerName"], "Pat Client");
+    assert_eq!(state["last"]["current"], true);
+    assert!(state["requestedAt"].is_null());
+
+    // Finishing the control doesn't need signing again; moving it does.
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{p}/controls/{c}"),
+        Some(json!({ "status": "implemented", "responsibility": "client", "version": 1 })),
+        StatusCode::OK,
+    )
+    .await;
+    let state = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/signoff"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(state["last"]["current"], true);
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{p}/controls/{c}"),
+        Some(json!({ "status": "implemented", "responsibility": "msp", "version": 2 })),
+        StatusCode::OK,
+    )
+    .await;
+    let state = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/signoff"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(state["last"]["current"], false);
+
+    // Another company's contact can't see it.
+    let (status, _) = s
+        .call(
+            &approver,
+            "GET",
+            &format!("/api/portal/v1/compliance/{}", Uuid::now_v7()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
