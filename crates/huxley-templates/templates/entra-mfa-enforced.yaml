@@ -1,0 +1,43 @@
+template:
+  key: entra-mfa-enforced
+  name: "Compliance test: MFA is enforced in Entra ID"
+  description: >-
+    Every morning, checks that Entra ID enforces MFA: either security defaults are on, or at least
+    one enabled Conditional Access policy requires MFA. Records the result as a compliance
+    control test. Needs the Microsoft Graph integration with Policy.Read.All.
+  category: Compliance
+  bindings:
+    - { key: test_id, label: Control test ID, kind: text, default: "", help: "From the control's page in the compliance program" }
+    - { key: cron, label: When, kind: text, default: "0 6 * * *", help: "A cron schedule" }
+workflow:
+  apiVersion: usehuxley.io/v1
+  kind: Workflow
+  metadata: { key: entra-mfa-enforced, name: "Compliance test: MFA is enforced" }
+  spec:
+    triggers:
+      - { type: schedule, cron: "%{cron}" }
+    steps:
+      - id: defaults
+        type: integration.action
+        action: msgraph/getSecurityDefaults
+      - id: policies
+        type: integration.action
+        action: msgraph/listConditionalAccessPolicies
+        all_pages: true
+      - id: mfa
+        type: set_var
+        vars:
+          requiring_mfa: >-
+            {% for p in steps.policies.output.items %}{% if p.state == 'enabled' and p.grantControls
+            and 'mfa' in (p.grantControls.builtInControls or []) %}{{ p.displayName }}; {% endif %}{% endfor %}
+      - id: record
+        type: core.grc.record_test
+        with:
+          test_id: "%{test_id}"
+          passed: "{{ steps.defaults.output.isEnabled or (run.vars.requiring_mfa | trim | length > 0) }}"
+          summary: >-
+            {% if steps.defaults.output.isEnabled %}Security defaults are on.{% else %}Security defaults are off;
+            enabled Conditional Access policies requiring MFA: {{ run.vars.requiring_mfa | trim or 'none' }}.{% endif %}
+          data:
+            security_defaults: "{{ steps.defaults.output.isEnabled }}"
+            policies_requiring_mfa: "{{ run.vars.requiring_mfa | trim }}"

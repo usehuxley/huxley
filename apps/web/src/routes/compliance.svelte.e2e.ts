@@ -313,6 +313,10 @@ test.describe('compliance evidence', () => {
 		const evidence = page.getByRole('list', { name: 'Evidence' });
 		await expect(evidence).toContainText(`MFA check ${stamp}: passed`);
 		await expect(page.getByRole('list', { name: 'Control tests' })).toContainText('Passing');
+		// The workflow that recorded it is now the test's.
+		await expect(page.getByRole('list', { name: 'Control tests' })).toContainText(
+			`runs MFA check ${stamp}`
+		);
 
 		// A note, then a file that replaces it.
 		await page.locator('#evidence-title').fill('Checked in the admin center');

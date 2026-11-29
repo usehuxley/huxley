@@ -154,6 +154,20 @@ A **control test** is a workflow that checks a control on its own schedule, for 
 1. On the control's page in the program, **Add the test**: its name, how many days a pass counts as evidence, and optionally the workflow.
 2. In the workflow, end with **Record a control test** (`core.grc.record_test`), passing the test's ID (shown on the test), whether it `passed`, a `summary`, and the `data` behind the result.
 
+The first workflow to record a result for a test becomes the test's workflow.
+
+**Built-in tests.** For Microsoft 365, start the workflow from a template: a test without a workflow links to them, with its ID filled in. Each runs every morning through the Microsoft Graph integration (version 1.5 or later, with the permissions named):
+
+| Template | Passes when | Graph permission |
+|---|---|---|
+| MFA registered for every Microsoft 365 user | every member account has MFA registered | UserAuthenticationMethod.Read.All (Entra ID P1 or P2) |
+| Every Entra ID admin has MFA | every account with an admin role has MFA registered | UserAuthenticationMethod.Read.All (Entra ID P1 or P2) |
+| MFA is enforced in Entra ID | security defaults are on, or an enabled Conditional Access policy requires MFA | Policy.Read.All |
+| Intune devices are compliant | every managed device reports compliant | DeviceManagementManagedDevices.Read.All |
+| Intune devices are encrypted | every managed device reports its storage encrypted | DeviceManagementManagedDevices.Read.All |
+
+The data behind each result (for example, the accounts without MFA) is kept with the evidence.
+
 Each result becomes the control's evidence, replacing the test's last result. A pass is valid for the test's validity period. A failure raises `control.failed`, which a workflow can turn into a ticket. **Pause** a test to stop recording its results.
 
 ### Statement of Applicability

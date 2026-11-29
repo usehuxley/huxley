@@ -4,6 +4,9 @@
     "listGroups": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listGroupMembers": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listUserGroups": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
-    "listMailMessages": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
+    "listMailMessages": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listUserRegistrationDetails": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listManagedDevices": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listConditionalAccessPolicies": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
   }
 }

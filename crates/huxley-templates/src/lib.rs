@@ -24,6 +24,11 @@ const SOURCES: &[&str] = &[
     include_str!("../templates/form-runs-script.yaml"),
     include_str!("../templates/webhook-approval.yaml"),
     include_str!("../templates/scheduled-health-check.yaml"),
+    include_str!("../templates/m365-mfa-registered.yaml"),
+    include_str!("../templates/m365-admins-mfa.yaml"),
+    include_str!("../templates/entra-mfa-enforced.yaml"),
+    include_str!("../templates/intune-devices-compliant.yaml"),
+    include_str!("../templates/intune-devices-encrypted.yaml"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -343,6 +348,95 @@ mod tests {
             assert!(problems.is_empty(), "{}: {problems:?}", info.key);
             assert_eq!(resolved.form.is_some(), info.has_form);
         }
+    }
+
+    /// The compliance test templates judge Graph's answers as they should:
+    /// their expressions run here against sample outputs.
+    #[test]
+    fn compliance_tests_judge_sample_data() {
+        use serde_json::json;
+        let engine = huxley_expr::Engine::new();
+        let judge = |key: &str, outputs: Json| -> (bool, Json) {
+            let values = BTreeMap::from([("test_id".to_owned(), "t-1".to_owned())]);
+            let w = resolve(key, &values, "w", "W", None).unwrap().workflow;
+            let steps = w["spec"]["steps"].as_array().unwrap();
+            let mut scope = huxley_expr::Scope::new().with("steps", &outputs);
+            let mut vars = serde_json::Map::new();
+            for s in steps.iter().filter(|s| s["type"] == "set_var") {
+                for (k, v) in s["vars"].as_object().unwrap() {
+                    vars.insert(k.clone(), engine.eval(v, &scope).unwrap().value);
+                }
+            }
+            scope = scope.with("run", &json!({ "vars": vars }));
+            let record = steps
+                .iter()
+                .find(|s| s["type"] == "core.grc.record_test")
+                .unwrap();
+            let with = engine.eval(&record["with"], &scope).unwrap().value;
+            assert_eq!(with["test_id"], "t-1");
+            (with["passed"] == json!(true), with)
+        };
+        let users =
+            |items: Json| json!({ "users": { "output": { "items": items, "truncated": false } } });
+        let ok = json!([{ "userPrincipalName": "a@x", "isMfaRegistered": true, "isAdmin": true }]);
+        let missing = json!([
+            { "userPrincipalName": "a@x", "isMfaRegistered": true, "isAdmin": true },
+            { "userPrincipalName": "b@x", "isMfaRegistered": false, "isAdmin": false }
+        ]);
+        assert!(judge("m365-mfa-registered", users(ok.clone())).0);
+        let (passed, with) = judge("m365-mfa-registered", users(missing.clone()));
+        assert!(!passed);
+        assert_eq!(with["data"]["without_mfa"], json!(["b@x"]));
+        assert!(
+            judge("m365-admins-mfa", users(missing)).0,
+            "b isn't an admin"
+        );
+        assert!(!judge(
+            "m365-admins-mfa",
+            users(json!([{ "userPrincipalName": "c@x", "isMfaRegistered": false, "isAdmin": true }]))
+        )
+        .0);
+
+        let devices = |items: Json| json!({ "devices": { "output": { "items": items } } });
+        assert!(
+            judge(
+                "intune-devices-compliant",
+                devices(json!([{ "deviceName": "d1", "complianceState": "compliant" }]))
+            )
+            .0
+        );
+        let (passed, with) = judge(
+            "intune-devices-compliant",
+            devices(
+                json!([{ "deviceName": "d1", "complianceState": "compliant" }, { "deviceName": "d2", "complianceState": "noncompliant" }]),
+            ),
+        );
+        assert!(!passed);
+        assert_eq!(with["data"]["not_compliant"], json!(["d2"]));
+        assert!(
+            !judge(
+                "intune-devices-encrypted",
+                devices(json!([{ "deviceName": "d1", "isEncrypted": false }]))
+            )
+            .0
+        );
+        assert!(
+            judge(
+                "intune-devices-encrypted",
+                devices(json!([{ "deviceName": "d1", "isEncrypted": true }]))
+            )
+            .0
+        );
+
+        let entra = |defaults: bool, policies: Json| json!({ "defaults": { "output": { "isEnabled": defaults } }, "policies": { "output": { "items": policies } } });
+        assert!(judge("entra-mfa-enforced", entra(true, json!([]))).0);
+        assert!(!judge("entra-mfa-enforced", entra(false, json!([]))).0);
+        let mfa = json!([{ "displayName": "Require MFA", "state": "enabled", "grantControls": { "builtInControls": ["mfa"] } }]);
+        assert!(judge("entra-mfa-enforced", entra(false, mfa)).0);
+        let report_only = json!([{ "displayName": "Try MFA", "state": "enabledForReportingButNotEnforced", "grantControls": { "builtInControls": ["mfa"] } }]);
+        assert!(!judge("entra-mfa-enforced", entra(false, report_only)).0);
+        let block = json!([{ "displayName": "Block legacy", "state": "enabled", "grantControls": { "builtInControls": ["block"] } }]);
+        assert!(!judge("entra-mfa-enforced", entra(false, block)).0);
     }
 
     #[test]

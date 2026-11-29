@@ -19,6 +19,14 @@
 		test: 'Test result'
 	};
 	const when = (s: string) => new Date(s).toLocaleDateString();
+	// Built-in test workflows (Microsoft 365, Entra ID, Intune) to start from.
+	const TEMPLATES = [
+		['m365-mfa-registered', 'MFA registered for every user'],
+		['m365-admins-mfa', 'Every admin has MFA'],
+		['entra-mfa-enforced', 'MFA is enforced'],
+		['intune-devices-compliant', 'Devices are compliant'],
+		['intune-devices-encrypted', 'Devices are encrypted']
+	] as const;
 </script>
 
 <svelte:head>
@@ -193,6 +201,21 @@
 								{#if t.workflowName}· runs {t.workflowName}{/if}
 								{#if t.lastRunAt}· last {when(t.lastRunAt)}{/if}
 							</p>
+							{#if !t.workflowId}
+								<p class="mt-1 flex flex-wrap gap-x-3 text-xs">
+									<span class="text-fg-subtle">Start its workflow from a template:</span>
+									{#each TEMPLATES as [key, name] (key)}
+										<a
+											href="{resolve('/(app)/workflows/templates/[key]', {
+												key
+											})}?binding.test_id={t.id}"
+											class="text-accent hover:underline"
+										>
+											{name}
+										</a>
+									{/each}
+								</p>
+							{/if}
 						</div>
 						{#if t.lastResult}
 							<Badge tone={t.lastResult === 'pass' ? 'success' : 'danger'}>

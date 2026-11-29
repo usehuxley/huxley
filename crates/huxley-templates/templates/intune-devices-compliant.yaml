@@ -1,0 +1,36 @@
+template:
+  key: intune-devices-compliant
+  name: "Compliance test: Intune devices are compliant"
+  description: >-
+    Every morning, checks that every Intune-managed device reports compliant with its compliance
+    policies, and records the result as a compliance control test. Needs the Microsoft Graph
+    integration with DeviceManagementManagedDevices.Read.All.
+  category: Compliance
+  bindings:
+    - { key: test_id, label: Control test ID, kind: text, default: "", help: "From the control's page in the compliance program" }
+    - { key: cron, label: When, kind: text, default: "0 6 * * *", help: "A cron schedule" }
+workflow:
+  apiVersion: usehuxley.io/v1
+  kind: Workflow
+  metadata: { key: intune-devices-compliant, name: "Compliance test: devices are compliant" }
+  spec:
+    triggers:
+      - { type: schedule, cron: "%{cron}" }
+    steps:
+      - id: devices
+        type: integration.action
+        action: msgraph/listManagedDevices
+        all_pages: true
+        max_pages: 50
+        with: { $select: "id,deviceName,userPrincipalName,operatingSystem,complianceState" }
+      - id: record
+        type: core.grc.record_test
+        with:
+          test_id: "%{test_id}"
+          passed: "{{ steps.devices.output.items | rejectattr('complianceState', 'equalto', 'compliant') | list | length == 0 }}"
+          summary: >-
+            {{ steps.devices.output.items | rejectattr('complianceState', 'equalto', 'compliant') | list | length }} of
+            {{ steps.devices.output.items | length }} managed devices aren't compliant.
+          data:
+            devices: "{{ steps.devices.output.items | length }}"
+            not_compliant: "{{ (steps.devices.output.items | rejectattr('complianceState', 'equalto', 'compliant') | map(attribute='deviceName') | list)[:200] }}"

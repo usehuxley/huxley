@@ -15,7 +15,13 @@ export const load: PageServerLoad = async (event) => {
 	});
 	const template = templates.data?.find((t) => t.key === event.params.key);
 	if (!template) error(404, 'No such template.');
-	return { template, orgs: orgs.data ?? [] };
+	// Values handed over in the address, e.g. ?binding.test_id=… from a
+	// compliance control test.
+	const prefill: Record<string, string> = {};
+	for (const [k, v] of event.url.searchParams) {
+		if (k.startsWith('binding.')) prefill[k.slice(8)] = v.slice(0, 500);
+	}
+	return { template, orgs: orgs.data ?? [], prefill };
 };
 
 export const actions: Actions = {

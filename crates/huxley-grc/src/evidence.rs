@@ -725,9 +725,15 @@ pub async fn record_test(
     .bind(evidence_id)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("UPDATE grc_control_tests SET last_result = $2, last_run_at = now() WHERE id = $1")
+    // The first workflow to record a result becomes the test's workflow.
+    sqlx::query(
+        "UPDATE grc_control_tests SET last_result = $2, last_run_at = now(), \
+            workflow_id = coalesce(workflow_id, (SELECT r.workflow_id FROM runs r WHERE r.id = $3)) \
+         WHERE id = $1",
+    )
         .bind(id)
         .bind(if result.passed { "pass" } else { "fail" })
+        .bind(result.run_id)
         .execute(&mut *conn)
         .await?;
     audit::record(
