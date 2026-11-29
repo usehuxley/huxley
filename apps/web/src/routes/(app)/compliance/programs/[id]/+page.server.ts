@@ -36,25 +36,35 @@ export const load: PageServerLoad = async (event) => {
 		frameworks[0]?.versionId;
 	const status = STATUSES.find((s) => s === params.get('status'));
 	const q = params.get('q')?.trim() || undefined;
-	const [requirements, controls, catalog, signoff, requests, contacts, assessments, findings] =
-		await Promise.all([
-			versionId
-				? client.GET('/api/v1/grc/programs/{id}/requirements', {
-						params: { path: { id }, query: { versionId, status, q } }
-					})
-				: Promise.resolve({ data: [] }),
-			client.GET('/api/v1/grc/programs/{id}/controls', { params: { path: { id } } }),
-			client.GET('/api/v1/grc/frameworks'),
-			client.GET('/api/v1/grc/programs/{id}/signoff', { params: { path: { id } } }),
-			client.GET('/api/v1/grc/programs/{id}/evidence-requests', { params: { path: { id } } }),
-			user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read')
-				? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: program.data.orgId } } })
-				: Promise.resolve({ data: undefined }),
-			client.GET('/api/v1/grc/programs/{id}/assessments', { params: { path: { id } } }),
-			client.GET('/api/v1/grc/programs/{id}/findings', {
-				params: { path: { id }, query: { closed: params.get('closed') === 'on' } }
-			})
-		]);
+	const [
+		requirements,
+		controls,
+		catalog,
+		signoff,
+		requests,
+		contacts,
+		assessments,
+		findings,
+		links
+	] = await Promise.all([
+		versionId
+			? client.GET('/api/v1/grc/programs/{id}/requirements', {
+					params: { path: { id }, query: { versionId, status, q } }
+				})
+			: Promise.resolve({ data: [] }),
+		client.GET('/api/v1/grc/programs/{id}/controls', { params: { path: { id } } }),
+		client.GET('/api/v1/grc/frameworks'),
+		client.GET('/api/v1/grc/programs/{id}/signoff', { params: { path: { id } } }),
+		client.GET('/api/v1/grc/programs/{id}/evidence-requests', { params: { path: { id } } }),
+		user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read')
+			? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: program.data.orgId } } })
+			: Promise.resolve({ data: undefined }),
+		client.GET('/api/v1/grc/programs/{id}/assessments', { params: { path: { id } } }),
+		client.GET('/api/v1/grc/programs/{id}/findings', {
+			params: { path: { id }, query: { closed: params.get('closed') === 'on' } }
+		}),
+		client.GET('/api/v1/grc/programs/{id}/audit-links', { params: { path: { id } } })
+	]);
 	const inProgram = new Set(frameworks.map((f) => f.versionId));
 	return {
 		program: program.data,
@@ -66,6 +76,7 @@ export const load: PageServerLoad = async (event) => {
 		signoff: signoff.data ?? null,
 		requests: requests.data ?? [],
 		assessments: assessments.data ?? [],
+		auditLinks: links.data ?? [],
 		findings: findings.data ?? [],
 		closedFindings: params.get('closed') === 'on',
 		canManageRisks: user.grantedPermissions.includes('risk:manage'),
@@ -103,6 +114,31 @@ async function setFramework(event: Parameters<Actions[string]>[0], form: FormDat
 }
 
 export const actions: Actions = {
+	createAuditLink: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/grc/programs/{id}/audit-links', {
+			params: { path: { id: event.params.id } },
+			body: { label: formString(form, 'label'), days: Number(formString(form, 'days') || '14') }
+		});
+		if (!data) return failed(response.status, problem, 'Could not make the link.');
+		return {
+			message: 'Link made. Copy it now: it isn’t shown again.',
+			auditUrl: `${event.url.origin}/audit/${data.token}`
+		};
+	},
+	revokeAuditLink: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST(
+			'/api/v1/grc/audit-links/{id}/revoke',
+			{ params: { path: { id: formString(form, 'linkId') } } }
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not turn it off.');
+		return { message: 'Turned off.' };
+	},
 	startAssessment: async (event) => {
 		const form = await event.request.formData();
 		const {

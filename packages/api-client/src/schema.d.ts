@@ -3796,6 +3796,22 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/audit-links/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['revoke_audit_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/control-tests/{id}': {
 		parameters: {
 			query?: never;
@@ -4158,6 +4174,23 @@ export interface paths {
 		 *     results suggested from its controls.
 		 */
 		post: operations['create_assessment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/audit-links': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_audit_links'];
+		put?: never;
+		/** Makes a read-only link for an auditor (its token is shown only now). */
+		post: operations['create_audit_link'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -11016,6 +11049,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/public/audit/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The program as the link's auditor sees it. */
+		get: operations['open_audit_link'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/public/audit/{token}/evidence/{evidence_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A current evidence file of the program, as a download. */
+		get: operations['audit_link_evidence_file'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/public/forms/{token}': {
 		parameters: {
 			query?: never;
@@ -12078,6 +12145,18 @@ export interface components {
 			roles: components['schemas']['AudienceOption'][];
 			teams: components['schemas']['AudienceOption'][];
 		};
+		AuditControl: {
+			description?: string | null;
+			evidence: components['schemas']['AuditEvidence'][];
+			/** Format: uuid */
+			id: string;
+			name: string;
+			notes?: string | null;
+			ref: string;
+			responsibility: components['schemas']['Responsibility'];
+			status: components['schemas']['ImplementationStatus'];
+			thirdParty?: string | null;
+		};
 		AuditEventView: {
 			action: string;
 			/** Format: uuid */
@@ -12102,9 +12181,64 @@ export interface components {
 			/** @description `ui`, `api`, `cli`, `mcp`, `workflow`, or `system`. */
 			via: string;
 		};
+		AuditEvidence: {
+			body?: string | null;
+			/** Format: date-time */
+			collectedAt: string;
+			fileName?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['EvidenceKind'];
+			passed?: boolean | null;
+			title: string;
+			url?: string | null;
+			/** Format: date */
+			validUntil?: string | null;
+		};
+		AuditFramework: components['schemas']['ProgramFramework'] & {
+			requirements: components['schemas']['AuditRequirement'][];
+		};
+		AuditLink: {
+			/** @description Neither revoked nor expired. */
+			active: boolean;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			label: string;
+			/** Format: date-time */
+			lastUsedAt?: string | null;
+			/** Format: uuid */
+			programId: string;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/** Format: int32 */
+			views: number;
+		};
+		AuditLinkInput: {
+			/**
+			 * Format: int64
+			 * @description How long it works: 1 to 90 days.
+			 */
+			days: number;
+			/** @description Who it's for, e.g. the audit firm. */
+			label: string;
+		};
 		AuditPage: {
 			items: components['schemas']['AuditEventView'][];
 			nextCursor?: string | null;
+		};
+		AuditRequirement: {
+			applicable: boolean;
+			controls: string[];
+			justification?: string | null;
+			ref: string;
+			statement?: string | null;
+			status?: components['schemas']['RequirementStatus'] | null;
+			title?: string | null;
 		};
 		/** @description A stream as it's shown: never its secret. */
 		AuditStream: {
@@ -12135,6 +12269,17 @@ export interface components {
 			lastShippedAt?: string | null;
 			name: string;
 			url: string;
+		};
+		/** @description What an auditor's link shows. */
+		AuditView: {
+			controls: components['schemas']['AuditControl'][];
+			/** Format: date-time */
+			expiresAt: string;
+			frameworks: components['schemas']['AuditFramework'][];
+			label: string;
+			orgName: string;
+			programName: string;
+			scope?: string | null;
 		};
 		AuthKind:
 			| {
@@ -16012,6 +16157,10 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+		};
+		/** @description A new link, with its token (shown only now). */
+		NewAuditLink: components['schemas']['AuditLink'] & {
+			token: string;
 		};
 		/** @description Settings for a new field. `key` is optional (derived from the label). */
 		NewField: {
@@ -29125,6 +29274,27 @@ export interface operations {
 			};
 		};
 	};
+	revoke_audit_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AuditLink'];
+				};
+			};
+		};
+	};
 	update_test: {
 		parameters: {
 			query?: never;
@@ -29761,6 +29931,52 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Assessment'];
+				};
+			};
+		};
+	};
+	list_audit_links: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AuditLink'][];
+				};
+			};
+		};
+	};
+	create_audit_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AuditLinkInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NewAuditLink'];
 				};
 			};
 		};
@@ -43503,6 +43719,56 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['HealthStatus'];
 				};
+			};
+		};
+	};
+	open_audit_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AuditView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	audit_link_evidence_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+				evidence_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file's bytes */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

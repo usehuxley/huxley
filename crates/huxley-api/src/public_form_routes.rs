@@ -44,7 +44,7 @@ pub struct Received {
     pub received: bool,
 }
 
-async fn limited(state: &AppState, ctx: &huxley_core::RequestContext) -> ApiResult<()> {
+pub(crate) async fn limited(state: &AppState, ctx: &huxley_core::RequestContext) -> ApiResult<()> {
     if let Some(ip) = ctx.ip
         && !state.public_limiter.check(ip).await
     {

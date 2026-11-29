@@ -189,6 +189,15 @@ Findings are the program's **plan of action and milestones (POA&M)**, on its **F
 
 `assessment.completed`, `finding.created` and `finding.resolved` let workflows act on them, for example opening a ticket for each high finding.
 
+## Auditor access
+
+On a program's **Details** tab, **Auditor access** makes a read-only link for an auditor (ADR-104). Whoever opens it, without signing in, sees:
+- each framework's score and Statement of Applicability;
+- the controls, whose responsibility each is, and how it's done;
+- the current evidence, with files to download.
+
+A link works for 1 to 90 days, can be turned off any time, and its token is shown only when it's made. Every view and download goes in the audit log, and the program shows how many views each link has had.
+
 ## Questionnaires
 
 **Advisory → Questionnaires** holds cyber-insurance applications and the security questionnaires customers and vendors send (ADR-103).

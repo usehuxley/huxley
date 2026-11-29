@@ -2830,8 +2830,10 @@ dependencies = [
 name = "huxley-grc"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bytes",
  "flate2",
+ "getrandom 0.4.3",
  "huxley-core",
  "huxley-db",
  "huxley-storage",

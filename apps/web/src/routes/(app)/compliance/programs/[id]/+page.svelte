@@ -24,7 +24,7 @@
 	} from '#lib/compliance/labels.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let p = $derived(data.program);
 	const initialTab = () => data.tab;
 	let tab = $state(initialTab());
@@ -651,6 +651,66 @@
 					{/if}
 				</Card>
 			{:else if value === 'details'}
+				<Card
+					title="Auditor access"
+					description="A read-only link for an auditor: the frameworks, Statement of Applicability, controls and current evidence. It ends on its date, and every view is recorded."
+				>
+					{#if form && 'auditUrl' in form && form.auditUrl}
+						<p
+							class="mb-3 rounded-control bg-surface-sunken p-3 font-mono text-xs break-all text-fg"
+							aria-label="New audit link"
+						>
+							{form.auditUrl}
+						</p>
+					{/if}
+					{#if data.auditLinks.length > 0}
+						<ul class="mb-3 divide-y divide-border" aria-label="Audit links">
+							{#each data.auditLinks as l (l.id)}
+								<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
+									<span class="flex-1 text-fg">{l.label}</span>
+									<span class="text-xs text-fg-subtle">
+										until {new Date(l.expiresAt).toLocaleDateString()} · {l.views} view{l.views ===
+										1
+											? ''
+											: 's'}
+									</span>
+									{#if l.active}
+										{#if data.canAssess}
+											<form method="POST" action="?/revokeAuditLink" use:enhance={toasted()}>
+												<input type="hidden" name="linkId" value={l.id} />
+												<Button size="sm" variant="ghost" type="submit">Turn off</Button>
+											</form>
+										{/if}
+									{:else}
+										<Badge>Ended</Badge>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if data.canAssess}
+						<form
+							method="POST"
+							action="?/createAuditLink"
+							class="flex flex-wrap items-end gap-2"
+							use:enhance={toasted()}
+						>
+							<Field label="For" for="audit-label">
+								<Input
+									id="audit-label"
+									name="label"
+									required
+									maxlength={200}
+									placeholder="Audit firm"
+								/>
+							</Field>
+							<Field label="Days" for="audit-days">
+								<Input id="audit-days" name="days" type="number" min="1" max="90" value="14" />
+							</Field>
+							<Button type="submit">Make a link</Button>
+						</form>
+					{/if}
+				</Card>
 				<Card title="Details">
 					<form
 						method="POST"
