@@ -41,6 +41,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
         .merge(crate::expense_routes::routes(limit))
         .merge(crate::grc_routes::upload_routes(limit))
         .merge(crate::grc_evidence_routes::upload_routes(limit))
+        .merge(crate::grc_vendor_routes::upload_routes(limit))
 }
 
 fn business_routes() -> Router<AppState> {
@@ -56,6 +57,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::grc_program_routes::routes())
         .merge(crate::grc_evidence_routes::routes())
         .merge(crate::grc_risk_routes::routes())
+        .merge(crate::grc_vendor_routes::routes())
         .merge(crate::grc_assessment_routes::routes())
         .merge(crate::grc_questionnaire_routes::routes())
         .merge(crate::grc_policy_routes::routes())

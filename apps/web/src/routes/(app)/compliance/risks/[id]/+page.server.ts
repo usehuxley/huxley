@@ -18,7 +18,7 @@ export const load: PageServerLoad = async (event) => {
 	const orgId = risk.data.orgId;
 	const has = (m: string, p: string) =>
 		user.activeModules.includes(m) && user.grantedPermissions.includes(p);
-	const [matrices, acceptances, controls, programs, contacts, assets] = await Promise.all([
+	const [matrices, acceptances, controls, programs, contacts, assets, vendors] = await Promise.all([
 		client.GET('/api/v1/grc/risk-matrices'),
 		client.GET('/api/v1/grc/risks/{id}/acceptances', { params: { path: { id } } }),
 		client.GET('/api/v1/grc/controls'),
@@ -28,7 +28,8 @@ export const load: PageServerLoad = async (event) => {
 			: Promise.resolve({ data: undefined }),
 		has('cmdb', 'asset:read')
 			? client.GET('/api/v1/assets', { params: { query: { orgId, limit: 500 } } })
-			: Promise.resolve({ data: undefined })
+			: Promise.resolve({ data: undefined }),
+		client.GET('/api/v1/grc/vendors', { params: { query: { orgId } } })
 	]);
 	return {
 		risk: risk.data,
@@ -36,6 +37,7 @@ export const load: PageServerLoad = async (event) => {
 		acceptances: acceptances.data ?? [],
 		controls: (controls.data ?? []).filter((c) => c.active),
 		programs: (programs.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+		vendors: (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name })),
 		contacts: (contacts.data?.items ?? []).map((c) => ({
 			value: c.id,
 			label: `${c.firstName} ${c.lastName}`.trim() || (c.email ?? 'Contact')
@@ -60,6 +62,7 @@ export const actions: Actions = {
 			body: {
 				orgId: formString(form, 'orgId'),
 				programId: formString(form, 'programId') || null,
+				vendorId: formString(form, 'vendorId') || null,
 				title: formString(form, 'title'),
 				description: formString(form, 'description') || null,
 				category: formString(form, 'category') || null,

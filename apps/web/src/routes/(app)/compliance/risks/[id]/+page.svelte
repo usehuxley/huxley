@@ -91,6 +91,20 @@
 						options={[{ value: '', label: 'None' }, ...data.programs]}
 					/>
 				</Field>
+				<Field label="Vendor" for="vendor">
+					<Select
+						id="vendor"
+						name="vendorId"
+						value={r.vendorId ?? ''}
+						options={[
+							{ value: '', label: 'None' },
+							...(r.vendorId && !data.vendors.some((x) => x.value === r.vendorId)
+								? [{ value: r.vendorId, label: r.vendorName ?? 'Vendor' }]
+								: []),
+							...data.vendors
+						]}
+					/>
+				</Field>
 				<Field label="Category" for="category">
 					<Input id="category" name="category" maxlength={100} value={r.category ?? ''} />
 				</Field>

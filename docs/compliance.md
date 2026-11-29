@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence, assessments, risk and policies.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence, assessments, risk, policies and vendor risk.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -252,6 +252,16 @@ Each risk has a review interval (90 days by default). **Mark reviewed** sets the
 - Link the **controls** a policy supports. Each policy has a review interval (a year by default): **Mark reviewed** sets the next review, and the **Compliance reminders** pack (the **Find policy reviews due** step, `core.grc.policy_reviews`) tells the owner when one is due, with how many haven't read it.
 
 `policy.published`, `policy.attestation_requested` (with the contacts and staff asked, so a workflow can email them), `policy.attested` and `policy.review_due` let workflows act on them.
+
+## Vendor risk
+
+**Advisory → Vendor risk** lists the third parties you and your clients depend on, most critical first (ADR-106). These are separate from purchasing vendors: a client's vendors are listed here too.
+- Each vendor has a **criticality** (low to critical), what they provide, the **data they handle**, an owner, and a review interval (a year by default). **Mark reviewed** sets the next review. Offboarded vendors drop out of the list.
+- Keep their **documents** (SOC 2 reports, ISO and insurance certificates, DPAs, pen test reports, completed security questionnaires) with a **valid until** date. Uploads are scanned like other files. Expired documents are flagged on the vendor and in the list.
+- **Risks about a vendor:** a risk can name a vendor of the same organization. The vendor shows its risks, with a link to add one.
+- The **Compliance reminders** pack's weekly vendor workflow (the **Find vendor reviews due** step, `core.grc.vendor_reviews`) tells each vendor's owner when a review is due or a document expires within 30 days, once each (`vendor.review_due`, `vendor_document.expiring`).
+
+Reading vendors needs `grc:read` at the organization, and keeping them needs `risk:manage`.
 
 ## Permissions
 

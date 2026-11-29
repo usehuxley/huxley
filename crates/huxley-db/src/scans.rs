@@ -14,6 +14,7 @@ pub enum Source {
     Receipt,
     Evidence,
     EvidenceRequest,
+    VendorDocument,
 }
 
 impl Source {
@@ -23,6 +24,7 @@ impl Source {
             Self::Receipt => "receipt",
             Self::Evidence => "evidence",
             Self::EvidenceRequest => "evidence_request",
+            Self::VendorDocument => "vendor_document",
         }
     }
 }

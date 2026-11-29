@@ -421,6 +421,7 @@ impl<'a> Walker<'a> {
             | Step::GrcExpiringEvidence(_)
             | Step::GrcRiskReviews(_)
             | Step::GrcPolicyReviews(_)
+            | Step::GrcVendorReviews(_)
             | Step::SalesLogEmail(_)
             | Step::ScopeContext(_)
             | Step::ScopeWrite(_)
@@ -910,6 +911,7 @@ fn with_block(step: &Step) -> Json {
         Step::GrcExpiringEvidence(s) => serde_json::to_value(&s.expiring),
         Step::GrcRiskReviews(s) => serde_json::to_value(&s.reviews),
         Step::GrcPolicyReviews(s) => serde_json::to_value(&s.reviews),
+        Step::GrcVendorReviews(s) => serde_json::to_value(&s.reviews),
         Step::SalesLogEmail(s) => serde_json::to_value(&s.log),
         Step::ScopeContext(s) => serde_json::to_value(&s.scope),
         Step::ScopeWrite(s) => serde_json::to_value(&s.write),

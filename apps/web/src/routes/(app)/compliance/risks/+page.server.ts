@@ -16,10 +16,14 @@ export const load: PageServerLoad = async (event) => {
 	const orgId = params.get('org') || undefined;
 	const status = STATUSES.find((s) => s === params.get('status'));
 	const overAppetite = params.get('over') === 'on';
-	const [risks, matrices, orgs] = await Promise.all([
-		client.GET('/api/v1/grc/risks', { params: { query: { orgId, status, overAppetite } } }),
+	const vendorId = params.get('vendor') || undefined;
+	const [risks, matrices, orgs, vendors] = await Promise.all([
+		client.GET('/api/v1/grc/risks', {
+			params: { query: { orgId, status, overAppetite, vendorId } }
+		}),
 		client.GET('/api/v1/grc/risk-matrices'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/grc/vendors')
 	]);
 	if (!risks.data) error(risks.response.status === 403 ? 403 : 503, 'Could not load risks.');
 	const all = orgs.data ?? [];
@@ -36,7 +40,8 @@ export const load: PageServerLoad = async (event) => {
 				.filter((o) => o.kind === 'provider')
 				.map((o) => ({ value: o.id, label: `${o.name} (your MSP)` }))
 		],
-		filters: { orgId: orgId ?? '', status: status ?? '', overAppetite },
+		vendors: (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name, orgId: v.orgId })),
+		filters: { orgId: orgId ?? '', status: status ?? '', overAppetite, vendorId: vendorId ?? '' },
 		canManage: user.grantedPermissions.includes('risk:manage')
 	};
 };
@@ -53,6 +58,7 @@ export const actions: Actions = {
 				orgId: formString(form, 'orgId'),
 				title: formString(form, 'title'),
 				description: formString(form, 'description') || null,
+				vendorId: formString(form, 'vendorId') || null,
 				matrixId: formString(form, 'matrixId') || null,
 				inherentLikelihood: Number(formString(form, 'likelihood')),
 				inherentImpact: Number(formString(form, 'impact'))

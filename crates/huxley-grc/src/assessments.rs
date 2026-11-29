@@ -880,6 +880,7 @@ pub async fn raise_risk(
         &crate::risks::RiskInput {
             org_id: org,
             program_id: Some(f.program_id),
+            vendor_id: None,
             matrix_id: Some(m.id),
             title: f.title.clone(),
             description: f.description.clone(),

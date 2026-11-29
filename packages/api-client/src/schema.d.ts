@@ -4939,6 +4939,111 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/vendor-documents/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['delete_vendor_document'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/vendor-documents/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['vendor_document_file'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/vendors': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Vendors where you have `grc:read`, most critical first. */
+		get: operations['list_grc_vendors'];
+		put?: never;
+		post: operations['create_grc_vendor'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/vendors/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_grc_vendor'];
+		put: operations['update_grc_vendor'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/vendors/{id}/documents': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_vendor_documents'];
+		put?: never;
+		/**
+		 * Keeps a document about the vendor (multipart: `file`, `title`, `kind`,
+		 *     and optionally `validUntil` as YYYY-MM-DD).
+		 */
+		post: operations['upload_vendor_document'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/vendors/{id}/review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Records that the vendor was reviewed; the next review is due a review
+		 *     interval from today.
+		 */
+		post: operations['review_grc_vendor'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -15077,6 +15182,87 @@ export interface components {
 			 */
 			user?: string | null;
 		};
+		GrcVendor: {
+			criticality: components['schemas']['GrcVendorCriticality'];
+			dataHandled?: string | null;
+			/** Format: int64 */
+			documents: number;
+			/**
+			 * Format: int64
+			 * @description Documents past their date.
+			 */
+			expiredDocuments: number;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: date */
+			nextReviewOn: string;
+			notes?: string | null;
+			/**
+			 * Format: int64
+			 * @description Open risks about the vendor.
+			 */
+			openRisks: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			reviewDue: boolean;
+			/** Format: int32 */
+			reviewIntervalDays: number;
+			service?: string | null;
+			status: components['schemas']['GrcVendorStatus'];
+			/** Format: date-time */
+			versionMarker: string;
+			website?: string | null;
+		};
+		/** @enum {string} */
+		GrcVendorCriticality: 'low' | 'medium' | 'high' | 'critical';
+		GrcVendorDocument: {
+			/** Format: date-time */
+			createdAt: string;
+			expired: boolean;
+			fileName?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['GrcVendorDocumentKind'];
+			/** Format: int64 */
+			sizeBytes?: number | null;
+			title: string;
+			uploadedByName?: string | null;
+			/** Format: date */
+			validUntil?: string | null;
+			/** Format: uuid */
+			vendorId: string;
+		};
+		/** @enum {string} */
+		GrcVendorDocumentKind:
+			| 'soc2_report'
+			| 'iso_certificate'
+			| 'insurance_certificate'
+			| 'dpa'
+			| 'pen_test'
+			| 'questionnaire'
+			| 'other';
+		GrcVendorInput: {
+			criticality: components['schemas']['GrcVendorCriticality'];
+			dataHandled?: string | null;
+			name: string;
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: int32 */
+			reviewIntervalDays?: number | null;
+			service?: string | null;
+			status?: components['schemas']['GrcVendorStatus'] | null;
+			website?: string | null;
+		};
+		/** @enum {string} */
+		GrcVendorStatus: 'active' | 'offboarded';
 		Health: {
 			/** @description `on_track`, `at_risk` or `off_track`. */
 			level: string;
@@ -19105,6 +19291,12 @@ export interface components {
 			treatmentPlan?: string | null;
 			/** Format: date-time */
 			updatedAt: string;
+			/**
+			 * Format: uuid
+			 * @description The vendor it's about, if any.
+			 */
+			vendorId?: string | null;
+			vendorName?: string | null;
 			/** Format: int32 */
 			version: number;
 		};
@@ -19190,6 +19382,11 @@ export interface components {
 			transferredTo?: string | null;
 			treatment?: components['schemas']['Treatment'] | null;
 			treatmentPlan?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A vendor of the same organization the risk is about.
+			 */
+			vendorId?: string | null;
 			/**
 			 * Format: int32
 			 * @description The version read, when changing one.
@@ -31429,6 +31626,7 @@ export interface operations {
 			query?: {
 				orgId?: string;
 				programId?: string;
+				vendorId?: string;
 				status?: components['schemas']['RiskStatus'];
 				/** @description Closed risks are left out unless asked for (or filtered by status). */
 				closed?: boolean;
@@ -31606,6 +31804,205 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Risk'];
+				};
+			};
+		};
+	};
+	delete_vendor_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	vendor_document_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_grc_vendors: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				/** @description Offboarded vendors are left out unless asked for. */
+				offboarded?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendor'][];
+				};
+			};
+		};
+	};
+	create_grc_vendor: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GrcVendorInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendor'];
+				};
+			};
+		};
+	};
+	get_grc_vendor: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendor'];
+				};
+			};
+		};
+	};
+	update_grc_vendor: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GrcVendorInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendor'];
+				};
+			};
+		};
+	};
+	list_vendor_documents: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendorDocument'][];
+				};
+			};
+		};
+	};
+	upload_vendor_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file`, `title`, `kind`, `validUntil` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendorDocument'];
+				};
+			};
+		};
+	};
+	review_grc_vendor: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GrcVendor'];
 				};
 			};
 		};

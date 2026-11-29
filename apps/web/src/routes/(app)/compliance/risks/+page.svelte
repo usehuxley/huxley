@@ -9,7 +9,12 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	let adding = $state(false);
+	// Opened from a vendor: add a risk about it.
+	// svelte-ignore state_referenced_locally
+	let adding = $state(!!data.filters.vendorId && data.canManage);
+	// svelte-ignore state_referenced_locally
+	let orgId = $state(data.filters.orgId || data.orgs[0]?.value || '');
+	let orgVendors = $derived(data.vendors.filter((v) => v.orgId === orgId));
 	let matrixId = $state('');
 	let matrix = $derived(
 		data.matrices.find((m) => m.id === matrixId) ??
@@ -145,8 +150,18 @@
 		use:enhance={toasted()}
 	>
 		<Field label="Organization" for="risk-org" class="sm:col-span-2">
-			<Select id="risk-org" name="orgId" options={data.orgs} />
+			<Select id="risk-org" name="orgId" bind:value={orgId} options={data.orgs} />
 		</Field>
+		{#if orgVendors.length > 0}
+			<Field label="About a vendor" for="risk-vendor" class="sm:col-span-2">
+				<Select
+					id="risk-vendor"
+					name="vendorId"
+					value={data.filters.vendorId}
+					options={[{ value: '', label: 'No' }, ...orgVendors]}
+				/>
+			</Field>
+		{/if}
 		<Field label="Risk" for="risk-title" class="sm:col-span-2">
 			<Input
 				id="risk-title"
