@@ -476,3 +476,65 @@ test.describe('assessments', () => {
 		expect(csv).toContain('[ ] Patch the file servers');
 	});
 });
+
+test.describe('questionnaires', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('an insurance questionnaire is answered from the program', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; name: string; parentId: string | null }[]>(
+			api.get('/api/v1/orgs')
+		);
+		const root = orgs.find((o) => o.parentId === null)!;
+		const control = await ok<{ id: string }>(
+			api.post('/api/v1/grc/controls', {
+				data: {
+					ref: `EDR-${stamp}`,
+					name: `Endpoint detection and response ${stamp}`,
+					description: 'EDR agent on every laptop and server'
+				}
+			})
+		);
+		const program = await ok<{ id: string }>(
+			api.post('/api/v1/grc/programs', { data: { orgId: root.id, name: `Insured ${stamp}` } })
+		);
+		await ok(
+			api.put(`/api/v1/grc/programs/${program.id}/controls/${control.id}`, {
+				data: { status: 'implemented', responsibility: 'msp', version: 0 }
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Questionnaires');
+		await page.getByRole('button', { name: 'Start a questionnaire' }).click();
+		const add = page.getByRole('dialog', { name: 'Start a questionnaire' });
+		await add.locator('#q-org').selectOption(root.id);
+		await add.locator('#q-program').selectOption(program.id);
+		await add.locator('#q-name').fill(`Cyber renewal ${stamp}`);
+		await add
+			.locator('#q-questions')
+			.fill(`Do you run endpoint detection and response (EDR ${stamp}) on every laptop?`);
+		await add.getByRole('button', { name: 'Start it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Cyber renewal ${stamp}`);
+
+		await page.getByRole('button', { name: 'Suggest answers' }).click();
+		const questions = page.getByRole('list', { name: 'Questions' });
+		await expect(questions).toContainText(`Yes. Endpoint detection and response ${stamp}`);
+		await questions.getByLabel('Use this').check();
+		await page.getByRole('button', { name: 'Save answers' }).click();
+		await expect(page.getByText('1 of 1 answered')).toBeVisible();
+		await page.getByRole('button', { name: 'Mark submitted' }).click();
+		await expect(page.getByText('Submitted', { exact: true })).toBeVisible();
+	});
+});

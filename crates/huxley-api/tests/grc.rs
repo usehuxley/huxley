@@ -2067,3 +2067,130 @@ async fn assessments_freeze_a_score_and_raise_findings() {
     assert!(all.contains("[ ] Enrol the admins (2030-01-15)"), "{all}");
     assert!(all.contains("Both enrolled."));
 }
+
+#[tokio::test]
+async fn questionnaires_are_prefilled_from_the_program() {
+    let Some(s) = setup().await else { return };
+    let (program, control) = s.small_program("Questioned program").await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/controls/{control}"),
+        Some(json!({ "ref": unique("QMFA").replace(' ', "-"), "name": "Multi-factor authentication for remote access",
+            "description": "MFA on email and VPN", "version": 1 })),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{program}/controls/{control}"),
+        Some(json!({ "status": "implemented", "responsibility": "msp", "version": 0 })),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        "POST",
+        &format!("/api/v1/grc/programs/{program}/controls/{control}/evidence"),
+        Some(json!({ "kind": "note", "title": "Entra MFA report", "body": "All enrolled." })),
+        StatusCode::CREATED,
+    )
+    .await;
+
+    let q = s
+        .ok(
+            "POST",
+            "/api/v1/grc/questionnaires",
+            Some(json!({ "orgId": s.client, "programId": program, "name": "Cyber insurance renewal",
+                "requester": "Acme Mutual",
+                "csv": "section,question\nAccess,Do you require multi-factor authentication for remote access?\nOther,Do you have a written business continuity plan?\n" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = q["id"].as_str().unwrap().to_owned();
+    assert_eq!(q["questions"], 2);
+    let suggested = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/questionnaires/{id}/suggest"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(suggested["suggested"], 1);
+    let detail = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/questionnaires/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let mfa = &detail["items"][0];
+    assert!(
+        mfa["suggested"].as_str().unwrap().starts_with("Yes."),
+        "{mfa}"
+    );
+    assert!(
+        mfa["suggested"]
+            .as_str()
+            .unwrap()
+            .contains("Entra MFA report")
+    );
+    assert_eq!(mfa["controls"][0]["id"], control.as_str());
+    assert_eq!(detail["items"][1]["status"], "unanswered");
+
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/questionnaires/{id}/answers"),
+        Some(json!([
+            { "questionId": mfa["id"], "acceptSuggestion": true },
+            { "questionId": detail["items"][1]["id"], "answer": "Yes, reviewed every year." }
+        ])),
+        StatusCode::OK,
+    )
+    .await;
+    let submitted = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/questionnaires/{id}/submit"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(submitted["answered"], 2);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/questionnaires/{id}/suggest"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "submitted ones are kept as they are"
+    );
+
+    let req = Request::get(format!("/api/v1/grc/questionnaires/{id}/export.csv"))
+        .header("x-requested-with", "huxley")
+        .header("cookie", &s.owner)
+        .body(Body::empty())
+        .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    let csv = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        csv.contains(
+            "Other,Do you have a written business continuity plan?,\"Yes, reviewed every year.\","
+        ),
+        "{csv}"
+    );
+}

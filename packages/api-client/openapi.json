@@ -11624,6 +11624,236 @@
 				}
 			}
 		},
+		"/api/v1/grc/questionnaires": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_questionnaires",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Questionnaire"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Starts a questionnaire from its questions (or a CSV of them).",
+				"operationId": "create_questionnaire",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/QuestionnaireInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Questionnaire"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/questionnaires/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_questionnaire",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/QuestionnaireDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_questionnaire",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/questionnaires/{id}/answers": {
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "answer_questions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/AnswerInput"
+								}
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Questionnaire"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/questionnaires/{id}/export.csv": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The questions and answers, as CSV.",
+				"operationId": "export_questionnaire",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"text/csv": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/questionnaires/{id}/submit": {
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "submit_questionnaire",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Questionnaire"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/questionnaires/{id}/suggest": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Suggests answers from the program's controls and evidence, for every\nquestion not yet answered.",
+				"operationId": "suggest_answers",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SuggestResult"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/requirements": {
 			"get": {
 				"tags": ["compliance"],
@@ -30994,6 +31224,32 @@
 					}
 				}
 			},
+			"AnswerInput": {
+				"type": "object",
+				"required": ["questionId"],
+				"properties": {
+					"acceptSuggestion": {
+						"type": "boolean"
+					},
+					"answer": {
+						"type": ["string", "null"],
+						"description": "The answer; `null` with `acceptSuggestion` takes the suggestion."
+					},
+					"controlIds": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Replaces the linked controls when given."
+					},
+					"questionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"ApiError": {
 				"type": "object",
 				"description": "An RFC 9457 problem details response.",
@@ -46566,6 +46822,44 @@
 				},
 				"additionalProperties": false
 			},
+			"Question": {
+				"type": "object",
+				"required": ["id", "position", "question", "status", "controls"],
+				"properties": {
+					"answer": {
+						"type": ["string", "null"]
+					},
+					"answeredByName": {
+						"type": ["string", "null"]
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/QuestionControl"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"question": {
+						"type": "string"
+					},
+					"section": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/QuestionStatus"
+					},
+					"suggested": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"QuestionAnswer": {
 				"type": "object",
 				"required": ["resolved"],
@@ -46578,6 +46872,147 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"QuestionControl": {
+				"type": "object",
+				"required": ["id", "ref", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					}
+				}
+			},
+			"QuestionInput": {
+				"type": "object",
+				"required": ["question"],
+				"properties": {
+					"question": {
+						"type": "string"
+					},
+					"section": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"QuestionStatus": {
+				"type": "string",
+				"enum": ["unanswered", "suggested", "answered"]
+			},
+			"Questionnaire": {
+				"type": "object",
+				"required": ["id", "orgId", "orgName", "name", "status", "questions", "answered"],
+				"properties": {
+					"answered": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"programName": {
+						"type": ["string", "null"]
+					},
+					"questions": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"requester": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/QuestionnaireStatus"
+					},
+					"submittedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
+			"QuestionnaireDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/Questionnaire"
+					},
+					{
+						"type": "object",
+						"required": ["items"],
+						"properties": {
+							"items": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/Question"
+								}
+							}
+						}
+					}
+				]
+			},
+			"QuestionnaireInput": {
+				"type": "object",
+				"required": ["orgId", "name"],
+				"properties": {
+					"csv": {
+						"type": ["string", "null"],
+						"description": "CSV with a `question` column and optionally `section`."
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"programId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"questions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/QuestionInput"
+						},
+						"description": "The questions; or give `csv`."
+					},
+					"requester": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"QuestionnaireStatus": {
+				"type": "string",
+				"enum": ["draft", "submitted"]
 			},
 			"Queue": {
 				"type": "object",
@@ -52125,6 +52560,17 @@
 					"submissionId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				}
+			},
+			"SuggestResult": {
+				"type": "object",
+				"required": ["suggested"],
+				"properties": {
+					"suggested": {
+						"type": "integer",
+						"format": "int64",
+						"minimum": 0
 					}
 				}
 			},
