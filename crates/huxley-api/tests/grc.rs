@@ -371,6 +371,7 @@ async fn built_in_frameworks_install_once_and_controls_map_across_them() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one framework through two versions
 async fn imports_csv_and_oscal_and_new_versions_carry_mappings() {
     let Some(s) = setup().await else { return };
     let key = unique("house").to_lowercase().replace(' ', "-");
