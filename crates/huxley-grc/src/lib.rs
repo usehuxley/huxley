@@ -17,6 +17,7 @@ pub mod csv;
 pub mod format;
 pub mod frameworks;
 pub mod oscal;
+pub mod programs;
 
 /// The module's key in the registry.
 pub const MODULE: &str = "grc";
@@ -63,4 +64,10 @@ pub(crate) fn text(field: &str, value: Option<&str>, max: usize) -> GrcResult<Op
 /// Required text: trimmed, 1 to `max` characters.
 pub(crate) fn required(field: &str, value: &str, max: usize) -> GrcResult<String> {
     text(field, Some(value), max)?.ok_or_else(|| GrcError::invalid(field, "required"))
+}
+
+/// Whether a delete failed because something still refers to the row
+/// (`ON DELETE RESTRICT` raises 23001, `NO ACTION` 23503).
+pub(crate) fn in_use(e: &dyn sqlx::error::DatabaseError) -> bool {
+    e.is_foreign_key_violation() || e.code().as_deref() == Some("23001")
 }

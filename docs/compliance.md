@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks and controls. Compliance programs, evidence, risk and policies build on them.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls and compliance programs. Evidence, risk and policies build on them.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -88,16 +88,53 @@ A control is something you do: *MFA for every user*, *Immutable backups*, *Quart
 
 Headings can't be mapped. A control that programs track can't be deleted, but you can make it inactive.
 
+## Compliance programs
+
+A program is one organization's compliance against the frameworks it follows: a client's HIPAA program, or your MSP's own SOC 2 work (ADR-097). Start one from **Advisory → Programs**, or see a client's on the **Compliance** tab of their client page.
+
+### Frameworks and applicability
+
+Add each framework version the program follows, optionally with a **profile**, such as SP 800-53's Moderate baseline. With a profile, only the requirements in it apply until you say otherwise. Without one, every requirement applies.
+
+On **Requirements**, mark any requirement as applying or not. A requirement that doesn't apply needs a reason, which goes on the Statement of Applicability. **As the framework profile says** undoes your decision.
+
+### Controls and the responsibility matrix
+
+The program's **controls** are the active controls mapped to requirements that apply. For each one, record:
+- its **status**: not started, planned, partly in place, implemented, or not applicable here;
+- whose **responsibility** it is: your MSP's, the client's, shared, or a named third party's;
+- an **owner**, a **target date**, and how it's done.
+
+The **Controls** tab is the shared responsibility matrix: what you do, what the client does, and what you do together.
+
+### Requirement status and the score
+
+A requirement's status follows the controls mapped to it, leaving out those not applicable in the program:
+
+| Status | When |
+|---|---|
+| Met | Every control is implemented. |
+| Partly met | Some controls are implemented or partly in place. |
+| Not met | None of them are yet. |
+| Gap | No control maps to it: map one, or decide it doesn't apply. |
+| Not applicable | It doesn't apply in this program. |
+
+Each framework's **score** is the share of applicable requirements that are met, with partly met ones counting half.
+
+### Statement of Applicability
+
+The **Statement of Applicability** link on each framework downloads a CSV: every requirement, whether it applies and why not, its status, and the controls behind it with theirs.
+
 ## Permissions
 
 | Permission | Where | Allows |
 |---|---|---|
-| `grc:read` | Organization | Seeing frameworks, controls, and (later) the programs there |
-| `grc:assess` | Organization | Recording how controls are implemented, keeping evidence, running assessments |
+| `grc:read` | Organization | Seeing frameworks and controls, and the programs there |
+| `grc:assess` | Organization | Starting programs, deciding applicability, and recording how controls are implemented |
 | `grc:manage` | Instance | Importing frameworks, and keeping the control set and its mappings |
 
-Technicians and read-only users have `grc:read`.
+Technicians have `grc:read` and `grc:assess`; read-only users have `grc:read`.
 
 ## API and events
 
-The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Every change is audited.
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Programs emit `grc.program_created`, `grc.applicability_changed`, and `control.status_changed` when a control's status changes in a program. Every change is audited.

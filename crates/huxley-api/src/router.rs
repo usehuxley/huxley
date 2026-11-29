@@ -52,6 +52,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::scope_routes::routes())
         .merge(crate::billing_routes::routes())
         .merge(crate::grc_routes::routes())
+        .merge(crate::grc_program_routes::routes())
 }
 
 /// Instance administration: data retention, audit streaming and upload

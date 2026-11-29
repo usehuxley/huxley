@@ -1,0 +1,516 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import { Download } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Tabs
+	} from '@usehuxley/ui';
+	import { toasted } from '#lib/compliance/enhance.ts';
+	import {
+		IMPL_STATUSES,
+		REQUIREMENT_STATUSES,
+		RESPONSIBILITIES,
+		implTone,
+		label,
+		requirementTone
+	} from '#lib/compliance/labels.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	let p = $derived(data.program);
+	const initialTab = () => data.tab;
+	let tab = $state(initialTab());
+
+	// Adding a framework.
+	let addVersion = $state('');
+	let adding = $derived(data.addable.find((v) => v.id === addVersion));
+
+	// Applicability of one requirement.
+	type Req = (typeof data.requirements)[number];
+	let deciding = $state<Req | null>(null);
+	let decideOpen = $state(false);
+	let choice = $state('yes');
+	function decide(r: Req) {
+		deciding = r;
+		choice = r.applicable ? 'no' : 'yes';
+		decideOpen = true;
+	}
+
+	// A control's implementation.
+	type Ctl = (typeof data.controls)[number];
+	let editing = $state<Ctl | null>(null);
+	let editOpen = $state(false);
+	let responsibility = $state('msp');
+	function edit(c: Ctl) {
+		editing = c;
+		responsibility = c.responsibility;
+		editOpen = true;
+	}
+
+	let shared = $derived(data.controls.filter((c) => c.responsibility !== 'msp').length);
+</script>
+
+<svelte:head>
+	<title>{p.name} · Compliance · Huxley</title>
+</svelte:head>
+
+<div class="flex flex-col gap-5">
+	<div>
+		<a href={resolve('/(app)/compliance/programs')} class="text-sm text-fg-muted hover:text-fg">
+			Compliance programs
+		</a>
+		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">{p.name}</h1>
+		<p class="mt-1 text-sm text-fg-subtle">
+			{p.orgName}{#if p.ownerName}
+				· owned by {p.ownerName}{/if}
+			{#if p.status === 'archived'}<Badge>Archived</Badge>{/if}
+		</p>
+	</div>
+
+	<Tabs
+		bind:value={tab}
+		label="Program sections"
+		items={[
+			{ value: 'overview', label: 'Overview' },
+			{ value: 'requirements', label: 'Requirements' },
+			{ value: 'controls', label: `Controls (${data.controls.length})` },
+			{ value: 'details', label: 'Details' }
+		]}
+	>
+		{#snippet panel(value)}
+			{#if value === 'overview'}
+				{#if p.frameworks.length === 0}
+					<EmptyState
+						title="No frameworks yet"
+						description="Add the frameworks this program follows."
+					/>
+				{/if}
+				<div class="grid gap-4 lg:grid-cols-2">
+					{#each p.frameworks as f (f.versionId)}
+						<Card
+							title="{f.frameworkName} {f.version}"
+							description={f.profileName ?? 'Every requirement'}
+						>
+							{#snippet actions()}
+								<!-- eslint-disable svelte/no-navigation-without-resolve -->
+								<a
+									href="/compliance/programs/{p.id}/soa?versionId={f.versionId}"
+									class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
+									download
+								>
+									<Download size={14} /> Statement of Applicability
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							{/snippet}
+							<div class="flex items-end gap-4">
+								<p class="text-4xl font-extrabold text-fg" aria-label="Score">{f.posture.score}%</p>
+								<dl class="grid grid-cols-3 gap-x-4 gap-y-1 text-sm">
+									<dt class="text-fg-muted">Met</dt>
+									<dd class="col-span-2 font-medium text-fg">{f.posture.met}</dd>
+									<dt class="text-fg-muted">Partly met</dt>
+									<dd class="col-span-2 font-medium text-fg">{f.posture.partial}</dd>
+									<dt class="text-fg-muted">Not met</dt>
+									<dd class="col-span-2 font-medium text-fg">{f.posture.notMet}</dd>
+									<dt class="text-fg-muted">Gaps</dt>
+									<dd class="col-span-2 font-medium text-fg">{f.posture.gap}</dd>
+								</dl>
+							</div>
+							<p class="mt-2 text-xs text-fg-subtle">
+								Of {f.posture.applicable} requirements that apply ({f.posture.notApplicable} don't).
+								{#if !f.current}This is an older version of the framework.{/if}
+							</p>
+							{#if data.canAssess}
+								<form method="POST" action="?/removeFramework" class="mt-3" use:enhance={toasted()}>
+									<input type="hidden" name="versionId" value={f.versionId} />
+									<Button size="sm" variant="ghost" type="submit">Remove from the program</Button>
+								</form>
+							{/if}
+						</Card>
+					{/each}
+				</div>
+				{#if data.canAssess && data.addable.length > 0}
+					<Card title="Add a framework">
+						<form
+							method="POST"
+							action="?/setFramework"
+							class="flex flex-wrap items-end gap-2"
+							use:enhance={toasted()}
+						>
+							<Field label="Framework" for="add-version">
+								<Select
+									id="add-version"
+									name="versionId"
+									bind:value={addVersion}
+									options={[
+										{ value: '', label: 'Choose one' },
+										...data.addable.map((v) => ({ value: v.id, label: v.label }))
+									]}
+								/>
+							</Field>
+							{#if adding && adding.profiles.length > 0}
+								<Field label="Profile" for="add-profile">
+									<Select
+										id="add-profile"
+										name="profileId"
+										options={[
+											{ value: '', label: 'Every requirement' },
+											...adding.profiles.map((x) => ({ value: x.id, label: x.name }))
+										]}
+									/>
+								</Field>
+							{/if}
+							<Button type="submit" disabled={!addVersion}>Add</Button>
+						</form>
+					</Card>
+				{/if}
+			{:else if value === 'requirements'}
+				{#if p.frameworks.length === 0}
+					<EmptyState title="No frameworks yet" description="Add one on the Overview." />
+				{:else}
+					<form method="GET" class="mb-4 flex flex-wrap items-center gap-2">
+						<input type="hidden" name="tab" value="requirements" />
+						<label for="framework" class="sr-only">Framework</label>
+						<Select
+							id="framework"
+							name="framework"
+							value={data.versionId}
+							options={p.frameworks.map((f) => ({
+								value: f.versionId,
+								label: `${f.frameworkName} ${f.version}`
+							}))}
+						/>
+						<label for="status" class="sr-only">Status</label>
+						<Select
+							id="status"
+							name="status"
+							value={data.filters.status}
+							options={[{ value: '', label: 'Any status' }, ...REQUIREMENT_STATUSES]}
+						/>
+						<label for="q" class="sr-only">Search</label>
+						<Input id="q" name="q" value={data.filters.q} placeholder="Search requirements" />
+						<Button type="submit">Show</Button>
+					</form>
+					<Card>
+						<ol class="divide-y divide-border" aria-label="Program requirements">
+							{#each data.requirements as r (r.id)}
+								<li
+									class="flex flex-wrap items-start gap-3 py-2.5"
+									style="padding-left: {Math.min(r.depth, 6) * 1.25}rem"
+								>
+									<div class="min-w-0 flex-1">
+										{#if r.assessable}
+											<span class="font-mono text-sm font-semibold text-fg">{r.ref}</span>
+											{#if r.title}<span class="ml-1 text-sm text-fg">{r.title}</span>{/if}
+											{#if r.statement}<p class="line-clamp-2 text-sm text-fg-muted">
+													{r.statement}
+												</p>{/if}
+											{#if !r.applicable && r.justification}
+												<p class="mt-0.5 text-xs text-fg-subtle">
+													Doesn't apply: {r.justification}
+												</p>
+											{/if}
+											{#if r.controls.length > 0}
+												<div class="mt-1 flex flex-wrap gap-1.5">
+													{#each r.controls as c (c.id)}
+														<Badge tone={implTone(c.status)}>
+															{c.ref} · {label(IMPL_STATUSES, c.status)}
+														</Badge>
+													{/each}
+												</div>
+											{/if}
+										{:else}
+											<p class="font-semibold text-fg">
+												<span class="font-mono text-sm">{r.ref}</span>
+												{r.title ?? ''}
+											</p>
+										{/if}
+									</div>
+									{#if r.assessable && r.status}
+										<div class="flex items-center gap-2">
+											<Badge tone={requirementTone(r.status)}>
+												{label(REQUIREMENT_STATUSES, r.status)}
+											</Badge>
+											{#if data.canAssess}
+												<Button
+													size="sm"
+													variant="ghost"
+													onclick={() => decide(r)}
+													aria-label="Applicability of {r.ref}"
+												>
+													{r.applicable ? 'Applies' : "Doesn't apply"}
+												</Button>
+											{/if}
+										</div>
+									{/if}
+								</li>
+							{:else}
+								<li class="py-3 text-sm text-fg-muted">Nothing matches.</li>
+							{/each}
+						</ol>
+					</Card>
+				{/if}
+			{:else if value === 'controls'}
+				<p class="mb-3 text-sm text-fg-muted">
+					The controls behind this program's requirements, and who's responsible for each: the
+					shared responsibility matrix. {shared} of {data.controls.length} are the client's, shared or
+					a third party's.
+				</p>
+				{#if data.controls.length === 0}
+					<EmptyState
+						title="No controls in scope"
+						description="Map controls to this program's framework requirements first."
+					/>
+				{:else}
+					<Card>
+						<div class="overflow-x-auto">
+							<table class="w-full text-left text-sm" aria-label="Responsibility matrix">
+								<thead class="text-xs text-fg-muted">
+									<tr>
+										<th class="py-2 pr-3 font-medium">Control</th>
+										<th class="py-2 pr-3 font-medium">Requirements</th>
+										<th class="py-2 pr-3 font-medium">Status</th>
+										<th class="py-2 pr-3 font-medium">Responsibility</th>
+										<th class="py-2 pr-3 font-medium">Owner</th>
+										<th class="py-2 pr-3 font-medium">Target</th>
+										<th class="py-2"><span class="sr-only">Change</span></th>
+									</tr>
+								</thead>
+								<tbody class="divide-y divide-border">
+									{#each data.controls as c (c.controlId)}
+										<tr>
+											<td class="py-2 pr-3">
+												<a
+													href={resolve('/(app)/compliance/controls/[id]', { id: c.controlId })}
+													class="text-fg hover:underline"
+												>
+													<span class="font-mono font-semibold">{c.ref}</span>
+													{c.name}
+												</a>
+											</td>
+											<td class="py-2 pr-3 text-fg-muted">{c.requirementCount}</td>
+											<td class="py-2 pr-3">
+												<Badge tone={implTone(c.status)}>{label(IMPL_STATUSES, c.status)}</Badge>
+											</td>
+											<td class="py-2 pr-3 text-fg">
+												{label(RESPONSIBILITIES, c.responsibility)}{#if c.thirdParty}: {c.thirdParty}{/if}
+											</td>
+											<td class="py-2 pr-3 text-fg-muted">{c.ownerName ?? '—'}</td>
+											<td class="py-2 pr-3 text-fg-muted">{c.targetDate ?? '—'}</td>
+											<td class="py-2 text-right">
+												{#if data.canAssess}
+													<Button size="sm" onclick={() => edit(c)} aria-label="Change {c.ref}">
+														Change
+													</Button>
+												{/if}
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					</Card>
+				{/if}
+			{:else if value === 'details'}
+				<Card title="Details">
+					<form
+						method="POST"
+						action="?/details"
+						class="grid gap-3 sm:grid-cols-2"
+						use:enhance={toasted()}
+					>
+						<input type="hidden" name="version" value={p.version} />
+						<Field label="Name" for="name" class="sm:col-span-2">
+							<Input
+								id="name"
+								name="name"
+								required
+								maxlength={200}
+								value={p.name}
+								disabled={!data.canAssess}
+							/>
+						</Field>
+						<Field label="Description" for="description" class="sm:col-span-2">
+							<Input
+								id="description"
+								name="description"
+								maxlength={4000}
+								value={p.description ?? ''}
+								disabled={!data.canAssess}
+							/>
+						</Field>
+						<Field
+							label="Scope"
+							for="scope"
+							class="sm:col-span-2"
+							hint="The systems, sites and data it covers."
+						>
+							<textarea
+								id="scope"
+								name="scope"
+								rows="3"
+								maxlength={4000}
+								disabled={!data.canAssess}
+								class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg"
+								>{p.scope ?? ''}</textarea
+							>
+						</Field>
+						<Field label="Owner" for="owner">
+							<Select
+								id="owner"
+								name="ownerId"
+								value={p.ownerId ?? ''}
+								disabled={!data.canAssess}
+								options={[
+									{ value: '', label: 'Nobody' },
+									...(p.ownerId && p.ownerId !== data.me
+										? [{ value: p.ownerId, label: p.ownerName ?? 'Current owner' }]
+										: []),
+									{ value: data.me, label: 'Me' }
+								]}
+							/>
+						</Field>
+						<Field label="Status" for="program-status">
+							<Select
+								id="program-status"
+								name="status"
+								value={p.status}
+								disabled={!data.canAssess}
+								options={[
+									{ value: 'active', label: 'Active' },
+									{ value: 'archived', label: 'Archived' }
+								]}
+							/>
+						</Field>
+						{#if data.canAssess}
+							<div class="sm:col-span-2"><Button type="submit" variant="primary">Save</Button></div>
+						{/if}
+					</form>
+				</Card>
+			{/if}
+		{/snippet}
+	</Tabs>
+</div>
+
+<Dialog
+	bind:open={decideOpen}
+	title={deciding ? `Does ${deciding.ref} apply?` : 'Applicability'}
+	description="Requirements that don't apply leave the score, and show on the Statement of Applicability with the reason."
+>
+	<form
+		id="decide-form"
+		method="POST"
+		action="?/applicability"
+		class="grid gap-3"
+		use:enhance={toasted(() => (decideOpen = false))}
+	>
+		<input type="hidden" name="requirementIds" value={deciding?.id ?? ''} />
+		<Field label="It" for="decide-choice">
+			<Select
+				id="decide-choice"
+				name="applicable"
+				bind:value={choice}
+				options={[
+					{ value: 'yes', label: 'Applies' },
+					{ value: 'no', label: "Doesn't apply" },
+					{ value: 'default', label: 'As the framework profile says' }
+				]}
+			/>
+		</Field>
+		{#if choice === 'no'}
+			<Field label="Why not" for="decide-why">
+				<Input
+					id="decide-why"
+					name="justification"
+					required
+					maxlength={2000}
+					value={deciding?.justification ?? ''}
+				/>
+			</Field>
+		{/if}
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (decideOpen = false)}>Cancel</Button>
+		<Button type="submit" form="decide-form" variant="primary">Save</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={editOpen} title={editing ? `${editing.ref} in this program` : 'Control'}>
+	{#if editing}
+		<form
+			id="control-form"
+			method="POST"
+			action="?/setControl"
+			class="grid gap-3 sm:grid-cols-2"
+			use:enhance={toasted(() => (editOpen = false))}
+		>
+			<input type="hidden" name="controlId" value={editing.controlId} />
+			<input type="hidden" name="version" value={editing.version} />
+			<Field label="Status" for="impl-status">
+				<Select
+					id="impl-status"
+					name="status"
+					value={editing.status}
+					options={[...IMPL_STATUSES]}
+				/>
+			</Field>
+			<Field label="Responsibility" for="impl-responsibility">
+				<Select
+					id="impl-responsibility"
+					name="responsibility"
+					bind:value={responsibility}
+					options={[...RESPONSIBILITIES]}
+				/>
+			</Field>
+			{#if responsibility === 'third_party'}
+				<Field label="Third party" for="impl-third" class="sm:col-span-2">
+					<Input
+						id="impl-third"
+						name="thirdParty"
+						required
+						maxlength={200}
+						value={editing.thirdParty ?? ''}
+					/>
+				</Field>
+			{/if}
+			<Field label="Owner" for="impl-owner">
+				<Select
+					id="impl-owner"
+					name="ownerId"
+					value={editing.ownerId ?? ''}
+					options={[
+						{ value: '', label: 'Nobody' },
+						...(editing.ownerId && editing.ownerId !== data.me
+							? [{ value: editing.ownerId, label: editing.ownerName ?? 'Current owner' }]
+							: []),
+						{ value: data.me, label: 'Me' }
+					]}
+				/>
+			</Field>
+			<Field label="Target date" for="impl-target">
+				<Input id="impl-target" name="targetDate" type="date" value={editing.targetDate ?? ''} />
+			</Field>
+			<Field label="How it's done" for="impl-notes" class="sm:col-span-2">
+				<textarea
+					id="impl-notes"
+					name="notes"
+					rows="4"
+					maxlength={10000}
+					class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg"
+					>{editing.notes ?? ''}</textarea
+				>
+			</Field>
+		</form>
+	{/if}
+	{#snippet footer()}
+		<Button onclick={() => (editOpen = false)}>Cancel</Button>
+		<Button type="submit" form="control-form" variant="primary">Save</Button>
+	{/snippet}
+</Dialog>

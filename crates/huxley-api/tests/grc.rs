@@ -20,6 +20,7 @@ struct Setup {
     app: axum::Router,
     pools: TestPools,
     provider: Uuid,
+    client: Uuid,
     owner: String,
 }
 
@@ -48,12 +49,23 @@ async fn setup() -> Option<Setup> {
     .await
     .unwrap()
     .id;
+    let client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        provider,
+        huxley_orgs::OrgKind::Client,
+        &unique("Clinic"),
+    )
+    .await
+    .unwrap()
+    .id;
     tx.commit().await.unwrap();
     let owner = login(&app, &user(&pools, None).await).await;
     Some(Setup {
         app,
         pools,
         provider,
+        client,
         owner,
     })
 }
@@ -547,4 +559,327 @@ async fn reading_needs_grc_read_and_changing_needs_grc_manage() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// A small framework with a profile, two controls mapped into it, and a
+/// program for the client on the profile.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one program from start to its SoA
+async fn a_program_tracks_applicability_and_control_status() {
+    let Some(s) = setup().await else { return };
+    let key = unique("clinic-rules").to_lowercase().replace(' ', "-");
+    let doc = json!({
+        "format": "huxley.framework/v1", "key": key, "name": format!("Clinic rules {key}"), "version": "1",
+        "profiles": [{ "key": "core", "name": "Core", "requirements": ["H-1", "H-2"] }],
+        "requirements": [{ "ref": "H", "title": "Rules", "assessable": false, "children": [
+            { "ref": "H-1", "statement": "Use MFA." },
+            { "ref": "H-2", "statement": "Back up daily." },
+            { "ref": "H-3", "statement": "Encrypt laptops." }
+        ]}]
+    });
+    let (status, imported) = s.import("c.json", doc.to_string().as_bytes(), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let version = imported["versionId"].as_str().unwrap().to_owned();
+    let framework = imported["frameworkId"].as_str().unwrap().to_owned();
+    let info = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/frameworks/{framework}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let profile = info["versions"][0]["profiles"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reqs = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/framework-versions/{version}/requirements"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let id_of = |r: &str| find(&reqs, "ref", r)["id"].as_str().unwrap().to_owned();
+    let (h1, h2, h3) = (id_of("H-1"), id_of("H-2"), id_of("H-3"));
+
+    let mut controls = Vec::new();
+    for (name, maps) in [
+        ("MFA", vec![h1.clone()]),
+        ("Backups", vec![h1.clone(), h2.clone()]),
+    ] {
+        let c = s
+            .ok(
+                "POST",
+                "/api/v1/grc/controls",
+                Some(json!({ "ref": unique(name).replace(' ', "-"), "name": name })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let id = c["id"].as_str().unwrap().to_owned();
+        s.ok(
+            "POST",
+            &format!("/api/v1/grc/controls/{id}/mappings"),
+            Some(json!({ "requirementIds": maps })),
+            StatusCode::OK,
+        )
+        .await;
+        controls.push(id);
+    }
+    let (c1, c2) = (controls[0].clone(), controls[1].clone());
+
+    let program = s
+        .ok(
+            "POST",
+            "/api/v1/grc/programs",
+            Some(json!({
+                "orgId": s.client, "name": "Clinic compliance",
+                "frameworks": [{ "versionId": version, "profileId": profile }]
+            })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let p = program["id"].as_str().unwrap().to_owned();
+    let posture = |v: &Value| v["frameworks"][0]["posture"].clone();
+    assert_eq!(posture(&program)["applicable"], 2);
+    assert_eq!(posture(&program)["notMet"], 2);
+    assert_eq!(posture(&program)["notApplicable"], 1);
+
+    let set = async |control: &str, status: &str, version: i64, want: StatusCode| {
+        s.ok(
+            "PUT",
+            &format!("/api/v1/grc/programs/{p}/controls/{control}"),
+            Some(json!({ "status": status, "responsibility": "shared", "version": version })),
+            want,
+        )
+        .await
+    };
+    set(&c1, "implemented", 0, StatusCode::OK).await;
+    let now = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(posture(&now)["partial"], 1, "{now}");
+    let done = set(&c2, "implemented", 0, StatusCode::OK).await;
+    assert_eq!(done["version"], 1);
+    // The version read must match.
+    set(&c2, "partial", 0, StatusCode::CONFLICT).await;
+    let now = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(posture(&now)["met"], 2);
+    assert_eq!(posture(&now)["score"], 100);
+
+    // H-3 applies after all: nothing maps to it, so it's a gap.
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{p}/applicability"),
+        Some(json!({ "requirementIds": [h3], "applicable": true })),
+        StatusCode::OK,
+    )
+    .await;
+    // Not applying needs a reason.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/programs/{p}/applicability"),
+            Some(json!({ "requirementIds": [h2], "applicable": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{p}/applicability"),
+        Some(json!({ "requirementIds": [h2], "applicable": false, "justification": "No local data" })),
+        StatusCode::OK,
+    )
+    .await;
+    let rows = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/requirements?versionId={version}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(find(&rows, "ref", "H-1")["status"], "met");
+    assert_eq!(find(&rows, "ref", "H-2")["status"], "not_applicable");
+    assert_eq!(find(&rows, "ref", "H-3")["status"], "gap");
+    assert_eq!(find(&rows, "ref", "H")["status"], Value::Null);
+    let gaps = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/requirements?versionId={version}&status=gap"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(gaps.as_array().unwrap().len(), 1);
+
+    // The matrix: both controls, shared; a third party needs a name.
+    let matrix = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{p}/controls"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(matrix.as_array().unwrap().len(), 2);
+    assert_eq!(find(&matrix, "controlId", &c1)["responsibility"], "shared");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/programs/{p}/controls/{c1}"),
+            Some(json!({ "status": "implemented", "responsibility": "third_party", "version": 1 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The Statement of Applicability.
+    let req = Request::get(format!(
+        "/api/v1/grc/programs/{p}/statement-of-applicability?versionId={version}"
+    ))
+    .header("x-requested-with", "huxley")
+    .header("cookie", &s.owner)
+    .body(Body::empty())
+    .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let csv = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(csv.starts_with("ref,title,applicable,justification,status,controls\n"));
+    assert!(
+        csv.contains("H-2,Back up daily.,no,No local data,not_applicable,"),
+        "{csv}"
+    );
+    assert!(!csv.contains("\nH,"), "headings aren't in it: {csv}");
+
+    // A framework in use can't be removed.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/grc/frameworks/{framework}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE event_type = 'control.status_changed' AND subject_id = $1",
+    )
+    .bind(Uuid::parse_str(&p).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(events, 2);
+}
+
+#[tokio::test]
+async fn programs_are_seen_where_grc_read_is_held() {
+    let Some(s) = setup().await else { return };
+    let program = s
+        .ok(
+            "POST",
+            "/api/v1/grc/programs",
+            Some(json!({ "orgId": s.client, "name": "Seen program" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let p = program["id"].as_str().unwrap();
+
+    // A technician at the MSP sees and works its clients' programs.
+    let tech = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", s.provider))).await,
+    )
+    .await;
+    let (status, _) = s
+        .call(&tech, "GET", &format!("/api/v1/grc/programs/{p}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, listed) = s
+        .call(
+            &tech,
+            "GET",
+            &format!("/api/v1/grc/programs?orgId={}", s.client),
+            None,
+        )
+        .await;
+    assert!(listed.as_array().unwrap().iter().any(|x| x["id"] == p));
+    let (status, _) = s
+        .call(
+            &tech,
+            "PUT",
+            &format!("/api/v1/grc/programs/{p}"),
+            Some(json!({ "name": "Renamed", "status": "active", "version": program["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Read-only users can see but not change.
+    let reader = login(&s.app, &user(&s.pools, Some(("read_only", s.client))).await).await;
+    let (status, _) = s
+        .call(&reader, "GET", &format!("/api/v1/grc/programs/{p}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s
+        .call(
+            &reader,
+            "POST",
+            "/api/v1/grc/programs",
+            Some(json!({ "orgId": s.client, "name": "Nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Someone elsewhere doesn't learn it exists.
+    let other_org = {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let o = huxley_orgs::create(
+            &mut tx,
+            &ctx,
+            s.provider,
+            huxley_orgs::OrgKind::Client,
+            &unique("Other"),
+        )
+        .await
+        .unwrap()
+        .id;
+        tx.commit().await.unwrap();
+        o
+    };
+    let outsider = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", other_org))).await,
+    )
+    .await;
+    let (status, _) = s
+        .call(&outsider, "GET", &format!("/api/v1/grc/programs/{p}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, listed) = s.call(&outsider, "GET", "/api/v1/grc/programs", None).await;
+    assert!(!listed.as_array().unwrap().iter().any(|x| x["id"] == p));
 }

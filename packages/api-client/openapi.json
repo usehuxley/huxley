@@ -10139,6 +10139,420 @@
 				}
 			}
 		},
+		"/api/v1/grc/programs": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Programs where you have `grc:read`, optionally for one organization.",
+				"operationId": "list_programs",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "archived",
+						"in": "query",
+						"description": "Archived ones are left out unless asked for.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ComplianceProgram"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_program",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ComplianceProgramInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceProgram"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_program",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceProgram"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Changes a program's details, or archives it (send the `version` read).",
+				"operationId": "update_program",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ComplianceProgramUpdate"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceProgram"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/applicability": {
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Decides whether requirements apply (a justification is needed when\nthey don't); `applicable: null` returns them to the default.",
+				"operationId": "set_program_applicability",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ApplicabilityInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApplicabilityResult"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/controls": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The controls in the program's scope: the shared responsibility matrix.",
+				"operationId": "list_program_controls",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ProgramControl"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/controls/{control_id}": {
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Records a control's implementation in the program (send the `version`\nread; 0 when there was none).",
+				"operationId": "set_program_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "control_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ImplementationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProgramControl"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/frameworks": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Adds a framework version to the program, or changes its profile.",
+				"operationId": "set_program_framework",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FrameworkChoice"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceProgram"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/frameworks/{version_id}": {
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "remove_program_framework",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/requirements": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "A framework's requirements in the program: applicability, status, and\nthe controls behind each.",
+				"operationId": "list_program_requirements",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "versionId",
+						"in": "query",
+						"description": "The framework version (one in the program).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/RequirementStatus"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ProgramRequirement"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/statement-of-applicability": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The Statement of Applicability for one framework in the program (CSV).",
+				"operationId": "statement_of_applicability",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "versionId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"text/csv": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/requirements": {
 			"get": {
 				"tags": ["compliance"],
@@ -29149,6 +29563,39 @@
 					}
 				}
 			},
+			"ApplicabilityInput": {
+				"type": "object",
+				"required": ["requirementIds"],
+				"properties": {
+					"applicable": {
+						"type": ["boolean", "null"],
+						"description": "`null` goes back to the default."
+					},
+					"justification": {
+						"type": ["string", "null"],
+						"description": "Needed when they don't apply."
+					},
+					"requirementIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"ApplicabilityResult": {
+				"type": "object",
+				"required": ["changed"],
+				"properties": {
+					"changed": {
+						"type": "integer",
+						"format": "int64",
+						"minimum": 0
+					}
+				}
+			},
 			"Appointment": {
 				"type": "object",
 				"required": [
@@ -32562,6 +33009,126 @@
 					}
 				}
 			},
+			"ComplianceProgram": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"status",
+					"version",
+					"updatedAt",
+					"frameworks"
+				],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProgramFramework"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"scope": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/ComplianceProgramStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"ComplianceProgramInput": {
+				"type": "object",
+				"required": ["orgId", "name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FrameworkChoice"
+						}
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"scope": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"ComplianceProgramStatus": {
+				"type": "string",
+				"enum": ["active", "archived"]
+			},
+			"ComplianceProgramUpdate": {
+				"type": "object",
+				"required": ["name", "status", "version"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"scope": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/ComplianceProgramStatus"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
 			"ComplianceRequirement": {
 				"type": "object",
 				"required": ["id", "ref", "assessable", "depth", "controls"],
@@ -35700,6 +36267,21 @@
 				},
 				"additionalProperties": false
 			},
+			"FrameworkChoice": {
+				"type": "object",
+				"required": ["versionId"],
+				"properties": {
+					"profileId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"FrameworkImport": {
 				"type": "object",
 				"description": "The result of an import.",
@@ -36060,6 +36642,42 @@
 						"type": "string"
 					}
 				}
+			},
+			"ImplementationInput": {
+				"type": "object",
+				"required": ["status", "responsibility", "version"],
+				"properties": {
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"responsibility": {
+						"$ref": "#/components/schemas/Responsibility"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ImplementationStatus"
+					},
+					"targetDate": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"thirdParty": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The version read (0 when none was recorded)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ImplementationStatus": {
+				"type": "string",
+				"enum": ["not_started", "planned", "partial", "implemented", "not_applicable"]
 			},
 			"ImportRequest": {
 				"type": "object",
@@ -42050,6 +42668,42 @@
 					}
 				}
 			},
+			"Posture": {
+				"type": "object",
+				"description": "How a framework stands in a program.",
+				"required": ["applicable", "met", "partial", "notMet", "gap", "notApplicable", "score"],
+				"properties": {
+					"applicable": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"gap": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"met": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notApplicable": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notMet": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"partial": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"score": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Met, with partial counting half, over applicable: 0 to 100."
+					}
+				}
+			},
 			"Preference": {
 				"type": "object",
 				"description": "A kind with the user's effective channels.",
@@ -42185,6 +42839,167 @@
 					},
 					"workaround": {
 						"type": "string"
+					}
+				}
+			},
+			"ProgramControl": {
+				"type": "object",
+				"required": [
+					"controlId",
+					"ref",
+					"name",
+					"status",
+					"responsibility",
+					"version",
+					"requirementCount"
+				],
+				"properties": {
+					"category": {
+						"type": ["string", "null"]
+					},
+					"controlId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"ref": {
+						"type": "string"
+					},
+					"requirementCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Applicable requirements in the program it maps to."
+					},
+					"responsibility": {
+						"$ref": "#/components/schemas/Responsibility"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ImplementationStatus"
+					},
+					"targetDate": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"thirdParty": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The implementation's version (0 when none is recorded yet)."
+					}
+				}
+			},
+			"ProgramFramework": {
+				"type": "object",
+				"required": ["versionId", "frameworkId", "frameworkName", "version", "current", "posture"],
+				"properties": {
+					"current": {
+						"type": "boolean",
+						"description": "Whether this is the framework's current version."
+					},
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"frameworkName": {
+						"type": "string"
+					},
+					"posture": {
+						"$ref": "#/components/schemas/Posture"
+					},
+					"profileId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"profileName": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"ProgramRequirement": {
+				"type": "object",
+				"required": ["id", "ref", "depth", "assessable", "applicable", "decided", "controls"],
+				"properties": {
+					"applicable": {
+						"type": "boolean"
+					},
+					"assessable": {
+						"type": "boolean"
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RequirementControl"
+						}
+					},
+					"decided": {
+						"type": "boolean",
+						"description": "Whether applicability was decided here (rather than the default)."
+					},
+					"depth": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"justification": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"type": ["string", "null"]
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RequirementStatus",
+								"description": "None for headings."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": ["string", "null"]
 					}
 				}
 			},
@@ -44389,6 +45204,26 @@
 				},
 				"additionalProperties": false
 			},
+			"RequirementControl": {
+				"type": "object",
+				"description": "A control as it stands against one requirement in a program.",
+				"required": ["id", "ref", "name", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ImplementationStatus"
+					}
+				}
+			},
 			"RequirementSearchHit": {
 				"type": "object",
 				"description": "A requirement found by search, for picking one to map.",
@@ -44422,6 +45257,11 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"RequirementStatus": {
+				"type": "string",
+				"description": "Where a requirement stands in a program.",
+				"enum": ["met", "partial", "not_met", "gap", "not_applicable"]
 			},
 			"ResolveCommentRequest": {
 				"type": "object",
@@ -44534,6 +45374,10 @@
 						"description": "The effective value; always `null` for secrets."
 					}
 				}
+			},
+			"Responsibility": {
+				"type": "string",
+				"enum": ["msp", "client", "shared", "third_party"]
 			},
 			"ResumeRunResponse": {
 				"type": "object",

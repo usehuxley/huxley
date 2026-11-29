@@ -1,9 +1,9 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
-// Full-stack (ADR-096): a built-in framework, a CSV import, and a control
-// mapped across both. It turns the grc module on, so it stays out of the
-// run where every module must stay off.
+// Full-stack (ADR-096, ADR-097): frameworks, controls and programs. They
+// turn the grc module on, so they stay out of the run where every module
+// must stay off.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -105,5 +105,104 @@ test.describe('compliance', () => {
 		await expect(
 			page.getByRole('list', { name: 'Requirements' }).getByRole('link', { name: `IAM-${stamp}` })
 		).toBeVisible();
+	});
+});
+
+test.describe('compliance programs', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a client program: implement a control, set applicability, export the SoA', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const clinic = `Clinic ${stamp}`;
+		await ok(api.post('/api/v1/orgs', { data: { parentId: root, kind: 'client', name: clinic } }));
+		const framework = {
+			format: 'huxley.framework/v1',
+			key: `clinic-${stamp}`,
+			name: `Clinic rules ${stamp}`,
+			version: '1',
+			requirements: [
+				{ ref: 'C-1', title: 'MFA', statement: 'Every account uses MFA.' },
+				{ ref: 'C-2', title: 'Paper', statement: 'Paper records are shredded.' }
+			]
+		};
+		const imported = await ok<{ versionId: string }>(
+			api.post('/api/v1/grc/frameworks/import', {
+				multipart: {
+					file: {
+						name: 'clinic.json',
+						mimeType: 'application/json',
+						buffer: Buffer.from(JSON.stringify(framework))
+					}
+				}
+			})
+		);
+		const reqs = await ok<{ id: string; ref: string }[]>(
+			api.get(`/api/v1/grc/framework-versions/${imported.versionId}/requirements`)
+		);
+		const control = await ok<{ id: string }>(
+			api.post('/api/v1/grc/controls', { data: { ref: `MFA-${stamp}`, name: 'MFA everywhere' } })
+		);
+		await ok(
+			api.post(`/api/v1/grc/controls/${control.id}/mappings`, {
+				data: { requirementIds: [reqs.find((r) => r.ref === 'C-1')!.id] }
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Programs');
+		await page.getByRole('button', { name: 'Start a program' }).click();
+		const start = page.getByRole('dialog', { name: 'Start a compliance program' });
+		await start.locator('#program-org').selectOption({ label: clinic });
+		await start.locator('#program-name').fill(`Clinic compliance ${stamp}`);
+		await start.locator('#program-version').selectOption({ label: `Clinic rules ${stamp} 1` });
+		await start.getByRole('button', { name: 'Start it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Clinic compliance ${stamp}`);
+		await expect(page.getByLabel('Score')).toHaveText('0%');
+
+		// Paper records don't apply here.
+		await page.getByRole('tab', { name: 'Requirements' }).click();
+		await page.getByRole('button', { name: 'Applicability of C-2' }).click();
+		const decide = page.getByRole('dialog', { name: 'Does C-2 apply?' });
+		await decide.locator('#decide-choice').selectOption('no');
+		await decide.locator('#decide-why').fill('No paper records');
+		await decide.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText("Doesn't apply: No paper records")).toBeVisible();
+
+		// The MFA control is in place, the client's responsibility shared.
+		await page.getByRole('tab', { name: /^Controls/ }).click();
+		await page.getByRole('button', { name: `Change MFA-${stamp}` }).click();
+		const change = page.getByRole('dialog', { name: `MFA-${stamp} in this program` });
+		await change.locator('#impl-status').selectOption('implemented');
+		await change.locator('#impl-responsibility').selectOption('shared');
+		await change.getByRole('button', { name: 'Save' }).click();
+		const matrix = page.getByRole('table', { name: 'Responsibility matrix' });
+		await expect(matrix).toContainText('Implemented');
+		await expect(matrix).toContainText('Shared');
+
+		await page.getByRole('tab', { name: 'Overview' }).click();
+		await expect(page.getByLabel('Score')).toHaveText('100%');
+
+		const download = page.waitForEvent('download');
+		await page.getByRole('link', { name: 'Statement of Applicability' }).click();
+		const file = await download;
+		const text = await (await file.createReadStream()).toArray();
+		const csv = Buffer.concat(text).toString();
+		expect(csv).toContain('C-2,Paper,no,No paper records,not_applicable,');
+		expect(csv).toContain(`C-1,MFA,yes,,met,MFA-${stamp} (implemented)`);
 	});
 });
