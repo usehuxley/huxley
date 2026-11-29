@@ -87,9 +87,9 @@ test.describe('compliance', () => {
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		await matches.getByRole('checkbox').first().check();
 		await page.getByRole('button', { name: 'Map the chosen ones' }).click();
-		await expect(page.getByRole('region', { name: new RegExp(`House rules ${stamp}`) })).toContainText(
-			'H-1'
-		);
+		await expect(
+			page.getByRole('region', { name: new RegExp(`House rules ${stamp}`) })
+		).toContainText('H-1');
 		await expect(page.getByText('in 2 frameworks')).toBeVisible();
 
 		// The framework shows the control beside the requirement.
