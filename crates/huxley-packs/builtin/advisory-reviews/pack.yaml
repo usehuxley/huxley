@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/advisory-reviews
+name: Business review cadence
+version: 1.0.0
+publisher: Huxley
+description: Every weekday morning, prepares the next QBR, EBR or security review for clients whose service tier says one is due, tells their vCIO, and tells owners when review action items are overdue.
+contents:
+  workflows: [reviews-due]

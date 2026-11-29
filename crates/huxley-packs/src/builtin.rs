@@ -259,6 +259,13 @@ const SOURCES: &[Source] = &[
         ],
     },
     Source {
+        manifest: include_str!("../builtin/advisory-reviews/pack.yaml"),
+        files: &[(
+            "workflows/reviews-due.yaml",
+            include_str!("../builtin/advisory-reviews/workflows/reviews-due.yaml"),
+        )],
+    },
+    Source {
         manifest: include_str!("../builtin/advisory-standards/pack.yaml"),
         files: &[(
             "standards/msp-baseline.json",

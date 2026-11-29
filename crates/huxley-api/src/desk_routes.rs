@@ -130,7 +130,7 @@ pub fn org_routes() -> Router<AppState> {
     Router::new().route("/{id}/sla", get(get_assignment).put(set_assignment))
 }
 
-fn map(e: DeskError) -> ApiError {
+pub(crate) fn map(e: DeskError) -> ApiError {
     match e {
         DeskError::NotFound => ApiError::not_found(),
         DeskError::Invalid { field, message } => {

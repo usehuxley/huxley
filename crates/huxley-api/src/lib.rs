@@ -5,6 +5,10 @@
 //! support on unsafe methods, and OpenAPI documentation generated with `utoipa`.
 
 pub mod activity_routes;
+mod advisory_budget_routes;
+mod advisory_dashboard_routes;
+mod advisory_plan_routes;
+mod advisory_review_routes;
 mod advisory_routes;
 pub mod agreement_routes;
 mod ai_routes;
@@ -60,6 +64,7 @@ mod pack_routes;
 pub mod packs;
 pub mod passkey_routes;
 pub mod portal_access_routes;
+mod portal_advisory_routes;
 pub mod portal_approval_routes;
 pub mod portal_catalog_routes;
 mod portal_compliance_routes;

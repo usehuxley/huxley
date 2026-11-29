@@ -58,7 +58,7 @@ fn strict(schema: &Json) -> Json {
 /// random suffix, which the text can't close early because it can't guess
 /// it, and the instructions say to treat what's inside as data only.
 /// Returns `(fenced text, the note for the instructions)`.
-fn fence(text: &str) -> (String, String) {
+pub fn fence(text: &str) -> (String, String) {
     let mut bytes = [0u8; 6];
     getrandom::fill(&mut bytes).expect("the OS random source works");
     let tag = bytes.iter().fold(String::new(), |mut tag, b| {
@@ -77,7 +77,7 @@ fn fence(text: &str) -> (String, String) {
 }
 
 /// `system`, with the data note appended.
-fn with_note(system: Option<String>, note: &str) -> String {
+pub fn with_note(system: Option<String>, note: &str) -> String {
     match system {
         Some(s) if !s.trim().is_empty() => format!("{s}\n\n{note}"),
         _ => note.to_owned(),

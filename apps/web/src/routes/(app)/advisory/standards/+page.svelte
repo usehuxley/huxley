@@ -128,6 +128,124 @@
 	</div>
 </div>
 
+{#if data.tiers.length > 0 && data.templates.length > 0}
+	<div class="mt-5">
+		<Card
+			title="Business review cadence"
+			description="How often each tier gets each kind of review, in months. The Business review cadence pack prepares them ahead of time."
+		>
+			<div class="overflow-x-auto">
+				<table class="text-sm" aria-label="Review cadence">
+					<thead>
+						<tr>
+							<th scope="col" class="pr-4 text-left font-medium text-fg-muted">Tier</th>
+							{#each data.templates as tp (tp.id)}<th
+									scope="col"
+									class="px-2 text-left font-medium text-fg-muted"
+								>
+									{tp.name}
+								</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each data.tiers as tier (tier.id)}
+							<tr>
+								<th scope="row" class="py-1 pr-4 text-left font-normal text-fg">{tier.name}</th>
+								{#each data.templates as tp (tp.id)}
+									{@const c = data.cadences.find(
+										(x) => x.tierId === tier.id && x.templateId === tp.id
+									)}
+									<td class="px-2 py-1">
+										<form
+											method="POST"
+											action="?/cadence"
+											class="flex items-center gap-1"
+											use:enhance={toasted()}
+										>
+											<input type="hidden" name="tierId" value={tier.id} />
+											<input type="hidden" name="templateId" value={tp.id} />
+											<label class="sr-only" for="cad-{tier.id}-{tp.id}">
+												{tier.name}: {tp.name} every (months)
+											</label>
+											<select
+												id="cad-{tier.id}-{tp.id}"
+												name="everyMonths"
+												disabled={!data.canManage}
+												class="rounded-control border border-border-strong bg-surface px-2 py-1 text-sm text-fg"
+												onchange={(e) => e.currentTarget.form?.requestSubmit()}
+											>
+												<option value="" selected={!c}>Never</option>
+												{#each [1, 3, 6, 12] as m (m)}<option
+														value={m}
+														selected={c?.everyMonths === m}
+													>
+														Every {m}
+														{m === 1 ? 'month' : 'months'}
+													</option>{/each}
+											</select>
+										</form>
+									</td>
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</Card>
+	</div>
+{/if}
+
+<div class="mt-5">
+	<Card
+		title="Hardware lifecycle"
+		description="When each kind of asset is due for replacement, and what a replacement costs. These feed clients' budgets and replacement recommendations."
+	>
+		<ul class="divide-y divide-border" aria-label="Lifecycle rules">
+			{#each data.rules as r (r.assetTypeId)}
+				<li class="py-2">
+					<form
+						method="POST"
+						action="?/rule"
+						class="flex flex-wrap items-end gap-2"
+						use:enhance={toasted()}
+					>
+						<input type="hidden" name="assetTypeId" value={r.assetTypeId} />
+						<span class="w-40 text-sm font-medium text-fg">{r.assetType}</span>
+						<fieldset class="contents" disabled={!data.canManage}>
+							<Field label="Replace after (years)" for="ly-{r.assetTypeId}">
+								<Input
+									id="ly-{r.assetTypeId}"
+									name="years"
+									type="number"
+									min="1"
+									max="20"
+									value={r.replaceAfterYears == null ? '' : String(r.replaceAfterYears)}
+								/>
+							</Field>
+							<Field label="Replacement cost" for="lc-{r.assetTypeId}">
+								<Input
+									id="lc-{r.assetTypeId}"
+									name="cost"
+									inputmode="decimal"
+									value={r.replacementCost ?? ''}
+								/>
+							</Field>
+							<label class="flex items-center gap-2 pb-2 text-sm text-fg">
+								<input type="checkbox" name="atWarrantyEnd" checked={r.atWarrantyEnd} /> Or when the warranty
+								ends
+							</label>
+							{#if data.canManage}<Button type="submit" size="sm">Save</Button>{/if}
+						</fieldset>
+						{#if r.replacementProduct}<span class="text-xs text-fg-subtle">
+								Priced from {r.replacementProduct}
+							</span>{/if}
+					</form>
+				</li>
+			{/each}
+		</ul>
+	</Card>
+</div>
+
 <Dialog bind:open={adding} title="Add a standard">
 	<form
 		id="standard-form"

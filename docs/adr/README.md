@@ -112,3 +112,7 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [106](0106-vendor-risk.md) | Vendor risk is kept per organization, apart from purchasing vendors | Accepted |
 | [107](0107-advisory-profiles-and-standards.md) | Client profiles and tiers per client, and an instance-wide standards library kept by key | Accepted |
 | [108](0108-alignment-checks-and-score.md) | Alignment is current state per client and standard, set by reviews and checks, and scored by priority | Accepted |
+| [109](0109-advisory-plans.md) | Recommendations are decided one by one, by the client in the portal or recorded by staff, and link to the work made from them | Accepted |
+| [110](0110-advisory-budget.md) | Budgets are computed from agreements, the plan, the lifecycle forecast and hand-kept lines, never stored | Accepted |
+| [111](0111-business-reviews.md) | Business reviews are assembled into a snapshot from live data and frozen at delivery; cadence creates them ahead of time | Accepted |
+| [112](0112-advisory-dashboards-and-assistance.md) | Advisor and compliance dashboards are live queries; AI drafts cite numbered facts from the snapshot; meeting times come from staff calendars only | Accepted |

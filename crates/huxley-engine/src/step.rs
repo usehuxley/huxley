@@ -268,6 +268,7 @@ impl Engine {
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),
             Step::GrcPolicyReviews(_) => self.grc_policy_reviews(org_id, input).await.into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
+            Step::AdvisoryReviewsDue(_) => self.advisory_reviews_due(org_id).await.into(),
             Step::AdvisoryRecordCheck(_) => self
                 .advisory_record_check(org_id, run_id, input)
                 .await

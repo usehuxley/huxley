@@ -16,6 +16,7 @@ pub mod audit_links;
 pub mod builtin;
 pub mod controls;
 pub mod csv;
+pub mod dashboard;
 pub mod evidence;
 pub mod format;
 pub mod frameworks;

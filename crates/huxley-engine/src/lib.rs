@@ -12,6 +12,7 @@
 mod action;
 mod advisory;
 mod ai;
+pub use ai::{fence, with_note};
 pub mod approval;
 pub mod audit_stream;
 mod autodoc;

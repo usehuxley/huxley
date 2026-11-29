@@ -102,7 +102,7 @@ pub(crate) async fn scoped<T>(
 }
 
 /// Anyone with `advisory:read` somewhere (or `advisory:manage`).
-async fn reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
+pub(crate) async fn reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
     require_module(state, MODULE).await?;
     if authed.principal.can_instance(permissions::ADVISORY_MANAGE) {
         return Ok(());
@@ -116,7 +116,7 @@ async fn reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
     }
 }
 
-async fn manager(state: &AppState, authed: &Authed) -> ApiResult<()> {
+pub(crate) async fn manager(state: &AppState, authed: &Authed) -> ApiResult<()> {
     require_module(state, MODULE).await?;
     authed.require_instance(permissions::ADVISORY_MANAGE)
 }

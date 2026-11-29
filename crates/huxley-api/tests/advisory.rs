@@ -485,3 +485,943 @@ async fn clients_are_profiled_reviewed_and_scored() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+impl Setup {
+    /// A client contact with portal access, signed in: their portal cookie.
+    async fn portal_contact(&self, role: &str) -> String {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        for module in ["crm", "portal"] {
+            huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let email = format!("{}@bakery.example", unique("pat").replace(' ', "."));
+        let contact = self
+            .ok(
+                "POST",
+                &format!("/api/v1/orgs/{}/contacts", self.client),
+                Some(json!({ "firstName": "Pat", "lastName": "Client", "email": email })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let invited = self
+            .ok(
+                "POST",
+                &format!(
+                    "/api/v1/contacts/{}/portal-access",
+                    contact["id"].as_str().unwrap()
+                ),
+                Some(json!({ "role": role })),
+                StatusCode::CREATED,
+            )
+            .await;
+        let account: Uuid = invited["account"]["id"].as_str().unwrap().parse().unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let secret = huxley_portal::signin::issue_link(&mut tx, account)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let req = Request::post("/api/portal/v1/auth/redeem")
+            .header("x-requested-with", "huxley")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "token": secret }).to_string()))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        res.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one plan, start to finish
+async fn recommendations_are_planned_decided_and_turned_into_work() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    for m in ["servicedesk", "grc"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, m, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let stamp = unique("p").replace([' ', '-'], "").to_ascii_lowercase();
+    let client = s.client.to_string();
+
+    // A misaligned standard becomes a draft, once.
+    let standard = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/standards",
+            Some(json!({ "key": format!("{stamp}.edr"), "category": "Endpoint",
+                "question": "Does every computer run EDR?", "remedy": "Deploy the EDR agent everywhere.",
+                "priority": "high" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    s.ok(
+        "PUT",
+        &format!(
+            "/api/v1/advisory/clients/{client}/alignment/{}",
+            standard["id"].as_str().unwrap()
+        ),
+        Some(json!({ "status": "misaligned" })),
+        StatusCode::OK,
+    )
+    .await;
+    let suggested = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/clients/{client}/recommendations/suggest"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(suggested["drafted"], 1);
+    let again = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/clients/{client}/recommendations/suggest"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(again["drafted"], 0);
+    let recs = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/recommendations?orgId={client}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let edr = find(&recs, "source", "standard");
+    assert_eq!(edr["description"], "Deploy the EDR agent everywhere.");
+    assert_eq!(edr["status"], "draft");
+    let edr_id = edr["id"].as_str().unwrap().to_owned();
+
+    // An initiative over two quarters, with a costed recommendation.
+    let (status, _) = s
+        .call(&s.owner, "POST", "/api/v1/advisory/initiatives",
+            Some(json!({ "orgId": client, "title": "x", "startQuarter": "2027-Q3", "endQuarter": "2027-Q1" })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let init = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/initiatives",
+            Some(json!({ "orgId": client, "title": "Server refresh", "startQuarter": "2027-Q1", "endQuarter": "2027-Q2" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let init_id = init["id"].as_str().unwrap().to_owned();
+    let server = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/recommendations",
+            Some(json!({ "orgId": client, "title": "Replace the 2017 file server", "priority": "high",
+                "initiativeId": init_id, "oneTimeCost": "8500", "recurringCost": "120", "effort": "large",
+                "status": "proposed" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let server_id = server["id"].as_str().unwrap().to_owned();
+    let roadmap = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/roadmap?from=2027-Q1&count=3"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let qs = roadmap["quarters"].as_array().unwrap();
+    assert_eq!(qs.len(), 3);
+    assert_eq!(qs[0]["initiatives"][0], init_id.as_str());
+    assert_eq!(qs[1]["initiatives"][0], init_id.as_str());
+    assert_eq!(qs[2]["initiatives"], json!([]));
+    assert_eq!(qs[0]["oneTimeCost"], "8500.00");
+    assert_eq!(qs[1]["oneTimeCost"], "0");
+    assert!(
+        roadmap["unscheduled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x == edr_id.as_str())
+    );
+
+    // A draft can't be decided; the portal doesn't show it.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/advisory/recommendations/{edr_id}/decision"),
+            Some(json!({ "decision": "approve" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let approver = s.portal_contact("client_approver").await;
+    let (status, plan) = s
+        .call(
+            &approver,
+            "GET",
+            "/api/portal/v1/plan?from=2027-Q1&count=2",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let shown: Vec<&str> = plan["recommendations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert!(shown.contains(&server_id.as_str()));
+    assert!(!shown.contains(&edr_id.as_str()));
+    let (status, _) = s
+        .call(
+            &approver,
+            "POST",
+            &format!("/api/portal/v1/recommendations/{edr_id}/decision"),
+            Some(json!({ "decision": "approve" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let user = s.portal_contact("client_user").await;
+    let (status, _) = s.call(&user, "GET", "/api/portal/v1/plan", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The client approves in the portal.
+    let (status, decided) = s
+        .call(
+            &approver,
+            "POST",
+            &format!("/api/portal/v1/recommendations/{server_id}/decision"),
+            Some(json!({ "decision": "approve", "note": "Budgeted for Q1" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["status"], "approved");
+    assert_eq!(decided["decidedInPortal"], true);
+    assert_eq!(decided["decidedByName"], "Pat Client");
+
+    // Staff record a decline made in a meeting; it becomes a risk to accept.
+    s.ok(
+        "PUT",
+        &format!("/api/v1/advisory/recommendations/{edr_id}"),
+        Some(json!({ "orgId": client, "title": "Deploy EDR everywhere", "priority": "high", "status": "proposed" })),
+        StatusCode::OK,
+    )
+    .await;
+    let declined = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/recommendations/{edr_id}/decision"),
+            Some(json!({ "decision": "decline", "onBehalfOf": "Pat Client", "note": "Not this year" })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(declined["status"], "declined");
+    assert!(
+        declined["decidedByName"]
+            .as_str()
+            .unwrap()
+            .starts_with("Pat Client (recorded by")
+    );
+    let risk = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/recommendations/{edr_id}/risk"),
+            None,
+            StatusCode::CREATED,
+        )
+        .await;
+    let r = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/risks/{}", risk["id"].as_str().unwrap()),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(r["title"], "Not done: Deploy EDR everywhere");
+    assert_eq!(r["source"], "recommendation");
+    assert!(r["description"].as_str().unwrap().contains("Not this year"));
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/advisory/recommendations/{edr_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // The approved one becomes a ticket, once.
+    let made = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/recommendations/{server_id}/convert"),
+            Some(json!({ "into": "ticket" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(made["into"], "ticket");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/advisory/recommendations/{server_id}/convert"),
+            Some(json!({ "into": "ticket" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let after = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/recommendations/{server_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert!(after["ticketReference"].as_str().is_some());
+    assert_eq!(after["ticketStatus"], "new");
+    let (status, _) = s
+        .call(
+            &approver,
+            "POST",
+            &format!("/api/portal/v1/recommendations/{server_id}/decision"),
+            Some(json!({ "decision": "decline" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE org_id = $1 AND event_type IN ('recommendation.approved', 'recommendation.declined')",
+    )
+    .bind(s.client)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(events, 2);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one budget, start to finish
+async fn budgets_add_up_agreements_roadmap_and_lifecycle() {
+    let Some(s) = setup().await else { return };
+    let client = s.client.to_string();
+    let today = time::OffsetDateTime::now_utc().date();
+    let this_q = huxley_advisory::plans::quarter_of(today);
+    let next_q = huxley_advisory::plans::quarters(&this_q, 2)[1].clone();
+
+    // A workstation bought six years ago (due), one bought last year (not),
+    // and an active agreement at $1,000 a month.
+    let ws: Uuid = sqlx::query_scalar("SELECT id FROM cmdb_asset_types WHERE key = 'workstation'")
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    s.ok(
+        "PUT",
+        &format!("/api/v1/advisory/lifecycle-rules/{ws}"),
+        Some(json!({ "replaceAfterYears": 5, "atWarrantyEnd": true, "replacementCost": "1200" })),
+        StatusCode::OK,
+    )
+    .await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/advisory/lifecycle-rules/{ws}"),
+            Some(json!({ "replaceAfterYears": 40 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let six_years = today.replace_year(today.year() - 6).unwrap();
+    let last_year = today.replace_year(today.year() - 1).unwrap();
+    for (name, bought) in [("OLD-PC", six_years), ("NEW-PC", last_year)] {
+        sqlx::query(
+            "INSERT INTO assets (id, org_id, type_id, name, purchased_on) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(s.client)
+        .bind(ws)
+        .bind(name)
+        .bind(bought)
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    }
+    let agreement = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO contract_agreements (id, org_id, name, kind, status, starts_on) VALUES ($1, $2, 'Managed IT', 'managed', 'active', $3)",
+    )
+    .bind(agreement)
+    .bind(s.client)
+    .bind(today.replace_year(today.year() - 1).unwrap())
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contract_lines (id, agreement_id, org_id, description, quantity, unit_price, billing) \
+         VALUES ($1, $2, $3, 'Per user', 20, 50, 'monthly')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(agreement)
+    .bind(s.client)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+
+    let forecast = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/lifecycle?years=1"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let items = forecast.as_array().unwrap();
+    assert_eq!(items.len(), 1, "{forecast}");
+    assert_eq!(items[0]["name"], "OLD-PC");
+    assert_eq!(items[0]["overdue"], true);
+    assert_eq!(items[0]["because"], "age");
+    assert_eq!(items[0]["quarter"], this_q.as_str());
+
+    // A proposed recommendation next quarter, and a line kept by hand.
+    s.ok(
+        "POST",
+        "/api/v1/advisory/recommendations",
+        Some(json!({ "orgId": client, "title": "Firewall", "priority": "high", "oneTimeCost": "3000",
+            "recurringCost": "100", "targetQuarter": next_q, "status": "proposed", "category": "Network" })),
+        StatusCode::CREATED,
+    )
+    .await;
+    s.ok(
+        "POST",
+        &format!("/api/v1/advisory/clients/{client}/budget-items"),
+        Some(json!({ "category": "Licences", "title": "Copilot seats", "quarter": this_q, "oneTimeCost": "500" })),
+        StatusCode::CREATED,
+    )
+    .await;
+
+    let b = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/budget?years=1"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(b["quarters"].as_array().unwrap().len(), 4);
+    let num = |v: &Value| v.as_str().unwrap().parse::<f64>().unwrap();
+    // This quarter: agreement 3,000 + replacement 1,200 + licences 500.
+    assert_eq!(num(&b["minimum"][0]), 4700.0, "{b}");
+    assert_eq!(num(&b["recommended"][0]), 4700.0);
+    // Next quarter: agreement 3,000; recommended adds the firewall 3,000 + 300.
+    assert_eq!(num(&b["minimum"][1]), 3000.0);
+    assert_eq!(num(&b["recommended"][1]), 6300.0);
+    assert_eq!(num(&b["recommended"][2]), 3300.0);
+    let firewall = find(&b["lines"], "title", "Firewall");
+    assert_eq!(firewall["scenario"], "recommended");
+    assert_eq!(firewall["category"], "Network");
+
+    let req = Request::get(format!(
+        "/api/v1/advisory/clients/{client}/budget.csv?years=1"
+    ))
+    .header("cookie", &s.owner)
+    .body(Body::empty())
+    .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let csv = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(csv.starts_with("Category,Source,Item,Scenario,"), "{csv}");
+    assert!(
+        csv.contains("Managed services,Agreement,Managed IT,Minimum,3000"),
+        "{csv}"
+    );
+
+    // Replacements become a recommendation, once; then the budget counts them there.
+    let drafted = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/clients/{client}/lifecycle/recommend?years=1"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(drafted["drafted"], 1);
+    let again = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/clients/{client}/lifecycle/recommend?years=1"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(again["drafted"], 0);
+    let recs = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/recommendations?orgId={client}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let replace = find(&recs, "source", "asset");
+    assert_eq!(replace["oneTimeCost"], "1200.00");
+    assert_eq!(replace["priority"], "high");
+    assert_eq!(replace["category"], "Hardware replacement");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one review, start to finish
+async fn business_reviews_are_assembled_delivered_and_shared() {
+    let Some(s) = setup().await else { return };
+    let client = s.client.to_string();
+    let stamp = unique("r").replace([' ', '-'], "").to_ascii_lowercase();
+    let templates = s
+        .ok(
+            "GET",
+            "/api/v1/advisory/review-templates",
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let qbr = find(&templates, "key", "qbr");
+    let qbr_id = qbr["id"].as_str().unwrap().to_owned();
+    assert_eq!(qbr["sections"][0]["kind"], "summary");
+
+    // A tier with a quarterly QBR; the cadence prepares the client's first.
+    let tier = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/tiers",
+            Some(json!({ "name": format!("Premium {stamp}") })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let cadences = s
+        .ok(
+            "PUT",
+            "/api/v1/advisory/cadences",
+            Some(json!({ "tierId": tier["id"], "templateId": qbr_id, "everyMonths": 3 })),
+            StatusCode::OK,
+        )
+        .await;
+    assert!(
+        cadences
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["tierId"] == tier["id"])
+    );
+    let me = s.ok("GET", "/api/v1/auth/me", None, StatusCode::OK).await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/advisory/clients/{client}/profile"),
+        Some(json!({ "tierId": tier["id"], "vcioId": me["id"] })),
+        StatusCode::OK,
+    )
+    .await;
+    let ctx = RequestContext::system(Via::Workflow);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let found = huxley_advisory::reviews::reminders(&mut tx, &ctx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(found.iter().any(|r| r.kind == "review_due"
+        && r.recipient.as_deref() == Some(&format!("user:{}", me["id"].as_str().unwrap()))));
+    let list = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/business-reviews?orgId={client}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["status"], "preparing");
+    assert_eq!(list[0]["ownerId"], me["id"]);
+    // Not again while one's being prepared.
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let again = huxley_advisory::reviews::reminders(&mut tx, &ctx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        !again
+            .iter()
+            .any(|r| r.link.contains(list[0]["id"].as_str().unwrap()))
+    );
+    let rid = list[0]["id"].as_str().unwrap().to_owned();
+
+    // Assembled: the template's sections, with data.
+    let d = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/business-reviews/{rid}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let kinds: Vec<&str> = d["snapshot"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x["kind"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "summary",
+            "service",
+            "health",
+            "alignment",
+            "security",
+            "roadmap",
+            "recommendations",
+            "actions"
+        ]
+    );
+    let service = &d["snapshot"]["sections"][1]["data"];
+    assert_eq!(service["opened"], 0);
+
+    // A proposal shows for decision; it's decided in the review.
+    let rec = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/recommendations",
+            Some(json!({ "orgId": client, "title": "MFA for the bakery", "priority": "high", "status": "proposed", "oneTimeCost": "300" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let d = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/assemble"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(
+        d["snapshot"]["sections"][6]["data"]["items"][0]["title"],
+        "MFA for the bakery"
+    );
+    let decided = s
+        .ok(
+            "POST",
+            &format!(
+                "/api/v1/advisory/recommendations/{}/decision",
+                rec["id"].as_str().unwrap()
+            ),
+            Some(json!({ "decision": "approve", "reviewId": rid, "onBehalfOf": "Pat Client" })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(decided["status"], "approved");
+
+    // Attendees, notes and an action item, then delivered and frozen.
+    let pat = s.portal_contact("client_approver").await;
+    let contacts = s
+        .ok(
+            "GET",
+            &format!("/api/v1/orgs/{client}/contacts"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let contact = contacts["items"][0]["id"].as_str().unwrap().to_owned();
+    let people = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/attendees"),
+            Some(json!({ "contactId": contact })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(people[0]["staff"], false);
+    s.ok(
+        "POST",
+        &format!("/api/v1/advisory/business-reviews/{rid}/attendees"),
+        Some(json!({ "userId": me["id"] })),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        "POST",
+        "/api/v1/advisory/action-items",
+        Some(json!({ "orgId": client, "reviewId": rid, "title": "Send the MFA rollout plan", "side": "msp", "ownerUserId": me["id"] })),
+        StatusCode::CREATED,
+    )
+    .await;
+    let mut changes = json!({ "title": "Q1 QBR", "periodStart": d["periodStart"], "periodEnd": d["periodEnd"],
+        "summary": "A quiet quarter; MFA approved.", "talkingPoints": "Internal: push the firewall next time.",
+        "notes": "Staff notes" });
+    s.ok(
+        "PUT",
+        &format!("/api/v1/advisory/business-reviews/{rid}"),
+        Some(changes.clone()),
+        StatusCode::OK,
+    )
+    .await;
+    let delivered = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/deliver"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(delivered["status"], "delivered");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/assemble"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // After delivery only notes change.
+    changes["summary"] = json!("Changed");
+    changes["notes"] = json!("Follow-up sent");
+    let after = s
+        .ok(
+            "PUT",
+            &format!("/api/v1/advisory/business-reviews/{rid}"),
+            Some(changes),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(after["summary"], "A quiet quarter; MFA approved.");
+    assert_eq!(after["notes"], "Follow-up sent");
+    let event: Value = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE event_type = 'review.delivered' AND subject_id = $1",
+    )
+    .bind(Uuid::parse_str(&rid).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        event["actionItems"][0]["title"],
+        "Send the MFA rollout plan"
+    );
+    assert_eq!(event["attendees"].as_array().unwrap().len(), 2);
+
+    // The client sees it in the portal, without staff notes; and a PDF.
+    let (status, mine) = s.call(&pat, "GET", "/api/portal/v1/reviews", None).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    assert_eq!(mine[0]["id"], rid.as_str());
+    let (_, one) = s
+        .call(&pat, "GET", &format!("/api/portal/v1/reviews/{rid}"), None)
+        .await;
+    assert!(one["notes"].is_null());
+    assert!(one["talkingPoints"].is_null());
+    assert_eq!(one["summary"], "A quiet quarter; MFA approved.");
+    let req = Request::get(format!("/api/portal/v1/reviews/{rid}/pdf"))
+        .header("x-requested-with", "huxley")
+        .header("cookie", &pat)
+        .body(Body::empty())
+        .unwrap();
+    let response = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let pdf = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(pdf.starts_with(b"%PDF"));
+
+    // Overdue action items raise action_item.overdue once.
+    let item = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/action-items",
+            Some(json!({ "orgId": client, "title": "Sign the DPA", "side": "client", "dueOn": "2020-01-01" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(item["overdue"], true);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let found = huxley_advisory::reviews::reminders(&mut tx, &ctx)
+        .await
+        .unwrap();
+    let again = huxley_advisory::reviews::reminders(&mut tx, &ctx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        found
+            .iter()
+            .any(|r| r.kind == "action_item_overdue" && r.title == "Sign the DPA")
+    );
+    assert!(!again.iter().any(|r| r.title == "Sign the DPA"));
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // the dashboards and helpers together
+async fn dashboards_report_sources_and_review_helpers() {
+    let Some(s) = setup().await else { return };
+    let client = s.client.to_string();
+    let me = s.ok("GET", "/api/v1/auth/me", None, StatusCode::OK).await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/advisory/clients/{client}/profile"),
+        Some(json!({ "vcioId": me["id"] })),
+        StatusCode::OK,
+    )
+    .await;
+
+    // A stale proposal and an overdue action item show on the workload.
+    let rec = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/recommendations",
+            Some(json!({ "orgId": client, "title": "Old proposal", "priority": "medium", "status": "proposed", "oneTimeCost": "900" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    sqlx::query(
+        "UPDATE adv_recommendations SET updated_at = now() - interval '30 days' WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(rec["id"].as_str().unwrap()).unwrap())
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    s.ok(
+        "POST",
+        "/api/v1/advisory/action-items",
+        Some(json!({ "orgId": client, "title": "Overdue thing", "side": "msp", "dueOn": "2020-01-01" })),
+        StatusCode::CREATED,
+    )
+    .await;
+    let w = s
+        .ok(
+            "GET",
+            "/api/v1/advisory/workload?mine=true",
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let titles = |k: &str| -> Vec<String> {
+        w[k].as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["orgName"].as_str().is_some())
+            .map(|i| i["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(
+        titles("waitingOnClients").contains(&"Old proposal".to_owned()),
+        "{w}"
+    );
+    assert!(
+        titles("overdueActions").contains(&"Overdue thing".to_owned()),
+        "{w}"
+    );
+
+    // The compliance overview answers (grc on).
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "grc", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let o = s
+        .ok("GET", "/api/v1/grc/overview", None, StatusCode::OK)
+        .await;
+    assert!(o["programs"].is_array() && o["vendors"].is_array(), "{o}");
+
+    // Report-builder sources for both modules.
+    let q = json!({ "source": "recommendations", "measures": [{ "fn": "sum", "field": "one_time_cost" }],
+        "dimensions": [{ "field": "status" }], "filters": [{ "field": "client", "op": "eq", "value": s_name(&s).await }] });
+    let (status, answer) = s
+        .call(&s.owner, "POST", "/api/v1/analytics/query", Some(q))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["rows"][0][0], "proposed", "{answer}");
+    for source in ["risks", "compliance_controls", "evidence", "alignment"] {
+        let q = json!({ "source": source, "measures": [{ "fn": "count" }] });
+        let (status, answer) = s
+            .call(&s.owner, "POST", "/api/v1/analytics/query", Some(q))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{source}: {answer}");
+    }
+
+    // Proposed times: weekday office hours (UTC) for staff without a schedule.
+    let templates = s
+        .ok(
+            "GET",
+            "/api/v1/advisory/review-templates",
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let review = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/business-reviews",
+            Some(json!({ "orgId": client, "templateId": find(&templates, "key", "qbr")["id"], "ownerId": me["id"] })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let rid = review["id"].as_str().unwrap().to_owned();
+    let proposed = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/propose-times"),
+            Some(json!({ "minutes": 60 })),
+            StatusCode::OK,
+        )
+        .await;
+    let slots = proposed["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 5, "{proposed}");
+    for slot in slots {
+        let t = time::OffsetDateTime::parse(
+            slot.as_str().unwrap(),
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert!(t.hour() >= 9 && t.hour() < 17, "{t}");
+        assert!(
+            !matches!(t.weekday(), time::Weekday::Saturday | time::Weekday::Sunday),
+            "{t}"
+        );
+    }
+    assert_eq!(proposed["people"][0], me["displayName"]);
+
+    // Without an AI provider the draft says so.
+    let (status, answer) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/draft-summary"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+}
+
+async fn s_name(s: &Setup) -> String {
+    sqlx::query_scalar("SELECT name FROM organizations WHERE id = $1")
+        .bind(s.client)
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap()
+}

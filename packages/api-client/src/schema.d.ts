@@ -686,6 +686,26 @@ export interface paths {
 		patch: operations['portal_change_access'];
 		trace?: never;
 	};
+	'/api/portal/v1/plan': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The company's roadmap: initiatives by quarter and the recommendations
+		 *     proposed to it (drafts stay with the MSP).
+		 */
+		get: operations['portal_roadmap'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/policies': {
 		parameters: {
 			query?: never;
@@ -787,6 +807,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/recommendations/{id}/decision': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves, defers or declines a recommendation proposed to the company. */
+		post: operations['portal_decide_recommendation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/requests': {
 		parameters: {
 			query?: never;
@@ -796,6 +833,55 @@ export interface paths {
 		};
 		/** What you've asked for, newest first. */
 		get: operations['portal_requests'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/reviews': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The company's delivered business reviews, newest first. */
+		get: operations['portal_business_reviews'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/reviews/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_business_review'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/reviews/{id}/pdf': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_business_review_pdf'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -981,6 +1067,38 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/advisory/action-items': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_action_items'];
+		put?: never;
+		post: operations['add_action_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/action-items/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['set_action_item'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/advisory/alignment-reviews': {
 		parameters: {
 			query?: never;
@@ -1062,6 +1180,220 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/advisory/budget-items/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['delete_budget_item'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Business reviews where you have `advisory:read`, upcoming first. */
+		get: operations['list_business_reviews'];
+		put?: never;
+		/** Starts preparing a review, assembled from live data. */
+		post: operations['create_business_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_business_review'];
+		put: operations['update_business_review'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/assemble': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Assembles it again from live data (not once delivered). */
+		post: operations['assemble_business_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/attendees': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['add_review_attendee'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['cancel_business_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/deliver': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Delivers it: the snapshot is frozen, it shows in the portal (unless
+		 *     not shared), and `review.delivered` carries the follow-up.
+		 */
+		post: operations['deliver_business_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/draft-summary': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Drafts the review's executive summary and talking points with AI, from
+		 *     its snapshot's facts, citing them as [n]. Nothing is saved: it's a draft
+		 *     for the advisor to edit.
+		 */
+		post: operations['draft_review_summary'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/pdf': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The review as a PDF: its summary and each section. */
+		get: operations['business_review_pdf'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/propose-times': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Proposes meeting times when the review's staff attendees (or its owner)
+		 *     are all free: inside their working hours, not on time off, and not busy
+		 *     in their synced calendar. Client contacts' calendars aren't read.
+		 */
+		post: operations['propose_review_times'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/business-reviews/{id}/ready': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['ready_business_review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/cadences': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_cadences'];
+		/**
+		 * Sets how often a tier gets a template's reviews (no `everyMonths`
+		 *     removes it). Returns every cadence.
+		 */
+		put: operations['set_cadence'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/advisory/clients': {
 		parameters: {
 			query?: never;
@@ -1114,6 +1446,54 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/advisory/clients/{id}/budget': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_budget'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/budget-items': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_budget_items'];
+		put?: never;
+		post: operations['add_budget_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/budget.csv': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['export_budget'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/advisory/clients/{id}/checks': {
 		parameters: {
 			query?: never;
@@ -1128,6 +1508,40 @@ export interface paths {
 		 *     standards), so a review starts from current data.
 		 */
 		post: operations['run_alignment_checks'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/lifecycle': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The client's assets due for replacement within `years`, soonest first. */
+		get: operations['get_lifecycle'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/lifecycle/recommend': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Drafts a recommendation per asset type and quarter coming due. */
+		post: operations['recommend_replacements'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1150,6 +1564,42 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/advisory/clients/{id}/recommendations/suggest': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Drafts recommendations from the client's misaligned standards and open
+		 *     risks that don't have one yet.
+		 */
+		post: operations['suggest_recommendations'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/clients/{id}/roadmap': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_roadmap'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/advisory/clients/{id}/stakeholders': {
 		parameters: {
 			query?: never;
@@ -1160,6 +1610,250 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post: operations['add_stakeholder'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/initiatives': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_initiatives'];
+		put?: never;
+		post: operations['create_initiative'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/initiatives/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_initiative'];
+		/** Changes an initiative: reschedule it by changing its quarters. */
+		put: operations['update_initiative'];
+		post?: never;
+		/** Deletes an initiative; its recommendations stay, ungrouped. */
+		delete: operations['delete_initiative'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/initiatives/{id}/convert': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Turns an initiative (its approved recommendations) into an opportunity
+		 *     or a project, and starts it.
+		 */
+		post: operations['convert_initiative'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/lifecycle-rules': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_lifecycle_rules'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/lifecycle-rules/{asset_type_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['save_lifecycle_rule'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Recommendations where you have `advisory:read`, most important first. */
+		get: operations['list_recommendations'];
+		put?: never;
+		post: operations['create_recommendation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_recommendation'];
+		put: operations['update_recommendation'];
+		post?: never;
+		/** Deletes a draft or proposed recommendation (decided ones stay). */
+		delete: operations['delete_recommendation'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations/{id}/convert': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Turns an approved recommendation into an opportunity (and quote), a
+		 *     project, or a ticket.
+		 */
+		post: operations['convert_recommendation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations/{id}/decision': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Records the client's decision, made in a meeting (`onBehalfOf` names
+		 *     who decided). Clients decide in the portal themselves.
+		 */
+		post: operations['decide_recommendation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations/{id}/done': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['finish_recommendation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/recommendations/{id}/risk': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Records a declined recommendation as a risk in the register (the grc
+		 *     module), so the client can be asked to accept it.
+		 */
+		post: operations['recommendation_risk'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/review-attendees/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['set_review_attendance'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/review-templates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_review_templates'];
+		put?: never;
+		post: operations['create_review_template'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/review-templates/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_review_template'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1245,6 +1939,23 @@ export interface paths {
 		put: operations['update_tier'];
 		post?: never;
 		delete: operations['delete_tier'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/advisory/workload': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What needs doing across the clients you advise (or every client you see). */
+		get: operations['advisor_workload'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -4437,6 +5148,26 @@ export interface paths {
 		put?: never;
 		/** Records that you've read the policy. */
 		post: operations['attest_my_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/overview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Posture and what needs attention across compliance programs, risks,
+		 *     policies and vendors where you have `grc:read`.
+		 */
+		get: operations['compliance_overview'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -11816,6 +12547,40 @@ export interface components {
 			/** Format: uuid */
 			ticketId?: string | null;
 		};
+		ActionInput: {
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerContactId?: string | null;
+			/** Format: uuid */
+			ownerUserId?: string | null;
+			/** Format: uuid */
+			reviewId?: string | null;
+			side: components['schemas']['ActionSide'];
+			title: string;
+		};
+		ActionItem: {
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			overdue: boolean;
+			/** Format: uuid */
+			ownerContactId?: string | null;
+			ownerName?: string | null;
+			/** Format: uuid */
+			ownerUserId?: string | null;
+			/** Format: uuid */
+			reviewId?: string | null;
+			reviewTitle?: string | null;
+			side: components['schemas']['ActionSide'];
+			status: components['schemas']['ActionStatus'];
+			title: string;
+		};
 		/** @description An action a workflow in some organization can call: for pickers. */
 		ActionOption: {
 			/** @description What a step's `action` says: `<integration>/<action>`. */
@@ -11844,6 +12609,13 @@ export interface components {
 			hidden?: boolean;
 			name?: string | null;
 			pagination?: components['schemas']['Pagination'] | null;
+		};
+		/** @enum {string} */
+		ActionSide: 'msp' | 'client';
+		/** @enum {string} */
+		ActionStatus: 'open' | 'done' | 'cancelled';
+		ActionStatusInput: {
+			status: components['schemas']['ActionStatus'];
 		};
 		Activity: {
 			/** Format: uuid */
@@ -11928,6 +12700,54 @@ export interface components {
 			vcioId?: string | null;
 			/** Format: uuid */
 			vcisoId?: string | null;
+		};
+		AdvisoryRecommendation: {
+			/** Format: uuid */
+			assetId?: string | null;
+			category?: string | null;
+			currency: string;
+			/** Format: date-time */
+			decidedAt?: string | null;
+			decidedByName?: string | null;
+			/** @description Decided in the portal, by the client's contact. */
+			decidedInPortal: boolean;
+			decisionNote?: string | null;
+			description?: string | null;
+			effort?: components['schemas']['Effort'] | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			initiativeId?: string | null;
+			initiativeTitle?: string | null;
+			oneTimeCost: string;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			opportunityStatus?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			priority: components['schemas']['StandardPriority'];
+			/** Format: uuid */
+			projectId?: string | null;
+			projectStatus?: string | null;
+			/** @description Per month. */
+			recurringCost: string;
+			/** Format: uuid */
+			riskId?: string | null;
+			riskTitle?: string | null;
+			source: components['schemas']['RecommendationSource'];
+			/** Format: uuid */
+			standardId?: string | null;
+			standardQuestion?: string | null;
+			status: components['schemas']['RecommendationStatus'];
+			targetQuarter?: string | null;
+			/** Format: uuid */
+			ticketId?: string | null;
+			ticketReference?: string | null;
+			ticketStatus?: string | null;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
 		};
 		AdvisoryTier: {
 			/**
@@ -12899,6 +13719,30 @@ export interface components {
 			/** Format: int64 */
 			sizeBytes: number;
 		};
+		AttendanceInput: {
+			attended?: boolean | null;
+			/** @description Takes them off the list. */
+			remove?: boolean;
+		};
+		Attendee: {
+			attended?: boolean | null;
+			/** Format: uuid */
+			contactId?: string | null;
+			email?: string | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** @description The MSP's (a user) or the client's (a contact). */
+			staff: boolean;
+			/** Format: uuid */
+			userId?: string | null;
+		};
+		AttendeeInput: {
+			/** Format: uuid */
+			contactId?: string | null;
+			/** Format: uuid */
+			userId?: string | null;
+		};
 		/** @description A team or role to publish to. */
 		AudienceOption: {
 			/** Format: uuid */
@@ -13220,6 +14064,63 @@ export interface components {
 			contentType: string;
 			required: boolean;
 		};
+		Budget: {
+			/**
+			 * @description Committed by quotes accepted in each quarter (one-time lines, and
+			 *     recurring lines for the quarter).
+			 */
+			committed: string[];
+			currency: string;
+			/** @description Invoiced in each quarter (approved and sent invoices). */
+			invoiced: string[];
+			lines: components['schemas']['BudgetLine'][];
+			minimum: string[];
+			quarters: string[];
+			recommended: string[];
+			/**
+			 * Format: int64
+			 * @description Recommendations not in any quarter, so not in the budget.
+			 */
+			unscheduled: number;
+		};
+		BudgetItem: {
+			category: string;
+			/** Format: uuid */
+			id: string;
+			notes?: string | null;
+			oneTimeCost: string;
+			/** Format: uuid */
+			orgId: string;
+			quarter: string;
+			recurringCost: string;
+			scenario: components['schemas']['Scenario'];
+			title: string;
+		};
+		BudgetItemInput: {
+			category: string;
+			notes?: string | null;
+			oneTimeCost?: string | null;
+			quarter: string;
+			recurringCost?: string | null;
+			scenario?: components['schemas']['Scenario'] | null;
+			title: string;
+		};
+		BudgetLine: {
+			/** @description One amount per quarter. */
+			amounts: string[];
+			category: string;
+			/**
+			 * Format: uuid
+			 * @description The agreement, recommendation, asset type or budget item.
+			 */
+			refId: string;
+			/** @description The minimum scenario includes it (the recommended one always does). */
+			scenario: components['schemas']['Scenario'];
+			source: components['schemas']['BudgetSource'];
+			title: string;
+		};
+		/** @enum {string} */
+		BudgetSource: 'agreement' | 'recommendation' | 'lifecycle' | 'manual';
 		/** @description A built-in framework, and whether this version is installed. */
 		BuiltInFramework: components['schemas']['BuiltInFrameworkInfo'] & {
 			installed: boolean;
@@ -13269,6 +14170,51 @@ export interface components {
 			/** @description Then a status for all of them (a status key, e.g. `in_progress`). */
 			status?: string | null;
 		};
+		BusinessReview: {
+			/** Format: date-time */
+			assembledAt?: string | null;
+			audience: components['schemas']['ReviewAudience'];
+			/** Format: date-time */
+			deliveredAt?: string | null;
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			id: string;
+			location?: string | null;
+			/** Format: date-time */
+			meetingAt?: string | null;
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/** Format: date */
+			periodEnd: string;
+			/** Format: date */
+			periodStart: string;
+			shared: boolean;
+			status: components['schemas']['BusinessReviewStatus'];
+			summary?: string | null;
+			talkingPoints?: string | null;
+			/** Format: uuid */
+			templateId: string;
+			templateName: string;
+			title: string;
+		};
+		/**
+		 * @description A review with its snapshot, attendees and action items (those agreed
+		 *     in it, and those still open from before).
+		 */
+		BusinessReviewDetail: components['schemas']['BusinessReview'] & {
+			actionItems: components['schemas']['ActionItem'][];
+			attendees: components['schemas']['Attendee'][];
+			/** @description `{ sections: [{ kind, title, data }] }`. */
+			snapshot: Record<string, never>;
+		};
+		/** @enum {string} */
+		BusinessReviewStatus: 'preparing' | 'ready' | 'delivered' | 'cancelled';
 		/** @description A stored block of busy time. */
 		BusyBlock: {
 			/** Format: date-time */
@@ -13281,6 +14227,31 @@ export interface components {
 			subject?: string | null;
 			/** Format: uuid */
 			userId: string;
+		};
+		Cadence: {
+			/** Format: int32 */
+			everyMonths: number;
+			/** Format: int32 */
+			leadDays: number;
+			/** Format: uuid */
+			templateId: string;
+			templateName: string;
+			/** Format: uuid */
+			tierId: string;
+			tierName: string;
+		};
+		CadenceInput: {
+			/**
+			 * Format: int32
+			 * @description None removes it.
+			 */
+			everyMonths?: number | null;
+			/** Format: int32 */
+			leadDays?: number | null;
+			/** Format: uuid */
+			templateId: string;
+			/** Format: uuid */
+			tierId: string;
 		};
 		CalendarChange: {
 			changeType: string;
@@ -13888,6 +14859,14 @@ export interface components {
 			/** @description How it went (a call's outcome, say). */
 			outcome?: string | null;
 		};
+		/** @description Something that needs attention. */
+		ComplianceAttentionItem: {
+			link: string;
+			/** Format: date */
+			on?: string | null;
+			orgName: string;
+			title: string;
+		};
 		ComplianceControl: {
 			active: boolean;
 			category?: string | null;
@@ -13930,6 +14909,21 @@ export interface components {
 			url?: string | null;
 			/** @description Newest first; the current one is marked. */
 			versions: components['schemas']['FrameworkVersion'][];
+		};
+		ComplianceOverview: {
+			/** @description Current evidence expiring within 30 days. */
+			expiringEvidence: components['schemas']['ComplianceAttentionItem'][];
+			/** @description Evidence asked of clients, not yet answered or reviewed. */
+			openRequests: components['schemas']['ComplianceAttentionItem'][];
+			/** @description Open findings (POA&M items) past their date. */
+			overdueFindings: components['schemas']['ComplianceAttentionItem'][];
+			/** @description Published policies due for review, or with people who haven't read them. */
+			policies: components['schemas']['ComplianceAttentionItem'][];
+			programs: components['schemas']['ProgramPosture'][];
+			/** @description Open risks above their matrix's appetite. */
+			risksOverAppetite: components['schemas']['ComplianceAttentionItem'][];
+			/** @description Vendors due for review, or with expired documents. */
+			vendors: components['schemas']['ComplianceAttentionItem'][];
 		};
 		CompliancePolicy: {
 			/** Format: int64 */
@@ -14364,12 +15358,32 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @enum {string} */
+		ConvertInto: 'opportunity' | 'project' | 'ticket';
+		/** @description What to make from approved work. */
+		ConvertWorkInput: {
+			into: components['schemas']['ConvertInto'];
+			/** @description A project's start, YYYY-MM-DD (default today). */
+			startOn?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A project template to lay it out from.
+			 */
+			templateId?: string | null;
+		};
 		/** @description What converting made. */
 		Converted: {
 			/** Format: uuid */
 			contactId?: string | null;
 			lead: components['schemas']['Lead'];
 			opportunity: components['schemas']['Opportunity'];
+		};
+		ConvertedWork: {
+			/** Format: uuid */
+			id: string;
+			into: string;
+			/** @description Where to open it in the app. */
+			link: string;
 		};
 		CopyDashboard: {
 			/** @description Its name (default: "Copy of …"). */
@@ -14851,6 +15865,17 @@ export interface components {
 			/** Format: uuid */
 			articleId: string;
 		};
+		DraftedSummary: {
+			/** @description The numbered facts the draft cites as [n]. */
+			facts: string[];
+			model: string;
+			summary: string;
+			talkingPoints: string;
+		};
+		/** @enum {string} */
+		DueBecause: 'age' | 'warranty';
+		/** @enum {string} */
+		Effort: 'small' | 'medium' | 'large';
 		/** @description A received message, as kept. */
 		Email: {
 			/** @description `[{filename, contentType, size, inline}]` */
@@ -15583,6 +16608,11 @@ export interface components {
 			/** Format: int64 */
 			requirementCount: number;
 		};
+		FrameworkScore: {
+			name: string;
+			/** Format: int64 */
+			score: number;
+		};
 		/**
 		 * @description Where a framework version came from.
 		 * @enum {string}
@@ -15868,6 +16898,48 @@ export interface components {
 			url: string;
 			version: string;
 		};
+		Initiative: {
+			/** Format: int64 */
+			approved: number;
+			dependsOn: string[];
+			description?: string | null;
+			endQuarter?: string | null;
+			/** Format: uuid */
+			id: string;
+			oneTimeCost: string;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			opportunityStatus?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/** Format: uuid */
+			projectId?: string | null;
+			projectStatus?: string | null;
+			/** Format: int64 */
+			recommendations: number;
+			recurringCost: string;
+			startQuarter?: string | null;
+			status: components['schemas']['InitiativeStatus'];
+			title: string;
+		};
+		InitiativeInput: {
+			dependsOn?: string[];
+			description?: string | null;
+			endQuarter?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			startQuarter?: string | null;
+			status?: components['schemas']['InitiativeStatus'] | null;
+			title: string;
+		};
+		/** @enum {string} */
+		InitiativeStatus: 'proposed' | 'approved' | 'in_progress' | 'done' | 'deferred' | 'declined';
 		InstallRequest: {
 			/** Format: uuid */
 			orgId: string;
@@ -16670,6 +17742,49 @@ export interface components {
 		};
 		/** @enum {string} */
 		LeadStatus: 'new' | 'working' | 'disqualified' | 'converted';
+		/** @description An asset coming due for replacement. */
+		LifecycleItem: {
+			/** Format: uuid */
+			assetId: string;
+			assetType: string;
+			/** Format: uuid */
+			assetTypeId: string;
+			because: components['schemas']['DueBecause'];
+			cost?: string | null;
+			/** Format: date */
+			dueOn: string;
+			model: string;
+			name: string;
+			/** @description Already past due. */
+			overdue: boolean;
+			/** Format: date */
+			purchasedOn?: string | null;
+			quarter: string;
+			/** Format: date */
+			warrantyEndsOn?: string | null;
+		};
+		LifecycleRule: {
+			assetType: string;
+			/** Format: uuid */
+			assetTypeId: string;
+			atWarrantyEnd: boolean;
+			/** Format: int32 */
+			replaceAfterYears?: number | null;
+			replacementCost?: string | null;
+			replacementProduct?: string | null;
+			/** Format: uuid */
+			replacementProductId?: string | null;
+			/** @description What one replacement costs: the product's price, else the set cost. */
+			unitCost?: string | null;
+		};
+		LifecycleRuleInput: {
+			atWarrantyEnd?: boolean;
+			/** Format: int32 */
+			replaceAfterYears?: number | null;
+			replacementCost?: string | null;
+			/** Format: uuid */
+			replacementProductId?: string | null;
+		};
 		LineChange: {
 			fields: components['schemas']['FieldChange'][];
 			name: string;
@@ -17192,6 +18307,24 @@ export interface components {
 		NewQuestion: {
 			question: string;
 			sectionKey?: string | null;
+		};
+		NewReview: {
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: date */
+			periodEnd?: string | null;
+			/**
+			 * Format: date
+			 * @description Default: the template's cadence (or three months) up to today.
+			 */
+			periodStart?: string | null;
+			/** Format: uuid */
+			templateId: string;
+			title?: string | null;
 		};
 		/** @description A new script. */
 		NewScript: {
@@ -18534,6 +19667,19 @@ export interface components {
 			/** Format: uuid */
 			versionId: string;
 		};
+		/** @description A program's frameworks and their posture. */
+		ProgramPosture: {
+			frameworks: components['schemas']['FrameworkScore'][];
+			name: string;
+			orgName: string;
+			/** Format: uuid */
+			programId: string;
+			/**
+			 * Format: int64
+			 * @description The lowest framework score, 0 to 100 (none without frameworks).
+			 */
+			score?: number | null;
+		};
 		ProgramRequirement: {
 			applicable: boolean;
 			assessable: boolean;
@@ -18711,6 +19857,24 @@ export interface components {
 			structure: components['schemas']['Structure'];
 			/** Format: int32 */
 			version?: number | null;
+		};
+		ProposeTimesInput: {
+			/**
+			 * Format: int64
+			 * @description How far ahead to look (default 14 days).
+			 */
+			days?: number | null;
+			/**
+			 * Format: int64
+			 * @description How long the meeting is (default 60 minutes).
+			 */
+			minutes?: number | null;
+		};
+		ProposedTimes: {
+			/** @description Whose calendars were checked. */
+			people: string[];
+			/** @description Starts when every staff attendee is free. */
+			slots: string[];
 		};
 		/** @description A configured identity provider. The client secret is never returned. */
 		Provider: {
@@ -19344,6 +20508,9 @@ export interface components {
 			tax?: string | null;
 			vendor?: string | null;
 		};
+		ReadyInput: {
+			ready: boolean;
+		};
 		/** @description A rule a quote matches, and why. */
 		Reason: {
 			detail: string;
@@ -19387,6 +20554,48 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
+		/** @enum {string} */
+		RecommendationDecision: 'approve' | 'defer' | 'decline';
+		RecommendationDecisionInput: {
+			decision: components['schemas']['RecommendationDecision'];
+			/** @description For a deferral: the quarter to look at it again. */
+			deferTo?: string | null;
+			note?: string | null;
+			/**
+			 * @description Staff recording a decision made in a meeting: who at the client
+			 *     made it.
+			 */
+			onBehalfOf?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The business review it was decided in.
+			 */
+			reviewId?: string | null;
+		};
+		RecommendationInput: {
+			category?: string | null;
+			currency?: string | null;
+			description?: string | null;
+			effort?: components['schemas']['Effort'] | null;
+			/** Format: uuid */
+			initiativeId?: string | null;
+			oneTimeCost?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			priority: components['schemas']['StandardPriority'];
+			recurringCost?: string | null;
+			/** Format: uuid */
+			riskId?: string | null;
+			/** Format: uuid */
+			standardId?: string | null;
+			status?: components['schemas']['RecommendationStatus'] | null;
+			targetQuarter?: string | null;
+			title: string;
+		};
+		/** @enum {string} */
+		RecommendationSource: 'manual' | 'standard' | 'risk' | 'asset' | 'ticket_trend';
+		/** @enum {string} */
+		RecommendationStatus: 'draft' | 'proposed' | 'approved' | 'deferred' | 'declined' | 'done';
 		RecoveryCodesView: {
 			/** @description Shown only now. Each code signs in once if the authenticator is lost. */
 			recoveryCodes: string[];
@@ -19469,6 +20678,9 @@ export interface components {
 			 */
 			vendorId?: string | null;
 			vendorName?: string | null;
+		};
+		ReplacementsDrafted: {
+			drafted: number;
 		};
 		ReportSharing: {
 			clientVisible: boolean;
@@ -19633,6 +20845,26 @@ export interface components {
 			uploadId: string;
 			version: string;
 		};
+		/** @enum {string} */
+		ReviewAudience: 'qbr' | 'ebr' | 'security';
+		ReviewChanges: {
+			/** Format: date */
+			dueOn?: string | null;
+			location?: string | null;
+			/** Format: date-time */
+			meetingAt?: string | null;
+			notes?: string | null;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: date */
+			periodEnd: string;
+			/** Format: date */
+			periodStart: string;
+			shared?: boolean;
+			summary?: string | null;
+			talkingPoints?: string | null;
+			title: string;
+		};
 		ReviewDecision: {
 			/** @description Required to reject: what needs changing. */
 			comment?: string | null;
@@ -19698,6 +20930,17 @@ export interface components {
 			key: string;
 			language: string;
 		};
+		/** @enum {string} */
+		ReviewSectionKind:
+			| 'summary'
+			| 'service'
+			| 'health'
+			| 'alignment'
+			| 'security'
+			| 'roadmap'
+			| 'recommendations'
+			| 'actions'
+			| 'text';
 		/** @description The review state of a quote, for its page. */
 		ReviewState: {
 			/** @description It can be sent: no review needed, or one approved for this revision. */
@@ -19712,6 +20955,31 @@ export interface components {
 		/** @enum {string} */
 		ReviewStatus:
 			'not_needed' | 'needed' | 'in_review' | 'approved' | 'changes_requested' | 'rejected';
+		ReviewTemplate: {
+			active: boolean;
+			audience: components['schemas']['ReviewAudience'];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			sections: components['schemas']['ReviewTemplateSection'][];
+		};
+		ReviewTemplateInput: {
+			active?: boolean | null;
+			audience: components['schemas']['ReviewAudience'];
+			description?: string | null;
+			/** @description New templates only. */
+			key?: string | null;
+			name: string;
+			sections: components['schemas']['ReviewTemplateSection'][];
+		};
+		ReviewTemplateSection: {
+			/** @description For text sections. */
+			body?: string | null;
+			kind: components['schemas']['ReviewSectionKind'];
+			title: string;
+		};
 		Revision: {
 			/** Format: int32 */
 			revision: number;
@@ -19928,6 +21196,25 @@ export interface components {
 		RiskSource: 'manual' | 'finding' | 'control_test' | 'recommendation' | 'incident';
 		/** @enum {string} */
 		RiskStatus: 'identified' | 'treating' | 'accepted' | 'closed';
+		Roadmap: {
+			initiatives: components['schemas']['Initiative'][];
+			quarters: components['schemas']['RoadmapQuarter'][];
+			recommendations: components['schemas']['AdvisoryRecommendation'][];
+			/** @description Neither planned in a quarter nor in a planned initiative. */
+			unscheduled: string[];
+		};
+		/**
+		 * @description A quarter on the roadmap: its initiatives and the recommendations not
+		 *     in one, with what they cost.
+		 */
+		RoadmapQuarter: {
+			/** @description Initiatives running in it (start to end). */
+			initiatives: string[];
+			oneTimeCost: string;
+			quarter: string;
+			/** @description Recommendations targeted at it outside an initiative. */
+			recommendations: string[];
+		};
 		Role: {
 			description: string;
 			/** Format: uuid */
@@ -20353,6 +21640,8 @@ export interface components {
 			/** @description Whether the scanner answered just now (absent with scanning off). */
 			reachable?: boolean | null;
 		};
+		/** @enum {string} */
+		Scenario: 'minimum' | 'recommended';
 		Schedule: {
 			/** @description `{"mon": [["09:00", "17:00"]], …}`; days left out aren't worked. */
 			hours: {
@@ -21374,6 +22663,10 @@ export interface components {
 		SuggestResult: {
 			/** Format: int64 */
 			suggested: number;
+		};
+		Suggested: {
+			/** @description Drafted now. */
+			drafted: number;
 		};
 		/** @description What a sweep removed. */
 		Swept: {
@@ -22646,6 +23939,16 @@ export interface components {
 			 */
 			width?: number;
 		};
+		/** @description One thing on the advisor's list. */
+		WorkItem: {
+			link: string;
+			/** Format: date */
+			on?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			title: string;
+		};
 		WorkType: {
 			archived: boolean;
 			/** @description Entries of this type are billable unless said otherwise. */
@@ -22717,6 +24020,20 @@ export interface components {
 			system: boolean;
 			/** Format: date-time */
 			updatedAt: string;
+		};
+		Workload: {
+			/** @description Open action items past their date. */
+			overdueActions: components['schemas']['WorkItem'][];
+			/** @description Reviews past their due date, or meeting within two days, still being prepared. */
+			overduePreparation: components['schemas']['WorkItem'][];
+			/** @description Clients whose tier's cadence says a review is overdue, with none being prepared. */
+			pastCadence: components['schemas']['WorkItem'][];
+			/** @description Clients with standards due for review and no alignment review in a year. */
+			staleAlignment: components['schemas']['WorkItem'][];
+			/** @description Reviews being prepared or ready, soonest first. */
+			upcomingReviews: components['schemas']['WorkItem'][];
+			/** @description Recommendations proposed two weeks ago or more, still undecided. */
+			waitingOnClients: components['schemas']['WorkItem'][];
 		};
 		WriteRowsRequest: {
 			/**
@@ -23817,6 +25134,30 @@ export interface operations {
 			};
 		};
 	};
+	portal_roadmap: {
+		parameters: {
+			query?: {
+				/** @description The first quarter, YYYY-Qn (default this one). */
+				from?: string;
+				/** @description How many quarters (default 8, at most 20). */
+				count?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Roadmap'];
+				};
+			};
+		};
+	};
 	portal_policies: {
 		parameters: {
 			query?: never;
@@ -23960,6 +25301,31 @@ export interface operations {
 			};
 		};
 	};
+	portal_decide_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecommendationDecisionInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
 	portal_requests: {
 		parameters: {
 			query?: never;
@@ -23975,6 +25341,68 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalRequest'][];
+				};
+			};
+		};
+	};
+	portal_business_reviews: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'][];
+				};
+			};
+		};
+	};
+	portal_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReviewDetail'];
+				};
+			};
+		};
+	};
+	portal_business_review_pdf: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
 				};
 			};
 		};
@@ -24388,6 +25816,75 @@ export interface operations {
 			};
 		};
 	};
+	list_action_items: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				reviewId?: string;
+				open?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ActionItem'][];
+				};
+			};
+		};
+	};
+	add_action_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ActionInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ActionItem'];
+				};
+			};
+		};
+	};
+	set_action_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ActionStatusInput'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	list_alignment_reviews: {
 		parameters: {
 			query?: {
@@ -24524,6 +26021,341 @@ export interface operations {
 			};
 		};
 	};
+	delete_budget_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_business_reviews: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				ownerId?: string;
+				/** @description Only those being prepared or ready. */
+				upcoming?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'][];
+				};
+			};
+		};
+	};
+	create_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewReview'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'];
+				};
+			};
+		};
+	};
+	get_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReviewDetail'];
+				};
+			};
+		};
+	};
+	update_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReviewChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'];
+				};
+			};
+		};
+	};
+	assemble_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReviewDetail'];
+				};
+			};
+		};
+	};
+	add_review_attendee: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttendeeInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Attendee'][];
+				};
+			};
+		};
+	};
+	cancel_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'];
+				};
+			};
+		};
+	};
+	deliver_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'];
+				};
+			};
+		};
+	};
+	draft_review_summary: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DraftedSummary'];
+				};
+			};
+		};
+	};
+	business_review_pdf: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
+				};
+			};
+		};
+	};
+	propose_review_times: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProposeTimesInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposedTimes'];
+				};
+			};
+		};
+	};
+	ready_business_review: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReadyInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessReview'];
+				};
+			};
+		};
+	};
+	list_cadences: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Cadence'][];
+				};
+			};
+		};
+	};
+	set_cadence: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CadenceInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Cadence'][];
+				};
+			};
+		};
+	};
 	list_advised_clients: {
 		parameters: {
 			query?: {
@@ -24593,6 +26425,104 @@ export interface operations {
 			};
 		};
 	};
+	get_budget: {
+		parameters: {
+			query?: {
+				/** @description The first quarter, YYYY-Qn (default this one). */
+				from?: string;
+				/** @description How many years (1 to 5, default 3). */
+				years?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Budget'];
+				};
+			};
+		};
+	};
+	list_budget_items: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BudgetItem'][];
+				};
+			};
+		};
+	};
+	add_budget_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BudgetItemInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BudgetItem'];
+				};
+			};
+		};
+	};
+	export_budget: {
+		parameters: {
+			query?: {
+				/** @description The first quarter, YYYY-Qn (default this one). */
+				from?: string;
+				/** @description How many years (1 to 5, default 3). */
+				years?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/csv': string;
+				};
+			};
+		};
+	};
 	run_alignment_checks: {
 		parameters: {
 			query?: never;
@@ -24610,6 +26540,54 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ChecksStarted'];
+				};
+			};
+		};
+	};
+	get_lifecycle: {
+		parameters: {
+			query?: {
+				/** @description How many years ahead (1 to 5, default 3). */
+				years?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LifecycleItem'][];
+				};
+			};
+		};
+	};
+	recommend_replacements: {
+		parameters: {
+			query?: {
+				/** @description How many years ahead (1 to 5, default 3). */
+				years?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReplacementsDrafted'];
 				};
 			};
 		};
@@ -24660,6 +26638,53 @@ export interface operations {
 			};
 		};
 	};
+	suggest_recommendations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Suggested'];
+				};
+			};
+		};
+	};
+	get_roadmap: {
+		parameters: {
+			query?: {
+				/** @description The first quarter, YYYY-Qn (default this one). */
+				from?: string;
+				/** @description How many quarters (default 8, at most 20). */
+				count?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Roadmap'];
+				};
+			};
+		};
+	};
 	add_stakeholder: {
 		parameters: {
 			query?: never;
@@ -24681,6 +26706,479 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AdvisoryProfile'];
+				};
+			};
+		};
+	};
+	list_initiatives: {
+		parameters: {
+			query?: {
+				orgId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Initiative'][];
+				};
+			};
+		};
+	};
+	create_initiative: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InitiativeInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Initiative'];
+				};
+			};
+		};
+	};
+	get_initiative: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Initiative'];
+				};
+			};
+		};
+	};
+	update_initiative: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InitiativeInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Initiative'];
+				};
+			};
+		};
+	};
+	delete_initiative: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	convert_initiative: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ConvertWorkInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConvertedWork'];
+				};
+			};
+		};
+	};
+	list_lifecycle_rules: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LifecycleRule'][];
+				};
+			};
+		};
+	};
+	save_lifecycle_rule: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				asset_type_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['LifecycleRuleInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LifecycleRule'];
+				};
+			};
+		};
+	};
+	list_recommendations: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				status?: components['schemas']['RecommendationStatus'];
+				initiativeId?: string;
+				/** @description Declined and done ones are left out unless asked for (or filtered by status). */
+				closed?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'][];
+				};
+			};
+		};
+	};
+	create_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecommendationInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
+	get_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
+	update_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecommendationInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
+	delete_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	convert_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ConvertWorkInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConvertedWork'];
+				};
+			};
+		};
+	};
+	decide_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecommendationDecisionInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
+	finish_recommendation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdvisoryRecommendation'];
+				};
+			};
+		};
+	};
+	recommendation_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConvertedWork'];
+				};
+			};
+		};
+	};
+	set_review_attendance: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttendanceInput'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_review_templates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReviewTemplate'][];
+				};
+			};
+		};
+	};
+	create_review_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReviewTemplateInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReviewTemplate'];
+				};
+			};
+		};
+	};
+	update_review_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReviewTemplateInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReviewTemplate'];
 				};
 			};
 		};
@@ -24879,6 +27377,28 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	advisor_workload: {
+		parameters: {
+			query?: {
+				/** @description Only the clients you advise. */
+				mine?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Workload'];
+				};
 			};
 		};
 	};
@@ -31460,6 +33980,25 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	compliance_overview: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ComplianceOverview'];
+				};
 			};
 		};
 	};

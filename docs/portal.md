@@ -130,6 +130,14 @@ When you ask a contact to accept a risk, they see it under **Risks for you to de
 
 When you ask the company for evidence, it shows at the top of **Compliance** as **Evidence you're asked for**: the contact you named sees it, or every approver and admin when you named nobody. They answer with a file, a note, or both, and you review it before it counts.
 
+## Technology plan
+
+**Technology plan** shows approvers and admins their company's roadmap and the recommendations their advisor has proposed, when the `advisory` module is on. They approve, put off or decline each one, with a note. See [Advisory](./advisory.md#plans-recommendations-initiatives-and-the-roadmap).
+
+## Business reviews
+
+**Business reviews** shows approvers and admins the reviews their advisor has delivered, with the summary, each section and the agreed action items, and a PDF. Staff talking points and notes aren't shown. See [Advisory](./advisory.md#business-reviews-qbr-ebr-and-security-reviews).
+
 ## Policies
 
 **Policies** shows every portal user (any role) the policies they've been asked to read, when the `grc` module is on. They read each one and record that they have with their name. See [Compliance](./compliance.md#policies).

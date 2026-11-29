@@ -1324,6 +1324,45 @@
 				}
 			}
 		},
+		"/api/portal/v1/plan": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The company's roadmap: initiatives by quarter and the recommendations\nproposed to it (drafts stay with the MSP).",
+				"operationId": "portal_roadmap",
+				"parameters": [
+					{
+						"name": "from",
+						"in": "query",
+						"description": "The first quarter, YYYY-Qn (default this one).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "count",
+						"in": "query",
+						"description": "How many quarters (default 8, at most 20).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Roadmap"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/portal/v1/policies": {
 			"get": {
 				"tags": ["portal"],
@@ -1504,6 +1543,45 @@
 				}
 			}
 		},
+		"/api/portal/v1/recommendations/{id}/decision": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves, defers or declines a recommendation proposed to the company.",
+				"operationId": "portal_decide_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RecommendationDecisionInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/portal/v1/requests": {
 			"get": {
 				"tags": ["portal"],
@@ -1517,6 +1595,89 @@
 									"type": "array",
 									"items": {
 										"$ref": "#/components/schemas/PortalRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/reviews": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The company's delivered business reviews, newest first.",
+				"operationId": "portal_business_reviews",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BusinessReview"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/reviews/{id}": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReviewDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/portal/v1/reviews/{id}/pdf": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_business_review_pdf",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"format": "int32",
+										"minimum": 0
 									}
 								}
 							}
@@ -2129,6 +2290,109 @@
 				}
 			}
 		},
+		"/api/v1/advisory/action-items": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_action_items",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "reviewId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "open",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ActionItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "add_action_item",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ActionInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ActionItem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/action-items/{id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "set_action_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ActionStatusInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/advisory/alignment-reviews": {
 			"get": {
 				"tags": ["advisory"],
@@ -2335,6 +2599,483 @@
 				}
 			}
 		},
+		"/api/v1/advisory/budget-items/{id}": {
+			"delete": {
+				"tags": ["advisory"],
+				"operationId": "delete_budget_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "Business reviews where you have `advisory:read`, upcoming first.",
+				"operationId": "list_business_reviews",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "ownerId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "upcoming",
+						"in": "query",
+						"description": "Only those being prepared or ready.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BusinessReview"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Starts preparing a review, assembled from live data.",
+				"operationId": "create_business_review",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewReview"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReviewDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "update_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ReviewChanges"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/assemble": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Assembles it again from live data (not once delivered).",
+				"operationId": "assemble_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReviewDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/attendees": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "add_review_attendee",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AttendeeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Attendee"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/cancel": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "cancel_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/deliver": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Delivers it: the snapshot is frozen, it shows in the portal (unless\nnot shared), and `review.delivered` carries the follow-up.",
+				"operationId": "deliver_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/draft-summary": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Drafts the review's executive summary and talking points with AI, from\nits snapshot's facts, citing them as [n]. Nothing is saved: it's a draft\nfor the advisor to edit.",
+				"operationId": "draft_review_summary",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DraftedSummary"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/pdf": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "The review as a PDF: its summary and each section.",
+				"operationId": "business_review_pdf",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"format": "int32",
+										"minimum": 0
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/propose-times": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Proposes meeting times when the review's staff attendees (or its owner)\nare all free: inside their working hours, not on time off, and not busy\nin their synced calendar. Client contacts' calendars aren't read.",
+				"operationId": "propose_review_times",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ProposeTimesInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProposedTimes"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/business-reviews/{id}/ready": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "ready_business_review",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ReadyInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BusinessReview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/cadences": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_cadences",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Cadence"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"summary": "Sets how often a tier gets a template's reviews (no `everyMonths`\nremoves it). Returns every cadence.",
+				"operationId": "set_cadence",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CadenceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Cadence"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/advisory/clients": {
 			"get": {
 				"tags": ["advisory"],
@@ -2442,6 +3183,167 @@
 				}
 			}
 		},
+		"/api/v1/advisory/clients/{id}/budget": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_budget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "from",
+						"in": "query",
+						"description": "The first quarter, YYYY-Qn (default this one).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "years",
+						"in": "query",
+						"description": "How many years (1 to 5, default 3).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Budget"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/budget-items": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_budget_items",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BudgetItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "add_budget_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/BudgetItemInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BudgetItem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/budget.csv": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "export_budget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "from",
+						"in": "query",
+						"description": "The first quarter, YYYY-Qn (default this one).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "years",
+						"in": "query",
+						"description": "How many years (1 to 5, default 3).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"text/csv": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/advisory/clients/{id}/checks": {
 			"post": {
 				"tags": ["advisory"],
@@ -2464,6 +3366,87 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/ChecksStarted"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/lifecycle": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "The client's assets due for replacement within `years`, soonest first.",
+				"operationId": "get_lifecycle",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "years",
+						"in": "query",
+						"description": "How many years ahead (1 to 5, default 3).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/LifecycleItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/lifecycle/recommend": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Drafts a recommendation per asset type and quarter coming due.",
+				"operationId": "recommend_replacements",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "years",
+						"in": "query",
+						"description": "How many years ahead (1 to 5, default 3).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReplacementsDrafted"
 								}
 							}
 						}
@@ -2535,6 +3518,82 @@
 				}
 			}
 		},
+		"/api/v1/advisory/clients/{id}/recommendations/suggest": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Drafts recommendations from the client's misaligned standards and open\nrisks that don't have one yet.",
+				"operationId": "suggest_recommendations",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Suggested"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/clients/{id}/roadmap": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_roadmap",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "from",
+						"in": "query",
+						"description": "The first quarter, YYYY-Qn (default this one).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "count",
+						"in": "query",
+						"description": "How many quarters (default 8, at most 20).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Roadmap"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/advisory/clients/{id}/stakeholders": {
 			"post": {
 				"tags": ["advisory"],
@@ -2566,6 +3625,657 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/AdvisoryProfile"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/initiatives": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_initiatives",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Initiative"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "create_initiative",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/InitiativeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Initiative"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/initiatives/{id}": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_initiative",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Initiative"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"summary": "Changes an initiative: reschedule it by changing its quarters.",
+				"operationId": "update_initiative",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/InitiativeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Initiative"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["advisory"],
+				"summary": "Deletes an initiative; its recommendations stay, ungrouped.",
+				"operationId": "delete_initiative",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/initiatives/{id}/convert": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Turns an initiative (its approved recommendations) into an opportunity\nor a project, and starts it.",
+				"operationId": "convert_initiative",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ConvertWorkInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConvertedWork"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/lifecycle-rules": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_lifecycle_rules",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/LifecycleRule"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/lifecycle-rules/{asset_type_id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "save_lifecycle_rule",
+				"parameters": [
+					{
+						"name": "asset_type_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/LifecycleRuleInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LifecycleRule"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "Recommendations where you have `advisory:read`, most important first.",
+				"operationId": "list_recommendations",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/RecommendationStatus"
+						}
+					},
+					{
+						"name": "initiativeId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "closed",
+						"in": "query",
+						"description": "Declined and done ones are left out unless asked for (or filtered by status).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AdvisoryRecommendation"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "create_recommendation",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RecommendationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations/{id}": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "get_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "update_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RecommendationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["advisory"],
+				"summary": "Deletes a draft or proposed recommendation (decided ones stay).",
+				"operationId": "delete_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations/{id}/convert": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Turns an approved recommendation into an opportunity (and quote), a\nproject, or a ticket.",
+				"operationId": "convert_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ConvertWorkInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConvertedWork"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations/{id}/decision": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Records the client's decision, made in a meeting (`onBehalfOf` names\nwho decided). Clients decide in the portal themselves.",
+				"operationId": "decide_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RecommendationDecisionInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations/{id}/done": {
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "finish_recommendation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AdvisoryRecommendation"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/recommendations/{id}/risk": {
+			"post": {
+				"tags": ["advisory"],
+				"summary": "Records a declined recommendation as a risk in the register (the grc\nmodule), so the client can be asked to accept it.",
+				"operationId": "recommendation_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConvertedWork"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/review-attendees/{id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "set_review_attendance",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AttendanceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/review-templates": {
+			"get": {
+				"tags": ["advisory"],
+				"operationId": "list_review_templates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ReviewTemplate"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["advisory"],
+				"operationId": "create_review_template",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ReviewTemplateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReviewTemplate"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/advisory/review-templates/{id}": {
+			"put": {
+				"tags": ["advisory"],
+				"operationId": "update_review_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ReviewTemplateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReviewTemplate"
 								}
 							}
 						}
@@ -2820,6 +4530,35 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/advisory/workload": {
+			"get": {
+				"tags": ["advisory"],
+				"summary": "What needs doing across the clients you advise (or every client you see).",
+				"operationId": "advisor_workload",
+				"parameters": [
+					{
+						"name": "mine",
+						"in": "query",
+						"description": "Only the clients you advise.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Workload"
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -11524,6 +13263,24 @@
 				},
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/overview": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Posture and what needs attention across compliance programs, risks,\npolicies and vendors where you have `grc:read`.",
+				"operationId": "compliance_overview",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceOverview"
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -31934,6 +33691,87 @@
 				},
 				"additionalProperties": false
 			},
+			"ActionInput": {
+				"type": "object",
+				"required": ["orgId", "title", "side"],
+				"properties": {
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerContactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"reviewId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"side": {
+						"$ref": "#/components/schemas/ActionSide"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ActionItem": {
+				"type": "object",
+				"required": ["id", "orgId", "title", "side", "overdue", "status"],
+				"properties": {
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"overdue": {
+						"type": "boolean"
+					},
+					"ownerContactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"ownerUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"reviewId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"reviewTitle": {
+						"type": ["string", "null"]
+					},
+					"side": {
+						"$ref": "#/components/schemas/ActionSide"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ActionStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
 			"ActionOption": {
 				"type": "object",
 				"description": "An action a workflow in some organization can call: for pickers.",
@@ -32027,6 +33865,24 @@
 								"type": "null"
 							}
 						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"ActionSide": {
+				"type": "string",
+				"enum": ["msp", "client"]
+			},
+			"ActionStatus": {
+				"type": "string",
+				"enum": ["open", "done", "cancelled"]
+			},
+			"ActionStatusInput": {
+				"type": "object",
+				"required": ["status"],
+				"properties": {
+					"status": {
+						"$ref": "#/components/schemas/ActionStatus"
 					}
 				},
 				"additionalProperties": false
@@ -32230,6 +34086,144 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"AdvisoryRecommendation": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"source",
+					"priority",
+					"oneTimeCost",
+					"recurringCost",
+					"currency",
+					"status",
+					"decidedInPortal",
+					"updatedAt"
+				],
+				"properties": {
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"currency": {
+						"type": "string"
+					},
+					"decidedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"decidedByName": {
+						"type": ["string", "null"]
+					},
+					"decidedInPortal": {
+						"type": "boolean",
+						"description": "Decided in the portal, by the client's contact."
+					},
+					"decisionNote": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"effort": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Effort"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"initiativeId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"initiativeTitle": {
+						"type": ["string", "null"]
+					},
+					"oneTimeCost": {
+						"type": "string"
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"opportunityStatus": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"projectStatus": {
+						"type": ["string", "null"]
+					},
+					"recurringCost": {
+						"type": "string",
+						"description": "Per month."
+					},
+					"riskId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"riskTitle": {
+						"type": ["string", "null"]
+					},
+					"source": {
+						"$ref": "#/components/schemas/RecommendationSource"
+					},
+					"standardId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"standardQuestion": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/RecommendationStatus"
+					},
+					"targetQuarter": {
+						"type": ["string", "null"]
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ticketReference": {
+						"type": ["string", "null"]
+					},
+					"ticketStatus": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
 			},
 			"AdvisoryTier": {
 				"type": "object",
@@ -34706,6 +36700,64 @@
 					}
 				}
 			},
+			"AttendanceInput": {
+				"type": "object",
+				"properties": {
+					"attended": {
+						"type": ["boolean", "null"]
+					},
+					"remove": {
+						"type": "boolean",
+						"description": "Takes them off the list."
+					}
+				},
+				"additionalProperties": false
+			},
+			"Attendee": {
+				"type": "object",
+				"required": ["id", "name", "staff"],
+				"properties": {
+					"attended": {
+						"type": ["boolean", "null"]
+					},
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"staff": {
+						"type": "boolean",
+						"description": "The MSP's (a user) or the client's (a contact)."
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				}
+			},
+			"AttendeeInput": {
+				"type": "object",
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"AudienceOption": {
 				"type": "object",
 				"description": "A team or role to publish to.",
@@ -35544,6 +37596,181 @@
 					}
 				}
 			},
+			"Budget": {
+				"type": "object",
+				"required": [
+					"quarters",
+					"currency",
+					"lines",
+					"minimum",
+					"recommended",
+					"invoiced",
+					"committed",
+					"unscheduled"
+				],
+				"properties": {
+					"committed": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Committed by quotes accepted in each quarter (one-time lines, and\nrecurring lines for the quarter)."
+					},
+					"currency": {
+						"type": "string"
+					},
+					"invoiced": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Invoiced in each quarter (approved and sent invoices)."
+					},
+					"lines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/BudgetLine"
+						}
+					},
+					"minimum": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"quarters": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"recommended": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"unscheduled": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Recommendations not in any quarter, so not in the budget."
+					}
+				}
+			},
+			"BudgetItem": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"category",
+					"title",
+					"quarter",
+					"oneTimeCost",
+					"recurringCost",
+					"scenario"
+				],
+				"properties": {
+					"category": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"oneTimeCost": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"quarter": {
+						"type": "string"
+					},
+					"recurringCost": {
+						"type": "string"
+					},
+					"scenario": {
+						"$ref": "#/components/schemas/Scenario"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"BudgetItemInput": {
+				"type": "object",
+				"required": ["category", "title", "quarter"],
+				"properties": {
+					"category": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"oneTimeCost": {
+						"type": ["string", "null"]
+					},
+					"quarter": {
+						"type": "string"
+					},
+					"recurringCost": {
+						"type": ["string", "null"]
+					},
+					"scenario": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Scenario"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"BudgetLine": {
+				"type": "object",
+				"required": ["category", "source", "title", "refId", "scenario", "amounts"],
+				"properties": {
+					"amounts": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "One amount per quarter."
+					},
+					"category": {
+						"type": "string"
+					},
+					"refId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The agreement, recommendation, asset type or budget item."
+					},
+					"scenario": {
+						"$ref": "#/components/schemas/Scenario",
+						"description": "The minimum scenario includes it (the recommended one always does)."
+					},
+					"source": {
+						"$ref": "#/components/schemas/BudgetSource"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"BudgetSource": {
+				"type": "string",
+				"enum": ["agreement", "recommendation", "lifecycle", "manual"]
+			},
 			"BuiltInFramework": {
 				"allOf": [
 					{
@@ -35680,6 +37907,131 @@
 				},
 				"additionalProperties": false
 			},
+			"BusinessReview": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"templateId",
+					"templateName",
+					"audience",
+					"title",
+					"periodStart",
+					"periodEnd",
+					"status",
+					"shared"
+				],
+				"properties": {
+					"assembledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"audience": {
+						"$ref": "#/components/schemas/ReviewAudience"
+					},
+					"deliveredAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"location": {
+						"type": ["string", "null"]
+					},
+					"meetingAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"periodEnd": {
+						"type": "string",
+						"format": "date"
+					},
+					"periodStart": {
+						"type": "string",
+						"format": "date"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/BusinessReviewStatus"
+					},
+					"summary": {
+						"type": ["string", "null"]
+					},
+					"talkingPoints": {
+						"type": ["string", "null"]
+					},
+					"templateId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"templateName": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"BusinessReviewDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/BusinessReview"
+					},
+					{
+						"type": "object",
+						"required": ["snapshot", "attendees", "actionItems"],
+						"properties": {
+							"actionItems": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ActionItem"
+								}
+							},
+							"attendees": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/Attendee"
+								}
+							},
+							"snapshot": {
+								"type": "object",
+								"description": "`{ sections: [{ kind, title, data }] }`."
+							}
+						}
+					}
+				],
+				"description": "A review with its snapshot, attendees and action items (those agreed\nin it, and those still open from before)."
+			},
+			"BusinessReviewStatus": {
+				"type": "string",
+				"enum": ["preparing", "ready", "delivered", "cancelled"]
+			},
 			"BusyBlock": {
 				"type": "object",
 				"description": "A stored block of busy time.",
@@ -35706,6 +38058,58 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"Cadence": {
+				"type": "object",
+				"required": ["tierId", "tierName", "templateId", "templateName", "everyMonths", "leadDays"],
+				"properties": {
+					"everyMonths": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"leadDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"templateId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"templateName": {
+						"type": "string"
+					},
+					"tierId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"tierName": {
+						"type": "string"
+					}
+				}
+			},
+			"CadenceInput": {
+				"type": "object",
+				"required": ["tierId", "templateId"],
+				"properties": {
+					"everyMonths": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "None removes it."
+					},
+					"leadDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"templateId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"tierId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
 			},
 			"CalendarChange": {
 				"type": "object",
@@ -37197,6 +39601,26 @@
 				},
 				"additionalProperties": false
 			},
+			"ComplianceAttentionItem": {
+				"type": "object",
+				"description": "Something that needs attention.",
+				"required": ["orgName", "title", "link"],
+				"properties": {
+					"link": {
+						"type": "string"
+					},
+					"on": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
 			"ComplianceControl": {
 				"type": "object",
 				"required": ["id", "ref", "name", "active", "version", "updatedAt", "frameworks"],
@@ -37318,6 +39742,68 @@
 							"$ref": "#/components/schemas/FrameworkVersion"
 						},
 						"description": "Newest first; the current one is marked."
+					}
+				}
+			},
+			"ComplianceOverview": {
+				"type": "object",
+				"required": [
+					"programs",
+					"expiringEvidence",
+					"overdueFindings",
+					"risksOverAppetite",
+					"openRequests",
+					"policies",
+					"vendors"
+				],
+				"properties": {
+					"expiringEvidence": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Current evidence expiring within 30 days."
+					},
+					"openRequests": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Evidence asked of clients, not yet answered or reviewed."
+					},
+					"overdueFindings": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Open findings (POA&M items) past their date."
+					},
+					"policies": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Published policies due for review, or with people who haven't read them."
+					},
+					"programs": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProgramPosture"
+						}
+					},
+					"risksOverAppetite": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Open risks above their matrix's appetite."
+					},
+					"vendors": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComplianceAttentionItem"
+						},
+						"description": "Vendors due for review, or with expired documents."
 					}
 				}
 			},
@@ -38439,6 +40925,30 @@
 				},
 				"additionalProperties": false
 			},
+			"ConvertInto": {
+				"type": "string",
+				"enum": ["opportunity", "project", "ticket"]
+			},
+			"ConvertWorkInput": {
+				"type": "object",
+				"description": "What to make from approved work.",
+				"required": ["into"],
+				"properties": {
+					"into": {
+						"$ref": "#/components/schemas/ConvertInto"
+					},
+					"startOn": {
+						"type": ["string", "null"],
+						"description": "A project's start, YYYY-MM-DD (default today)."
+					},
+					"templateId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A project template to lay it out from."
+					}
+				},
+				"additionalProperties": false
+			},
 			"Converted": {
 				"type": "object",
 				"description": "What converting made.",
@@ -38453,6 +40963,23 @@
 					},
 					"opportunity": {
 						"$ref": "#/components/schemas/Opportunity"
+					}
+				}
+			},
+			"ConvertedWork": {
+				"type": "object",
+				"required": ["into", "id", "link"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"into": {
+						"type": "string"
+					},
+					"link": {
+						"type": "string",
+						"description": "Where to open it in the app."
 					}
 				}
 			},
@@ -39615,6 +42142,36 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"DraftedSummary": {
+				"type": "object",
+				"required": ["summary", "talkingPoints", "facts", "model"],
+				"properties": {
+					"facts": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The numbered facts the draft cites as [n]."
+					},
+					"model": {
+						"type": "string"
+					},
+					"summary": {
+						"type": "string"
+					},
+					"talkingPoints": {
+						"type": "string"
+					}
+				}
+			},
+			"DueBecause": {
+				"type": "string",
+				"enum": ["age", "warranty"]
+			},
+			"Effort": {
+				"type": "string",
+				"enum": ["small", "medium", "large"]
 			},
 			"Email": {
 				"type": "object",
@@ -41375,6 +43932,19 @@
 					}
 				}
 			},
+			"FrameworkScore": {
+				"type": "object",
+				"required": ["name", "score"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"score": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"FrameworkSource": {
 				"type": "string",
 				"description": "Where a framework version came from.",
@@ -42007,6 +44577,139 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"Initiative": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"status",
+					"dependsOn",
+					"recommendations",
+					"approved",
+					"oneTimeCost",
+					"recurringCost"
+				],
+				"properties": {
+					"approved": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"dependsOn": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"endQuarter": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"oneTimeCost": {
+						"type": "string"
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"opportunityStatus": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"projectStatus": {
+						"type": ["string", "null"]
+					},
+					"recommendations": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"recurringCost": {
+						"type": "string"
+					},
+					"startQuarter": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/InitiativeStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"InitiativeInput": {
+				"type": "object",
+				"required": ["orgId", "title"],
+				"properties": {
+					"dependsOn": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"endQuarter": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"startQuarter": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/InitiativeStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"InitiativeStatus": {
+				"type": "string",
+				"enum": ["proposed", "approved", "in_progress", "done", "deferred", "declined"]
 			},
 			"InstallRequest": {
 				"type": "object",
@@ -44008,6 +46711,119 @@
 				"type": "string",
 				"enum": ["new", "working", "disqualified", "converted"]
 			},
+			"LifecycleItem": {
+				"type": "object",
+				"description": "An asset coming due for replacement.",
+				"required": [
+					"assetId",
+					"name",
+					"assetTypeId",
+					"assetType",
+					"model",
+					"dueOn",
+					"because",
+					"overdue",
+					"quarter"
+				],
+				"properties": {
+					"assetId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"assetType": {
+						"type": "string"
+					},
+					"assetTypeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"because": {
+						"$ref": "#/components/schemas/DueBecause"
+					},
+					"cost": {
+						"type": ["string", "null"]
+					},
+					"dueOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"model": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"overdue": {
+						"type": "boolean",
+						"description": "Already past due."
+					},
+					"purchasedOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"quarter": {
+						"type": "string"
+					},
+					"warrantyEndsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					}
+				}
+			},
+			"LifecycleRule": {
+				"type": "object",
+				"required": ["assetTypeId", "assetType", "atWarrantyEnd"],
+				"properties": {
+					"assetType": {
+						"type": "string"
+					},
+					"assetTypeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"atWarrantyEnd": {
+						"type": "boolean"
+					},
+					"replaceAfterYears": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"replacementCost": {
+						"type": ["string", "null"]
+					},
+					"replacementProduct": {
+						"type": ["string", "null"]
+					},
+					"replacementProductId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"unitCost": {
+						"type": ["string", "null"],
+						"description": "What one replacement costs: the product's price, else the set cost."
+					}
+				}
+			},
+			"LifecycleRuleInput": {
+				"type": "object",
+				"properties": {
+					"atWarrantyEnd": {
+						"type": "boolean"
+					},
+					"replaceAfterYears": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"replacementCost": {
+						"type": ["string", "null"]
+					},
+					"replacementProductId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"LineChange": {
 				"type": "object",
 				"required": ["name", "fields"],
@@ -45229,6 +48045,41 @@
 						"type": "string"
 					},
 					"sectionKey": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewReview": {
+				"type": "object",
+				"required": ["orgId", "templateId"],
+				"properties": {
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"periodEnd": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"periodStart": {
+						"type": ["string", "null"],
+						"format": "date",
+						"description": "Default: the template's cadence (or three months) up to today."
+					},
+					"templateId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"title": {
 						"type": ["string", "null"]
 					}
 				},
@@ -48527,6 +51378,34 @@
 					}
 				}
 			},
+			"ProgramPosture": {
+				"type": "object",
+				"description": "A program's frameworks and their posture.",
+				"required": ["programId", "orgName", "name", "frameworks"],
+				"properties": {
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FrameworkScore"
+						}
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"score": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "The lowest framework score, 0 to 100 (none without frameworks)."
+					}
+				}
+			},
 			"ProgramRequirement": {
 				"type": "object",
 				"required": ["id", "ref", "depth", "assessable", "applicable", "decided", "controls"],
@@ -48984,6 +51863,42 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"ProposeTimesInput": {
+				"type": "object",
+				"properties": {
+					"days": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "How far ahead to look (default 14 days)."
+					},
+					"minutes": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "How long the meeting is (default 60 minutes)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ProposedTimes": {
+				"type": "object",
+				"required": ["slots", "people"],
+				"properties": {
+					"people": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Whose calendars were checked."
+					},
+					"slots": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Starts when every staff attendee is free."
+					}
+				}
 			},
 			"Provider": {
 				"type": "object",
@@ -50562,6 +53477,16 @@
 					}
 				}
 			},
+			"ReadyInput": {
+				"type": "object",
+				"required": ["ready"],
+				"properties": {
+					"ready": {
+						"type": "boolean"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Reason": {
 				"type": "object",
 				"description": "A rule a quote matches, and why.",
@@ -50660,6 +53585,112 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"RecommendationDecision": {
+				"type": "string",
+				"enum": ["approve", "defer", "decline"]
+			},
+			"RecommendationDecisionInput": {
+				"type": "object",
+				"required": ["decision"],
+				"properties": {
+					"decision": {
+						"$ref": "#/components/schemas/RecommendationDecision"
+					},
+					"deferTo": {
+						"type": ["string", "null"],
+						"description": "For a deferral: the quarter to look at it again."
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"onBehalfOf": {
+						"type": ["string", "null"],
+						"description": "Staff recording a decision made in a meeting: who at the client\nmade it."
+					},
+					"reviewId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The business review it was decided in."
+					}
+				},
+				"additionalProperties": false
+			},
+			"RecommendationInput": {
+				"type": "object",
+				"required": ["orgId", "title", "priority"],
+				"properties": {
+					"category": {
+						"type": ["string", "null"]
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"effort": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Effort"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"initiativeId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"oneTimeCost": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"priority": {
+						"$ref": "#/components/schemas/StandardPriority"
+					},
+					"recurringCost": {
+						"type": ["string", "null"]
+					},
+					"riskId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"standardId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RecommendationStatus",
+								"description": "draft or proposed (decisions are recorded with a decision)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"targetQuarter": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"RecommendationSource": {
+				"type": "string",
+				"enum": ["manual", "standard", "risk", "asset", "ticket_trend"]
+			},
+			"RecommendationStatus": {
+				"type": "string",
+				"enum": ["draft", "proposed", "approved", "deferred", "declined", "done"]
 			},
 			"RecoveryCodesView": {
 				"type": "object",
@@ -50870,6 +53901,16 @@
 					},
 					"vendorName": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"ReplacementsDrafted": {
+				"type": "object",
+				"required": ["drafted"],
+				"properties": {
+					"drafted": {
+						"type": "integer",
+						"minimum": 0
 					}
 				}
 			},
@@ -51299,6 +54340,55 @@
 					}
 				}
 			},
+			"ReviewAudience": {
+				"type": "string",
+				"enum": ["qbr", "ebr", "security"]
+			},
+			"ReviewChanges": {
+				"type": "object",
+				"required": ["title", "periodStart", "periodEnd"],
+				"properties": {
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"location": {
+						"type": ["string", "null"]
+					},
+					"meetingAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"periodEnd": {
+						"type": "string",
+						"format": "date"
+					},
+					"periodStart": {
+						"type": "string",
+						"format": "date"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"summary": {
+						"type": ["string", "null"]
+					},
+					"talkingPoints": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
 			"ReviewDecision": {
 				"type": "object",
 				"properties": {
@@ -51463,6 +54553,20 @@
 					}
 				}
 			},
+			"ReviewSectionKind": {
+				"type": "string",
+				"enum": [
+					"summary",
+					"service",
+					"health",
+					"alignment",
+					"security",
+					"roadmap",
+					"recommendations",
+					"actions",
+					"text"
+				]
+			},
 			"ReviewState": {
 				"type": "object",
 				"description": "The review state of a quote, for its page.",
@@ -51507,6 +54611,83 @@
 			"ReviewStatus": {
 				"type": "string",
 				"enum": ["not_needed", "needed", "in_review", "approved", "changes_requested", "rejected"]
+			},
+			"ReviewTemplate": {
+				"type": "object",
+				"required": ["id", "key", "name", "audience", "sections", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"audience": {
+						"$ref": "#/components/schemas/ReviewAudience"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"sections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReviewTemplateSection"
+						}
+					}
+				}
+			},
+			"ReviewTemplateInput": {
+				"type": "object",
+				"required": ["name", "audience", "sections"],
+				"properties": {
+					"active": {
+						"type": ["boolean", "null"]
+					},
+					"audience": {
+						"$ref": "#/components/schemas/ReviewAudience"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "New templates only."
+					},
+					"name": {
+						"type": "string"
+					},
+					"sections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReviewTemplateSection"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReviewTemplateSection": {
+				"type": "object",
+				"required": ["kind", "title"],
+				"properties": {
+					"body": {
+						"type": ["string", "null"],
+						"description": "For text sections."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/ReviewSectionKind"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
 			},
 			"Revision": {
 				"type": "object",
@@ -52120,6 +55301,67 @@
 			"RiskStatus": {
 				"type": "string",
 				"enum": ["identified", "treating", "accepted", "closed"]
+			},
+			"Roadmap": {
+				"type": "object",
+				"required": ["quarters", "initiatives", "recommendations", "unscheduled"],
+				"properties": {
+					"initiatives": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Initiative"
+						}
+					},
+					"quarters": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RoadmapQuarter"
+						}
+					},
+					"recommendations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AdvisoryRecommendation"
+						}
+					},
+					"unscheduled": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Neither planned in a quarter nor in a planned initiative."
+					}
+				}
+			},
+			"RoadmapQuarter": {
+				"type": "object",
+				"description": "A quarter on the roadmap: its initiatives and the recommendations not\nin one, with what they cost.",
+				"required": ["quarter", "initiatives", "recommendations", "oneTimeCost"],
+				"properties": {
+					"initiatives": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Initiatives running in it (start to end)."
+					},
+					"oneTimeCost": {
+						"type": "string"
+					},
+					"quarter": {
+						"type": "string"
+					},
+					"recommendations": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Recommendations targeted at it outside an initiative."
+					}
+				}
 			},
 			"Role": {
 				"type": "object",
@@ -53129,6 +56371,10 @@
 						"description": "Whether the scanner answered just now (absent with scanning off)."
 					}
 				}
+			},
+			"Scenario": {
+				"type": "string",
+				"enum": ["minimum", "recommended"]
 			},
 			"Schedule": {
 				"type": "object",
@@ -55718,6 +58964,17 @@
 					"suggested": {
 						"type": "integer",
 						"format": "int64",
+						"minimum": 0
+					}
+				}
+			},
+			"Suggested": {
+				"type": "object",
+				"required": ["drafted"],
+				"properties": {
+					"drafted": {
+						"type": "integer",
+						"description": "Drafted now.",
 						"minimum": 0
 					}
 				}
@@ -58702,6 +61959,30 @@
 				},
 				"additionalProperties": false
 			},
+			"WorkItem": {
+				"type": "object",
+				"description": "One thing on the advisor's list.",
+				"required": ["orgId", "orgName", "title", "link"],
+				"properties": {
+					"link": {
+						"type": "string"
+					},
+					"on": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
 			"WorkType": {
 				"type": "object",
 				"required": ["id", "name", "billable", "onTickets", "archived", "version"],
@@ -58853,6 +62134,61 @@
 					"updatedAt": {
 						"type": "string",
 						"format": "date-time"
+					}
+				}
+			},
+			"Workload": {
+				"type": "object",
+				"required": [
+					"upcomingReviews",
+					"overduePreparation",
+					"pastCadence",
+					"staleAlignment",
+					"waitingOnClients",
+					"overdueActions"
+				],
+				"properties": {
+					"overdueActions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Open action items past their date."
+					},
+					"overduePreparation": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Reviews past their due date, or meeting within two days, still being prepared."
+					},
+					"pastCadence": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Clients whose tier's cadence says a review is overdue, with none being prepared."
+					},
+					"staleAlignment": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Clients with standards due for review and no alignment review in a year."
+					},
+					"upcomingReviews": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Reviews being prepared or ready, soonest first."
+					},
+					"waitingOnClients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkItem"
+						},
+						"description": "Recommendations proposed two weeks ago or more, still undecided."
 					}
 				}
 			},

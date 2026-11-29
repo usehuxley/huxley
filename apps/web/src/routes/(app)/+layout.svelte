@@ -128,10 +128,16 @@
 				menu: [
 					{
 						items: [
+							...item(on('advisory') && can('advisory:read'), '/advisory', 'Advisor dashboard'),
 							...item(
 								on('advisory') && can('advisory:read'),
 								'/advisory/clients',
 								'Advised clients'
+							),
+							...item(
+								on('advisory') && can('advisory:read'),
+								'/advisory/business-reviews',
+								'Business reviews'
 							),
 							...item(
 								on('advisory') && can('advisory:read'),
@@ -143,6 +149,7 @@
 								'/advisory/standards',
 								'Standards'
 							),
+							...item(on('grc') && can('grc:read'), '/compliance', 'Compliance overview'),
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),

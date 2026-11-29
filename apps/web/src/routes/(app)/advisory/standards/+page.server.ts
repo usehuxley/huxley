@@ -13,10 +13,13 @@ export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
 	const category = params.get('category') || undefined;
 	const inactive = params.get('retired') === 'on';
-	const [standards, all, tiers] = await Promise.all([
+	const [standards, all, tiers, rules, templates, cadences] = await Promise.all([
 		client.GET('/api/v1/advisory/standards', { params: { query: { category, inactive } } }),
 		client.GET('/api/v1/advisory/standards', { params: { query: { inactive: true } } }),
-		client.GET('/api/v1/advisory/tiers')
+		client.GET('/api/v1/advisory/tiers'),
+		client.GET('/api/v1/advisory/lifecycle-rules'),
+		client.GET('/api/v1/advisory/review-templates'),
+		client.GET('/api/v1/advisory/cadences')
 	]);
 	if (!standards.data)
 		error(standards.response.status === 403 ? 403 : 503, 'Could not load standards.');
@@ -24,6 +27,9 @@ export const load: PageServerLoad = async (event) => {
 		standards: standards.data,
 		categories: [...new Set((all.data ?? []).map((s) => s.category))].sort(),
 		tiers: tiers.data ?? [],
+		rules: rules.data ?? [],
+		templates: (templates.data ?? []).filter((t) => t.active),
+		cadences: cadences.data ?? [],
 		filters: { category: category ?? '', retired: inactive },
 		...access
 	};
@@ -53,6 +59,36 @@ export const actions: Actions = {
 			? await client.PUT('/api/v1/advisory/tiers/{id}', { params: { path: { id } }, body })
 			: await client.POST('/api/v1/advisory/tiers', { body });
 		if (!response.ok) return failed(response.status, problem, 'Could not save the tier.');
+		return { message: 'Saved.' };
+	},
+	cadence: async (event) => {
+		const form = await event.request.formData();
+		const every = formString(form, 'everyMonths');
+		const { error: problem, response } = await api(event).PUT('/api/v1/advisory/cadences', {
+			body: {
+				tierId: formString(form, 'tierId'),
+				templateId: formString(form, 'templateId'),
+				everyMonths: every ? Number(every) : null
+			}
+		});
+		if (!response.ok) return failed(response.status, problem, 'Could not save it.');
+		return { message: 'Saved.' };
+	},
+	rule: async (event) => {
+		const form = await event.request.formData();
+		const years = formString(form, 'years');
+		const { error: problem, response } = await api(event).PUT(
+			'/api/v1/advisory/lifecycle-rules/{asset_type_id}',
+			{
+				params: { path: { asset_type_id: formString(form, 'assetTypeId') } },
+				body: {
+					replaceAfterYears: years ? Number(years) : null,
+					atWarrantyEnd: form.get('atWarrantyEnd') === 'on',
+					replacementCost: formString(form, 'cost') || null
+				}
+			}
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not save the rule.');
 		return { message: 'Saved.' };
 	},
 	deleteTier: async (event) => {

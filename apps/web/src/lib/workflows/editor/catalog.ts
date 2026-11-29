@@ -754,6 +754,16 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.advisory.reviews_due',
+		label: 'Find business reviews due',
+		description:
+			"Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items.",
+		group: 'Actions',
+		module: 'advisory',
+		template: { with: {} },
+		fields: []
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:
