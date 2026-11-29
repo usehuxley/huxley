@@ -206,3 +206,136 @@ test.describe('compliance programs', () => {
 		expect(csv).toContain(`C-1,MFA,yes,,met,MFA-${stamp} (implemented)`);
 	});
 });
+
+test.describe('compliance evidence', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a note, a file, and a workflow that records a control test', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const imported = await ok<{ versionId: string }>(
+			api.post('/api/v1/grc/frameworks/import', {
+				multipart: {
+					file: {
+						name: 'e.json',
+						mimeType: 'application/json',
+						buffer: Buffer.from(
+							JSON.stringify({
+								format: 'huxley.framework/v1',
+								key: `ev-${stamp}`,
+								name: `Evidence rules ${stamp}`,
+								version: '1',
+								requirements: [{ ref: 'E-1', statement: 'Use MFA.' }]
+							})
+						)
+					}
+				}
+			})
+		);
+		const reqs = await ok<{ id: string }[]>(
+			api.get(`/api/v1/grc/framework-versions/${imported.versionId}/requirements`)
+		);
+		const control = await ok<{ id: string }>(
+			api.post('/api/v1/grc/controls', { data: { ref: `EV-${stamp}`, name: 'MFA for all' } })
+		);
+		await ok(
+			api.post(`/api/v1/grc/controls/${control.id}/mappings`, {
+				data: { requirementIds: [reqs[0].id] }
+			})
+		);
+		const program = await ok<{ id: string }>(
+			api.post('/api/v1/grc/programs', {
+				data: {
+					orgId: root,
+					name: `Our own ${stamp}`,
+					frameworks: [{ versionId: imported.versionId }]
+				}
+			})
+		);
+		const test = await ok<{ id: string }>(
+			api.post(`/api/v1/grc/programs/${program.id}/tests`, {
+				data: { controlId: control.id, name: `MFA check ${stamp}`, validityDays: 7 }
+			})
+		);
+		// The test's workflow: here it always finds every account has MFA.
+		const workflow = await api.post('/api/v1/workflows', {
+			data: {
+				orgId: root,
+				document: {
+					apiVersion: 'usehuxley.io/v1',
+					kind: 'Workflow',
+					metadata: { key: `mfa-check-${stamp}`, name: `MFA check ${stamp}` },
+					spec: {
+						steps: [
+							{
+								id: 'record',
+								type: 'core.grc.record_test',
+								with: {
+									test_id: test.id,
+									passed: true,
+									summary: 'Every account has MFA.',
+									data: { without_mfa: 0 }
+								}
+							}
+						]
+					}
+				}
+			}
+		});
+		expect(workflow.status(), await workflow.text()).toBe(201);
+		const { id: workflowId } = (await workflow.json()) as { id: string };
+		await api.post(`/api/v1/workflows/${workflowId}/publish`, { data: {} });
+		const run = (await (
+			await api.post(`/api/v1/workflows/${workflowId}/runs`, { data: {} })
+		).json()) as { id: string };
+		await expect
+			.poll(
+				async () =>
+					((await (await api.get(`/api/v1/runs/${run.id}`)).json()) as { status: string }).status,
+				{ timeout: 20_000 }
+			)
+			.toBe('succeeded');
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/compliance/programs/${program.id}/controls/${control.id}`);
+		const evidence = page.getByRole('list', { name: 'Evidence' });
+		await expect(evidence).toContainText(`MFA check ${stamp}: passed`);
+		await expect(page.getByRole('list', { name: 'Control tests' })).toContainText('Passing');
+
+		// A note, then a file that replaces it.
+		await page.locator('#evidence-title').fill('Checked in the admin center');
+		await page.locator('#evidence-body').fill('Every user is enrolled.');
+		await page.getByRole('button', { name: 'Keep it' }).click();
+		await expect(evidence).toContainText('Checked in the admin center');
+		await page.getByRole('button', { name: 'Replace Checked in the admin center' }).click();
+		await page
+			.getByRole('group', { name: 'Kind of evidence' })
+			.getByRole('button', { name: 'File' })
+			.click();
+		await page.locator('#evidence-title').fill('MFA report');
+		await page.locator('#evidence-file').setInputFiles({
+			name: 'mfa.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from('user,mfa\nada,yes\n')
+		});
+		await page.getByRole('button', { name: 'Keep it' }).click();
+		await expect(evidence.getByRole('link', { name: 'MFA report' })).toBeVisible();
+		await expect(evidence).toContainText('Replaced');
+
+		const download = page.waitForEvent('download');
+		await evidence.getByRole('link', { name: 'MFA report' }).click();
+		expect((await download).suggestedFilename()).toBe('mfa.csv');
+	});
+});

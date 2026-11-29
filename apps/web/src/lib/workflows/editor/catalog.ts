@@ -683,6 +683,31 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.grc.record_test',
+		label: 'Record a control test',
+		description:
+			'Keep what a compliance control test found as evidence. A pass counts for the test’s validity period; a failure raises control.failed.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { test_id: '', passed: true, summary: '' } },
+		fields: [
+			{ path: 'with.test_id', label: 'Control test', kind: 'expression', hint: 'The test’s ID' },
+			{ path: 'with.passed', label: 'Passed', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.summary', label: 'What it found', kind: 'expression' },
+			{ path: 'with.data', label: 'Data behind it', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.grc.expiring_evidence',
+		label: 'Find expiring evidence',
+		description:
+			'Compliance evidence about to expire, once per piece, with each program owner to tell.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { days: 14 } },
+		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:

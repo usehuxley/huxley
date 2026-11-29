@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: evidence-expiring
+  name: Remind program owners about expiring evidence
+  description: >-
+    Every morning at 8:00, finds compliance evidence that expires within
+    the next 14 days (once per piece) and tells each program's owner.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * *"
+  steps:
+    - id: find
+      type: core.grc.expiring_evidence
+      with:
+        days: 14
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.evidence | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: "Evidence expires {{ item.validUntil }}: {{ item.title }}"
+            message: >-
+              {{ item.orgName }} · {{ item.programName }} · {{ item.controlRef }}. Collect it again
+              before it lapses.
+            url: "/compliance/programs/{{ item.programId }}?tab=controls"
+  outputs:
+    announced: "{{ steps.find.output.evidence | length }}"

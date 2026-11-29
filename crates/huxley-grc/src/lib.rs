@@ -14,6 +14,7 @@
 pub mod builtin;
 pub mod controls;
 pub mod csv;
+pub mod evidence;
 pub mod format;
 pub mod frameworks;
 pub mod oscal;
@@ -31,6 +32,13 @@ pub enum GrcError {
     Invalid { field: String, message: String },
     #[error("{0}")]
     Conflict(String),
+    #[error("the file is larger than the {0} MB limit")]
+    TooLarge(u64),
+    /// The file isn't served: quarantined, or not scanned yet (ADR-094).
+    #[error("the file is withheld by the malware scan ({})", .0.as_str())]
+    Withheld(huxley_db::scans::Status),
+    #[error(transparent)]
+    Storage(#[from] huxley_storage::StorageError),
     #[error(transparent)]
     Db(#[from] huxley_db::DbError),
     #[error(transparent)]

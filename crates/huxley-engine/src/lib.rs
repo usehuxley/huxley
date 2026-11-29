@@ -25,6 +25,7 @@ mod dispatch;
 mod egress;
 mod email;
 mod expenses;
+mod grc;
 mod http;
 mod journal;
 mod kb;

@@ -2705,6 +2705,7 @@ dependencies = [
  "huxley-entity",
  "huxley-expenses",
  "huxley-expr",
+ "huxley-grc",
  "huxley-hwf",
  "huxley-integrations",
  "huxley-knowledge",
@@ -2829,9 +2830,11 @@ dependencies = [
 name = "huxley-grc"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "flate2",
  "huxley-core",
  "huxley-db",
+ "huxley-storage",
  "proptest",
  "serde",
  "serde_json",

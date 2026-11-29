@@ -307,6 +307,7 @@
 										<th class="py-2 pr-3 font-medium">Requirements</th>
 										<th class="py-2 pr-3 font-medium">Status</th>
 										<th class="py-2 pr-3 font-medium">Responsibility</th>
+										<th class="py-2 pr-3 font-medium">Evidence</th>
 										<th class="py-2 pr-3 font-medium">Owner</th>
 										<th class="py-2 pr-3 font-medium">Target</th>
 										<th class="py-2"><span class="sr-only">Change</span></th>
@@ -317,7 +318,10 @@
 										<tr>
 											<td class="py-2 pr-3">
 												<a
-													href={resolve('/(app)/compliance/controls/[id]', { id: c.controlId })}
+													href={resolve('/(app)/compliance/programs/[id]/controls/[controlId]', {
+														id: p.id,
+														controlId: c.controlId
+													})}
 													class="text-fg hover:underline"
 												>
 													<span class="font-mono font-semibold">{c.ref}</span>
@@ -330,6 +334,14 @@
 											</td>
 											<td class="py-2 pr-3 text-fg">
 												{label(RESPONSIBILITIES, c.responsibility)}{#if c.thirdParty}: {c.thirdParty}{/if}
+											</td>
+											<td class="py-2 pr-3">
+												<span class="text-fg-muted">{c.evidenceCount}</span>
+												{#if c.expiredCount > 0}<Badge tone="warning">
+														{c.expiredCount} expired
+													</Badge>{/if}
+												{#if c.testsPassing === true}<Badge tone="success">Tests pass</Badge>{/if}
+												{#if c.testsPassing === false}<Badge tone="danger">Test failing</Badge>{/if}
 											</td>
 											<td class="py-2 pr-3 text-fg-muted">{c.ownerName ?? '—'}</td>
 											<td class="py-2 pr-3 text-fg-muted">{c.targetDate ?? '—'}</td>

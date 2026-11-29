@@ -259,6 +259,13 @@ const SOURCES: &[Source] = &[
         ],
     },
     Source {
+        manifest: include_str!("../builtin/compliance-evidence/pack.yaml"),
+        files: &[(
+            "workflows/evidence-expiring.yaml",
+            include_str!("../builtin/compliance-evidence/workflows/evidence-expiring.yaml"),
+        )],
+    },
+    Source {
         manifest: include_str!("../builtin/timesheet-reminders/pack.yaml"),
         files: &[
             (
