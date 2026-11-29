@@ -175,8 +175,8 @@ pub struct RequirementHit {
 fn digest(framework: &Framework) -> String {
     // A tuple of structs serializes in a fixed order, whatever serde_json's
     // map features (a `json!` object's key order isn't fixed).
-    let body = serde_json::to_vec(&(&framework.requirements, &framework.profiles))
-        .unwrap_or_default();
+    let body =
+        serde_json::to_vec(&(&framework.requirements, &framework.profiles)).unwrap_or_default();
     let hash = Sha256::digest(&body);
     let mut out = String::with_capacity(64);
     for b in hash {
