@@ -13,6 +13,8 @@
 		ShieldCheck,
 		FolderKanban,
 		House,
+		Presentation,
+		Map as MapIcon,
 		Ticket,
 		UsersRound
 	} from '@lucide/svelte';
@@ -38,6 +40,8 @@
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
 			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
 			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' },
+			{ href: '/plan', label: 'Technology plan', icon: MapIcon, module: 'plan' },
+			{ href: '/reviews', label: 'Business reviews', icon: Presentation, module: 'plan' },
 			{ href: '/policies', label: 'Policies', icon: ScrollText, module: 'grc' }
 		]
 			.filter((item) =>
@@ -59,7 +63,10 @@
 										: item.module === 'compliance'
 											? data.me.permissions.includes('portal.compliance:read') &&
 												data.me.modules.includes('grc')
-											: item.module === null || data.me.modules.includes(item.module)
+											: item.module === 'plan'
+												? data.me.permissions.includes('portal.plan:read') &&
+													data.me.modules.includes('advisory')
+												: item.module === null || data.me.modules.includes(item.module)
 			)
 			.map((item) => ({ href: item.href, label: item.label, icon: item.icon }))
 	);

@@ -16,6 +16,11 @@
       ],
       "type": "object"
     },
+    "AdvisoryReviewsDue": {
+      "additionalProperties": false,
+      "description": "Business review cadence (`core.advisory.reviews_due`), in the run's\norganization and below: for each client whose service tier's cadence\nsays a review is due within its lead time, and that has none being\nprepared, the next review is created (assigned to the vCIO, assembled)\nand `review.due` raised; and each action item past its due date raises\n`action_item.overdue` once. Output: `{ reminders: [...] }`, each with a\n`kind` (`review_due`, `action_item_overdue`) and a `recipient`.",
+      "type": "object"
+    },
     "AiClassify": {
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
@@ -5462,6 +5467,73 @@
             "type",
             "id",
             "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Create business reviews due by cadence, and find overdue action items (the `advisory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.advisory.reviews_due",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AdvisoryReviewsDue",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
           ],
           "type": "object"
         },

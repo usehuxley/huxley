@@ -397,3 +397,77 @@ pub async fn unavailable(
     }
     Ok(out)
 }
+
+/// Up to `count` start times in the next `days` days when every one of
+/// `people` is free for `minutes`: inside their schedule (09:00–17:00 UTC
+/// on weekdays for anyone without one), not on time off, and not busy or
+/// out of office in their synced calendar. Starts are on the half hour,
+/// at least an hour from `now`, at most one a day so they spread out.
+pub async fn free_slots(
+    conn: &mut PgConnection,
+    people: &[Uuid],
+    now: time::OffsetDateTime,
+    minutes: i64,
+    days: i64,
+    count: usize,
+) -> WorkforceResult<Vec<time::OffsetDateTime>> {
+    let default = Calendar::weekly(
+        "UTC",
+        &json!({ "mon": [["09:00", "17:00"]], "tue": [["09:00", "17:00"]], "wed": [["09:00", "17:00"]],
+                 "thu": [["09:00", "17:00"]], "fri": [["09:00", "17:00"]] }),
+    );
+    let rows: Vec<(Uuid, String, Json)> =
+        sqlx::query_as("SELECT user_id, timezone, hours FROM wf_schedules WHERE user_id = ANY($1)")
+            .bind(people)
+            .fetch_all(&mut *conn)
+            .await?;
+    let calendars: Vec<Calendar> = people
+        .iter()
+        .filter_map(|p| {
+            rows.iter()
+                .find(|(u, _, _)| u == p)
+                .and_then(|(_, tz, hours)| Calendar::weekly(tz, hours))
+                .or_else(|| default.clone())
+        })
+        .collect();
+    let to = now + time::Duration::days(days.clamp(1, 60));
+    let busy = crate::calendar::between(&mut *conn, people, now, to).await?;
+    let off: Vec<(Uuid, time::Date, time::Date)> = sqlx::query_as(
+        "SELECT user_id, starts_on, ends_on FROM wf_time_off WHERE user_id = ANY($1) AND status = 'approved' \
+           AND ends_on >= $2::date AND starts_on <= $3::date",
+    )
+    .bind(people)
+    .bind(now)
+    .bind(to)
+    .fetch_all(&mut *conn)
+    .await?;
+    let length = minutes.clamp(15, 480) * 60;
+    let step = 30 * 60;
+    let mut at = (now.unix_timestamp() + 3600).div_euclid(step) * step + step;
+    let end = to.unix_timestamp();
+    let mut out: Vec<time::OffsetDateTime> = Vec::new();
+    while at + length <= end && out.len() < count {
+        let ok = calendars
+            .iter()
+            .all(|c| c.open_between(at, at + length) == length)
+            && !busy.iter().any(|b| {
+                matches!(b.status.as_str(), "busy" | "oof")
+                    && b.starts_at.unix_timestamp() < at + length
+                    && b.ends_at.unix_timestamp() > at
+            })
+            && !off.iter().any(|(_, s, e)| {
+                let d =
+                    time::OffsetDateTime::from_unix_timestamp(at).map(time::OffsetDateTime::date);
+                d.is_ok_and(|d| d >= *s && d <= *e)
+            });
+        if ok {
+            let t = time::OffsetDateTime::from_unix_timestamp(at).unwrap_or(now);
+            out.push(t);
+            // The next day.
+            at = (at.div_euclid(86_400) + 1) * 86_400;
+            continue;
+        }
+        at += step;
+    }
+    Ok(out)
+}

@@ -7,9 +7,17 @@
 //!   shipped as a pack and edited here (ADR-107).
 //! - **Alignment** ([`alignment`]): each client against each standard,
 //!   from reviews and automatic checks, scored per category (ADR-108).
+//! - **Plans** ([`plans`]): recommendations, initiatives and the roadmap,
+//!   decided by the client (ADR-109), and budgets ([`budget`], ADR-110).
+//! - **Business reviews** ([`reviews`]): QBRs, EBRs and security reviews
+//!   (ADR-111).
 
 pub mod alignment;
+pub mod budget;
+pub mod dashboard;
+pub mod plans;
 pub mod profiles;
+pub mod reviews;
 pub mod standards;
 
 /// The module's key in the registry.
@@ -65,6 +73,6 @@ pub(crate) mod date {
     pub(crate) use ymd::option;
 
     pub(crate) mod required {
-        pub(crate) use super::ymd::serialize;
+        pub(crate) use super::ymd::{deserialize, serialize};
     }
 }

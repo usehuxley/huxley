@@ -609,6 +609,184 @@ pub const EXPENSES: Source = Source {
     ]),
 };
 
+pub const COMPLIANCE_CONTROLS: Source = Source {
+    key: Cow::Borrowed("compliance_controls"),
+    label: Cow::Borrowed("Compliance controls"),
+    description: Cow::Borrowed(
+        "Each control in each compliance program: how far it's implemented, whose responsibility it is, and its owner.",
+    ),
+    module: Some("grc"),
+    permission: "grc:read",
+    time_field: Cow::Borrowed("updated_at"),
+    from: Cow::Borrowed(
+        "grc_control_implementations ci JOIN organizations o ON o.id = ci.org_id \
+        JOIN grc_programs pg ON pg.id = ci.program_id JOIN grc_controls ct ON ct.id = ci.control_id \
+        LEFT JOIN users u ON u.id = ci.owner_id",
+    ),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("program", "Program", Kind::Text, "pg.name"),
+        f("control", "Control", Kind::Text, "ct.name"),
+        f("control_ref", "Control ref", Kind::Text, "ct.ref"),
+        f("status", "Status", Kind::Text, "ci.status"),
+        f(
+            "implemented",
+            "Implemented",
+            Kind::Bool,
+            "(ci.status = 'implemented')",
+        ),
+        f(
+            "responsibility",
+            "Responsibility",
+            Kind::Text,
+            "ci.responsibility",
+        ),
+        f("owner", "Owner", Kind::Text, "u.display_name"),
+        f("target_date", "Target date", Kind::Date, "ci.target_date"),
+        f("updated_at", "Updated", Kind::Time, "ci.updated_at"),
+    ]),
+};
+
+pub const EVIDENCE: Source = Source {
+    key: Cow::Borrowed("evidence"),
+    label: Cow::Borrowed("Compliance evidence"),
+    description: Cow::Borrowed(
+        "Evidence kept for controls: files, notes, links and automated test results, with when they expire.",
+    ),
+    module: Some("grc"),
+    permission: "grc:read",
+    time_field: Cow::Borrowed("collected_at"),
+    from: Cow::Borrowed(
+        "grc_evidence ev JOIN organizations o ON o.id = ev.org_id \
+        JOIN grc_programs pg ON pg.id = ev.program_id JOIN grc_controls ct ON ct.id = ev.control_id",
+    ),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("program", "Program", Kind::Text, "pg.name"),
+        f("control", "Control", Kind::Text, "ct.name"),
+        f("kind", "Kind", Kind::Text, "ev.kind"),
+        f("source", "From", Kind::Text, "ev.source"),
+        f("passed", "Test passed", Kind::Bool, "ev.passed"),
+        f(
+            "current",
+            "Current",
+            Kind::Bool,
+            "(ev.superseded_by IS NULL AND (ev.valid_until IS NULL OR ev.valid_until >= current_date))",
+        ),
+        f("valid_until", "Valid until", Kind::Date, "ev.valid_until"),
+        f("collected_at", "Collected", Kind::Time, "ev.collected_at"),
+    ]),
+};
+
+pub const RISKS: Source = Source {
+    key: Cow::Borrowed("risks"),
+    label: Cow::Borrowed("Risks"),
+    description: Cow::Borrowed(
+        "The risk register: each risk's inherent and residual score, treatment, status and owner.",
+    ),
+    module: Some("grc"),
+    permission: "grc:read",
+    time_field: Cow::Borrowed("created_at"),
+    from: Cow::Borrowed(
+        "grc_risks rk JOIN organizations o ON o.id = rk.org_id LEFT JOIN users u ON u.id = rk.owner_id",
+    ),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("title", "Risk", Kind::Text, "rk.title"),
+        f("category", "Category", Kind::Text, "rk.category"),
+        f("status", "Status", Kind::Text, "rk.status"),
+        f("treatment", "Treatment", Kind::Text, "rk.treatment"),
+        f("owner", "Owner", Kind::Text, "u.display_name"),
+        f(
+            "inherent",
+            "Inherent score",
+            Kind::Number,
+            "(rk.inherent_likelihood * rk.inherent_impact)",
+        ),
+        f(
+            "current",
+            "Current score",
+            Kind::Number,
+            "(coalesce(rk.residual_likelihood, rk.inherent_likelihood) * coalesce(rk.residual_impact, rk.inherent_impact))",
+        ),
+        f(
+            "annual_loss_high",
+            "Annual loss (high)",
+            Kind::Number,
+            "rk.annual_loss_high",
+        ),
+        f(
+            "next_review_on",
+            "Next review",
+            Kind::Date,
+            "rk.next_review_on",
+        ),
+        f("created_at", "Recorded", Kind::Time, "rk.created_at"),
+    ]),
+};
+
+pub const ALIGNMENT: Source = Source {
+    key: Cow::Borrowed("alignment"),
+    label: Cow::Borrowed("Alignment with standards"),
+    description: Cow::Borrowed(
+        "Each client's advisory alignment score, 0 to 100, on each day it changed.",
+    ),
+    module: Some("advisory"),
+    permission: "advisory:read",
+    time_field: Cow::Borrowed("day"),
+    from: Cow::Borrowed("adv_alignment_scores al JOIN organizations o ON o.id = al.org_id"),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("score", "Alignment", Kind::Number, "al.score"),
+        f("day", "Day", Kind::Date, "al.day"),
+    ]),
+};
+
+pub const RECOMMENDATIONS: Source = Source {
+    key: Cow::Borrowed("recommendations"),
+    label: Cow::Borrowed("Recommendations"),
+    description: Cow::Borrowed(
+        "Advisory recommendations: priority, cost, target quarter and the client's decision.",
+    ),
+    module: Some("advisory"),
+    permission: "advisory:read",
+    time_field: Cow::Borrowed("created_at"),
+    from: Cow::Borrowed(
+        "adv_recommendations rc JOIN organizations o ON o.id = rc.org_id \
+        LEFT JOIN adv_initiatives ini ON ini.id = rc.initiative_id",
+    ),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("title", "Recommendation", Kind::Text, "rc.title"),
+        f("initiative", "Initiative", Kind::Text, "ini.title"),
+        f("category", "Category", Kind::Text, "rc.category"),
+        f("source", "From", Kind::Text, "rc.source"),
+        f("priority", "Priority", Kind::Text, "rc.priority"),
+        f("status", "Status", Kind::Text, "rc.status"),
+        f(
+            "target_quarter",
+            "Target quarter",
+            Kind::Text,
+            "rc.target_quarter",
+        ),
+        f(
+            "one_time_cost",
+            "One-time cost",
+            Kind::Number,
+            "rc.one_time_cost",
+        ),
+        f(
+            "recurring_cost",
+            "Monthly cost",
+            Kind::Number,
+            "rc.recurring_cost",
+        ),
+        f("currency", "Currency", Kind::Text, "rc.currency"),
+        f("decided_at", "Decided", Kind::Time, "rc.decided_at"),
+        f("created_at", "Recommended", Kind::Time, "rc.created_at"),
+    ]),
+};
+
 pub const DATASET_PREFIX: &str = "dataset:";
 
 /// Every source, in display order.
@@ -627,6 +805,11 @@ pub const SOURCES: &[Source] = &[
     INVOICES,
     INVOICE_LINES,
     EXPENSES,
+    COMPLIANCE_CONTROLS,
+    EVIDENCE,
+    RISKS,
+    ALIGNMENT,
+    RECOMMENDATIONS,
 ];
 
 pub fn source(key: &str) -> Option<&'static Source> {

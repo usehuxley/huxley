@@ -486,6 +486,9 @@ pub enum Step {
     /// Record what an automatic check of a standard found (the `advisory` module).
     #[serde(rename = "core.advisory.record_check")]
     AdvisoryRecordCheck(AdvisoryRecordCheckStep),
+    /// Create business reviews due by cadence, and find overdue action items (the `advisory` module).
+    #[serde(rename = "core.advisory.reviews_due")]
+    AdvisoryReviewsDue(AdvisoryReviewsDueStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -989,6 +992,11 @@ step!(AdvisoryRecordCheckStep {
     pub record: AdvisoryRecordCheck,
 });
 
+step!(AdvisoryReviewsDueStep {
+    #[serde(default, rename = "with")]
+    pub reviews: AdvisoryReviewsDue,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1148,6 +1156,7 @@ impl Step {
             GrcPolicyReviews,
             GrcVendorReviews,
             AdvisoryRecordCheck,
+            AdvisoryReviewsDue,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1236,6 +1245,7 @@ impl Step {
             Self::GrcPolicyReviews(_) => "core.grc.policy_reviews",
             Self::GrcVendorReviews(_) => "core.grc.vendor_reviews",
             Self::AdvisoryRecordCheck(_) => "core.advisory.record_check",
+            Self::AdvisoryReviewsDue(_) => "core.advisory.reviews_due",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -2125,6 +2135,17 @@ pub struct AdvisoryRecordCheck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
 }
+
+/// Business review cadence (`core.advisory.reviews_due`), in the run's
+/// organization and below: for each client whose service tier's cadence
+/// says a review is due within its lead time, and that has none being
+/// prepared, the next review is created (assigned to the vCIO, assembled)
+/// and `review.due` raised; and each action item past its due date raises
+/// `action_item.overdue` once. Output: `{ reminders: [...] }`, each with a
+/// `kind` (`review_due`, `action_item_overdue`) and a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryReviewsDue {}
 
 /// Vendor reminders (`core.grc.vendor_reviews`), in the run's organization
 /// and below: active vendors whose review is due within `days` (default

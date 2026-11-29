@@ -20,14 +20,16 @@ export const load: PageServerLoad = async (event) => {
 		params: { path: { id } }
 	});
 	if (!profile.data) error(profile.response.status === 404 ? 404 : 503, 'No such client.');
-	const [alignment, tiers, contacts, reviews, users] = await Promise.all([
+	const [alignment, tiers, contacts, reviews, users, business, templates] = await Promise.all([
 		client.GET('/api/v1/advisory/clients/{id}/alignment', { params: { path: { id } } }),
 		client.GET('/api/v1/advisory/tiers'),
 		user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read')
 			? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id } } })
 			: Promise.resolve({ data: undefined }),
 		client.GET('/api/v1/advisory/alignment-reviews', { params: { query: { orgId: id } } }),
-		client.GET('/api/v1/users', { params: { query: { limit: 200 } } })
+		client.GET('/api/v1/users', { params: { query: { limit: 200 } } }),
+		client.GET('/api/v1/advisory/business-reviews', { params: { query: { orgId: id } } }),
+		client.GET('/api/v1/advisory/review-templates')
 	]);
 	const people = (users.data?.items ?? [])
 		.filter((u) => u.status === 'active' && u.kind === 'human')
@@ -44,6 +46,10 @@ export const load: PageServerLoad = async (event) => {
 			label: `${c.firstName} ${c.lastName}`.trim() || (c.email ?? 'Contact')
 		})),
 		reviews: reviews.data ?? [],
+		businessReviews: (business.data ?? []).slice(0, 8),
+		templates: (templates.data ?? [])
+			.filter((t) => t.active)
+			.map((t) => ({ value: t.id, label: t.name })),
 		people,
 		me: { id: user.id, name: user.displayName },
 		...access
@@ -129,6 +135,22 @@ export const actions: Actions = {
 					? 'No check workflows to run.'
 					: `Started ${data.started} ${data.started === 1 ? 'check' : 'checks'}; results land as they finish.`
 		};
+	},
+	businessReview: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/advisory/business-reviews', {
+			body: {
+				orgId: event.params.id,
+				templateId: formString(form, 'templateId'),
+				ownerId: formString(form, 'ownerId') || null
+			}
+		});
+		if (!data) return failed(response.status, problem, 'Could not start it.');
+		redirect(303, `/advisory/business-reviews/${data.id}`);
 	},
 	review: async (event) => {
 		const form = await event.request.formData();

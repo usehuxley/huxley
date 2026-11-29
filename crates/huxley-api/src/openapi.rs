@@ -512,6 +512,60 @@ use crate::workforce_routes;
         crate::grc_evidence_routes::create_evidence_request,
         crate::grc_evidence_routes::decide_evidence_request,
         crate::grc_evidence_routes::evidence_request_file,
+        crate::advisory_plan_routes::list_recommendations,
+        crate::advisory_plan_routes::create_recommendation,
+        crate::advisory_plan_routes::get_recommendation,
+        crate::advisory_plan_routes::update_recommendation,
+        crate::advisory_plan_routes::delete_recommendation,
+        crate::advisory_plan_routes::decide_recommendation,
+        crate::advisory_plan_routes::finish_recommendation,
+        crate::advisory_plan_routes::convert_recommendation,
+        crate::advisory_plan_routes::recommendation_risk,
+        crate::advisory_plan_routes::suggest_recommendations,
+        crate::advisory_plan_routes::list_initiatives,
+        crate::advisory_plan_routes::create_initiative,
+        crate::advisory_plan_routes::get_initiative,
+        crate::advisory_plan_routes::update_initiative,
+        crate::advisory_plan_routes::delete_initiative,
+        crate::advisory_plan_routes::convert_initiative,
+        crate::advisory_plan_routes::get_roadmap,
+        crate::portal_advisory_routes::portal_roadmap,
+        crate::portal_advisory_routes::portal_decide,
+        crate::advisory_budget_routes::list_lifecycle_rules,
+        crate::advisory_budget_routes::save_lifecycle_rule,
+        crate::advisory_budget_routes::get_lifecycle,
+        crate::advisory_budget_routes::recommend_replacements,
+        crate::advisory_budget_routes::get_budget,
+        crate::advisory_budget_routes::export_budget,
+        crate::advisory_budget_routes::list_budget_items,
+        crate::advisory_budget_routes::add_budget_item,
+        crate::advisory_budget_routes::delete_budget_item,
+        crate::advisory_review_routes::list_review_templates,
+        crate::advisory_review_routes::create_review_template,
+        crate::advisory_review_routes::update_review_template,
+        crate::advisory_review_routes::list_cadences,
+        crate::advisory_review_routes::set_cadence,
+        crate::advisory_review_routes::list_business_reviews,
+        crate::advisory_review_routes::create_business_review,
+        crate::advisory_review_routes::get_business_review,
+        crate::advisory_review_routes::update_business_review,
+        crate::advisory_review_routes::assemble_business_review,
+        crate::advisory_review_routes::ready_business_review,
+        crate::advisory_review_routes::deliver_business_review,
+        crate::advisory_review_routes::cancel_business_review,
+        crate::advisory_review_routes::business_review_pdf,
+        crate::advisory_review_routes::add_review_attendee,
+        crate::advisory_review_routes::set_review_attendance,
+        crate::advisory_review_routes::list_action_items,
+        crate::advisory_review_routes::add_action_item,
+        crate::advisory_review_routes::set_action_item,
+        crate::portal_advisory_routes::portal_reviews,
+        crate::portal_advisory_routes::portal_review,
+        crate::portal_advisory_routes::portal_review_pdf,
+        crate::advisory_dashboard_routes::advisor_workload,
+        crate::advisory_dashboard_routes::compliance_overview,
+        crate::advisory_dashboard_routes::propose_review_times,
+        crate::advisory_dashboard_routes::draft_review_summary,
         crate::advisory_routes::list_tiers,
         crate::advisory_routes::create_tier,
         crate::advisory_routes::update_tier,
@@ -1407,5 +1461,39 @@ mod tests {
         }
         let dupes: Vec<_> = seen.into_iter().filter(|(_, at)| at.len() > 1).collect();
         assert!(dupes.is_empty(), "duplicate operation ids: {dupes:?}");
+    }
+
+    /// A struct flattened into another with a field of the same name
+    /// serializes both, and JSON keeps only the last: the schema's allOf
+    /// parts must not share a property.
+    #[test]
+    fn flattened_schemas_dont_repeat_a_field() {
+        let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let schemas = doc["components"]["schemas"].as_object().unwrap();
+        let props = |s: &serde_json::Value| -> Vec<String> {
+            let s = match s["$ref"].as_str() {
+                Some(r) => &schemas[r.trim_start_matches("#/components/schemas/")],
+                None => s,
+            };
+            s["properties"]
+                .as_object()
+                .map(|p| p.keys().cloned().collect())
+                .unwrap_or_default()
+        };
+        let mut clashes = Vec::new();
+        for (name, schema) in schemas {
+            let mut seen = std::collections::BTreeSet::new();
+            for part in schema["allOf"].as_array().into_iter().flatten() {
+                for p in props(part) {
+                    if !seen.insert(p.clone()) {
+                        clashes.push(format!("{name}.{p}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            clashes.is_empty(),
+            "fields repeated through flatten: {clashes:?}"
+        );
     }
 }

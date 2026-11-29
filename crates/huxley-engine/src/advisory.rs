@@ -86,4 +86,29 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         Ok(json!(recorded))
     }
+
+    /// `core.advisory.reviews_due`: business reviews due by cadence, and
+    /// overdue action items, in the run's organization and below.
+    pub(crate) async fn advisory_reviews_due(&self, org_id: Uuid) -> Result<Json, Json> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let on = huxley_modules::is_active_at(&mut tx, huxley_advisory::MODULE, org_id)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        if !on {
+            return Err(error("module_disabled", "Advisory is turned off"));
+        }
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let found = huxley_advisory::reviews::reminders(&mut tx, &ctx)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!({ "reminders": found }))
+    }
 }

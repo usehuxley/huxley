@@ -4,6 +4,16 @@ The governance, risk and compliance module (`grc`) tracks compliance with framew
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
+## The compliance overview
+
+**Advisory → Compliance overview** shows every program's posture by framework, weakest first, and what needs attention:
+- evidence expiring within 30 days
+- findings past their date
+- risks above appetite
+- evidence requests open
+- policies due for review, or not yet read by everyone asked
+- vendors due for review, or with expired documents
+
 ## Frameworks
 
 A framework is a standard or regulation you track against, such as NIST CSF or HIPAA. Each one has **versions**, and each version has its **requirements** as a tree: headings (CSF's functions and categories, SP 800-53's families) and the requirements under them that you implement and assess.

@@ -107,4 +107,251 @@ test.describe('advisory', () => {
 		await expect(page.getByText('50% aligned').first()).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Identity' })).toContainText('Misaligned');
 	});
+
+	test('a recommendation is planned, decided and made a ticket', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		for (const m of ['crm', 'advisory']) {
+			await ok(api.put(`/api/v1/modules/${m}`, { data: { enabled: true } }));
+		}
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Florist ${stamp}` }
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/advisory/clients/${client.id}`);
+		await page.getByRole('link', { name: 'Plan and roadmap' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plan');
+
+		await page.getByRole('button', { name: 'Initiative' }).click();
+		const init = page.getByRole('dialog', { name: 'Add an initiative' });
+		await init.locator('#ni-title').fill(`Network refresh ${stamp}`);
+		await init.locator('#ni-start').selectOption({ index: 2 });
+		await init.getByRole('button', { name: 'Add it' }).click();
+		await expect(page.getByRole('heading', { name: `Network refresh ${stamp}` })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Recommendation' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a recommendation' });
+		await add.locator('#nr-title').fill(`Replace the switch ${stamp}`);
+		await add.locator('#nr-one').fill('1800');
+		await add.locator('#nr-initiative').selectOption({ label: `Network refresh ${stamp}` });
+		await add.getByLabel('Propose it to the client now').check();
+		await add.getByRole('button', { name: 'Add it' }).click();
+
+		const list = page.getByRole('list', { name: `Recommendations in Network refresh ${stamp}` });
+		await expect(list).toContainText(`Replace the switch ${stamp}`);
+		await expect(list).toContainText('Proposed');
+		await expect(page.getByRole('table', { name: 'Roadmap' })).toContainText(
+			`Network refresh ${stamp}`
+		);
+
+		// Decided in a meeting, then made a ticket.
+		await list.getByText(`Replace the switch ${stamp}`).click();
+		await list.getByLabel('Who decided').fill('Jo Florist');
+		await list.getByRole('button', { name: 'Record the decision' }).click();
+		await expect(list).toContainText('Approved');
+		await list.getByRole('button', { name: 'Make a ticket' }).click();
+		await expect(list.getByRole('link', { name: /\(new\)/ })).toBeVisible();
+	});
+
+	test('a budget shows agreements and the plan, and exports', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		for (const m of ['crm', 'advisory']) {
+			await ok(api.put(`/api/v1/modules/${m}`, { data: { enabled: true } }));
+		}
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Dentist ${stamp}` }
+			})
+		);
+		const d = new Date();
+		const q = `${d.getFullYear()}-Q${Math.floor(d.getMonth() / 3) + 1}`;
+		await ok(
+			api.post('/api/v1/advisory/recommendations', {
+				data: {
+					orgId: client.id,
+					title: `Backup appliance ${stamp}`,
+					priority: 'high',
+					oneTimeCost: '4200',
+					targetQuarter: q,
+					status: 'proposed',
+					category: 'Backup'
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/advisory/clients/${client.id}`);
+		await page.getByRole('link', { name: 'Budget', exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technology budget');
+		const table = page.getByRole('table', { name: 'Budget' });
+		await expect(table).toContainText(`Backup appliance ${stamp}`);
+		await expect(table).toContainText('4,200');
+
+		await page.locator('#bi-title').fill(`Copilot ${stamp}`);
+		await page.locator('#bi-category').fill('Licences');
+		await page.locator('#bi-one').fill('600');
+		await page.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(page.getByRole('list', { name: 'Budget lines' })).toContainText(
+			`Copilot ${stamp}`
+		);
+		await expect(table).toContainText('4,800');
+
+		// The minimum scenario leaves out what's only proposed.
+		await page.locator('#scenario').selectOption('minimum');
+		await page.getByRole('button', { name: 'Show' }).click();
+		await expect(table).not.toContainText(`Backup appliance ${stamp}`);
+
+		const download = page.waitForEvent('download');
+		await page.getByRole('link', { name: 'Export CSV' }).click();
+		const file = await download;
+		expect(file.suggestedFilename()).toMatch(/^technology-budget-.*\.csv$/);
+	});
+
+	test('a QBR is prepared, presented and delivered', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		for (const m of ['crm', 'advisory']) {
+			await ok(api.put(`/api/v1/modules/${m}`, { data: { enabled: true } }));
+		}
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', { data: { parentId: root, kind: 'client', name: `Gym ${stamp}` } })
+		);
+		await ok(
+			api.post('/api/v1/advisory/recommendations', {
+				data: {
+					orgId: client.id,
+					title: `New firewall ${stamp}`,
+					priority: 'high',
+					status: 'proposed'
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/advisory/clients/${client.id}`);
+		await page.locator('#br-template').selectOption({ label: 'Quarterly business review' });
+		await page.getByRole('button', { name: 'Prepare a review' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toContainText(
+			'Quarterly business review'
+		);
+		await expect(page.getByRole('region', { name: 'For your decision' })).toContainText(
+			`New firewall ${stamp}`
+		);
+
+		await page.locator('#rv-summary').fill(`A good quarter for Gym ${stamp}.`);
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByRole('region', { name: 'Summary' })).toContainText('A good quarter');
+
+		const decisions = page.getByRole('list', { name: 'Decisions' });
+		await decisions.getByLabel('Who decided').fill('Alex Gym');
+		await decisions.getByRole('button', { name: 'Approve' }).click();
+		await page.getByRole('button', { name: 'Refresh the data' }).click();
+		await expect(page.getByRole('region', { name: 'For your decision' })).toContainText(
+			'Nothing waiting'
+		);
+
+		await page.locator('#ai-title').fill(`Send the firewall quote ${stamp}`);
+		await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+		await expect(page.getByRole('list', { name: 'Action items' })).toContainText(
+			`Send the firewall quote ${stamp}`
+		);
+
+		// Present: one section at a time.
+		await page.getByRole('link', { name: 'Present' }).click();
+		await page.waitForURL(/\/present$/);
+		const slide = page.locator('main[aria-live="polite"]');
+		await expect(slide.getByRole('heading', { level: 2 })).toHaveText('Summary');
+		await page.keyboard.press('ArrowRight');
+		await expect(slide.getByRole('heading', { level: 2 })).toHaveText('Service this period');
+		await page.getByRole('link', { name: 'Close' }).click();
+
+		await page.getByRole('button', { name: 'Deliver' }).click();
+		await expect(page.getByText(/^Delivered /)).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Refresh the data' })).toHaveCount(0);
+	});
+
+	test('the advisor dashboard, compliance overview and proposed meeting times', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		for (const m of ['crm', 'advisory', 'grc']) {
+			await ok(api.put(`/api/v1/modules/${m}`, { data: { enabled: true } }));
+		}
+		const me = await ok<{ id: string }>(api.get('/api/v1/auth/me'));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Clinic ${stamp}` }
+			})
+		);
+		await ok(api.put(`/api/v1/advisory/clients/${client.id}/profile`, { data: { vcioId: me.id } }));
+		await ok(
+			api.post('/api/v1/advisory/action-items', {
+				data: { orgId: client.id, title: `Overdue ${stamp}`, side: 'msp', dueOn: '2020-01-01' }
+			})
+		);
+		const templates = await ok<{ id: string; key: string }[]>(
+			api.get('/api/v1/advisory/review-templates')
+		);
+		const review = await ok<{ id: string }>(
+			api.post('/api/v1/advisory/business-reviews', {
+				data: {
+					orgId: client.id,
+					templateId: templates.find((t) => t.key === 'qbr')!.id,
+					ownerId: me.id
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Advisor dashboard');
+		await expect(page.getByRole('list', { name: 'Action items overdue' })).toContainText(
+			`Overdue ${stamp}`
+		);
+		await openFromMenu(page, 'Compliance overview');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compliance overview');
+
+		await page.goto(`/advisory/business-reviews/${review.id}`);
+		await page.getByRole('button', { name: 'Propose times' }).click();
+		const times = page.getByRole('list', { name: 'Proposed times' });
+		await expect(times.getByRole('button')).toHaveCount(5);
+		await times.getByRole('button').first().click();
+		await expect(page.locator('#rv-meeting')).not.toHaveValue('');
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await page.reload();
+		await expect(page.locator('#rv-meeting')).not.toHaveValue('');
+	});
 });

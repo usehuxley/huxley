@@ -61,11 +61,25 @@
 				</Badge>
 			</p>
 		</div>
-		{#if data.canAdvise}
-			<form method="POST" action="?/checks" class="ml-auto" use:enhance={toasted()}>
-				<Button type="submit">Run checks</Button>
-			</form>
-		{/if}
+		<div class="ml-auto flex gap-2">
+			<a
+				href={resolve('/(app)/advisory/clients/[id]/plan', { id: p.orgId })}
+				class="inline-flex items-center rounded-control border border-border-strong px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-sunken"
+			>
+				Plan and roadmap
+			</a>
+			<a
+				href={resolve('/(app)/advisory/clients/[id]/budget', { id: p.orgId })}
+				class="inline-flex items-center rounded-control border border-border-strong px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-sunken"
+			>
+				Budget
+			</a>
+			{#if data.canAdvise}
+				<form method="POST" action="?/checks" use:enhance={toasted()}>
+					<Button type="submit">Run checks</Button>
+				</form>
+			{/if}
+		</div>
 	</div>
 
 	<div class="grid gap-5 lg:grid-cols-[1fr_20rem]">
@@ -208,6 +222,46 @@
 							<input type="checkbox" name="runChecks" checked /> Run checks first
 						</label>
 						<div><Button type="submit" variant="primary">Start a review</Button></div>
+					</form>
+				{/if}
+			</Card>
+
+			<Card title="Business reviews">
+				{#if data.businessReviews.length > 0}
+					<ul class="mb-3 divide-y divide-border text-sm" aria-label="Business reviews">
+						{#each data.businessReviews as b (b.id)}
+							<li class="flex items-center gap-2 py-1.5">
+								<a
+									href={resolve('/(app)/advisory/business-reviews/[id]', { id: b.id })}
+									class="flex-1 text-fg hover:underline"
+								>
+									{b.title}
+								</a>
+								<Badge
+									tone={b.status === 'delivered'
+										? 'success'
+										: b.status === 'cancelled'
+											? 'neutral'
+											: 'info'}
+								>
+									{b.status}
+								</Badge>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if data.canAdvise && data.templates.length > 0}
+					<form
+						method="POST"
+						action="?/businessReview"
+						class="flex flex-col gap-2"
+						use:enhance={toasted()}
+					>
+						<Field label="Template" for="br-template">
+							<Select id="br-template" name="templateId" options={data.templates} />
+						</Field>
+						<input type="hidden" name="ownerId" value={data.me.id} />
+						<div><Button type="submit">Prepare a review</Button></div>
 					</form>
 				{/if}
 			</Card>

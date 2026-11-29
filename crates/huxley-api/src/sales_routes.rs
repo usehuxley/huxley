@@ -76,7 +76,7 @@ fn opportunity_routes() -> Router<AppState> {
         .route("/{id}/history", get(opportunity_history))
 }
 
-fn map(e: SalesError) -> ApiError {
+pub(crate) fn map(e: SalesError) -> ApiError {
     match e {
         SalesError::NotFound => ApiError::not_found(),
         SalesError::Invalid { field, message } => {

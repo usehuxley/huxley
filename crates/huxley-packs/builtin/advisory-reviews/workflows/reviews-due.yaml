@@ -1,0 +1,32 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: reviews-due
+  name: Prepare business reviews due
+  description: >-
+    Every weekday at 7:00, creates the next business review for each client
+    whose tier's cadence says one is due (assembled from live data and
+    assigned to the vCIO), and tells owners about overdue action items.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 7 * * 1-5"
+  steps:
+    - id: find
+      type: core.advisory.reviews_due
+    - id: tell
+      type: foreach
+      items: "{{ steps.find.output.reminders | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: notify
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: >-
+              {% if item.kind == 'review_due' %}{{ item.orgName }}: {{ item.title }}{% else %}Overdue: {{ item.title }} ({{ item.orgName }}){% endif %}
+            message: >-
+              {% if item.kind == 'review_due' %}It's ready to prepare, assembled from this period's data.{% else %}It was due {{ item.on }}.{% endif %}
+            url: "{{ item.link }}"
+  outputs:
+    reminded: "{{ steps.find.output.reminders | length }}"
