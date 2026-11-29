@@ -55,6 +55,40 @@
 		editOpen = true;
 	}
 
+	// Findings: a new one (null id) or one being changed.
+	type FindingRow = (typeof data.findings)[number];
+	let findingOpen = $state(false);
+	let finding = $state<FindingRow | null>(null);
+	let milestones = $state<{ title: string; dueOn: string; done: boolean }[]>([]);
+	function editFinding(f: FindingRow | null) {
+		finding = f;
+		milestones = (f?.milestones ?? []).map((m) => ({
+			title: m.title,
+			dueOn: m.dueOn ?? '',
+			done: m.done ?? false
+		}));
+		findingOpen = true;
+	}
+	let starting = $state(false);
+	const SEVERITY_TONE: Record<string, 'neutral' | 'warning' | 'danger'> = {
+		low: 'neutral',
+		moderate: 'warning',
+		high: 'danger',
+		critical: 'danger'
+	};
+	const KINDS = [
+		{ value: 'self', label: 'Self-assessment' },
+		{ value: 'internal_audit', label: 'Internal audit' },
+		{ value: 'readiness', label: 'Readiness review' },
+		{ value: 'external_audit', label: 'External audit' }
+	];
+	const FINDING_STATUSES = [
+		{ value: 'open', label: 'Open' },
+		{ value: 'in_progress', label: 'In progress' },
+		{ value: 'resolved', label: 'Resolved' },
+		{ value: 'risk_accepted', label: 'Covered by an accepted risk' }
+	];
+
 	let shared = $derived(data.controls.filter((c) => c.responsibility !== 'msp').length);
 </script>
 
@@ -86,6 +120,8 @@
 				value: 'requests',
 				label: `Requests (${data.requests.filter((r) => r.status === 'submitted' || r.status === 'open').length})`
 			},
+			{ value: 'assessments', label: `Assessments (${data.assessments.length})` },
+			{ value: 'findings', label: `Findings (${data.findings.length})` },
 			{ value: 'details', label: 'Details' }
 		]}
 	>
@@ -503,6 +539,117 @@
 						</ul>
 					{/if}
 				</Card>
+			{:else if value === 'assessments'}
+				<div class="mb-3 flex items-center gap-3">
+					<p class="flex-1 text-sm text-fg-muted">
+						Point-in-time evaluations of a framework. Results start from what the controls suggest;
+						completing one freezes its score and raises findings for what wasn't met.
+					</p>
+					{#if data.canAssess && p.frameworks.length > 0}
+						<Button variant="primary" onclick={() => (starting = true)}>Start an assessment</Button>
+					{/if}
+				</div>
+				<Card>
+					{#if data.assessments.length === 0}
+						<p class="text-sm text-fg-muted">No assessments yet.</p>
+					{:else}
+						<ul class="divide-y divide-border" aria-label="Assessments">
+							{#each data.assessments as a (a.id)}
+								<li class="flex flex-wrap items-center gap-3 py-2.5">
+									<div class="min-w-0 flex-1">
+										<a
+											href={resolve('/(app)/compliance/assessments/[id]', { id: a.id })}
+											class="text-sm font-medium text-fg hover:underline"
+										>
+											{a.name}
+										</a>
+										<p class="text-xs text-fg-subtle">
+											{a.frameworkName}
+											{a.version} · {KINDS.find((k) => k.value === a.kind)?.label} · from
+											{a.startedOn}{#if a.assessorName}
+												· {a.assessorName}{/if}
+										</p>
+									</div>
+									<Badge tone={a.status === 'completed' ? 'success' : 'info'}>
+										{a.status === 'completed'
+											? `Completed · ${a.score}%`
+											: `In progress · ${a.counts.unanswered} to answer`}
+									</Badge>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
+			{:else if value === 'findings'}
+				<div class="mb-3 flex flex-wrap items-center gap-3">
+					<form method="GET" class="flex items-center gap-2">
+						<input type="hidden" name="tab" value="findings" />
+						<label class="flex items-center gap-2 text-sm text-fg">
+							<input
+								type="checkbox"
+								name="closed"
+								checked={data.closedFindings}
+								onchange={(e) => e.currentTarget.form?.requestSubmit()}
+							/> Include resolved
+						</label>
+					</form>
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						href="/compliance/programs/{p.id}/poam?closed={data.closedFindings}"
+						class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
+						download
+					>
+						<Download size={14} /> POA&amp;M
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{#if data.canAssess}
+						<div class="ml-auto">
+							<Button onclick={() => editFinding(null)}>Add a finding</Button>
+						</div>
+					{/if}
+				</div>
+				<Card>
+					{#if data.findings.length === 0}
+						<p class="text-sm text-fg-muted">No open findings.</p>
+					{:else}
+						<ul class="divide-y divide-border" aria-label="Findings">
+							{#each data.findings as f (f.id)}
+								<li class="flex flex-wrap items-start gap-3 py-2.5">
+									<div class="min-w-0 flex-1">
+										<p class="text-sm font-medium text-fg">{f.title}</p>
+										<p class="text-xs text-fg-subtle">
+											{FINDING_STATUSES.find((s) => s.value === f.status)?.label}{#if f.ownerName}
+												· {f.ownerName}{/if}{#if f.dueOn}
+												· due {f.dueOn}{/if}{#if f.milestones.length}
+												· {f.milestones.filter((m) => m.done).length}/{f.milestones.length} milestones{/if}{#if f.assessmentName}
+												· from {f.assessmentName}{/if}
+										</p>
+									</div>
+									{#if f.overdue}<Badge tone="danger">Overdue</Badge>{/if}
+									<Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
+									{#if f.riskId}
+										<a
+											href={resolve('/(app)/compliance/risks/[id]', { id: f.riskId })}
+											class="text-xs text-accent hover:underline"
+										>
+											Risk
+										</a>
+									{:else if data.canAssess && data.canManageRisks}
+										<form method="POST" action="?/raiseRisk" use:enhance={toasted()}>
+											<input type="hidden" name="findingId" value={f.id} />
+											<Button size="sm" variant="ghost" type="submit">Raise a risk</Button>
+										</form>
+									{/if}
+									{#if data.canAssess}
+										<Button size="sm" onclick={() => editFinding(f)} aria-label="Change {f.title}">
+											Change
+										</Button>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
 			{:else if value === 'details'}
 				<Card title="Details">
 					<form
@@ -697,5 +844,147 @@
 	{#snippet footer()}
 		<Button onclick={() => (editOpen = false)}>Cancel</Button>
 		<Button type="submit" form="control-form" variant="primary">Save</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={starting} title="Start an assessment">
+	<form
+		id="assessment-form"
+		method="POST"
+		action="?/startAssessment"
+		class="grid gap-3"
+		use:enhance={toasted()}
+	>
+		<Field label="Framework" for="as-version">
+			<Select
+				id="as-version"
+				name="versionId"
+				options={p.frameworks.map((f) => ({
+					value: f.versionId,
+					label: `${f.frameworkName} ${f.version}`
+				}))}
+			/>
+		</Field>
+		<Field label="Name" for="as-name">
+			<Input id="as-name" name="name" required maxlength={200} placeholder="Q4 self-assessment" />
+		</Field>
+		<Field label="Kind" for="as-kind">
+			<Select id="as-kind" name="kind" options={KINDS} />
+		</Field>
+		<Field
+			label="Assessor"
+			for="as-assessor"
+			hint="An outside assessor's name. Leave empty for you."
+		>
+			<Input id="as-assessor" name="assessorName" maxlength={200} />
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (starting = false)}>Cancel</Button>
+		<Button type="submit" form="assessment-form" variant="primary">Start it</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={findingOpen} title={finding ? 'Change the finding' : 'Add a finding'}>
+	<form
+		id="finding-form"
+		method="POST"
+		action="?/saveFinding"
+		class="grid gap-3 sm:grid-cols-2"
+		use:enhance={toasted(() => (findingOpen = false))}
+	>
+		<input type="hidden" name="findingId" value={finding?.id ?? ''} />
+		<input type="hidden" name="version" value={finding?.version ?? 0} />
+		<Field label="Finding" for="f-title" class="sm:col-span-2">
+			<Input id="f-title" name="title" required maxlength={300} value={finding?.title ?? ''} />
+		</Field>
+		<Field label="Details" for="f-description" class="sm:col-span-2">
+			<Input
+				id="f-description"
+				name="description"
+				maxlength={10000}
+				value={finding?.description ?? ''}
+			/>
+		</Field>
+		<Field label="Severity" for="f-severity">
+			<Select
+				id="f-severity"
+				name="severity"
+				value={finding?.severity ?? 'moderate'}
+				options={[
+					{ value: 'low', label: 'Low' },
+					{ value: 'moderate', label: 'Moderate' },
+					{ value: 'high', label: 'High' },
+					{ value: 'critical', label: 'Critical' }
+				]}
+			/>
+		</Field>
+		<Field label="Status" for="f-status">
+			<Select
+				id="f-status"
+				name="status"
+				value={finding?.status ?? 'open'}
+				options={FINDING_STATUSES}
+			/>
+		</Field>
+		<Field label="Due" for="f-due">
+			<Input id="f-due" name="dueOn" type="date" value={finding?.dueOn ?? ''} />
+		</Field>
+		<Field label="Owner" for="f-owner">
+			<Select
+				id="f-owner"
+				name="ownerId"
+				value={finding?.ownerId ?? ''}
+				options={[
+					{ value: '', label: 'Nobody' },
+					...(finding?.ownerId && finding.ownerId !== data.me
+						? [{ value: finding.ownerId, label: finding.ownerName ?? 'Current owner' }]
+						: []),
+					{ value: data.me, label: 'Me' }
+				]}
+			/>
+		</Field>
+		<fieldset class="sm:col-span-2">
+			<legend class="mb-1 text-sm font-medium text-fg">Milestones</legend>
+			<ul class="flex flex-col gap-2" aria-label="Milestones">
+				{#each milestones as m, i (i)}
+					<li class="flex items-center gap-2">
+						<input
+							type="checkbox"
+							name="milestoneDone"
+							value={i}
+							bind:checked={m.done}
+							aria-label="Done"
+						/>
+						<Input name="milestone" bind:value={m.title} maxlength={200} aria-label="Milestone" />
+						<Input name="milestoneDue" type="date" bind:value={m.dueOn} aria-label="Due" />
+					</li>
+				{/each}
+			</ul>
+			<Button
+				size="sm"
+				variant="ghost"
+				onclick={() => milestones.push({ title: '', dueOn: '', done: false })}
+			>
+				Add a milestone
+			</Button>
+		</fieldset>
+		<Field
+			label="Resolution"
+			for="f-resolution"
+			class="sm:col-span-2"
+			hint="Needed to mark it resolved."
+		>
+			<Input
+				id="f-resolution"
+				name="resolution"
+				maxlength={4000}
+				value={finding?.resolution ?? ''}
+			/>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (findingOpen = false)}>Cancel</Button>
+		<Button type="submit" form="finding-form" variant="primary">Save</Button>
 	{/snippet}
 </Dialog>

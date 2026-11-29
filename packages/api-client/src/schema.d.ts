@@ -3743,6 +3743,59 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/assessments/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_assessment'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/assessments/{id}/complete': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Completes the assessment, freezing its score, and raises findings for
+		 *     what wasn't met.
+		 */
+		post: operations['complete_assessment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/assessments/{id}/results': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_assessment_results'];
+		/** Records results while the assessment is in progress. */
+		put: operations['set_assessment_results'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/control-tests/{id}': {
 		parameters: {
 			query?: never;
@@ -3873,6 +3926,40 @@ export interface paths {
 		get: operations['evidence_file'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/findings/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Changes a finding (send the `version` read). */
+		put: operations['update_finding'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/findings/{id}/risk': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Raises a risk from the finding, linked to it. */
+		post: operations['raise_finding_risk'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -4057,6 +4144,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/programs/{id}/assessments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_assessments'];
+		put?: never;
+		/**
+		 * Starts an assessment of one of the program's framework versions, with
+		 *     results suggested from its controls.
+		 */
+		post: operations['create_assessment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/programs/{id}/controls': {
 		parameters: {
 			query?: never;
@@ -4155,6 +4262,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/programs/{id}/findings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Findings: open and in progress first by severity (closed ones too with
+		 *     `closed`).
+		 */
+		get: operations['list_findings'];
+		put?: never;
+		post: operations['create_finding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/programs/{id}/frameworks': {
 		parameters: {
 			query?: never;
@@ -4183,6 +4310,23 @@ export interface paths {
 		put?: never;
 		post?: never;
 		delete: operations['remove_program_framework'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/programs/{id}/poam.csv': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The program's plan of action and milestones (CSV). */
+		get: operations['export_poam'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -11386,6 +11530,90 @@ export interface components {
 			/** @description You may change it and see its drafts and history. */
 			canWrite: boolean;
 		};
+		Assessment: {
+			/** Format: uuid */
+			assessorId?: string | null;
+			assessorName?: string | null;
+			/** Format: date-time */
+			completedAt?: string | null;
+			counts: components['schemas']['AssessmentCounts'];
+			frameworkName: string;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['AssessmentKind'];
+			name: string;
+			/** Format: uuid */
+			programId: string;
+			programName: string;
+			/**
+			 * Format: int32
+			 * @description Frozen at completion; so far, while in progress.
+			 */
+			score?: number | null;
+			/** Format: date */
+			startedOn: string;
+			status: components['schemas']['AssessmentStatus'];
+			version: string;
+			/** Format: uuid */
+			versionId: string;
+		};
+		AssessmentCompleteInput: {
+			/** @description Take the suggestion for anything not yet answered. */
+			acceptSuggestions?: boolean;
+			/** @description Raise a finding for each requirement not met or partially met. */
+			raiseFindings?: boolean;
+		};
+		/** @description How an assessment came out (or stands so far). */
+		AssessmentCounts: {
+			/** Format: int64 */
+			met: number;
+			/** Format: int64 */
+			notApplicable: number;
+			/** Format: int64 */
+			notMet: number;
+			/** Format: int64 */
+			partiallyMet: number;
+			/** Format: int64 */
+			unanswered: number;
+		};
+		AssessmentInput: {
+			/** @description An outside assessor's name (default: you). */
+			assessorName?: string | null;
+			kind?: components['schemas']['AssessmentKind'];
+			name: string;
+			/** Format: uuid */
+			versionId: string;
+		};
+		/** @enum {string} */
+		AssessmentKind: 'self' | 'internal_audit' | 'readiness' | 'external_audit';
+		AssessmentResult: {
+			answeredByName?: string | null;
+			assessable: boolean;
+			/** Format: int32 */
+			depth: number;
+			/** @description None for headings (and requirements not in the assessment). */
+			inScope: boolean;
+			notes?: string | null;
+			/** Format: uuid */
+			parentId?: string | null;
+			ref: string;
+			/** Format: uuid */
+			requirementId: string;
+			result?: components['schemas']['AssessmentResultValue'] | null;
+			statement?: string | null;
+			suggested?: components['schemas']['AssessmentResultValue'] | null;
+			title?: string | null;
+		};
+		AssessmentResultInput: {
+			notes?: string | null;
+			/** Format: uuid */
+			requirementId: string;
+			result?: components['schemas']['AssessmentResultValue'] | null;
+		};
+		/** @enum {string} */
+		AssessmentResultValue: 'met' | 'partially_met' | 'not_met' | 'not_applicable';
+		/** @enum {string} */
+		AssessmentStatus: 'in_progress' | 'completed';
 		Asset: {
 			/** @description The type's fields. */
 			attributes: {
@@ -13968,6 +14196,76 @@ export interface components {
 			op: components['schemas']['Op'];
 			value?: components['schemas']['Value'];
 		};
+		Finding: {
+			/** Format: uuid */
+			assessmentId?: string | null;
+			assessmentName?: string | null;
+			/** Format: uuid */
+			controlId?: string | null;
+			controlRef?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			description?: string | null;
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			id: string;
+			milestones: components['schemas']['FindingMilestone'][];
+			overdue: boolean;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/** Format: uuid */
+			programId: string;
+			/** Format: uuid */
+			requirementId?: string | null;
+			requirementRef?: string | null;
+			resolution?: string | null;
+			/** Format: date-time */
+			resolvedAt?: string | null;
+			/** Format: uuid */
+			riskId?: string | null;
+			severity: components['schemas']['FindingSeverity'];
+			status: components['schemas']['FindingStatus'];
+			/** Format: uuid */
+			ticketId?: string | null;
+			title: string;
+			/** Format: int32 */
+			version: number;
+		};
+		FindingInput: {
+			/** Format: uuid */
+			controlId?: string | null;
+			description?: string | null;
+			/** Format: date */
+			dueOn?: string | null;
+			milestones?: components['schemas']['FindingMilestone'][];
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: uuid */
+			requirementId?: string | null;
+			resolution?: string | null;
+			severity: components['schemas']['FindingSeverity'];
+			status?: components['schemas']['FindingStatus'] | null;
+			/** Format: uuid */
+			ticketId?: string | null;
+			title: string;
+			/**
+			 * Format: int32
+			 * @description The version read, when changing one.
+			 */
+			version?: number | null;
+		};
+		FindingMilestone: {
+			done?: boolean;
+			/** Format: date */
+			dueOn?: string | null;
+			title: string;
+		};
+		/** @enum {string} */
+		FindingSeverity: 'low' | 'moderate' | 'high' | 'critical';
+		/** @enum {string} */
+		FindingStatus: 'open' | 'in_progress' | 'resolved' | 'risk_accepted';
 		FinishRegistrationRequest: {
 			/** Format: uuid */
 			ceremony: string;
@@ -28555,6 +28853,98 @@ export interface operations {
 			};
 		};
 	};
+	get_assessment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assessment'];
+				};
+			};
+		};
+	};
+	complete_assessment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AssessmentCompleteInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assessment'];
+				};
+			};
+		};
+	};
+	list_assessment_results: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssessmentResult'][];
+				};
+			};
+		};
+	};
+	set_assessment_results: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AssessmentResultInput'][];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assessment'];
+				};
+			};
+		};
+	};
 	update_test: {
 		parameters: {
 			query?: never;
@@ -28813,6 +29203,52 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	update_finding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FindingInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Finding'];
+				};
+			};
+		};
+	};
+	raise_finding_risk: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Finding'];
+				};
 			};
 		};
 	};
@@ -29103,6 +29539,52 @@ export interface operations {
 			};
 		};
 	};
+	list_assessments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assessment'][];
+				};
+			};
+		};
+	};
+	create_assessment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AssessmentInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assessment'];
+				};
+			};
+		};
+	};
 	list_program_controls: {
 		parameters: {
 			query?: never;
@@ -29271,6 +29753,56 @@ export interface operations {
 			};
 		};
 	};
+	list_findings: {
+		parameters: {
+			query?: {
+				/** @description Resolved and risk-accepted findings are left out unless asked for. */
+				closed?: boolean;
+				assessmentId?: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Finding'][];
+				};
+			};
+		};
+	};
+	create_finding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FindingInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Finding'];
+				};
+			};
+		};
+	};
 	set_program_framework: {
 		parameters: {
 			query?: never;
@@ -29313,6 +29845,30 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	export_poam: {
+		parameters: {
+			query?: {
+				/** @description Include resolved and risk-accepted findings. */
+				closed?: boolean;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/csv': string;
+				};
 			};
 		};
 	};

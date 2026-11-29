@@ -389,3 +389,90 @@ test.describe('risks', () => {
 		await expect(page.getByRole('table', { name: 'Heat map' })).toBeVisible();
 	});
 });
+
+test.describe('assessments', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a self-assessment raises a finding, tracked in the POA&M', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const imported = await ok<{ versionId: string }>(
+			api.post('/api/v1/grc/frameworks/import', {
+				multipart: {
+					file: {
+						name: 'a.json',
+						mimeType: 'application/json',
+						buffer: Buffer.from(
+							JSON.stringify({
+								format: 'huxley.framework/v1',
+								key: `as-${stamp}`,
+								name: `Assessed rules ${stamp}`,
+								version: '1',
+								requirements: [
+									{ ref: 'A-1', title: 'Backups', statement: 'Back up daily.' },
+									{ ref: 'A-2', title: 'Patching', statement: 'Patch monthly.' }
+								]
+							})
+						)
+					}
+				}
+			})
+		);
+		const program = await ok<{ id: string }>(
+			api.post('/api/v1/grc/programs', {
+				data: {
+					orgId: root,
+					name: `Assessed ${stamp}`,
+					frameworks: [{ versionId: imported.versionId }]
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/compliance/programs/${program.id}?tab=assessments`);
+		await page.getByRole('button', { name: 'Start an assessment' }).click();
+		const start = page.getByRole('dialog', { name: 'Start an assessment' });
+		await start.locator('#as-name').fill(`Q4 check ${stamp}`);
+		await start.getByRole('button', { name: 'Start it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Q4 check ${stamp}`);
+
+		const results = page.getByRole('list', { name: 'Assessment results' });
+		await results.getByLabel('Result for A-1').selectOption('met');
+		await results.getByLabel('Result for A-2').selectOption('not_met');
+		await results.getByLabel('Notes for A-2').fill('Three servers months behind.');
+		await page.getByRole('button', { name: 'Save results' }).click();
+		await expect(page.getByText('1 met, 0 partially, 1 not met')).toBeVisible();
+		await page.getByRole('button', { name: 'Complete it' }).click();
+		await expect(page.getByText('Completed · 50%')).toBeVisible();
+
+		await page.goto(`/compliance/programs/${program.id}?tab=findings`);
+		const findings = page.getByRole('list', { name: 'Findings' });
+		await expect(findings).toContainText('A-2 not met: Patching');
+		await findings.getByRole('button', { name: /^Change A-2/ }).click();
+		const dialog = page.getByRole('dialog', { name: 'Change the finding' });
+		await dialog.getByRole('button', { name: 'Add a milestone' }).click();
+		await dialog.getByLabel('Milestone', { exact: true }).fill('Patch the file servers');
+		await dialog.locator('#f-status').selectOption('in_progress');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(findings).toContainText('0/1 milestones');
+
+		const download = page.waitForEvent('download');
+		await page.getByRole('link', { name: 'POA&M' }).click();
+		const file = await download;
+		const csv = Buffer.concat(await (await file.createReadStream()).toArray()).toString();
+		expect(csv).toContain('A-2 not met: Patching');
+		expect(csv).toContain('[ ] Patch the file servers');
+	});
+});

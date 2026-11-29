@@ -105,3 +105,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [099](0099-compliance-evidence.md) | Compliance evidence is append-only; control tests are workflows that record results | Accepted |
 | [100](0100-evidence-requests.md) | Evidence asked of clients becomes evidence only once staff accept it | Accepted |
 | [101](0101-risk-register.md) | Risks are scored on configurable matrices; only the client accepts a risk, and acceptance lapses | Accepted |
+| [102](0102-assessments.md) | Assessments start from the controls' suggestions and freeze when completed; findings are the POA&M | Accepted |

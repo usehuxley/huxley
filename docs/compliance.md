@@ -1,6 +1,6 @@
 # Compliance
 
-The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence and risk. Policies build on them.
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks, controls, compliance programs, evidence, assessments and risk.
 
 Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
 
@@ -173,6 +173,21 @@ Each result becomes the control's evidence, replacing the test's last result. A 
 ### Statement of Applicability
 
 The **Statement of Applicability** link on each framework downloads a CSV: every requirement, whether it applies and why not, its status, and the controls behind it with theirs.
+
+## Assessments and findings
+
+An **assessment** evaluates a program against one of its frameworks at a point in time: a self-assessment, internal audit, readiness review, or external audit (ADR-102). Start one from the program's **Assessments** tab.
+- Each requirement that applies is marked **met**, **partially met**, **not met**, or **not applicable**, with notes. Each starts with a suggestion from the program's controls (an implemented control suggests met, and so on), shown beside it until you answer.
+- **Complete it** when every requirement is answered, or take the suggestions for anything left. Its score is frozen then: met, with partially met counting half, over what applies. Earlier assessments stay, so you can compare them.
+- Completing can raise a **finding** for each requirement not met (severity high) or partially met (moderate).
+
+Findings are the program's **plan of action and milestones (POA&M)**, on its **Findings** tab:
+- Each has a severity, status (open, in progress, resolved, or covered by an accepted risk), owner, due date, milestones, and a resolution, which is needed to mark it resolved.
+- Overdue findings are marked.
+- **Raise a risk** turns a finding into a risk on the register, linked to it.
+- **POA&M** downloads it as CSV.
+
+`assessment.completed`, `finding.created` and `finding.resolved` let workflows act on them, for example opening a ticket for each high finding.
 
 ## Risks
 

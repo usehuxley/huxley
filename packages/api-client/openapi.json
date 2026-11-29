@@ -9938,6 +9938,144 @@
 				}
 			}
 		},
+		"/api/v1/grc/assessments/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_assessment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Assessment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/assessments/{id}/complete": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Completes the assessment, freezing its score, and raises findings for\nwhat wasn't met.",
+				"operationId": "complete_assessment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AssessmentCompleteInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Assessment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/assessments/{id}/results": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_assessment_results",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AssessmentResult"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Records results while the assessment is in progress.",
+				"operationId": "set_assessment_results",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/AssessmentResultInput"
+								}
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Assessment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/control-tests/{id}": {
 			"put": {
 				"tags": ["compliance"],
@@ -10271,6 +10409,74 @@
 				"responses": {
 					"200": {
 						"description": "The file's bytes"
+					}
+				}
+			}
+		},
+		"/api/v1/grc/findings/{id}": {
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Changes a finding (send the `version` read).",
+				"operationId": "update_finding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FindingInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Finding"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/findings/{id}/risk": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Raises a risk from the finding, linked to it.",
+				"operationId": "raise_finding_risk",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Finding"
+								}
+							}
+						}
 					}
 				}
 			}
@@ -10665,6 +10871,74 @@
 				}
 			}
 		},
+		"/api/v1/grc/programs/{id}/assessments": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_assessments",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Assessment"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Starts an assessment of one of the program's framework versions, with\nresults suggested from its controls.",
+				"operationId": "create_assessment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AssessmentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Assessment"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/programs/{id}/controls": {
 			"get": {
 				"tags": ["compliance"],
@@ -10944,6 +11218,92 @@
 				}
 			}
 		},
+		"/api/v1/grc/programs/{id}/findings": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Findings: open and in progress first by severity (closed ones too with\n`closed`).",
+				"operationId": "list_findings",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "closed",
+						"in": "query",
+						"description": "Resolved and risk-accepted findings are left out unless asked for.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "assessmentId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Finding"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_finding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FindingInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Finding"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/programs/{id}/frameworks": {
 			"post": {
 				"tags": ["compliance"],
@@ -11009,6 +11369,44 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/programs/{id}/poam.csv": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The program's plan of action and milestones (CSV).",
+				"operationId": "export_poam",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "closed",
+						"in": "query",
+						"description": "Include resolved and risk-accepted findings.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"text/csv": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -30945,6 +31343,236 @@
 				],
 				"description": "An article, with what you may do with it."
 			},
+			"Assessment": {
+				"type": "object",
+				"required": [
+					"id",
+					"programId",
+					"programName",
+					"versionId",
+					"frameworkName",
+					"version",
+					"name",
+					"kind",
+					"status",
+					"startedOn",
+					"counts"
+				],
+				"properties": {
+					"assessorId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"assessorName": {
+						"type": ["string", "null"]
+					},
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"counts": {
+						"$ref": "#/components/schemas/AssessmentCounts"
+					},
+					"frameworkName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AssessmentKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"programName": {
+						"type": "string"
+					},
+					"score": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Frozen at completion; so far, while in progress."
+					},
+					"startedOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"status": {
+						"$ref": "#/components/schemas/AssessmentStatus"
+					},
+					"version": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"AssessmentCompleteInput": {
+				"type": "object",
+				"properties": {
+					"acceptSuggestions": {
+						"type": "boolean",
+						"description": "Take the suggestion for anything not yet answered."
+					},
+					"raiseFindings": {
+						"type": "boolean",
+						"description": "Raise a finding for each requirement not met or partially met."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AssessmentCounts": {
+				"type": "object",
+				"description": "How an assessment came out (or stands so far).",
+				"required": ["met", "partiallyMet", "notMet", "notApplicable", "unanswered"],
+				"properties": {
+					"met": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notApplicable": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notMet": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"partiallyMet": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"unanswered": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
+			"AssessmentInput": {
+				"type": "object",
+				"required": ["versionId", "name"],
+				"properties": {
+					"assessorName": {
+						"type": ["string", "null"],
+						"description": "An outside assessor's name (default: you)."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AssessmentKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AssessmentKind": {
+				"type": "string",
+				"enum": ["self", "internal_audit", "readiness", "external_audit"]
+			},
+			"AssessmentResult": {
+				"type": "object",
+				"required": ["requirementId", "ref", "depth", "assessable", "inScope"],
+				"properties": {
+					"answeredByName": {
+						"type": ["string", "null"]
+					},
+					"assessable": {
+						"type": "boolean"
+					},
+					"depth": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"inScope": {
+						"type": "boolean",
+						"description": "None for headings (and requirements not in the assessment)."
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"requirementId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"result": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AssessmentResultValue"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"suggested": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AssessmentResultValue"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AssessmentResultInput": {
+				"type": "object",
+				"required": ["requirementId"],
+				"properties": {
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"requirementId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"result": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AssessmentResultValue",
+								"description": "`null` clears it."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"AssessmentResultValue": {
+				"type": "string",
+				"enum": ["met", "partially_met", "not_met", "not_applicable"]
+			},
+			"AssessmentStatus": {
+				"type": "string",
+				"enum": ["in_progress", "completed"]
+			},
 			"Asset": {
 				"type": "object",
 				"required": [
@@ -37397,6 +38025,191 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"Finding": {
+				"type": "object",
+				"required": [
+					"id",
+					"programId",
+					"title",
+					"severity",
+					"status",
+					"overdue",
+					"milestones",
+					"version",
+					"createdAt"
+				],
+				"properties": {
+					"assessmentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"assessmentName": {
+						"type": ["string", "null"]
+					},
+					"controlId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"controlRef": {
+						"type": ["string", "null"]
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"milestones": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FindingMilestone"
+						}
+					},
+					"overdue": {
+						"type": "boolean"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"programId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"requirementId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"requirementRef": {
+						"type": ["string", "null"]
+					},
+					"resolution": {
+						"type": ["string", "null"]
+					},
+					"resolvedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"riskId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"severity": {
+						"$ref": "#/components/schemas/FindingSeverity"
+					},
+					"status": {
+						"$ref": "#/components/schemas/FindingStatus"
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"FindingInput": {
+				"type": "object",
+				"required": ["title", "severity"],
+				"properties": {
+					"controlId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"milestones": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FindingMilestone"
+						}
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"requirementId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"resolution": {
+						"type": ["string", "null"]
+					},
+					"severity": {
+						"$ref": "#/components/schemas/FindingSeverity"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/FindingStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version read, when changing one."
+					}
+				},
+				"additionalProperties": false
+			},
+			"FindingMilestone": {
+				"type": "object",
+				"required": ["title"],
+				"properties": {
+					"done": {
+						"type": "boolean"
+					},
+					"dueOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"FindingSeverity": {
+				"type": "string",
+				"enum": ["low", "moderate", "high", "critical"]
+			},
+			"FindingStatus": {
+				"type": "string",
+				"enum": ["open", "in_progress", "resolved", "risk_accepted"]
 			},
 			"FinishRegistrationRequest": {
 				"type": "object",
