@@ -1191,7 +1191,7 @@ impl Setup {
 }
 
 #[tokio::test]
-#[allow(clippy::too_many_lines)] // notes, links, files, tests and expiry
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // notes, links, files, tests and expiry
 async fn evidence_is_kept_superseded_and_tested() {
     let Some(s) = setup().await else { return };
     let (p, c) = s.small_program("Evidence program").await;
@@ -1271,14 +1271,14 @@ async fn evidence_is_kept_superseded_and_tested() {
             StatusCode::CREATED,
         )
         .await;
-    let t: Uuid = test["id"].as_str().unwrap().parse().unwrap();
+    let test_id: Uuid = test["id"].as_str().unwrap().parse().unwrap();
     let ctx = RequestContext::system(Via::Workflow);
     let record = async |passed: bool| {
         let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
         let e = huxley_grc::evidence::record_test(
             &mut tx,
             &ctx,
-            t,
+            test_id,
             &huxley_grc::evidence::TestResult {
                 passed,
                 summary: Some(
@@ -1325,7 +1325,7 @@ async fn evidence_is_kept_superseded_and_tested() {
     let failures: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM events_outbox WHERE event_type = 'control.failed' AND payload->>'testId' = $1",
     )
-    .bind(t.to_string())
+    .bind(test_id.to_string())
     .fetch_one(&s.pools.owner)
     .await
     .unwrap();
@@ -1334,7 +1334,7 @@ async fn evidence_is_kept_superseded_and_tested() {
     // A paused test records nothing.
     s.ok(
         "PUT",
-        &format!("/api/v1/grc/control-tests/{t}"),
+        &format!("/api/v1/grc/control-tests/{test_id}"),
         Some(
             json!({ "controlId": c, "name": "MFA registered", "validityDays": 7, "active": false }),
         ),
@@ -1342,10 +1342,10 @@ async fn evidence_is_kept_superseded_and_tested() {
     )
     .await;
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
-    let paused = huxley_grc::evidence::record_test(
+    let while_paused = huxley_grc::evidence::record_test(
         &mut tx,
         &ctx,
-        t,
+        test_id,
         &huxley_grc::evidence::TestResult {
             passed: true,
             summary: None,
@@ -1354,7 +1354,10 @@ async fn evidence_is_kept_superseded_and_tested() {
         },
     )
     .await;
-    assert!(matches!(paused, Err(huxley_grc::GrcError::Conflict(_))));
+    assert!(matches!(
+        while_paused,
+        Err(huxley_grc::GrcError::Conflict(_))
+    ));
     drop(tx);
 
     // Expiring evidence is announced once.
