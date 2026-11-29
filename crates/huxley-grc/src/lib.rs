@@ -20,6 +20,7 @@ pub mod format;
 pub mod frameworks;
 pub mod oscal;
 pub mod programs;
+pub mod questionnaires;
 pub mod requests;
 pub mod risks;
 pub mod signoffs;

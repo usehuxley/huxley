@@ -4426,6 +4426,108 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/questionnaires': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_questionnaires'];
+		put?: never;
+		/** Starts a questionnaire from its questions (or a CSV of them). */
+		post: operations['create_questionnaire'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/questionnaires/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_questionnaire'];
+		put?: never;
+		post?: never;
+		delete: operations['delete_questionnaire'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/questionnaires/{id}/answers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['answer_questions'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/questionnaires/{id}/export.csv': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The questions and answers, as CSV. */
+		get: operations['export_questionnaire'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/questionnaires/{id}/submit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['submit_questionnaire'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/questionnaires/{id}/suggest': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Suggests answers from the program's controls and evidence, for every
+		 *     question not yet answered.
+		 */
+		post: operations['suggest_answers'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/requirements': {
 		parameters: {
 			query?: never;
@@ -11389,6 +11491,15 @@ export interface components {
 			/** @description The time field most queries bucket by. */
 			timeField: string;
 		};
+		AnswerInput: {
+			acceptSuggestion?: boolean;
+			/** @description The answer; `null` with `acceptSuggestion` takes the suggestion. */
+			answer?: string | null;
+			/** @description Replaces the linked controls when given. */
+			controlIds?: string[] | null;
+			/** Format: uuid */
+			questionId: string;
+		};
 		/** @description An RFC 9457 problem details response. */
 		ApiError: {
 			detail?: string | null;
@@ -17722,10 +17833,75 @@ export interface components {
 			/** @description For time buckets and named ranges (default `UTC`). */
 			timezone?: string | null;
 		};
+		Question: {
+			answer?: string | null;
+			answeredByName?: string | null;
+			controls: components['schemas']['QuestionControl'][];
+			/** Format: uuid */
+			id: string;
+			/** Format: int32 */
+			position: number;
+			question: string;
+			section?: string | null;
+			status: components['schemas']['QuestionStatus'];
+			suggested?: string | null;
+		};
 		QuestionAnswer: {
 			answer?: string | null;
 			resolved: boolean;
 		};
+		QuestionControl: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			ref: string;
+		};
+		QuestionInput: {
+			question: string;
+			section?: string | null;
+		};
+		/** @enum {string} */
+		QuestionStatus: 'unanswered' | 'suggested' | 'answered';
+		Questionnaire: {
+			/** Format: int64 */
+			answered: number;
+			/** Format: date */
+			dueOn?: string | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			programId?: string | null;
+			programName?: string | null;
+			/** Format: int64 */
+			questions: number;
+			requester?: string | null;
+			status: components['schemas']['QuestionnaireStatus'];
+			/** Format: date-time */
+			submittedAt?: string | null;
+		};
+		QuestionnaireDetail: components['schemas']['Questionnaire'] & {
+			items: components['schemas']['Question'][];
+		};
+		QuestionnaireInput: {
+			/** @description CSV with a `question` column and optionally `section`. */
+			csv?: string | null;
+			/** Format: date */
+			dueOn?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			programId?: string | null;
+			/** @description The questions; or give `csv`. */
+			questions?: components['schemas']['QuestionInput'][];
+			requester?: string | null;
+		};
+		/** @enum {string} */
+		QuestionnaireStatus: 'draft' | 'submitted';
 		Queue: {
 			/** Format: date-time */
 			archivedAt?: string | null;
@@ -19932,6 +20108,10 @@ export interface components {
 			skipped: string[];
 			/** Format: uuid */
 			submissionId: string;
+		};
+		SuggestResult: {
+			/** Format: int64 */
+			suggested: number;
 		};
 		/** @description What a sweep removed. */
 		Swept: {
@@ -30003,6 +30183,178 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ControlTest'];
+				};
+			};
+		};
+	};
+	list_questionnaires: {
+		parameters: {
+			query?: {
+				orgId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Questionnaire'][];
+				};
+			};
+		};
+	};
+	create_questionnaire: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['QuestionnaireInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Questionnaire'];
+				};
+			};
+		};
+	};
+	get_questionnaire: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['QuestionnaireDetail'];
+				};
+			};
+		};
+	};
+	delete_questionnaire: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	answer_questions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AnswerInput'][];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Questionnaire'];
+				};
+			};
+		};
+	};
+	export_questionnaire: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/csv': string;
+				};
+			};
+		};
+	};
+	submit_questionnaire: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Questionnaire'];
+				};
+			};
+		};
+	};
+	suggest_answers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SuggestResult'];
 				};
 			};
 		};

@@ -189,6 +189,14 @@ Findings are the program's **plan of action and milestones (POA&M)**, on its **F
 
 `assessment.completed`, `finding.created` and `finding.resolved` let workflows act on them, for example opening a ticket for each high finding.
 
+## Questionnaires
+
+**Advisory → Questionnaires** holds cyber-insurance applications and the security questionnaires customers and vendors send (ADR-103).
+1. **Start a questionnaire** for an organization, optionally choosing the compliance program to answer from. Type the questions one per line, or upload a CSV with a `question` column (and optionally `section`).
+2. **Suggest answers** matches each unanswered question to controls by the words they share (or uses the controls already linked to it). It then drafts an answer from how those controls stand in the program, for example "Yes. MFA for every user (IAM-01): in place; evidence: Entra MFA report." Questions nothing matches stay unanswered.
+3. Check each suggestion. Tick **Use this** to take it, or write the answer yourself. Nothing is answered without someone doing it.
+4. **Mark submitted** once it's sent. The answers are then kept as they were. **CSV** downloads the questions and answers.
+
 ## Risks
 
 **Advisory → Risks** is the risk register: each client's risks, and your own (ADR-101). A risk belongs to an organization, and optionally to one of its compliance programs.
