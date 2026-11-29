@@ -1,0 +1,344 @@
+{
+  "standards": [
+    {
+      "key": "identity.mfa-everyone",
+      "category": "Identity",
+      "question": "Does every user sign in with multi-factor authentication?",
+      "why": "Most account takeovers start with a stolen or guessed password. A second factor stops nearly all of them.",
+      "howToCheck": "Check each user's MFA registration in Entra ID (or the identity provider), and that it's enforced by Conditional Access or security defaults.",
+      "remedy": "Enforce MFA for every user with Conditional Access or security defaults, and register the stragglers.",
+      "priority": "critical",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "identity.admin-mfa",
+      "category": "Identity",
+      "question": "Do all administrator accounts use phishing-resistant MFA?",
+      "why": "An attacker with an admin account controls everything. Admins are targeted first.",
+      "howToCheck": "List accounts with admin roles and their authentication methods.",
+      "remedy": "Require FIDO2 keys, passkeys or Windows Hello for admin roles.",
+      "priority": "critical",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "identity.separate-admin",
+      "category": "Identity",
+      "question": "Do administrators use separate accounts for admin work?",
+      "why": "Day-to-day accounts read email and browse the web, where most attacks land. Keeping admin rights off them limits the damage.",
+      "howToCheck": "Check whether admin roles are held by the same accounts people use for email.",
+      "remedy": "Create separate admin accounts without mailboxes, and remove admin roles from everyday accounts.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "identity.offboarding",
+      "category": "Identity",
+      "question": "Are leavers' accounts disabled on their last day?",
+      "why": "Former staff with working accounts are a common source of data loss and fraud.",
+      "howToCheck": "Compare recent leavers with enabled accounts; review the offboarding checklist.",
+      "remedy": "Make disabling accounts part of a documented offboarding process, triggered by HR.",
+      "priority": "high",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "identity.legacy-auth",
+      "category": "Identity",
+      "question": "Is legacy authentication (basic auth) blocked?",
+      "why": "Old sign-in protocols skip MFA, so attackers use them to get around it.",
+      "howToCheck": "Look for legacy authentication in sign-in logs, and for a Conditional Access policy blocking it.",
+      "remedy": "Block legacy authentication with Conditional Access after moving any old apps off it.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "identity.password-manager",
+      "category": "Identity",
+      "question": "Do staff use a company password manager?",
+      "why": "Reused and written-down passwords are how one breach becomes several.",
+      "howToCheck": "Ask, and check licences for a business password manager.",
+      "remedy": "Roll out a business password manager with shared vaults for team credentials.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "endpoint.edr",
+      "category": "Endpoint",
+      "question": "Does every computer and server run managed endpoint detection and response (EDR)?",
+      "why": "Antivirus alone misses most modern attacks. EDR spots and stops them, and lets us respond quickly.",
+      "howToCheck": "Compare the EDR console's device count with the RMM and the asset list.",
+      "remedy": "Deploy the standard EDR agent to every device and alert on devices missing it.",
+      "priority": "critical",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "endpoint.patching",
+      "category": "Endpoint",
+      "question": "Are operating system and application updates installed within 30 days (critical ones within 14)?",
+      "why": "Most attacks use known flaws that already have fixes.",
+      "howToCheck": "Check patch compliance in the RMM or Intune.",
+      "remedy": "Automate patching with approval rings, and chase devices that keep failing.",
+      "priority": "high",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "endpoint.supported-os",
+      "category": "Endpoint",
+      "question": "Is every device on a supported operating system?",
+      "why": "Unsupported systems get no security fixes, so any flaw found stays open for good.",
+      "howToCheck": "List operating systems and versions from the CMDB or RMM against vendor support dates.",
+      "remedy": "Upgrade or replace devices on unsupported systems; isolate any that can't be.",
+      "priority": "high",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "endpoint.encryption",
+      "category": "Endpoint",
+      "question": "Are laptops' disks encrypted?",
+      "why": "A lost or stolen laptop without encryption is a data breach.",
+      "howToCheck": "Check BitLocker or FileVault status in Intune or the RMM.",
+      "remedy": "Turn on disk encryption by policy, with recovery keys escrowed.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "endpoint.local-admin",
+      "category": "Endpoint",
+      "question": "Do everyday users work without local administrator rights?",
+      "why": "Admin rights let malware install itself and spread.",
+      "howToCheck": "Check local administrators group membership across devices.",
+      "remedy": "Remove local admin rights and provide an approved way to install software.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "email.filtering",
+      "category": "Email",
+      "question": "Is email filtered for phishing and malware before it reaches people?",
+      "why": "Email is where most attacks start.",
+      "howToCheck": "Check the mail filtering service and its policies.",
+      "remedy": "Use advanced email filtering with link and attachment checking.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "email.dmarc",
+      "category": "Email",
+      "question": "Is the email domain protected with SPF, DKIM and an enforced DMARC policy?",
+      "why": "Without it, anyone can send email that looks like it came from you, to your clients and your bank.",
+      "howToCheck": "Look up the domain's SPF, DKIM and DMARC records.",
+      "remedy": "Publish SPF and DKIM, then move DMARC from monitoring to quarantine or reject.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "email.forwarding",
+      "category": "Email",
+      "question": "Is automatic forwarding of email outside the company blocked?",
+      "why": "Attackers set up silent forwarding to read mail after a breach.",
+      "howToCheck": "Check outbound spam policy and mailbox forwarding rules.",
+      "remedy": "Block external auto-forwarding by default and allow exceptions on request.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "backup.servers",
+      "category": "Backup",
+      "question": "Are servers and their data backed up every day, with a copy off site?",
+      "why": "Ransomware and hardware failures are survivable only with good backups.",
+      "howToCheck": "Check the backup console for every server and the off-site copy.",
+      "remedy": "Back up every server daily to local and off-site storage.",
+      "priority": "critical",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "backup.immutable",
+      "category": "Backup",
+      "question": "Is at least one backup copy immutable or offline?",
+      "why": "Ransomware deletes backups it can reach before encrypting.",
+      "howToCheck": "Check for immutable storage, object lock or an offline copy.",
+      "remedy": "Add an immutable or air-gapped copy to the backup plan.",
+      "priority": "critical",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "backup.cloud",
+      "category": "Backup",
+      "question": "Are Microsoft 365 or Google Workspace mailboxes, files and sites backed up?",
+      "why": "Cloud providers keep the service running; they don't promise to bring back what you delete or what ransomware encrypts.",
+      "howToCheck": "Check the SaaS backup service covers every user and site.",
+      "remedy": "Back up the cloud tenant with a third-party service.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "backup.restore-test",
+      "category": "Backup",
+      "question": "Has a restore been tested in the last quarter?",
+      "why": "A backup that hasn't been restored is a hope, not a plan.",
+      "howToCheck": "Look for a documented restore test and its results.",
+      "remedy": "Test a restore every quarter and record how long it took.",
+      "priority": "high",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "network.firewall-supported",
+      "category": "Network",
+      "question": "Is the firewall supported, patched and under a current subscription?",
+      "why": "The firewall is the front door. An unpatched one is a common way in.",
+      "howToCheck": "Check the model's support status, firmware version and licences.",
+      "remedy": "Patch the firewall, renew subscriptions, and plan replacement before end of support.",
+      "priority": "high",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "network.remote-access",
+      "category": "Network",
+      "question": "Is remote access protected with MFA, with no remote desktop open to the internet?",
+      "why": "Exposed remote desktop is one of the most common ransomware entry points.",
+      "howToCheck": "Scan for open RDP and check the VPN or remote access requires MFA.",
+      "remedy": "Close exposed RDP, and put remote access behind a VPN or zero-trust service with MFA.",
+      "priority": "critical",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "network.guest-wifi",
+      "category": "Network",
+      "question": "Is guest Wi-Fi kept apart from the business network?",
+      "why": "Visitors' devices shouldn't be able to reach your computers and servers.",
+      "howToCheck": "Check that guest Wi-Fi is on its own network.",
+      "remedy": "Put guest Wi-Fi on an isolated network or VLAN.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "network.segmentation",
+      "category": "Network",
+      "question": "Are servers, staff devices and other equipment on separate networks?",
+      "why": "Separating them stops one infected device from reaching everything.",
+      "howToCheck": "Review VLANs and firewall rules between them.",
+      "remedy": "Segment the network and allow only the traffic that's needed.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "secops.awareness-training",
+      "category": "Security operations",
+      "question": "Do staff take security awareness training and phishing simulations?",
+      "why": "People are the target of most attacks. Training makes them part of the defence.",
+      "howToCheck": "Check training completion and phishing simulation results.",
+      "remedy": "Run regular training and simulated phishing, and follow up with those who click.",
+      "priority": "high",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "secops.logging",
+      "category": "Security operations",
+      "question": "Are security logs collected and watched?",
+      "why": "Attacks found quickly do much less damage.",
+      "howToCheck": "Check that sign-in, firewall and endpoint logs are kept and alerting is monitored.",
+      "remedy": "Send logs to a monitored SIEM or SOC service.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "secops.incident-plan",
+      "category": "Security operations",
+      "question": "Is there a written incident response plan, tested in the last year?",
+      "why": "In a breach, knowing who to call and what to do saves days and money.",
+      "howToCheck": "Look for the plan and the date of the last exercise.",
+      "remedy": "Write the plan with us and run a tabletop exercise every year.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "secops.vulnerability-scans",
+      "category": "Security operations",
+      "question": "Are systems scanned for vulnerabilities regularly?",
+      "why": "Scans find the open doors before attackers do.",
+      "howToCheck": "Check for scheduled internal and external vulnerability scans and their results.",
+      "remedy": "Scan monthly and fix critical findings within 14 days.",
+      "priority": "medium",
+      "reviewIntervalDays": 90
+    },
+    {
+      "key": "continuity.plan",
+      "category": "Business continuity",
+      "question": "Is there a business continuity plan that says how the business keeps running if key systems are down?",
+      "why": "Knowing what matters most, and how long it can be down, guides every other decision.",
+      "howToCheck": "Look for the plan and its recovery time objectives.",
+      "remedy": "Write a continuity plan with recovery targets for each key system.",
+      "priority": "high",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "continuity.cyber-insurance",
+      "category": "Business continuity",
+      "question": "Does the business have cyber insurance that fits its risks?",
+      "why": "Insurance covers costs that a breach brings: response, recovery, notification and lost income.",
+      "howToCheck": "Review the policy, its limits and its requirements.",
+      "remedy": "Review coverage at renewal and meet the insurer's requirements.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "continuity.documentation",
+      "category": "Business continuity",
+      "question": "Is the environment documented: network, systems, vendors and who to call?",
+      "why": "Good documentation speeds up every fix and every recovery.",
+      "howToCheck": "Check documentation is current in the knowledge base.",
+      "remedy": "Keep network diagrams, system lists and vendor contacts up to date.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "lifecycle.hardware-age",
+      "category": "Lifecycle",
+      "question": "Are computers replaced before they're more than five years old or out of warranty?",
+      "why": "Old hardware fails more, runs slower and costs more to support.",
+      "howToCheck": "List devices by age and warranty from the CMDB.",
+      "remedy": "Plan and budget replacements by quarter on the roadmap.",
+      "priority": "medium",
+      "reviewIntervalDays": 180
+    },
+    {
+      "key": "lifecycle.software-licensing",
+      "category": "Lifecycle",
+      "question": "Is software properly licensed, with licences matched to people?",
+      "why": "Unlicensed software brings legal risk, and unused licences waste money.",
+      "howToCheck": "Compare licences held with people and devices.",
+      "remedy": "Reconcile licences quarterly and remove what isn't used.",
+      "priority": "low",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "governance.policies",
+      "category": "Governance",
+      "question": "Are core IT and security policies written, approved and acknowledged by staff?",
+      "why": "Policies set expectations, and insurers and auditors ask for them.",
+      "howToCheck": "Check for acceptable use, access control and incident response policies, and who has read them.",
+      "remedy": "Adopt the core policies and have staff acknowledge them each year.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "governance.vendor-review",
+      "category": "Governance",
+      "question": "Are key technology vendors reviewed for security?",
+      "why": "Your data is only as safe as the vendors that hold it.",
+      "howToCheck": "Check critical vendors have current security reports or questionnaires.",
+      "remedy": "Keep a vendor list and review the critical ones each year.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    },
+    {
+      "key": "governance.data-inventory",
+      "category": "Governance",
+      "question": "Do you know where sensitive data is kept and who can reach it?",
+      "why": "You can't protect data you don't know you have.",
+      "howToCheck": "Review where client, financial and personal data lives and its access.",
+      "remedy": "Map sensitive data and tighten access to it.",
+      "priority": "medium",
+      "reviewIntervalDays": 365
+    }
+  ]
+}

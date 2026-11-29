@@ -20,6 +20,7 @@ Each client company gets a daily health score from 0 to 100, with the reasons be
 | Tickets staying resolved | The share of resolved tickets that were reopened in 90 days |
 | Ticket volume | Tickets in the last 30 days against the usual 30 days |
 | Agreement renewals | An agreement ending within 60 days without renewing automatically |
+| Alignment with standards | The latest advisory alignment score in 180 days (see [Advisory](./advisory.md)) |
 
 A factor without enough data (a few survey answers, a handful of tickets) doesn't count either way. The score is the weighted average of the rest. With none, the client shows **Not enough data**.
 

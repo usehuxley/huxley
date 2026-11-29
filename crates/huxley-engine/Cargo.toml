@@ -39,6 +39,7 @@ huxley-sales.workspace = true
 huxley-billing.workspace = true
 huxley-expenses.workspace = true
 huxley-grc.workspace = true
+huxley-advisory.workspace = true
 huxley-servicedesk.workspace = true
 huxley-storage.workspace = true
 huxley-scan.workspace = true

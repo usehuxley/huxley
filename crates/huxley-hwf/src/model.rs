@@ -483,6 +483,9 @@ pub enum Step {
     /// Find vendor reviews due and vendor documents expiring (the `grc` module).
     #[serde(rename = "core.grc.vendor_reviews")]
     GrcVendorReviews(GrcVendorReviewsStep),
+    /// Record what an automatic check of a standard found (the `advisory` module).
+    #[serde(rename = "core.advisory.record_check")]
+    AdvisoryRecordCheck(AdvisoryRecordCheckStep),
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
@@ -981,6 +984,11 @@ step!(GrcVendorReviewsStep {
     pub reviews: GrcVendorReviews,
 });
 
+step!(AdvisoryRecordCheckStep {
+    #[serde(rename = "with")]
+    pub record: AdvisoryRecordCheck,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1139,6 +1147,7 @@ impl Step {
             GrcRiskReviews,
             GrcPolicyReviews,
             GrcVendorReviews,
+            AdvisoryRecordCheck,
             SalesLogEmail,
             ScopeContext,
             ScopeWrite,
@@ -1226,6 +1235,7 @@ impl Step {
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
             Self::GrcPolicyReviews(_) => "core.grc.policy_reviews",
             Self::GrcVendorReviews(_) => "core.grc.vendor_reviews",
+            Self::AdvisoryRecordCheck(_) => "core.advisory.record_check",
             Self::SalesLogEmail(_) => "core.sales.log_email",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
@@ -2094,6 +2104,26 @@ pub struct GrcRiskReviews {
 pub struct GrcPolicyReviews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<Value>,
+}
+
+/// What an automatic check of a standard found
+/// (`core.advisory.record_check`): `standard` (its key, e.g.
+/// `identity.mfa-everyone`, or id), `aligned` (true or false), and
+/// optionally `org_id` (the client; default the run's organization), a
+/// `summary` and the `data` behind it. It becomes the client's alignment
+/// with the standard (unless marked not applicable), and a drift to
+/// misaligned raises `standard.misaligned`. Output: the alignment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryRecordCheck {
+    pub standard: Value,
+    pub aligned: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 /// Vendor reminders (`core.grc.vendor_reviews`), in the run's organization

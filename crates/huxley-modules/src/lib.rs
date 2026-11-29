@@ -165,6 +165,14 @@ pub const REGISTRY: &[Module] = &[
         phase: 14,
         released: true,
     },
+    Module {
+        key: "advisory",
+        name: "Advisory (vCIO and vCISO)",
+        description: "Client profiles, standards and alignment reviews, roadmaps, budgets, and business reviews.",
+        requires: &["crm"],
+        phase: 14,
+        released: true,
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static Module> {

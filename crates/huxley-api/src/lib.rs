@@ -5,6 +5,7 @@
 //! support on unsafe methods, and OpenAPI documentation generated with `utoipa`.
 
 pub mod activity_routes;
+mod advisory_routes;
 pub mod agreement_routes;
 mod ai_routes;
 pub mod analytics_routes;

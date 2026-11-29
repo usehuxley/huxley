@@ -1,5 +1,21 @@
 {
   "$defs": {
+    "AdvisoryRecordCheck": {
+      "additionalProperties": false,
+      "description": "What an automatic check of a standard found\n(`core.advisory.record_check`): `standard` (its key, e.g.\n`identity.mfa-everyone`, or id), `aligned` (true or false), and\noptionally `org_id` (the client; default the run's organization), a\n`summary` and the `data` behind it. It becomes the client's alignment\nwith the standard (unless marked not applicable), and a drift to\nmisaligned raises `standard.misaligned`. Output: the alignment.",
+      "properties": {
+        "aligned": true,
+        "data": true,
+        "org_id": true,
+        "standard": true,
+        "summary": true
+      },
+      "required": [
+        "standard",
+        "aligned"
+      ],
+      "type": "object"
+    },
     "AiClassify": {
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
@@ -5379,6 +5395,73 @@
           "required": [
             "type",
             "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Record what an automatic check of a standard found (the `advisory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.advisory.record_check",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AdvisoryRecordCheck"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
           ],
           "type": "object"
         },

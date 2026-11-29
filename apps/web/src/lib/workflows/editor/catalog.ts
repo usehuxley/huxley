@@ -738,6 +738,22 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
 	},
 	{
+		type: 'core.advisory.record_check',
+		label: 'Record a standards check',
+		description:
+			"Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned.",
+		group: 'Actions',
+		module: 'advisory',
+		template: { with: { standard: '', aligned: '{{ true }}', summary: '' } },
+		fields: [
+			{ path: 'with.standard', label: 'Standard key', kind: 'expression' },
+			{ path: 'with.aligned', label: 'Aligned', kind: 'expression' },
+			{ path: 'with.summary', label: 'Summary', kind: 'expression' },
+			{ path: 'with.data', label: 'Data', kind: 'expression' },
+			{ path: 'with.org_id', label: 'Client (default: this one)', kind: 'expression' }
+		]
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:

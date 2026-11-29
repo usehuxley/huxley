@@ -1,6 +1,6 @@
 # Packs
 
-A **pack** bundles integrations, workflows, forms, scripts, templates, datasets and compliance frameworks so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
+A **pack** bundles integrations, workflows, forms, scripts, templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
 
 ## Installing a pack
 
@@ -108,6 +108,7 @@ scripts/<key>.json         a script's name, language and parameters, with script
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, columns, primaryKey }
 frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)
+standards/<key>.json       advisory standards: {"standards": [...]} (see Advisory)
 docs/…                     anything you'd like to include for readers
 ```
 

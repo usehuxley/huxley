@@ -1,0 +1,169 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import { Plus } from '@lucide/svelte';
+	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { toasted } from '#lib/compliance/enhance.ts';
+	import { PRIORITIES, labelOf } from '#lib/advisory/labels.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	let adding = $state(false);
+	const tone = (p: string) => (p === 'critical' ? 'danger' : p === 'high' ? 'warning' : 'neutral');
+	let tierName = $derived(new Map(data.tiers.map((t) => [t.id, t.name])));
+</script>
+
+<svelte:head>
+	<title>Standards · Huxley</title>
+</svelte:head>
+
+<div class="flex flex-col gap-5">
+	<div class="flex flex-wrap items-end gap-4">
+		<div>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Standards</h1>
+			<p class="mt-1 text-sm text-fg-subtle">
+				Your best practices, in business language, that clients are reviewed against. The MSP
+				standards library pack is a starting point; edit them to make them yours.
+			</p>
+		</div>
+		{#if data.canManage}
+			<div class="ml-auto">
+				<Button variant="primary" onclick={() => (adding = true)}>
+					<Plus size={16} /> Add a standard
+				</Button>
+			</div>
+		{/if}
+	</div>
+
+	<form method="GET" class="flex flex-wrap items-center gap-2">
+		<label for="category" class="sr-only">Category</label>
+		<Select
+			id="category"
+			name="category"
+			value={data.filters.category}
+			options={[
+				{ value: '', label: 'Every category' },
+				...data.categories.map((c) => ({ value: c, label: c }))
+			]}
+		/>
+		<label class="flex items-center gap-2 text-sm text-fg">
+			<input type="checkbox" name="retired" checked={data.filters.retired} /> Include retired
+		</label>
+		<Button type="submit">Show</Button>
+	</form>
+
+	<div class="grid gap-5 lg:grid-cols-[1fr_20rem]">
+		<Card>
+			{#if data.standards.length === 0}
+				<EmptyState
+					title="No standards"
+					description="Install the MSP standards library from Settings → Packs, or add your own."
+				/>
+			{:else}
+				<ul class="divide-y divide-border" aria-label="Standards">
+					{#each data.standards as s (s.id)}
+						<li class="flex flex-wrap items-center gap-3 py-2.5">
+							<div class="min-w-0 flex-1">
+								<a
+									href={resolve('/(app)/advisory/standards/[id]', { id: s.id })}
+									class="text-sm font-medium text-fg hover:underline"
+								>
+									{s.question}
+								</a>
+								<p class="text-xs text-fg-subtle">
+									{s.category} · <span class="font-mono">{s.key}</span>{#if s.tierIds.length > 0}
+										· {s.tierIds.map((t) => tierName.get(t) ?? 'a tier').join(', ')} only{/if}
+								</p>
+							</div>
+							{#if !s.active}<Badge>Retired</Badge>{/if}
+							{#if s.edited}<Badge tone="info">Edited</Badge>{/if}
+							<Badge tone={tone(s.priority)}>{labelOf(PRIORITIES, s.priority)}</Badge>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+
+		<Card title="Service tiers" description="Tiers decide which standards apply to a client.">
+			{#if data.tiers.length > 0}
+				<ul class="mb-3 divide-y divide-border text-sm" aria-label="Tiers">
+					{#each data.tiers as t (t.id)}
+						<li class="py-1.5">
+							{#if data.canManage}
+								<form
+									method="POST"
+									action="?/tier"
+									class="flex items-center gap-2"
+									use:enhance={toasted()}
+								>
+									<input type="hidden" name="tierId" value={t.id} />
+									<input type="hidden" name="position" value={t.position} />
+									<label class="sr-only" for="tier-{t.id}">Tier name</label>
+									<Input id="tier-{t.id}" name="name" required maxlength={100} value={t.name} />
+									<span class="text-xs whitespace-nowrap text-fg-subtle">{t.clients} clients</span>
+									<Button type="submit" size="sm">Save</Button>
+								</form>
+								<form method="POST" action="?/deleteTier" use:enhance={toasted()}>
+									<input type="hidden" name="tierId" value={t.id} />
+									<Button type="submit" variant="ghost" size="sm">Remove {t.name}</Button>
+								</form>
+							{:else}
+								<span class="text-fg">{t.name}</span>
+								<span class="text-xs text-fg-subtle">· {t.clients} clients</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if data.canManage}
+				<form method="POST" action="?/tier" class="flex items-end gap-2" use:enhance={toasted()}>
+					<input type="hidden" name="position" value={data.tiers.length} />
+					<Field label="New tier" for="tier-new" class="flex-1">
+						<Input id="tier-new" name="name" required maxlength={100} placeholder="Premium" />
+					</Field>
+					<Button type="submit">Add</Button>
+				</form>
+			{/if}
+		</Card>
+	</div>
+</div>
+
+<Dialog bind:open={adding} title="Add a standard">
+	<form
+		id="standard-form"
+		method="POST"
+		action="?/create"
+		class="grid gap-3 sm:grid-cols-2"
+		use:enhance={toasted()}
+	>
+		<Field label="Key" for="sd-key">
+			<Input id="sd-key" name="key" required maxlength={100} placeholder="identity.mfa-everyone" />
+		</Field>
+		<Field label="Category" for="sd-category">
+			<Input id="sd-category" name="category" required maxlength={100} list="sd-categories" />
+			<datalist id="sd-categories">
+				{#each data.categories as c (c)}<option value={c}></option>{/each}
+			</datalist>
+		</Field>
+		<Field label="Question" for="sd-question" class="sm:col-span-2">
+			<Input id="sd-question" name="question" required maxlength={500} />
+		</Field>
+		<Field label="Priority" for="sd-priority">
+			<Select id="sd-priority" name="priority" value="medium" options={[...PRIORITIES]} />
+		</Field>
+		<Field label="Review every (days)" for="sd-interval">
+			<Input
+				id="sd-interval"
+				name="reviewIntervalDays"
+				type="number"
+				min="30"
+				max="1095"
+				value="365"
+			/>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (adding = false)}>Cancel</Button>
+		<Button type="submit" form="standard-form" variant="primary">Add it</Button>
+	{/snippet}
+</Dialog>

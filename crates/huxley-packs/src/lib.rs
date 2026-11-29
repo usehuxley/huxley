@@ -32,6 +32,7 @@ const FOLDERS: &[&str] = &[
     "templates/",
     "datasets/",
     "frameworks/",
+    "standards/",
     "docs/",
 ];
 /// What a public key looks like as text.
@@ -89,6 +90,11 @@ pub struct Contents {
     /// the whole instance; one already there is left as it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub frameworks: Vec<String>,
+    /// Advisory standards (`standards/<key>.json`: a list of standards).
+    /// Installing adds new ones and updates the pack's own, except those
+    /// edited on the instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standards: Vec<String>,
 }
 
 /// A pack's manifest.
@@ -266,6 +272,12 @@ impl Manifest {
                 .frameworks
                 .iter()
                 .map(|k| format!("frameworks/{k}.json")),
+        );
+        out.extend(
+            self.contents
+                .standards
+                .iter()
+                .map(|k| format!("standards/{k}.json")),
         );
         out
     }

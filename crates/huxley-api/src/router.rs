@@ -58,6 +58,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::grc_evidence_routes::routes())
         .merge(crate::grc_risk_routes::routes())
         .merge(crate::grc_vendor_routes::routes())
+        .merge(crate::advisory_routes::routes())
         .merge(crate::grc_assessment_routes::routes())
         .merge(crate::grc_questionnaire_routes::routes())
         .merge(crate::grc_policy_routes::routes())

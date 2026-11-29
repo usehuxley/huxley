@@ -124,10 +124,25 @@
 				label: 'Advisory',
 				icon: ShieldCheck,
 				href: '/compliance/programs',
-				paths: ['/compliance'],
+				paths: ['/advisory', '/compliance'],
 				menu: [
 					{
 						items: [
+							...item(
+								on('advisory') && can('advisory:read'),
+								'/advisory/clients',
+								'Advised clients'
+							),
+							...item(
+								on('advisory') && can('advisory:read'),
+								'/advisory/alignment-reviews',
+								'Alignment reviews'
+							),
+							...item(
+								on('advisory') && (can('advisory:read') || can('advisory:manage')),
+								'/advisory/standards',
+								'Standards'
+							),
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),
