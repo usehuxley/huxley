@@ -219,6 +219,7 @@ impl Setup {
                 scripts: vec!["hello".into()],
                 templates: vec!["starter".into()],
                 datasets: vec!["widget-counts".into()],
+                frameworks: vec!["widget-rules".into()],
             },
             files: BTreeMap::new(),
         };
@@ -273,6 +274,16 @@ impl Setup {
                 format!("result = {greeting:?}\n").into_bytes(),
             ),
             ("templates/starter.yaml", template.to_string().into_bytes()),
+            (
+                "frameworks/widget-rules.json",
+                json!({
+                    "format": "huxley.framework/v1", "key": "ignored", "name": "Widget rules",
+                    "version": version,
+                    "requirements": [{ "ref": "W-1", "title": "Count widgets daily" }],
+                })
+                .to_string()
+                .into_bytes(),
+            ),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -325,7 +336,7 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         .iter()
         .map(|i| i["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["add"; 6]);
+    assert_eq!(actions, ["add"; 7]);
 
     // Installing needs the version reviewed.
     let (status, _) = s.install(&s.owner, &review, "9.9.9").await;
@@ -377,6 +388,11 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     let (_, script) = s.get(&format!("/api/v1/scripts/{script_id}")).await;
     assert!(script.to_string().contains("hello again"), "{script}");
     // The dataset gained its new column, in place.
+    // The pack's framework is imported for the instance, a version per pack version.
+    assert!(
+        upgraded["items"]["frameworks"]["widget-rules"].is_string(),
+        "{upgraded}"
+    );
     let dataset_id = upgraded["items"]["datasets"]["widget-counts"]
         .as_str()
         .unwrap();

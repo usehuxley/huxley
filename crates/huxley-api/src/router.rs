@@ -37,7 +37,9 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
     let limit = usize::try_from(state.storage.max_upload_bytes())
         .unwrap_or(usize::MAX)
         .saturating_add(64 * 1024);
-    entity_routes::attachment_routes(limit).merge(crate::expense_routes::routes(limit))
+    entity_routes::attachment_routes(limit)
+        .merge(crate::expense_routes::routes(limit))
+        .merge(crate::grc_routes::upload_routes(limit))
 }
 
 fn business_routes() -> Router<AppState> {
@@ -49,6 +51,7 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::activity_routes::routes())
         .merge(crate::scope_routes::routes())
         .merge(crate::billing_routes::routes())
+        .merge(crate::grc_routes::routes())
 }
 
 /// Instance administration: data retention, audit streaming and upload

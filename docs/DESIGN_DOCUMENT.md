@@ -835,14 +835,14 @@ The `grc` module tracks compliance with frameworks and manages risk. It serves c
 - **Frameworks:**
   - A framework is versioned content: its requirements in a hierarchy (for example function → category → subcategory), with identifiers, titles, guidance and, where the framework has them, assessment objectives.
   - Frameworks are imported from **OSCAL** catalogs (NIST's machine-readable format) or CSV/JSON, and distributed as packs. They update without a Huxley release, and a new version sits beside the old one with a mapping between them.
-  - **Built in**, where the licence allows redistribution: NIST CSF 2.0, NIST SP 800-53 Rev. 5, NIST SP 800-171 Rev. 3 with CMMC 2.0, and the HIPAA Security Rule. Other government frameworks (such as the ASD Essential Eight and UK Cyber Essentials) are added after checking each licence.
+  - **Built in**, where the licence allows redistribution: NIST CSF 2.0, NIST SP 800-53 Rev. 5 (with the SP 800-53B baselines as profiles), NIST SP 800-171 Rev. 3, and the HIPAA Security Rule. CMMC 2.0 Level 2 assesses against SP 800-171 **Rev. 2** (32 CFR 170), which NIST doesn't publish in OSCAL; it's added once there's a redistributable machine-readable source. Other government frameworks (such as the ASD Essential Eight and UK Cyber Essentials) are added after checking each licence.
   - **Bring your own copy:** frameworks whose text is copyrighted or licence-restricted (ISO/IEC 27001, SOC 2 Trust Services Criteria, PCI DSS, CIS Controls) are not shipped with their text. The MSP imports its licensed copy, and Huxley can ship identifiers and mappings where that's permitted (§18.2).
 - **Controls and mappings:**
   - The MSP keeps a **control set**: the controls it implements, such as *MFA for all users* or *Immutable backups*. Each is mapped to requirements in any number of frameworks, so implementing it once counts towards every framework it maps to.
   - Mappings between frameworks ship from authoritative sources where they exist (NIST OLIR, the CSF 2.0 informative references), and can be edited.
   - An advisory standard (§8.17) can satisfy a control, so an alignment check is also compliance evidence.
 - **Compliance programs:**
-  - **Scope:** per org, the frameworks in scope and their version, level or profile (CMMC Level 2, a CSF target profile), with notes on the systems, sites and data covered.
+  - **Scope:** per org, the frameworks in scope and their version, level or profile (an SP 800-53 baseline, a CSF target profile), with notes on the systems, sites and data covered.
   - **Applicability:** each requirement is applicable or not, with a justification. A **Statement of Applicability** is generated from this.
   - **Implementation status** per control: not started, planned, partial, implemented, or not applicable, with an owner.
   - **Responsibility** per control: MSP, client, shared, or a third party. This forms the **shared responsibility matrix**, which the client reviews and signs off in the portal.

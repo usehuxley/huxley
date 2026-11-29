@@ -15,7 +15,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 6] = [
+pub const KINDS: [&str; 7] = [
+    "frameworks",
     "datasets",
     "integrations",
     "workflows",
@@ -82,6 +83,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "forms" => &c.forms,
         "scripts" => &c.scripts,
         "datasets" => &c.datasets,
+        "frameworks" => &c.frameworks,
         _ => &c.templates,
     }
 }
@@ -227,7 +229,7 @@ pub async fn review(
             let action = match existing(&mut *conn, org_id, kind, key).await? {
                 Some(id) if Some(id) == ours => "update",
                 Some(_) => "conflict",
-                None if ours.is_some() && kind == "templates" => "update",
+                None if ours.is_some() && matches!(kind, "templates" | "frameworks") => "update",
                 None => "add",
             };
             items.push(ReviewItem {
@@ -367,6 +369,31 @@ impl Target<'_> {
         }
         .map_err(|e| content_error("forms", key, e))?;
         Ok(form.id)
+    }
+
+    /// Imports a framework version (by its key in the pack), returning the
+    /// version's id.
+    async fn framework(&mut self, pack: &Pack, key: &str) -> Result<Uuid, InstallError> {
+        let bad = |e: &dyn std::fmt::Display| content_error("frameworks", key, e);
+        let text = pack
+            .text(&format!("frameworks/{key}.json"))
+            .unwrap_or_default();
+        let overrides = huxley_grc::format::Overrides {
+            key: Some(key.to_owned()),
+            ..huxley_grc::format::Overrides::default()
+        };
+        let (framework, flat) =
+            huxley_grc::format::read(text.as_bytes(), &overrides).map_err(|e| bad(&e))?;
+        let imported = huxley_grc::frameworks::import(
+            &mut *self.conn,
+            self.ctx,
+            &framework,
+            &flat,
+            huxley_grc::frameworks::Source::Pack,
+        )
+        .await
+        .map_err(|e| bad(&e))?;
+        Ok(imported.version_id)
     }
 
     async fn dataset(
@@ -554,6 +581,14 @@ pub async fn install(
         ctx,
         org_id,
     };
+    // Frameworks belong to the whole instance, and stay as imported.
+    for key in keys(pack, "frameworks") {
+        let id = target.framework(pack, key).await?;
+        items
+            .entry("frameworks".to_owned())
+            .or_default()
+            .insert(key.clone(), id);
+    }
     // Dependencies first: workflows may use the datasets, integrations,
     // forms and scripts.
     for kind in ["datasets", "integrations", "forms", "scripts", "workflows"] {

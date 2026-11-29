@@ -1,0 +1,103 @@
+# Compliance
+
+The governance, risk and compliance module (`grc`) tracks compliance with frameworks, for your clients and for your own MSP (design doc §8.18, ADR-096). This page covers frameworks and controls. Compliance programs, evidence, risk and policies build on them.
+
+Turn the module on in **Settings → Modules**. Its pages are under **Advisory** on the rail.
+
+## Frameworks
+
+A framework is a standard or regulation you track against, such as NIST CSF or HIPAA. Each one has **versions**, and each version has its **requirements** as a tree: headings (CSF's functions and categories, SP 800-53's families) and the requirements under them that you implement and assess.
+
+### Built-in frameworks
+
+These ship with Huxley, because their text may be shared freely:
+
+| Framework | Version | Notes |
+|---|---|---|
+| NIST Cybersecurity Framework | 2.0 | 106 subcategories, in six functions |
+| NIST SP 800-53 | Rev. 5.2.0 | With the SP 800-53B **Low**, **Moderate** and **High** baselines as profiles |
+| NIST SP 800-171 | Rev. 3 | 97 requirements for protecting CUI |
+| HIPAA Security Rule | 2013 | Standards with their required and addressable implementation specifications. The statements summarize the regulation. |
+
+Install one from **Advisory → Frameworks**. The NIST frameworks come straight from NIST's own OSCAL files.
+
+Frameworks whose text is copyrighted, such as ISO/IEC 27001, SOC 2, PCI DSS and the CIS Controls, don't ship with Huxley. Import your licensed copy instead.
+
+CMMC 2.0 Level 2 is assessed against SP 800-171 **Rev. 2**, which NIST doesn't publish in OSCAL. Until it does, import it from your own copy as CSV.
+
+### Importing a framework
+
+**Import a framework** takes one of these files:
+- **An OSCAL catalog** (JSON), the format NIST and others publish controls in. Withdrawn controls are left out, and parameters read the way NIST prints them, e.g. `[Assignment: organization-defined time period]`.
+- **A Huxley framework file** (JSON, `"format": "huxley.framework/v1"`), as below.
+- **A CSV**, with a header row naming its columns:
+
+  | Column | |
+  |---|---|
+  | `ref` | Required. The framework's identifier, e.g. `A.5.1`. |
+  | `title` | |
+  | `statement` | What the requirement says. |
+  | `guidance` | |
+  | `kind` | What this level is called, e.g. *Clause* or *Control*. |
+  | `parent` | The `ref` of a row above it. |
+  | `assessable` | `no` for headings. The default is `yes`. |
+
+  A CSV needs a **key** (e.g. `iso-27001`), **name** and **version** given with the import.
+
+The key identifies the framework across versions. Importing a new version adds it beside the old one and makes it **current**: the version new compliance programs use. Controls mapped to the old version are mapped to the new one wherever a requirement's ref is the same. You can make an older version current again from its page.
+
+A version doesn't change once it's imported. Importing the same file again does nothing, and importing different text under the same version number is refused, so programs that use a version keep meaning what they meant.
+
+Packs can carry frameworks too (`frameworks/<key>.json`, see [Packs](./packs.md)).
+
+### A Huxley framework file
+
+```json
+{
+  "format": "huxley.framework/v1",
+  "key": "house-standards",
+  "name": "House standards",
+  "version": "2026",
+  "publisher": "Contoso MSP",
+  "licence": "Internal use",
+  "profiles": [{ "key": "core", "name": "Core", "requirements": ["ID-1"] }],
+  "requirements": [
+    {
+      "ref": "ID",
+      "title": "Identity",
+      "assessable": false,
+      "children": [
+        { "ref": "ID-1", "title": "MFA", "statement": "Every account uses MFA." },
+        { "ref": "ID-2", "title": "Access reviews", "statement": "Access is reviewed quarterly." }
+      ]
+    }
+  ]
+}
+```
+
+A version can have up to 5,000 requirements, nested up to 8 deep.
+
+## Controls
+
+A control is something you do: *MFA for every user*, *Immutable backups*, *Quarterly access reviews*. Map it to the requirements it meets, in as many frameworks as it meets, and it counts towards each of them. One MFA control can meet CSF `PR.AA-03`, SP 800-53 `IA-2(1)` and HIPAA `164.312(d)` at once.
+
+- **Advisory → Controls** lists them, with how many requirements each maps to in each framework.
+- On a control, **Map to requirements** searches the current version of every framework by ref or wording.
+- On a framework, **Map** beside a requirement picks the control that meets it, and **Only unmapped** shows what no control covers yet.
+- A requirement's page shows its full statement and guidance, and its controls.
+
+Headings can't be mapped. A control that programs track can't be deleted, but you can make it inactive.
+
+## Permissions
+
+| Permission | Where | Allows |
+|---|---|---|
+| `grc:read` | Organization | Seeing frameworks, controls, and (later) the programs there |
+| `grc:assess` | Organization | Recording how controls are implemented, keeping evidence, running assessments |
+| `grc:manage` | Instance | Importing frameworks, and keeping the control set and its mappings |
+
+Technicians and read-only users have `grc:read`.
+
+## API and events
+
+The API is under `/api/v1/grc` (the `compliance` tag in the API reference). Importing a framework emits `grc.framework_imported`. Creating and changing controls emits `grc.control_created` and `grc.control_updated`. Every change is audited.

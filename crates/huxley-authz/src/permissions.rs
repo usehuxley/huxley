@@ -125,6 +125,9 @@ permissions! {
     EXPENSE_READ = "expense:read", Org, "View everyone's expenses";
     EXPENSE_APPROVE = "expense:approve", Org, "Approve and reject expense reports";
     EXPENSE_CONFIGURE = "expense:configure", Instance, "Keep expense categories, limits and mileage rates";
+    GRC_READ = "grc:read", Org, "View compliance frameworks, controls and programs";
+    GRC_ASSESS = "grc:assess", Org, "Record how controls are implemented, keep evidence, and run assessments";
+    GRC_MANAGE = "grc:manage", Instance, "Import compliance frameworks and keep the control set and its mappings";
 }
 
 /// Wildcard granting every permission.

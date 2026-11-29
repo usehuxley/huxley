@@ -58,6 +58,7 @@ huxley-sales = { path = "crates/huxley-sales" }
 huxley-inventory = { path = "crates/huxley-inventory" }
 huxley-billing = { path = "crates/huxley-billing" }
 huxley-expenses = { path = "crates/huxley-expenses" }
+huxley-grc = { path = "crates/huxley-grc" }
 huxley-cx = { path = "crates/huxley-cx" }
 huxley-portal = { path = "crates/huxley-portal" }
 huxley-orgs = { path = "crates/huxley-orgs" }
@@ -91,6 +92,8 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Built-in compliance frameworks are embedded gzipped (huxley-grc).
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 base64 = "0.23"

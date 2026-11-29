@@ -25,7 +25,9 @@ const SPACE_OF: Record<string, string> = {
 	Forecast: 'Business',
 	Activities: 'Business',
 	People: 'Business',
-	Timesheets: 'Business'
+	Timesheets: 'Business',
+	Frameworks: 'Advisory',
+	Controls: 'Advisory'
 };
 
 /** Opens a page the way a person would: its space on the rail, then the space's menu. */

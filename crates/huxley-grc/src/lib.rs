@@ -1,0 +1,66 @@
+//! The `grc` module (design doc §8.18, ADR-096): governance, risk and
+//! compliance.
+//!
+//! - **Frameworks** are versioned catalogs of requirements (NIST CSF,
+//!   SP 800-53, HIPAA…), imported from OSCAL, CSV or Huxley's own JSON
+//!   format ([`format`]), or installed from the built-in set ([`builtin`]).
+//!   A version, once imported, doesn't change; a new version sits beside
+//!   it.
+//! - **Controls** are what the MSP actually does (*MFA for all users*).
+//!   The control set is instance-wide, and each control maps to
+//!   requirements in any number of frameworks, so doing it once counts
+//!   everywhere it maps.
+
+pub mod builtin;
+pub mod controls;
+pub mod csv;
+pub mod format;
+pub mod frameworks;
+pub mod oscal;
+
+/// The module's key in the registry.
+pub const MODULE: &str = "grc";
+
+#[derive(Debug, thiserror::Error)]
+pub enum GrcError {
+    #[error("not found")]
+    NotFound,
+    #[error("{field}: {message}")]
+    Invalid { field: String, message: String },
+    #[error("{0}")]
+    Conflict(String),
+    #[error(transparent)]
+    Db(#[from] huxley_db::DbError),
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+}
+
+impl GrcError {
+    pub(crate) fn invalid(field: &str, message: impl Into<String>) -> Self {
+        Self::Invalid {
+            field: field.to_owned(),
+            message: message.into(),
+        }
+    }
+}
+
+pub type GrcResult<T> = Result<T, GrcError>;
+
+/// Trims optional text; empty becomes `None`. Rejects text over `max`.
+pub(crate) fn text(field: &str, value: Option<&str>, max: usize) -> GrcResult<Option<String>> {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if v.chars().count() > max {
+        return Err(GrcError::invalid(
+            field,
+            format!("at most {max} characters"),
+        ));
+    }
+    Ok(Some(v.to_owned()))
+}
+
+/// Required text: trimmed, 1 to `max` characters.
+pub(crate) fn required(field: &str, value: &str, max: usize) -> GrcResult<String> {
+    text(field, Some(value), max)?.ok_or_else(|| GrcError::invalid(field, "required"))
+}

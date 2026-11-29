@@ -9723,6 +9723,492 @@
 				}
 			}
 		},
+		"/api/v1/grc/controls": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_controls",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ComplianceControl"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_control",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ComplianceControlInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceControlDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/controls/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceControlDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Changes a control (send the `version` you read).",
+				"operationId": "update_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ComplianceControlInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceControlDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/controls/{id}/mappings": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Maps the control to requirements (adding to its mappings).",
+				"operationId": "map_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ControlMappingInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceControlDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/controls/{id}/mappings/{requirement_id}": {
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "unmap_control",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "requirement_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/framework-versions/{id}/current": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Makes a version the one new programs use.",
+				"operationId": "make_framework_version_current",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/framework-versions/{id}/requirements": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "A version's requirements in document order, with the controls mapped\nto each.",
+				"operationId": "list_requirements",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Text in the ref, title or statement.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "profileId",
+						"in": "query",
+						"description": "Only requirements in this profile.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "unmapped",
+						"in": "query",
+						"description": "Only assessable requirements no control maps to.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ComplianceRequirement"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/frameworks": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_frameworks",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ComplianceFramework"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/frameworks/builtin": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "list_builtin_frameworks",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BuiltInFramework"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/frameworks/builtin/{key}": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Installs a built-in framework (doing nothing when it's already there).",
+				"operationId": "install_builtin_framework",
+				"parameters": [
+					{
+						"name": "key",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FrameworkImport"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/frameworks/import": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Imports a framework (multipart: a `file` part, OSCAL catalog JSON, a\nHuxley framework JSON, or CSV; and optional `key`, `name`, `version`,\n`publisher` and `licence` parts, which a CSV needs).",
+				"operationId": "import_framework",
+				"requestBody": {
+					"description": "A `file` part, and identity parts for CSV",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FrameworkImport"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/frameworks/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_framework",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceFramework"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"summary": "Removes a framework, its versions, and the control mappings to it.",
+				"operationId": "delete_framework",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/requirements": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "Requirements to map a control to: assessable ones matching the text.",
+				"operationId": "search_requirements",
+				"parameters": [
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Text in the ref, title or statement.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "versionId",
+						"in": "query",
+						"description": "One framework version (otherwise every framework's current one).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RequirementSearchHit"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/requirements/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"operationId": "get_requirement",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ComplianceRequirementDetail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations": {
 			"get": {
 				"tags": ["integrations"],
@@ -30356,6 +30842,51 @@
 					}
 				}
 			},
+			"BuiltInFramework": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/BuiltInFrameworkInfo"
+					},
+					{
+						"type": "object",
+						"required": ["installed"],
+						"properties": {
+							"installed": {
+								"type": "boolean"
+							}
+						}
+					}
+				],
+				"description": "A built-in framework, and whether this version is installed."
+			},
+			"BuiltInFrameworkInfo": {
+				"type": "object",
+				"description": "A framework Huxley can install without an upload.",
+				"required": ["key", "name", "version", "publisher", "description", "url", "licence"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"licence": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"publisher": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"version": {
+						"type": "string"
+					}
+				}
+			},
 			"BuiltInPack": {
 				"type": "object",
 				"required": ["key", "name", "version", "description", "contents"],
@@ -31907,6 +32438,231 @@
 				},
 				"additionalProperties": false
 			},
+			"ComplianceControl": {
+				"type": "object",
+				"required": ["id", "ref", "name", "active", "version", "updatedAt", "frameworks"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ControlFrameworkCount"
+						},
+						"description": "Mappings by framework (current and older versions together)."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"ComplianceControlDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/ComplianceControl"
+					},
+					{
+						"type": "object",
+						"required": ["mappings"],
+						"properties": {
+							"mappings": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ControlMapping"
+								}
+							}
+						}
+					}
+				]
+			},
+			"ComplianceControlInput": {
+				"type": "object",
+				"required": ["ref", "name"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version read, when changing one."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ComplianceFramework": {
+				"type": "object",
+				"required": ["id", "key", "name", "builtin", "versions"],
+				"properties": {
+					"builtin": {
+						"type": "boolean"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"licence": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"publisher": {
+						"type": ["string", "null"]
+					},
+					"url": {
+						"type": ["string", "null"]
+					},
+					"versions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FrameworkVersion"
+						},
+						"description": "Newest first; the current one is marked."
+					}
+				}
+			},
+			"ComplianceRequirement": {
+				"type": "object",
+				"required": ["id", "ref", "assessable", "depth", "controls"],
+				"properties": {
+					"assessable": {
+						"type": "boolean"
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MappedControl"
+						}
+					},
+					"depth": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"type": ["string", "null"]
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"ComplianceRequirementDetail": {
+				"type": "object",
+				"description": "One requirement in full, with where it sits.",
+				"required": [
+					"id",
+					"versionId",
+					"frameworkId",
+					"frameworkName",
+					"version",
+					"ref",
+					"assessable",
+					"controls"
+				],
+				"properties": {
+					"assessable": {
+						"type": "boolean"
+					},
+					"controls": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MappedControl"
+						}
+					},
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"frameworkName": {
+						"type": "string"
+					},
+					"guidance": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"type": ["string", "null"]
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"ConfirmPasswordResetRequest": {
 				"type": "object",
 				"required": ["token", "newPassword"],
@@ -32313,6 +33069,13 @@
 							"type": "string"
 						}
 					},
+					"frameworks": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Compliance frameworks (`frameworks/<key>.json`: a Huxley framework\ndocument or an OSCAL catalog). Installing imports the version for\nthe whole instance; one already there is left as it is."
+					},
 					"integrations": {
 						"type": "array",
 						"items": {
@@ -32352,6 +33115,84 @@
 					"kind": {
 						"type": "string",
 						"description": "`ticket` or `client`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ControlFrameworkCount": {
+				"type": "object",
+				"description": "How many requirements a control maps to, per framework.",
+				"required": ["frameworkId", "name", "count"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"ControlMapping": {
+				"type": "object",
+				"description": "A requirement a control maps to.",
+				"required": [
+					"requirementId",
+					"ref",
+					"frameworkId",
+					"frameworkName",
+					"versionId",
+					"version",
+					"current"
+				],
+				"properties": {
+					"current": {
+						"type": "boolean",
+						"description": "Whether it's in the framework's current version."
+					},
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"frameworkName": {
+						"type": "string"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"requirementId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"ControlMappingInput": {
+				"type": "object",
+				"required": ["requirementIds"],
+				"properties": {
+					"requirementIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				},
 				"additionalProperties": false
@@ -34858,6 +35699,112 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"FrameworkImport": {
+				"type": "object",
+				"description": "The result of an import.",
+				"required": ["frameworkId", "versionId", "created", "carriedMappings"],
+				"properties": {
+					"carriedMappings": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Control mappings carried over from the previous current version,\nby matching requirement refs.",
+						"minimum": 0
+					},
+					"created": {
+						"type": "boolean",
+						"description": "False when this exact version was already there."
+					},
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"FrameworkProfile": {
+				"type": "object",
+				"required": ["id", "key", "name", "requirementCount"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"requirementCount": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
+			"FrameworkSource": {
+				"type": "string",
+				"description": "Where a framework version came from.",
+				"enum": ["builtin", "import", "pack"]
+			},
+			"FrameworkVersion": {
+				"type": "object",
+				"required": [
+					"id",
+					"version",
+					"current",
+					"source",
+					"requirementCount",
+					"assessableCount",
+					"mappedCount",
+					"importedAt",
+					"profiles"
+				],
+				"properties": {
+					"assessableCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Requirements to implement (not headings)."
+					},
+					"current": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"importedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"mappedCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Of those, how many at least one control maps to."
+					},
+					"profiles": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FrameworkProfile"
+						}
+					},
+					"requirementCount": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"source": {
+						"$ref": "#/components/schemas/FrameworkSource"
+					},
+					"version": {
+						"type": "string"
+					}
+				}
 			},
 			"FreezeCreated": {
 				"type": "object",
@@ -37667,6 +38614,23 @@
 						"type": "string"
 					},
 					"typeName": {
+						"type": "string"
+					}
+				}
+			},
+			"MappedControl": {
+				"type": "object",
+				"description": "A control, as shown beside a requirement.",
+				"required": ["id", "ref", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ref": {
 						"type": "string"
 					}
 				}
@@ -43424,6 +44388,40 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RequirementSearchHit": {
+				"type": "object",
+				"description": "A requirement found by search, for picking one to map.",
+				"required": ["id", "ref", "frameworkId", "frameworkName", "versionId", "version"],
+				"properties": {
+					"frameworkId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"frameworkName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"statement": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"ResolveCommentRequest": {
 				"type": "object",
@@ -50525,6 +51523,10 @@
 		{
 			"name": "billing",
 			"description": "Invoicing: billing settings, unbilled work, billing runs, invoices and credit memos (the billing module)"
+		},
+		{
+			"name": "compliance",
+			"description": "Governance, risk and compliance: frameworks and their requirements, and the control set mapped to them (the grc module)"
 		},
 		{
 			"name": "expenses",

@@ -157,6 +157,14 @@ pub const REGISTRY: &[Module] = &[
         phase: 12,
         released: true,
     },
+    Module {
+        key: "grc",
+        name: "Governance, risk and compliance",
+        description: "Compliance frameworks, controls and evidence, risk registers, and policies.",
+        requires: &[],
+        phase: 14,
+        released: true,
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static Module> {

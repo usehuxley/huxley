@@ -392,7 +392,7 @@ Two modules, `grc` (§8.18) and `advisory` (§8.17). GRC comes first, because ad
 
 - **Frameworks and controls:**
   - framework import from OSCAL and CSV/JSON, distributed as packs
-  - built-in NIST CSF 2.0, SP 800-53, SP 800-171 with CMMC 2.0, and the HIPAA Security Rule
+  - built-in NIST CSF 2.0, SP 800-53 (with its baselines), SP 800-171 Rev. 3, and the HIPAA Security Rule (CMMC 2.0, which uses SP 800-171 Rev. 2, once a machine-readable source exists)
   - the MSP's control set, mapped across frameworks
 - **Compliance programs:** frameworks in scope per org, applicability and the Statement of Applicability, control status, and the shared responsibility matrix signed off in the portal.
 - **Evidence:**
