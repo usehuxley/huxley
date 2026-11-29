@@ -32,6 +32,7 @@ pub mod entity_routes;
 pub mod expense_routes;
 mod folder_routes;
 mod form_routes;
+mod grc_assessment_routes;
 mod grc_evidence_routes;
 mod grc_program_routes;
 mod grc_risk_routes;

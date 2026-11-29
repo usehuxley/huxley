@@ -1861,3 +1861,209 @@ async fn risks_are_scored_treated_and_accepted_by_the_client() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // assessed, completed, findings tracked and exported
+async fn assessments_freeze_a_score_and_raise_findings() {
+    let Some(s) = setup().await else { return };
+    let (program, control) = s.small_program("Assessed program").await;
+    let info = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{program}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let version = info["frameworks"][0]["versionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/programs/{program}/controls/{control}"),
+        Some(json!({ "status": "partial", "responsibility": "msp", "version": 0 })),
+        StatusCode::OK,
+    )
+    .await;
+
+    let a = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/programs/{program}/assessments"),
+            Some(json!({ "versionId": version, "name": "Q4 self-assessment" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = a["id"].as_str().unwrap().to_owned();
+    assert_eq!(a["counts"]["unanswered"], 1);
+    let results = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/assessments/{id}/results"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let e1 = find(&results, "ref", "E-1");
+    assert_eq!(e1["suggested"], "partially_met", "from the partial control");
+
+    // Completing needs every answer, unless the suggestions are taken.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/assessments/{id}/complete"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    s.ok(
+        "PUT",
+        &format!("/api/v1/grc/assessments/{id}/results"),
+        Some(json!([{ "requirementId": e1["requirementId"], "result": "not_met", "notes": "Two admins without MFA." }])),
+        StatusCode::OK,
+    )
+    .await;
+    let done = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/assessments/{id}/complete"),
+            Some(json!({})),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(done["status"], "completed");
+    assert_eq!(done["score"], 0);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/assessments/{id}/results"),
+            Some(json!([{ "requirementId": e1["requirementId"], "result": "met" }])),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "completed assessments are frozen"
+    );
+
+    // The finding it raised, tracked to resolution.
+    let findings = s
+        .ok(
+            "GET",
+            &format!("/api/v1/grc/programs/{program}/findings"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let f = &findings[0];
+    assert!(f["title"].as_str().unwrap().starts_with("E-1 not met"));
+    assert_eq!(f["severity"], "high");
+    assert_eq!(f["description"], "Two admins without MFA.");
+    let fid = f["id"].as_str().unwrap().to_owned();
+    let body = |extra: Value| {
+        let mut b = json!({ "title": f["title"], "severity": "high", "dueOn": "2000-01-01",
+            "milestones": [{ "title": "Enrol the admins", "dueOn": "2030-01-15" }] });
+        b.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let planned = s
+        .ok(
+            "PUT",
+            &format!("/api/v1/grc/findings/{fid}"),
+            Some(body(
+                json!({ "status": "in_progress", "version": f["version"] }),
+            )),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(planned["overdue"], true);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/grc/findings/{fid}"),
+            Some(body(json!({ "status": "resolved" }))),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "resolving says how"
+    );
+
+    // A risk from the finding.
+    let with_risk = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/findings/{fid}/risk"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let risk = s
+        .ok(
+            "GET",
+            &format!(
+                "/api/v1/grc/risks/{}",
+                with_risk["riskId"].as_str().unwrap()
+            ),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(risk["source"], "finding");
+    assert_eq!(risk["sourceRef"], fid.as_str());
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/findings/{fid}/risk"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let resolved = s
+        .ok(
+            "PUT",
+            &format!("/api/v1/grc/findings/{fid}"),
+            Some(body(
+                json!({ "status": "resolved", "resolution": "Both enrolled." }),
+            )),
+            StatusCode::OK,
+        )
+        .await;
+    assert!(resolved["resolvedAt"].is_string());
+
+    // POA&M: resolved findings only with closed.
+    let csv = |closed: bool| {
+        Request::get(format!(
+            "/api/v1/grc/programs/{program}/poam.csv?closed={closed}"
+        ))
+        .header("x-requested-with", "huxley")
+        .header("cookie", &s.owner)
+        .body(Body::empty())
+        .unwrap()
+    };
+    let open = s.app.clone().oneshot(csv(false)).await.unwrap();
+    let open = String::from_utf8(
+        open.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(open.lines().count(), 1, "{open}");
+    let all = s.app.clone().oneshot(csv(true)).await.unwrap();
+    let all =
+        String::from_utf8(all.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(all.contains("[ ] Enrol the admins (2030-01-15)"), "{all}");
+    assert!(all.contains("Both enrolled."));
+}
