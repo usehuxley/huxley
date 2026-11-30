@@ -3,12 +3,24 @@
 	choosing a folder shows what's in it, and people who may change them can
 	make, rename, move and delete folders and move items between them. The
 	page's actions come from `folderActions` (#lib/server/folders.ts).
+
+	Folders with subfolders start collapsed (so built-in packs' folders don't
+	fill the page); what's expanded is remembered per list in this browser.
 -->
 <script lang="ts" generics="T extends FolderItem">
 	import type { Snippet } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button, Card, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
-	import { Folder as FolderIcon, FolderPlus, Lock, Pencil, Trash2 } from '@lucide/svelte';
+	import {
+		ChevronDown,
+		ChevronRight,
+		Folder as FolderIcon,
+		FolderPlus,
+		Lock,
+		Pencil,
+		Trash2
+	} from '@lucide/svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { components } from '@usehuxley/api-client';
 	import type { FolderItem } from './types.ts';
 
@@ -58,6 +70,54 @@
 	let treeOrgs = $derived([...new Set(folders.map((f) => f.orgId))]);
 	const children = (parent: string | null, org: string) =>
 		folders.filter((f) => (f.parentId ?? null) === parent && f.orgId === org);
+	const hasChildren = (f: Folder) => folders.some((c) => c.parentId === f.id);
+
+	// Which folders (and organizations' groups) are open. Folders start
+	// collapsed; organizations' groups start open.
+	const storageKey = $derived(`huxley:folders:${plural}`);
+	let expanded = new SvelteSet<string>();
+	let closedOrgs = new SvelteSet<string>();
+	let restored = false;
+	$effect(() => {
+		if (restored) return;
+		restored = true;
+		try {
+			const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}') as {
+				open?: string[];
+				closedOrgs?: string[];
+			};
+			for (const id of saved.open ?? []) expanded.add(id);
+			for (const id of saved.closedOrgs ?? []) closedOrgs.add(id);
+		} catch {
+			// Nothing saved, or storage is unavailable: everything starts collapsed.
+		}
+	});
+	function remember() {
+		try {
+			localStorage.setItem(
+				storageKey,
+				JSON.stringify({ open: [...expanded], closedOrgs: [...closedOrgs] })
+			);
+		} catch {
+			// Storage is unavailable: it's just not remembered.
+		}
+	}
+	function toggle(set: SvelteSet<string>, id: string) {
+		if (set.has(id)) set.delete(id);
+		else set.add(id);
+		remember();
+	}
+	/** Opens `id` and every folder above it. */
+	function reveal(id: string | undefined) {
+		let f = id ? byId.get(id) : undefined;
+		while (f) {
+			expanded.add(f.id);
+			closedOrgs.delete(f.orgId);
+			f = f.parentId ? byId.get(f.parentId) : undefined;
+		}
+		remember();
+	}
+
 	function path(f: Folder): string {
 		const parent = f.parentId ? byId.get(f.parentId) : undefined;
 		return parent ? `${path(parent)} / ${f.name}` : f.name;
@@ -143,25 +203,49 @@
 
 {#snippet tree(parent: string | null, org: string, depth: number)}
 	{#each children(parent, org) as f (f.id)}
+		{@const nested = hasChildren(f)}
+		{@const open = expanded.has(f.id)}
 		<li>
-			<button
-				type="button"
-				class="flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-surface-sunken {selected ===
-				f.id
-					? 'bg-surface-sunken font-medium text-fg'
-					: 'text-fg-muted'}"
-				style="padding-left: {0.5 + depth * 1}rem"
-				aria-current={selected === f.id ? 'true' : undefined}
-				onclick={() => (selected = f.id)}
+			<div
+				class="flex items-center rounded-md hover:bg-surface-sunken {selected === f.id
+					? 'bg-surface-sunken'
+					: ''}"
+				style="padding-left: {depth * 1}rem"
 			>
-				{#if f.system}<Lock size={14} aria-hidden="true" />{:else}<FolderIcon
-						size={14}
-						aria-hidden="true"
-					/>{/if}
-				<span class="min-w-0 flex-1 truncate">{f.name}</span>
-				<span class="text-xs text-fg-subtle">{f.items}</span>
-			</button>
-			<ul>{@render tree(f.id, org, depth + 1)}</ul>
+				{#if nested}
+					<button
+						type="button"
+						class="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:text-fg"
+						aria-label="{open ? 'Collapse' : 'Expand'} {f.name}"
+						aria-expanded={open}
+						onclick={() => toggle(expanded, f.id)}
+					>
+						{#if open}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
+					</button>
+				{:else}
+					<span class="size-6 shrink-0" aria-hidden="true"></span>
+				{/if}
+				<button
+					type="button"
+					class="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-2 text-left text-sm {selected ===
+					f.id
+						? 'font-medium text-fg'
+						: 'text-fg-muted'}"
+					aria-current={selected === f.id ? 'true' : undefined}
+					onclick={() => (selected = f.id)}
+					ondblclick={() => nested && toggle(expanded, f.id)}
+				>
+					{#if f.system}<Lock size={14} aria-hidden="true" />{:else}<FolderIcon
+							size={14}
+							aria-hidden="true"
+						/>{/if}
+					<span class="min-w-0 flex-1 truncate">{f.name}</span>
+					<span class="text-xs text-fg-subtle">{f.items}</span>
+				</button>
+			</div>
+			{#if nested && open}
+				<ul>{@render tree(f.id, org, depth + 1)}</ul>
+			{/if}
 		</li>
 	{/each}
 {/snippet}
@@ -192,11 +276,22 @@
 		{#each treeOrgs as org (org)}
 			<div>
 				{#if treeOrgs.length > 1}
-					<p class="px-2 pt-2 pb-1 text-xs font-medium tracking-wide text-fg-subtle uppercase">
+					<button
+						type="button"
+						class="flex w-full items-center gap-1 px-1 pt-2 pb-1 text-left text-xs font-medium tracking-wide text-fg-subtle uppercase hover:text-fg"
+						aria-expanded={!closedOrgs.has(org)}
+						onclick={() => toggle(closedOrgs, org)}
+					>
+						{#if closedOrgs.has(org)}<ChevronRight
+								size={12}
+								aria-hidden="true"
+							/>{:else}<ChevronDown size={12} aria-hidden="true" />{/if}
 						{orgName.get(org) ?? 'Organization'}
-					</p>
+					</button>
 				{/if}
-				<ul class="flex flex-col">{@render tree(null, org, 0)}</ul>
+				{#if treeOrgs.length <= 1 || !closedOrgs.has(org)}
+					<ul class="flex flex-col">{@render tree(null, org, 0)}</ul>
+				{/if}
 			</div>
 		{/each}
 		{#if canWrite}
@@ -332,7 +427,10 @@
 		method="POST"
 		action={editing ? '?/updateFolder' : '?/createFolder'}
 		class="flex flex-col gap-4"
-		use:enhance={done(() => (folderOpen = false))}
+		use:enhance={done(() => {
+			folderOpen = false;
+			reveal(folderParent || undefined);
+		})}
 	>
 		{#if editing}<input type="hidden" name="id" value={editing.id} />{/if}
 		<Field label="Folder name" for="folder-name">
