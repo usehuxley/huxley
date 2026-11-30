@@ -270,6 +270,8 @@ test.describe('advisory', () => {
 		const decisions = page.getByRole('list', { name: 'Decisions' });
 		await decisions.getByLabel('Who decided').fill('Alex Gym');
 		await decisions.getByRole('button', { name: 'Approve' }).click();
+		// Recorded before the refresh, or the snapshot can still show it waiting.
+		await expect(page.getByText('Recorded.', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Refresh the data' }).click();
 		await expect(page.getByRole('region', { name: 'For your decision' })).toContainText(
 			'Nothing waiting'
