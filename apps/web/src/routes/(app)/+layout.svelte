@@ -63,23 +63,6 @@
 				]
 			},
 			{
-				id: 'desk',
-				label: 'Desk',
-				icon: Inbox,
-				href: '/tickets',
-				paths: ['/tickets', '/dispatch', '/changes', '/projects'],
-				menu: [
-					{
-						items: [
-							...item(desk, '/tickets', 'Tickets'),
-							...item(desk, '/dispatch', 'Dispatch'),
-							...item(on('change') && can('ticket:read'), '/changes', 'Changes'),
-							...item(on('projects') && can('project:read'), '/projects', 'Projects')
-						]
-					}
-				]
-			},
-			{
 				id: 'clients',
 				label: 'Clients',
 				icon: Building2,
@@ -91,6 +74,39 @@
 							...item(on('crm') && can('crm:read'), '/clients', 'Clients'),
 							...item(on('cmdb') && can('asset:read'), '/assets', 'Assets'),
 							...item(on('knowledge') && can('kb:read'), '/knowledge', 'Knowledge')
+						]
+					}
+				]
+			},
+			{
+				id: 'desk',
+				label: 'Desk',
+				icon: Inbox,
+				href: '/tickets',
+				paths: ['/tickets', '/dispatch', '/changes', '/projects'],
+				menu: [
+					{
+						label: 'Service desk',
+						items: [
+							...item(desk, '/tickets', 'Tickets'),
+							...item(desk, '/dispatch', 'Dispatch'),
+							...item(on('change') && can('ticket:read'), '/changes', 'Changes'),
+							...item(
+								on('servicedesk') && can('servicedesk:configure'),
+								'/tickets/templates',
+								'Ticket templates'
+							)
+						]
+					},
+					{
+						label: 'Projects',
+						items: [
+							...item(on('projects') && can('project:read'), '/projects', 'Projects'),
+							...item(
+								on('projects') && can('project:manage'),
+								'/projects/templates',
+								'Project templates'
+							)
 						]
 					}
 				]
@@ -111,37 +127,6 @@
 							...item(on('sales') && can('sales:read'), '/sales/orders', 'Orders'),
 							...item(on('sales') && can('sales:read'), '/sales/activities', 'Activities'),
 							...item(on('contracts') && can('catalog:read'), '/catalog', 'Catalog')
-						]
-					}
-				]
-			},
-			{
-				id: 'engine',
-				label: 'Engine',
-				icon: Workflow,
-				href: '/workflows',
-				paths: [
-					'/workflows',
-					'/runs',
-					'/forms',
-					'/scripts',
-					'/snippets',
-					'/integrations',
-					'/datasets',
-					'/variables',
-					'/vault'
-				],
-				menu: [
-					{
-						items: [
-							...item(can('workflow:read'), '/workflows', 'Workflows'),
-							...item(can('workflow:read'), '/runs', 'Runs'),
-							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
-							...item(can('script:read'), '/scripts', 'Scripts'),
-							...item(can('snippet:read'), '/snippets', 'Snippets'),
-							...item(can('integration:read'), '/integrations', 'Integrations'),
-							...item(can('dataset:read'), '/datasets', 'Datasets'),
-							...item(can('workflow:read'), '/variables', 'Variables')
 						]
 					}
 				]
@@ -250,6 +235,37 @@
 					{
 						label: 'Reports',
 						items: [...item(can('dashboard:read'), '/dashboards', 'Dashboards')]
+					}
+				]
+			},
+			{
+				id: 'engine',
+				label: 'Engine',
+				icon: Workflow,
+				href: '/workflows',
+				paths: [
+					'/workflows',
+					'/runs',
+					'/forms',
+					'/scripts',
+					'/snippets',
+					'/integrations',
+					'/datasets',
+					'/variables',
+					'/vault'
+				],
+				menu: [
+					{
+						items: [
+							...item(can('workflow:read'), '/workflows', 'Workflows'),
+							...item(can('workflow:read'), '/runs', 'Runs'),
+							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
+							...item(can('script:read'), '/scripts', 'Scripts'),
+							...item(can('snippet:read'), '/snippets', 'Snippets'),
+							...item(can('integration:read'), '/integrations', 'Integrations'),
+							...item(can('dataset:read'), '/datasets', 'Datasets'),
+							...item(can('workflow:read'), '/variables', 'Variables')
+						]
 					}
 				]
 			}

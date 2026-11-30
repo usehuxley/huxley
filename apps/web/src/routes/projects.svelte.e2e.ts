@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-056): a project template is built in Settings, a project
 // is created from it with a task assigned, and a milestone is reached.
@@ -14,7 +15,7 @@ test.describe('projects', () => {
 	);
 	test.skip(preset === 'automation', 'the service desk is off in this run');
 
-	test('a project from a template built in Settings', async ({ page }) => {
+	test('a project from a template built on the Desk', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({
 			baseURL: apiUrl,
@@ -38,7 +39,7 @@ test.describe('projects', () => {
 		await expect(page).toHaveURL('/');
 
 		// The template: one phase with a task, and a milestone.
-		await page.goto('/settings/project-templates');
+		await openFromMenu(page, 'Project templates');
 		await page.getByRole('link', { name: 'New template' }).click();
 		await page.getByLabel('Template name').fill(`Rollout ${stamp}`);
 		const phase = page.getByRole('group', { name: 'Phase 1' });

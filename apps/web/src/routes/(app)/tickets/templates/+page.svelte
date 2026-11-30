@@ -36,14 +36,18 @@
 </script>
 
 <svelte:head>
-	<title>Ticket templates · Settings · Huxley</title>
+	<title>Ticket templates · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<Card
-		title="Ticket templates"
-		description="Common tickets, set up once: choose one on New ticket and its type, title, description, impact, urgency and queue are filled in."
-	>
+<div class="mx-auto flex max-w-5xl flex-col gap-6">
+	<header>
+		<h1 class="text-2xl font-semibold text-fg">Ticket templates</h1>
+		<p class="mt-1 text-sm text-fg-muted">
+			Common tickets, set up once: choose one on New ticket and its type, title, description,
+			impact, urgency and queue are filled in.
+		</p>
+	</header>
+	<Card title="Templates">
 		{#snippet actions()}
 			<Button
 				onclick={() => {

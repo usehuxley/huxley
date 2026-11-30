@@ -4,7 +4,7 @@ Turn on **Projects** (Settings → Modules). It needs CRM and the service desk. 
 
 ## Templates
 
-**Settings → Project templates** holds the shapes projects start from:
+**Desk → Project templates** holds the shapes projects start from:
 
 - **Phases**, each with an optional budget in hours.
 - **Tasks** in each phase: an estimate in hours, the day it **starts on** (counted from the project's start) and how many **days it takes**, a task it comes **after** (it shows *Waiting on another task* until that one is done), and whether **the client sees it** in the portal.

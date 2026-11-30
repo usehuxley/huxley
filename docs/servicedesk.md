@@ -164,7 +164,7 @@ A ticket has at most one parent, and a ticket can't end up as its own parent. Ea
 
 ## Ticket templates
 
-A template sets up a common ticket: its type, title, description, impact, urgency and queue. Examples are a new starter, a leaver, or a password reset. Set templates up under **Settings → Ticket templates** (`servicedesk:configure`).
+A template sets up a common ticket: its type, title, description, impact, urgency and queue. Examples are a new starter, a leaver, or a password reset. Set templates up under **Desk → Ticket templates** (`servicedesk:configure`).
 
 On **New ticket**, choose a template and its fields are filled in. Finish them (the title, say) and create the ticket. **Use** on a template opens New ticket with it chosen.
 

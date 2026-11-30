@@ -50,7 +50,7 @@ export const actions: Actions = {
 				message: problemMessage(result.error, 'Could not save the template.')
 			});
 		}
-		redirect(303, '/settings/project-templates');
+		redirect(303, '/projects/templates');
 	},
 	// A draft workflow on this template's new projects, to fill in.
 	workflow: async (event) => {
@@ -102,6 +102,6 @@ export const actions: Actions = {
 		await api(event).DELETE('/api/v1/project-templates/{id}', {
 			params: { path: { id: event.params.id } }
 		});
-		redirect(303, '/settings/project-templates');
+		redirect(303, '/projects/templates');
 	}
 };
