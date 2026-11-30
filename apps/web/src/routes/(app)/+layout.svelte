@@ -12,6 +12,7 @@
 		Inbox,
 		Settings,
 		ShieldCheck,
+		TrendingUp,
 		Workflow
 	} from '@lucide/svelte';
 	import {
@@ -37,7 +38,7 @@
 		return show ? [{ href, label }] : [];
 	}
 
-	// Six spaces, each with its own menu. Modules arrive phase by phase
+	// Seven spaces, each with its own menu (in labelled groups where it's long). Modules arrive phase by phase
 	// (docs/IMPLEMENTATION_PLAN.md) and appear only when on and permitted.
 	let spaces: Space[] = $derived.by(() => {
 		const desk = on('servicedesk') && can('ticket:read');
@@ -66,13 +67,14 @@
 				label: 'Desk',
 				icon: Inbox,
 				href: '/tickets',
-				paths: ['/tickets', '/dispatch', '/changes'],
+				paths: ['/tickets', '/dispatch', '/changes', '/projects'],
 				menu: [
 					{
 						items: [
 							...item(desk, '/tickets', 'Tickets'),
 							...item(desk, '/dispatch', 'Dispatch'),
-							...item(on('change') && can('ticket:read'), '/changes', 'Changes')
+							...item(on('change') && can('ticket:read'), '/changes', 'Changes'),
+							...item(on('projects') && can('project:read'), '/projects', 'Projects')
 						]
 					}
 				]
@@ -89,6 +91,26 @@
 							...item(on('crm') && can('crm:read'), '/clients', 'Clients'),
 							...item(on('cmdb') && can('asset:read'), '/assets', 'Assets'),
 							...item(on('knowledge') && can('kb:read'), '/knowledge', 'Knowledge')
+						]
+					}
+				]
+			},
+			{
+				id: 'sales',
+				label: 'Sales',
+				icon: TrendingUp,
+				href: '/sales',
+				paths: ['/sales', '/catalog'],
+				menu: [
+					{
+						items: [
+							...item(on('sales') && can('sales:read'), '/sales', 'Pipeline'),
+							...item(on('sales') && can('sales:read'), '/sales/forecast', 'Forecast'),
+							...item(on('sales') && can('sales:read'), '/sales/leads', 'Leads'),
+							...item(on('sales') && can('sales:read'), '/sales/quotes', 'Quotes'),
+							...item(on('sales') && can('sales:read'), '/sales/orders', 'Orders'),
+							...item(on('sales') && can('sales:read'), '/sales/activities', 'Activities'),
+							...item(on('contracts') && can('catalog:read'), '/catalog', 'Catalog')
 						]
 					}
 				]
@@ -132,6 +154,7 @@
 				paths: ['/advisory', '/compliance'],
 				menu: [
 					{
+						label: 'Advisory',
 						items: [
 							...item(on('advisory') && can('advisory:read'), '/advisory', 'Advisor dashboard'),
 							...item(
@@ -153,7 +176,12 @@
 								on('advisory') && (can('advisory:read') || can('advisory:manage')),
 								'/advisory/standards',
 								'Standards'
-							),
+							)
+						]
+					},
+					{
+						label: 'Compliance',
+						items: [
 							...item(on('grc') && can('grc:read'), '/compliance', 'Compliance overview'),
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
@@ -179,11 +207,8 @@
 				id: 'business',
 				label: 'Business',
 				icon: Briefcase,
-				href: '/projects',
+				href: '/billing',
 				paths: [
-					'/sales',
-					'/projects',
-					'/catalog',
 					'/inventory',
 					'/purchasing',
 					'/billing',
@@ -194,24 +219,26 @@
 				],
 				menu: [
 					{
+						label: 'Finance',
 						items: [
-							...item(on('sales') && can('sales:read'), '/sales', 'Pipeline'),
-							...item(on('sales') && can('sales:read'), '/sales/forecast', 'Forecast'),
-							...item(on('sales') && can('sales:read'), '/sales/leads', 'Leads'),
-							...item(on('sales') && can('sales:read'), '/sales/quotes', 'Quotes'),
-							...item(on('sales') && can('sales:read'), '/sales/orders', 'Orders'),
-							...item(on('sales') && can('sales:read'), '/sales/activities', 'Activities'),
-							...item(on('projects') && can('project:read'), '/projects', 'Projects'),
-							...item(on('contracts') && can('catalog:read'), '/catalog', 'Catalog'),
-							...item(on('inventory') && can('inventory:read'), '/inventory', 'Inventory'),
-							...item(on('inventory') && can('procurement:read'), '/purchasing', 'Purchasing'),
 							...item(on('billing') && can('billing:read'), '/billing', 'Billing'),
 							...item(
 								on('expenses') && (can('expense:write') || can('expense:read')),
 								'/expenses',
 								'Expenses'
-							),
-							...item(can('dashboard:read'), '/dashboards', 'Dashboards'),
+							)
+						]
+					},
+					{
+						label: 'Supply',
+						items: [
+							...item(on('inventory') && can('procurement:read'), '/purchasing', 'Purchasing'),
+							...item(on('inventory') && can('inventory:read'), '/inventory', 'Inventory')
+						]
+					},
+					{
+						label: 'Team',
+						items: [
 							...item(on('workforce') && can('workforce:read'), '/people', 'People'),
 							...item(
 								on('workforce') && (can('timesheet:approve') || can('workforce:manage')),
@@ -219,14 +246,19 @@
 								'Timesheets'
 							)
 						]
+					},
+					{
+						label: 'Reports',
+						items: [...item(can('dashboard:read'), '/dashboards', 'Dashboards')]
 					}
 				]
 			}
 		];
 		// A space with nothing in it is left off; the rest open on their first page.
+		const first = (s: Space) => s.menu?.flatMap((g) => g.items)[0];
 		return all
-			.filter((s) => s.id === 'home' || (s.menu?.[0]?.items.length ?? 0) > 0)
-			.map((s) => ({ ...s, href: s.menu?.[0]?.items[0]?.href ?? s.href }));
+			.filter((s) => s.id === 'home' || first(s))
+			.map((s) => ({ ...s, href: first(s)?.href ?? s.href }));
 	});
 
 	const commands: Command[] = [
