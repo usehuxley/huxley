@@ -1,9 +1,5 @@
-import { error } from '@sveltejs/kit';
-import { api } from '#lib/server/api.ts';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async (event) => {
-	const { data, response } = await api(event).GET('/api/v1/project-templates');
-	if (response.status === 404) error(404, 'Projects are turned off.');
-	return { templates: data ?? [] };
-};
+/** Moved to the Desk space. */
+export const load: PageServerLoad = () => redirect(308, '/projects/templates');

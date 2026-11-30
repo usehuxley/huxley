@@ -96,7 +96,7 @@ test.describe('canned responses', () => {
 		const name = `New starter ${stamp}`;
 		await signIn(page);
 
-		await open(page, '/settings/templates');
+		await open(page, '/tickets/templates');
 		await page.getByRole('button', { name: 'New template' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(name);
