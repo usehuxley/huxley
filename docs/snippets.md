@@ -52,7 +52,7 @@ Every save is a new, immutable **version**, with an optional note on what change
 
 ## Folders
 
-Snippets have their own [folder tree](folders.md), like workflows, forms, scripts and datasets. Snippets from built-in packs go into **System / <pack name>**; another pack's go into a folder named after it.
+Snippets have their own [folder tree](folders.md), like workflows, forms, scripts and datasets. Snippets from built-in packs go into **System / _pack name_**; another pack's go into a folder named after it.
 
 ## Packs
 
