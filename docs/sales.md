@@ -1,17 +1,17 @@
 # Sales
 
-Turn on **Sales and quoting** (Settings → Modules). It needs CRM and Contracts. **Pipeline** and **Leads** then appear in the **Business** space for anyone with `sales:read`. The built-in **Sales** role works leads and opportunities; read-only users can look (ADR-063).
+Turn on **Sales and quoting** (Settings → Modules). It needs CRM and Contracts. **Pipeline** and **Leads** then appear in the **Sales** space for anyone with `sales:read`. The built-in **Sales** role works leads and opportunities; read-only users can look (ADR-063).
 
 ## Leads
 
-**Business → Leads** holds people who may buy, before there's a deal: the company, a person, how to reach them, where they came from, and notes. Forms, workflows and the API can capture them too (`POST /api/v1/leads`).
+**Sales → Leads** holds people who may buy, before there's a deal: the company, a person, how to reach them, where they came from, and notes. Forms, workflows and the API can capture them too (`POST /api/v1/leads`).
 
 - **Convert** makes the client (a new client organization with relationship *prospect*, or an existing client you pick), a contact from the lead's person, and an opportunity, and takes you to the opportunity.
 - **Disqualify** marks a lead not worth pursuing, with a reason. Setting its status back to *Working* picks it up again.
 
 ## The pipeline
 
-**Business → Pipeline** shows open opportunities by stage. Drag a card to another stage to move it, or onto **Won** or **Lost** to close it with a reason. The header adds up one-time and monthly value and the weighted pipeline. **List** shows any status, filterable and searchable by name, client or number (`OPP-12`).
+**Sales → Pipeline** shows open opportunities by stage. Drag a card to another stage to move it, or onto **Won** or **Lost** to close it with a reason. The header adds up one-time and monthly value and the weighted pipeline. **List** shows any status, filterable and searchable by name, client or number (`OPP-12`).
 
 An opportunity's page has its details, the stage strip (click a stage to move it), **Won** and **Lost**, its value (one-time, monthly, first year, weighted) and its stage history.
 
@@ -55,7 +55,7 @@ Before building, the estimate lists what to settle:
 
 ## Quotes
 
-**Business → Quotes**, or **New quote** on an opportunity, starts one. The quote page is the builder:
+**Sales → Quotes**, or **New quote** on an opportunity, starts one. The quote page is the builder:
 
 - **Add from the catalog** fills in the SKU, name, unit, cost and price; or add a **line** of your own, or a **section** heading. Lines can be one-time or recurring (monthly, quarterly, annual), with a quantity, unit price, discount and unit cost. Tick **Option** for something the client may take or leave; options count once the client takes them.
 - **Totals** update as you type: one-time, monthly, the first year (one-time + 12 months) and the **margin** on it. Options count once the client takes them.
@@ -86,7 +86,7 @@ Leads and opportunities have an **Activity** card (ADR-070). **Log or plan somet
 - a **meeting**, with when it is; tick *It's happened* once it has.
 - a **note**.
 
-Open tasks sit at the top until they're marked **Done**. **Business → Activities** lists your tasks and meetings: overdue, today and coming up, plus what you finished lately.
+Open tasks sit at the top until they're marked **Done**. **Sales → Activities** lists your tasks and meetings: overdue, today and coming up, plus what you finished lately.
 
 ### Logging email
 
@@ -99,7 +99,7 @@ Set a mailbox's **What it's for** to *Sales email* (**Settings → Mailboxes**),
 
 ## Forecast
 
-**Business → Forecast** shows a month, quarter or year. For each salesperson it shows, in first-year values (one-time plus twelve months of recurring):
+**Sales → Forecast** shows a month, quarter or year. For each salesperson it shows, in first-year values (one-time plus twelve months of recurring):
 
 - **Quota:** what they're expected to win.
 - **Won:** deals won with their close in the period, and the percentage of quota.
@@ -110,7 +110,7 @@ Sales configurers (`sales:configure`) **set quotas** for a month or a quarter, f
 
 ## Orders
 
-Accepting a quote, whether in Huxley or by the client signing in the portal, makes a **sales order** (SO-*n*) at the client, with the lines agreed to: the options taken, not the rest. **Business → Orders** lists them; the quote links to its order (ADR-069).
+Accepting a quote, whether in Huxley or by the client signing in the portal, makes a **sales order** (SO-*n*) at the client, with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them; the quote links to its order (ADR-069).
 
 The order page shows each line's state: short, on order, ready, delivered, or waiting for the agreement. From there:
 
