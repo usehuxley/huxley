@@ -89,6 +89,9 @@ fn needed(pack: &Pack) -> Vec<&'static str> {
     if !c.scripts.is_empty() {
         out.push(permissions::SCRIPT_MANAGE);
     }
+    if !c.snippets.is_empty() {
+        out.push(permissions::SNIPPET_MANAGE);
+    }
     if !c.datasets.is_empty() {
         out.push(permissions::DATASET_MANAGE);
     }

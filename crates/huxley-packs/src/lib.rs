@@ -29,6 +29,7 @@ const FOLDERS: &[&str] = &[
     "workflows/",
     "forms/",
     "scripts/",
+    "snippets/",
     "templates/",
     "datasets/",
     "frameworks/",
@@ -80,6 +81,11 @@ pub struct Contents {
     pub scripts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<String>,
+    /// Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and
+    /// `content`). Installing adds them, or saves a new version of the
+    /// pack's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snippets: Vec<String>,
     /// Datasets the pack's workflows write to (`datasets/<key>.json`: a
     /// dataset definition without its key). Installing makes or changes
     /// the definition; rows are never touched.
@@ -254,6 +260,12 @@ impl Manifest {
                 .scripts
                 .iter()
                 .map(|k| format!("scripts/{k}.json")),
+        );
+        out.extend(
+            self.contents
+                .snippets
+                .iter()
+                .map(|k| format!("snippets/{k}.yaml")),
         );
         out.extend(
             self.contents

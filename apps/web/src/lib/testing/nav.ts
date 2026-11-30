@@ -10,6 +10,7 @@ const SPACE_OF: Record<string, string> = {
 	Workflows: 'Engine',
 	Forms: 'Engine',
 	Scripts: 'Engine',
+	Snippets: 'Engine',
 	Integrations: 'Engine',
 	Datasets: 'Engine',
 	Dashboards: 'Business',

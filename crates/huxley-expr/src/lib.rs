@@ -125,7 +125,8 @@ impl Scope {
         self
     }
 
-    /// Makes `lookup(dataset, column=value)` answer from a run's lookups.
+    /// Makes `lookup(dataset, column=value)` and `snippet(key)` answer from a
+    /// run's lookups.
     #[must_use]
     pub fn with_lookups(mut self, lookups: Arc<Lookups>) -> Self {
         self.lookups = Some(lookups);
@@ -150,12 +151,23 @@ impl Scope {
             );
         }
         if let Some(lookups) = &self.lookups {
-            let lookups = lookups.clone();
+            let rows = lookups.clone();
             map.insert(
                 "lookup".into(),
                 Value::from_function(move |dataset: String, kwargs: minijinja::value::Kwargs| {
-                    lookups.call(&dataset, &kwargs)
+                    rows.call(&dataset, &kwargs)
                 }),
+            );
+            let lookups = lookups.clone();
+            map.insert(
+                "snippet".into(),
+                Value::from_function(
+                    move |state: &minijinja::State,
+                          key: String,
+                          kwargs: minijinja::value::Kwargs| {
+                        lookups.snippet(state, &key, &kwargs)
+                    },
+                ),
             );
         }
         map.insert(

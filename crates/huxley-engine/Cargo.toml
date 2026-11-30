@@ -35,6 +35,7 @@ huxley-modules.workspace = true
 huxley-notify.workspace = true
 huxley-orgs.workspace = true
 huxley-scripts.workspace = true
+huxley-snippets.workspace = true
 huxley-sales.workspace = true
 huxley-billing.workspace = true
 huxley-expenses.workspace = true

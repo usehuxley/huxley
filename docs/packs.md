@@ -1,6 +1,6 @@
 # Packs
 
-A **pack** bundles integrations, workflows, forms, scripts, templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
+A **pack** bundles integrations, workflows, forms, scripts, snippets, templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
 
 ## Installing a pack
 
@@ -14,10 +14,10 @@ In **Settings → Packs**, choose the organization, then upload a `.hxpack`. Bef
 Things to know about installing:
 
 - **Workflows arrive as drafts.** Nothing is published until someone reviews it.
-- **Where they go:** a built-in pack's workflows go into a folder named after the pack inside the organization's System folder, and another pack's into a top-level folder named after the pack (see [Folders](folders.md)). Their forms, scripts and datasets are filed the same way, in each kind's own folders.
+- **Where they go:** a built-in pack's workflows go into a folder named after the pack inside the organization's System folder, and another pack's into a top-level folder named after the pack (see [Folders](folders.md)). Their forms, scripts, snippets and datasets are filed the same way, in each kind's own folders.
 - **Packs never overwrite** what they didn't install. A conflict blocks the install until you rename or remove the other item.
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
-  - scripts get a new version and workflows a new draft
+  - scripts and snippets get a new version and workflows a new draft
   - integration specs are updated, and your own overlay edits stay
   - the pack's templates are replaced
   - dataset definitions are changed to match (new columns added); their rows are kept
@@ -84,7 +84,7 @@ You can add one from the Integrations catalog, or review it under **Settings →
 
 ## Exporting a pack
 
-**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms and scripts into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts and snippets into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
 
 To sign it, use your key:
 
@@ -105,6 +105,7 @@ integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
 workflows/<key>.yaml       an HWF workflow
 forms/<key>.json           a form: { name, schema, ui }
 scripts/<key>.json         a script's name, language and parameters, with scripts/<key>.ps1, .py or .js
+snippets/<key>.yaml        a snippet: { name, description, format, content } (see Snippets)
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, columns, primaryKey }
 frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)

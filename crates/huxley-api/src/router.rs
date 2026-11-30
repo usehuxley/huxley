@@ -20,8 +20,8 @@ use crate::{
     form_routes, health, hook_routes, integration_routes, kb_routes, mcp, mfa_routes,
     module_routes, notification_routes, oauth_routes, openapi, org_routes, pack_routes,
     passkey_routes, public_form_routes, runner_routes, script_routes, search_routes,
-    security_routes, sso_routes, team_routes, template_routes, token_routes, user_routes,
-    variable_routes, vault_routes, workflow_routes, workforce_routes,
+    security_routes, snippet_routes, sso_routes, team_routes, template_routes, token_routes,
+    user_routes, variable_routes, vault_routes, workflow_routes, workforce_routes,
 };
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -130,6 +130,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/approvals", approval_routes::routes())
         .nest("/forms", form_routes::routes())
         .nest("/scripts", script_routes::routes())
+        .nest("/snippets", snippet_routes::routes())
         .nest("/runners", runner_routes::routes())
         .nest("/templates", template_routes::routes())
         .nest("/packs", pack_routes::routes())

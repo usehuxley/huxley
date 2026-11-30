@@ -947,6 +947,89 @@ async fn a_failed_lookup_fails_the_step_and_is_asked_again_on_resume() {
     assert_eq!(outputs.unwrap(), json!({ "lead": "Grace" }));
 }
 
+async fn add_snippet(h: &Harness, org: Uuid, key: &str, format: &str, content: &str) -> Uuid {
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let input: huxley_snippets::NewSnippet = serde_json::from_value(
+        json!({ "key": key, "name": key, "format": format, "content": content }),
+    )
+    .unwrap();
+    let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+    let snippet = huxley_snippets::create(&mut tx, &ctx, org, &input)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    snippet.summary.id
+}
+
+#[tokio::test]
+async fn snippets_reach_runs_and_a_run_keeps_the_version_it_read() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    let client = users_dataset(&h).await;
+    add_snippet(&h, h.org, "sig", "html", "<p>Thanks, {{ inputs.name }}</p>").await;
+    let defaults = add_snippet(&h, h.org, "defaults", "json", r#"{"seats": 5}"#).await;
+    // A client's own snippet wins over the provider's.
+    add_snippet(&h, client, "sig", "markdown", "*Cheers, {{ inputs.name }}*").await;
+    let spec = r#"  steps:
+    - id: raw
+      type: transform
+      output: "{{ snippet('sig') }}"
+    - id: prompt
+      type: transform
+      output: "{{ snippet('sig', render=true) }} ({{ snippet('defaults').seats }} seats)"
+  outputs:
+    raw: "{{ steps.raw.output }}"
+    prompt: "{{ steps.prompt.output }}"
+"#;
+    let (id, status, outputs, error) = h.run_with(spec, json!({ "name": "Ada" })).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        outputs.unwrap(),
+        json!({ "raw": "<p>Thanks, {{ inputs.name }}</p>", "prompt": "<p>Thanks, Ada</p> (5 seats)" })
+    );
+    let (_, status, outputs, error) = h.run_in(client, spec, json!({ "name": "Bob" })).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(outputs.unwrap()["prompt"], json!("*Cheers, Bob* (5 seats)"));
+
+    // The run recorded what it read; a new version is for new runs.
+    let recorded: Json = sqlx::query_scalar(
+        "SELECT row FROM run_lookups WHERE run_id = $1 AND key = '{\"snippet\":\"defaults\"}'",
+    )
+    .bind(id)
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(recorded["version"], json!(1));
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+    huxley_snippets::save_version(
+        &mut tx,
+        &ctx,
+        defaults,
+        &serde_json::from_value(json!({ "content": r#"{"seats": 9}"# })).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (_, _, outputs, _) = h.run_with(spec, json!({ "name": "Ada" })).await;
+    assert_eq!(
+        outputs.unwrap()["prompt"],
+        json!("<p>Thanks, Ada</p> (9 seats)")
+    );
+
+    // An unknown snippet fails the step, saying which.
+    let (_, status, _, error) = h
+        .run(
+            r#"  steps:
+    - { id: x, type: transform, output: "{{ snippet('nope') }}" }
+"#,
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(error.unwrap().to_string().contains("no snippet"));
+}
+
 /// Turns the crm module on for the instance (it's shared: other tests may
 /// have already).
 async fn crm_on(h: &Harness) {

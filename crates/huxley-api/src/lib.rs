@@ -99,6 +99,7 @@ mod script_routes;
 pub mod search_routes;
 pub mod security_routes;
 pub mod session;
+mod snippet_routes;
 pub mod sso_routes;
 pub mod suggestion_routes;
 pub mod team_routes;

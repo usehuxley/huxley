@@ -14,6 +14,7 @@
 		workflows: 'Workflow (as a draft)',
 		forms: 'Form',
 		scripts: 'Script',
+		snippets: 'Snippet',
 		templates: 'Template',
 		datasets: 'Dataset (its definition; rows are kept)',
 		frameworks: 'Compliance framework (for the whole instance)'
@@ -37,7 +38,8 @@
 		['integrations', 'Integrations'],
 		['workflows', 'Workflows (their drafts)'],
 		['forms', 'Forms'],
-		['scripts', 'Scripts']
+		['scripts', 'Scripts'],
+		['snippets', 'Snippets']
 	] as const;
 	let hasExportable = $derived(exportKinds.some(([k]) => data.exportable[k].length > 0));
 </script>
@@ -51,8 +53,8 @@
 		<div>
 			<h2 class="text-xl font-semibold text-fg">Packs</h2>
 			<p class="mt-1 text-sm text-fg-muted">
-				Packs bundle integrations, workflows, forms, scripts and templates to share between
-				instances.
+				Packs bundle integrations, workflows, forms, scripts, snippets and templates to share
+				between instances.
 			</p>
 		</div>
 		{#if data.orgs.length > 1}

@@ -33,7 +33,7 @@ The `version` is semver:
 Installing a newer version upgrades in place:
 
 - **Workflows** get a new draft, which installers review and publish.
-- **Scripts** get a new version.
+- **Scripts** and **snippets** get a new version.
 - **Integration specs** are updated, and installers' own overlay edits stay.
 - **Datasets** gain columns, and their rows are kept.
 - **Removed items** (in the old version, not the new one) are left alone, never deleted. If something should go, say so in your release notes.

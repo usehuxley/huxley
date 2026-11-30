@@ -103,6 +103,7 @@
 					'/runs',
 					'/forms',
 					'/scripts',
+					'/snippets',
 					'/integrations',
 					'/datasets',
 					'/vault'
@@ -113,6 +114,7 @@
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
 							...item(can('script:read'), '/scripts', 'Scripts'),
+							...item(can('snippet:read'), '/snippets', 'Snippets'),
 							...item(can('integration:read'), '/integrations', 'Integrations'),
 							...item(can('dataset:read'), '/datasets', 'Datasets')
 						]
