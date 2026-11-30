@@ -111,6 +111,7 @@
 					{
 						items: [
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
+							...item(can('workflow:read'), '/runs', 'Runs'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
 							...item(can('script:read'), '/scripts', 'Scripts'),
 							...item(can('integration:read'), '/integrations', 'Integrations'),
