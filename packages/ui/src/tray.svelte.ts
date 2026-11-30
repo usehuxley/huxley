@@ -1,6 +1,8 @@
 // The work tray: what someone has open (tickets, clients, runs, ...) as tabs
 // across the top of the app, so switching between them never loses the place.
 // Kept per browser in localStorage; pages add themselves with `tray.open()`.
+// Tabs can be reordered and pinned: pinned tabs come first, survive "close
+// all", and are never pushed out when too many are open.
 
 export type TrayKind = 'ticket' | 'client' | 'run' | 'workflow' | 'project' | 'other';
 
@@ -18,6 +20,8 @@ export type TrayItem = {
 	state?: 'running' | 'done' | 'failed' | null;
 	/** Shown as a coloured initial for clients. */
 	color?: string | null;
+	/** Kept open by "close all", and listed first. */
+	pinned?: boolean;
 };
 
 import { untrack } from 'svelte';
@@ -39,6 +43,18 @@ function load(): TrayItem[] {
 	}
 }
 
+/** Pinned items first, otherwise in the order given. */
+function pinnedFirst(items: TrayItem[]): TrayItem[] {
+	return [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
+}
+
+/** At most MAX_ITEMS, dropping the oldest unpinned ones (pinned ones stay). */
+function bounded(items: TrayItem[]): TrayItem[] {
+	let extra = items.length - MAX_ITEMS;
+	if (extra <= 0) return items;
+	return items.filter((i) => i.pinned || extra-- <= 0);
+}
+
 class Tray {
 	items = $state<TrayItem[]>([]);
 	#loaded = false;
@@ -47,7 +63,7 @@ class Tray {
 	restore() {
 		if (this.#loaded) return;
 		this.#loaded = true;
-		this.items = load();
+		this.items = pinnedFirst(load());
 	}
 
 	#save() {
@@ -68,9 +84,10 @@ class Tray {
 		this.restore();
 		const at = this.items.findIndex((i) => i.key === item.key);
 		if (at >= 0) {
-			this.items[at] = { ...this.items[at], ...item };
+			// A page refreshing its tab doesn't unpin it.
+			this.items[at] = { ...this.items[at], ...item, pinned: this.items[at].pinned };
 		} else {
-			this.items = [...this.items, item].slice(-MAX_ITEMS);
+			this.items = bounded([...this.items, { ...item, pinned: false }]);
 		}
 		this.#save();
 	}
@@ -92,8 +109,46 @@ class Tray {
 		this.#save();
 	}
 
+	/** Closes every tab except the pinned ones. */
+	closeAll() {
+		this.items = this.items.filter((i) => i.pinned);
+		this.#save();
+	}
+
+	/** Closes every tab, pinned or not. */
 	clear() {
 		this.items = [];
+		this.#save();
+	}
+
+	/** Pins or unpins a tab. Pinned tabs move to the end of the pinned ones; unpinned, to the start of the rest. */
+	pin(key: string, pinned = true) {
+		const item = this.items.find((i) => i.key === key);
+		if (!item || !!item.pinned === pinned) return;
+		const rest = this.items.filter((i) => i.key !== key);
+		const pinnedCount = rest.filter((i) => i.pinned).length;
+		rest.splice(pinnedCount, 0, { ...item, pinned });
+		this.items = rest;
+		this.#save();
+	}
+
+	/**
+	 * Moves a tab to `index` (in the list as it is now). It stays among its
+	 * own kind: a pinned tab among the pinned ones, any other after them.
+	 */
+	move(key: string, index: number) {
+		const from = this.items.findIndex((i) => i.key === key);
+		if (from < 0) return;
+		const item = this.items[from];
+		const rest = this.items.filter((i) => i.key !== key);
+		const pinnedCount = rest.filter((i) => i.pinned).length;
+		let to = index > from ? index - 1 : index;
+		to = item.pinned
+			? Math.min(Math.max(to, 0), pinnedCount)
+			: Math.min(Math.max(to, pinnedCount), rest.length);
+		if (to === from) return;
+		rest.splice(to, 0, item);
+		this.items = rest;
 		this.#save();
 	}
 }
