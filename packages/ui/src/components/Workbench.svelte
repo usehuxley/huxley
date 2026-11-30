@@ -3,8 +3,8 @@
 </script>
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { Menu, Search, X } from '@lucide/svelte';
+	import { tick, type Snippet } from 'svelte';
+	import { ListX, Menu, Pin, Search, X } from '@lucide/svelte';
 	import defaultMark from '../assets/huxley-mark.png';
 	import { clockTone, clockUsed, tray, type TrayItem } from '../tray.svelte';
 	import type { Space } from '../workbench';
@@ -120,6 +120,56 @@
 		event.preventDefault();
 		event.stopPropagation();
 		tray.close(key);
+	}
+
+	function togglePin(event: MouseEvent, item: TrayItem) {
+		event.preventDefault();
+		event.stopPropagation();
+		tray.pin(item.key, !item.pinned);
+	}
+
+	let unpinned = $derived(tray.items.filter((i) => !i.pinned).length);
+
+	// Reordering by dragging: where the dragged tab would go (an index to
+	// insert before, in the list as it is).
+	let dragging: string | null = $state(null);
+	let dropAt: number | null = $state(null);
+
+	function dragStart(event: DragEvent, key: string) {
+		dragging = key;
+		if (event.dataTransfer) {
+			event.dataTransfer.effectAllowed = 'move';
+			event.dataTransfer.setData('text/plain', key);
+		}
+	}
+
+	function dragOver(event: DragEvent, index: number) {
+		if (!dragging) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		dropAt = event.clientX < box.left + box.width / 2 ? index : index + 1;
+	}
+
+	function drop(event: DragEvent) {
+		event.preventDefault();
+		if (dragging && dropAt !== null) tray.move(dragging, dropAt);
+		dragEnd();
+	}
+
+	function dragEnd() {
+		dragging = null;
+		dropAt = null;
+	}
+
+	/** Alt+Shift+←/→ moves the focused tab, for keyboards. */
+	async function moveByKey(event: KeyboardEvent, key: string, index: number) {
+		if (!event.altKey || !event.shiftKey) return;
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+		event.preventDefault();
+		tray.move(key, event.key === 'ArrowLeft' ? index - 1 : index + 2);
+		await tick();
+		document.querySelector<HTMLElement>(`[data-tray-key="${CSS.escape(key)}"]`)?.focus();
 	}
 </script>
 
@@ -252,32 +302,46 @@
 				class="tray flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-2.5 [scrollbar-width:none]"
 				role="tablist"
 				aria-label="Open work"
+				tabindex="-1"
+				ondragover={(e) => dragging && e.preventDefault()}
+				ondrop={drop}
 			>
-				{#if tray.items.length > 0}
-					<span
-						class="hidden flex-none self-center pr-1 text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase lg:inline"
-						aria-hidden="true"
-					>
-						Open
-					</span>
-				{/if}
 				{#each tray.items as item, i (item.key)}
 					{@const on = trayActive(item)}
 					<!-- Tabs, not links: each is an open document, like a browser tab. -->
 					<div
 						role="presentation"
-						class="tray-tab relative flex h-[42px] max-w-60 flex-none items-center gap-2 rounded-t-lg border border-b-0 pr-1 pl-2.5 {on
+						class="tray-tab group relative flex h-[42px] max-w-60 flex-none items-center gap-2 rounded-t-lg border border-b-0 pr-1 pl-2.5 {on
 							? 'border-border-strong bg-bg text-fg'
-							: 'border-border bg-bg text-fg-muted hover:text-fg'}"
+							: 'border-border bg-bg text-fg-muted hover:text-fg'} {dragging === item.key
+							? 'opacity-50'
+							: ''}"
 						data-on={on || undefined}
+						data-pinned={item.pinned || undefined}
+						data-drop={dragging && dragging !== item.key
+							? dropAt === i
+								? 'before'
+								: dropAt === i + 1
+									? 'after'
+									: undefined
+							: undefined}
+						draggable="true"
+						ondragstart={(e) => dragStart(e, item.key)}
+						ondragover={(e) => dragOver(e, i)}
+						ondrop={drop}
+						ondragend={dragEnd}
 					>
 						<a
 							href={item.href}
 							class="flex min-w-0 items-center gap-2 after:absolute after:inset-0"
 							role="tab"
 							id="tray-tab-{i}"
+							data-tray-key={item.key}
 							aria-selected={on}
+							draggable="false"
+							aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
 							title={item.clock ? `${item.title} · ${clockText(item)}` : item.title}
+							onkeydown={(e) => moveByKey(e, item.key, i)}
 						>
 							{#if item.clock}
 								<span class="ring" style={ringStyle(item)} aria-hidden="true"></span>
@@ -309,6 +373,21 @@
 						</a>
 						<button
 							type="button"
+							class="relative z-10 grid size-[22px] flex-none place-items-center rounded hover:bg-surface-sunken focus-visible:opacity-100 {item.pinned
+								? 'text-accent'
+								: 'text-fg-subtle opacity-0 group-hover:opacity-100 hover:text-fg [@media(hover:none)]:opacity-100'}"
+							aria-label={item.pinned ? 'Unpin tab' : 'Pin tab'}
+							aria-pressed={!!item.pinned}
+							aria-describedby="tray-tab-{i}"
+							title={item.pinned
+								? 'Unpin: close all closes it too'
+								: 'Pin: close all keeps it open'}
+							onclick={(e) => togglePin(e, item)}
+						>
+							<Pin size={13} class={item.pinned ? 'fill-current' : ''} />
+						</button>
+						<button
+							type="button"
 							class="relative z-10 grid size-[22px] flex-none place-items-center rounded text-fg-subtle hover:bg-surface-sunken hover:text-fg"
 							aria-label="Close tab"
 							aria-describedby="tray-tab-{i}"
@@ -319,6 +398,19 @@
 					</div>
 				{/each}
 			</div>
+			{#if unpinned > 0}
+				<button
+					type="button"
+					class="grid size-8 flex-none place-items-center self-center rounded-control text-fg-subtle hover:bg-surface-sunken hover:text-fg"
+					aria-label="Close all tabs"
+					title={tray.items.length > unpinned
+						? 'Close all tabs (pinned tabs stay open)'
+						: 'Close all tabs'}
+					onclick={() => tray.closeAll()}
+				>
+					<ListX size={17} />
+				</button>
+			{/if}
 
 			<div class="flex flex-none items-center gap-1">
 				{#if topbar}{@render topbar()}{/if}
@@ -371,6 +463,22 @@
 	/* Fade the last tab out when more are scrolled off to the right. */
 	.tray {
 		mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+	}
+	/* Where a dragged tab would land. */
+	.tray-tab[data-drop]::before {
+		content: '';
+		position: absolute;
+		top: 4px;
+		bottom: 0;
+		width: 2px;
+		border-radius: 1px;
+		background: var(--hx-accent);
+	}
+	.tray-tab[data-drop='before']::before {
+		left: -4px;
+	}
+	.tray-tab[data-drop='after']::before {
+		right: -4px;
 	}
 	.tray-tab[data-on]::after {
 		content: '';
