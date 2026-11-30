@@ -110,6 +110,16 @@ test.describe('folders', () => {
 			await page.getByRole('dialog').getByLabel('Folder name').fill(`Inner ${stamp}`);
 			await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
 			await expect(page.getByText('Folder made.')).toBeVisible();
+			// The new subfolder's parent opens; it collapses and expands again.
+			const inner = folders.getByRole('button', { name: new RegExp(`^Inner ${stamp}`) });
+			await expect(inner).toBeVisible();
+			await folders.getByRole('button', { name: `Collapse Team ${stamp}` }).click();
+			await expect(inner).toBeHidden();
+			await page.reload();
+			await expect(inner).toBeHidden();
+			await folders.getByRole('button', { name: `Expand Team ${stamp}` }).click();
+			await expect(inner).toBeVisible();
+			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
 			await page.getByRole('button', { name: 'Delete folder' }).click();
 			await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
 			await expect(folders).not.toContainText(`Team ${stamp}`);

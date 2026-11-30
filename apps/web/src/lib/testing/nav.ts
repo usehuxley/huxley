@@ -8,6 +8,7 @@ const SPACE_OF: Record<string, string> = {
 	Tickets: 'Desk',
 	Knowledge: 'Clients',
 	Workflows: 'Engine',
+	Runs: 'Engine',
 	Forms: 'Engine',
 	Scripts: 'Engine',
 	Integrations: 'Engine',
