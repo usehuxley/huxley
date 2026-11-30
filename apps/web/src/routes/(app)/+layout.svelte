@@ -106,6 +106,7 @@
 					'/snippets',
 					'/integrations',
 					'/datasets',
+					'/variables',
 					'/vault'
 				],
 				menu: [
@@ -117,7 +118,8 @@
 							...item(can('script:read'), '/scripts', 'Scripts'),
 							...item(can('snippet:read'), '/snippets', 'Snippets'),
 							...item(can('integration:read'), '/integrations', 'Integrations'),
-							...item(can('dataset:read'), '/datasets', 'Datasets')
+							...item(can('dataset:read'), '/datasets', 'Datasets'),
+							...item(can('workflow:read'), '/variables', 'Variables')
 						]
 					}
 				]

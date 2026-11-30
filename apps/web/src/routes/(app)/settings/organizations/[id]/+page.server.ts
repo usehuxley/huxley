@@ -4,6 +4,7 @@ import { readFieldValues } from '#lib/fields/values.ts';
 import { formString } from '#lib/forms.ts';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { variableActions } from '#lib/server/variables.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -130,46 +131,7 @@ export const actions: Actions = {
 		return { message: 'Now inherited.' };
 	},
 
-	variable: async (event) => {
-		const form = await event.request.formData();
-		const key = formString(form, 'key').trim();
-		const kind = formString(form, 'type') as 'string' | 'number' | 'bool' | 'json' | 'secret';
-		const raw = formString(form, 'value');
-		let value: unknown = raw;
-		if (kind === 'number') value = Number(raw);
-		if (kind === 'bool') value = ['true', 'yes', '1', 'on'].includes(raw.trim().toLowerCase());
-		if (kind === 'json') {
-			try {
-				value = JSON.parse(raw);
-			} catch {
-				return fail(400, { message: 'The value must be valid JSON.' });
-			}
-		}
-		const { error: problem, response } = await api(event).PUT('/api/v1/orgs/{id}/variables/{key}', {
-			params: { path: { id: event.params.id, key } },
-			body: { type: kind, value, locked: form.get('locked') === 'on' }
-		});
-		if (response.status !== 204) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'Could not save the variable.')
-			});
-		}
-		return { message: `Saved ${key}.` };
-	},
-
-	clearVariable: async (event) => {
-		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).DELETE(
-			'/api/v1/orgs/{id}/variables/{key}',
-			{ params: { path: { id: event.params.id, key: formString(form, 'key') } } }
-		);
-		if (response.status !== 204) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'Could not remove the variable.')
-			});
-		}
-		return { message: 'Removed.' };
-	},
+	...variableActions((event) => event.params.id ?? ''),
 
 	sla: async (event) => {
 		const form = await event.request.formData();
