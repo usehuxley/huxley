@@ -72,6 +72,8 @@ permissions! {
     FORM_MANAGE = "form:manage", Org, "Create and change forms";
     SCRIPT_READ = "script:read", Org, "View scripts in the library";
     SCRIPT_MANAGE = "script:manage", Org, "Add scripts to the library and change them";
+    SNIPPET_READ = "snippet:read", Org, "View snippets (reusable text for workflows)";
+    SNIPPET_MANAGE = "snippet:manage", Org, "Add snippets and change them";
     PACK_INSTALL = "pack:install", Org, "Install, upgrade and export packs";
     DATASET_READ = "dataset:read", Org, "View datasets and their rows";
     DATASET_MANAGE = "dataset:manage", Org, "Create and change datasets, and write their rows";

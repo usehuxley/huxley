@@ -1,5 +1,6 @@
-//! `lookup()` answers for runs (see `huxley_expr::Lookups`): recorded the
-//! first time a run asks, so replays take the same path.
+//! `lookup()` and `snippet()` answers for runs (see `huxley_expr::Lookups`):
+//! recorded the first time a run asks, so replays take the same path (and a
+//! snippet changed mid-run doesn't change the run).
 
 use std::collections::BTreeMap;
 
@@ -42,6 +43,22 @@ pub(crate) async fn forget_failures(conn: &mut PgConnection, run_id: Uuid) -> En
     Ok(())
 }
 
+/// The snippet `key` means for a run of `org_id` (its own, or the nearest
+/// organization above it that has one).
+async fn snippet(conn: &mut PgConnection, org_id: Uuid, key: &str) -> EngineResult<LookupAnswer> {
+    match huxley_snippets::find(conn, org_id, key).await {
+        Ok(Some(found)) => Ok(Ok(Some(json!({
+            "key": found.summary.key,
+            "version": found.summary.current_version,
+            "format": found.summary.format,
+            "content": found.content,
+        })))),
+        Ok(None) => Ok(Err(format!("there's no snippet {key:?}"))),
+        Err(huxley_snippets::SnippetError::Db(e)) => Err(e.into()),
+        Err(e) => Ok(Err(e.to_string())),
+    }
+}
+
 impl Engine {
     /// Answers lookups for a run of `org_id` (its dataset, or the nearest
     /// above; rows of its subtree only, as `dataset.query` reads them) and
@@ -55,16 +72,20 @@ impl Engine {
     ) -> EngineResult<BTreeMap<String, LookupAnswer>> {
         let mut answers = BTreeMap::new();
         for request in requests {
-            let input =
-                json!({ "dataset": request.dataset, "filters": request.filters, "limit": 1 });
-            let answer: LookupAnswer = match self.query_dataset(org_id, &input).await {
-                Ok(found) => Ok(found["rows"]
-                    .as_array()
-                    .and_then(|rows| rows.first())
-                    .cloned()),
-                Err(e) => Err(e["message"]
-                    .as_str()
-                    .map_or_else(|| e.to_string(), str::to_owned)),
+            let answer: LookupAnswer = match &request {
+                LookupRequest::Row { dataset, filters } => {
+                    let input = json!({ "dataset": dataset, "filters": filters, "limit": 1 });
+                    match self.query_dataset(org_id, &input).await {
+                        Ok(found) => Ok(found["rows"]
+                            .as_array()
+                            .and_then(|rows| rows.first())
+                            .cloned()),
+                        Err(e) => Err(e["message"]
+                            .as_str()
+                            .map_or_else(|| e.to_string(), str::to_owned)),
+                    }
+                }
+                LookupRequest::Snippet { key } => snippet(&mut *conn, org_id, key).await?,
             };
             let key = request.key();
             let (row, error) = match &answer {

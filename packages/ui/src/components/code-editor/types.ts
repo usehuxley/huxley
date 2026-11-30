@@ -7,6 +7,7 @@ export type CodeLanguage =
 	| 'yaml'
 	| 'json'
 	| 'markdown'
+	| 'html'
 	| 'jinja'
 	| 'sql'
 	| 'text';

@@ -45,6 +45,14 @@ const kinds = [
 		]
 	},
 	{
+		page: '/snippets',
+		plural: 'snippets',
+		create: (orgId: string, key: string, name: string): [string, object] => [
+			'/api/v1/snippets',
+			{ orgId, snippet: { key, name, format: 'text', content: 'Hello' } }
+		]
+	},
+	{
 		page: '/datasets',
 		plural: 'datasets',
 		create: (orgId: string, key: string, name: string): [string, object] => [

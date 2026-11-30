@@ -39,6 +39,7 @@ Everything in Jinja's builtins (`lower`, `join`, `map`, `selectattr`, `tojson`, 
 | `default_if_none(value)` | Replaces `null` as well as undefined |
 | `uuid()` | A new UUIDv7 |
 | `lookup(dataset, column=value, …)` | One row of a [dataset](datasets.md#looking-up-one-row), or `none`: `"{{ lookup('m365-users', upn=inputs.email).display_name }}"` |
+| `snippet(key, render=false, …)` | A [snippet](snippets.md)'s text (a JSON snippet's value). With `render=true` or other keyword arguments, rendered first: `"{{ snippet('welcome-email', render=true) }}"` |
 | `secrets.generate(length=24)` | A random password (8–256 characters) |
 
 Regular expressions use Rust's `regex` syntax (linear time; no backreferences).

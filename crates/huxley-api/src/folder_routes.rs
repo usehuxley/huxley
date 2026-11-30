@@ -1,5 +1,5 @@
-//! `/api/v1/folders`: folders to organize workflows, forms, scripts and
-//! datasets, and moving items between them. Each kind has its own tree and
+//! `/api/v1/folders`: folders to organize workflows, forms, scripts,
+//! datasets and snippets, and moving items between them. Each kind has its own tree and
 //! its own permissions, checked at the folder's (or item's) organization:
 //!
 //! | kind | read | change |
@@ -8,6 +8,7 @@
 //! | `form` | `form:submit` | `form:manage` |
 //! | `script` | `script:read` | `script:manage` |
 //! | `dataset` | `dataset:read` | `dataset:manage` |
+//! | `snippet` | `snippet:read` | `snippet:manage` |
 //!
 //! Each organization's System folder of a kind holds its built-in items and
 //! stays as it is.
@@ -54,6 +55,7 @@ fn read_permission(kind: FolderKind) -> &'static str {
         FolderKind::Form => permissions::FORM_SUBMIT,
         FolderKind::Script => permissions::SCRIPT_READ,
         FolderKind::Dataset => permissions::DATASET_READ,
+        FolderKind::Snippet => permissions::SNIPPET_READ,
     }
 }
 
@@ -63,6 +65,7 @@ fn write_permission(kind: FolderKind) -> &'static str {
         FolderKind::Form => permissions::FORM_MANAGE,
         FolderKind::Script => permissions::SCRIPT_MANAGE,
         FolderKind::Dataset => permissions::DATASET_MANAGE,
+        FolderKind::Snippet => permissions::SNIPPET_MANAGE,
     }
 }
 
@@ -209,7 +212,7 @@ pub async fn delete_folder(
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MoveItemsRequest {
-    /// What's being moved: workflows, forms, scripts or datasets.
+    /// What's being moved: workflows, forms, scripts, datasets or snippets.
     pub kind: FolderKind,
     /// 1 to 500 items of that kind, all moved or none.
     pub item_ids: Vec<Uuid>,

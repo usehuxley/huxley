@@ -203,6 +203,7 @@ impl Setup {
             .await
     }
 
+    #[allow(clippy::too_many_lines)] // a file for each kind of content
     fn pack(&self, version: &str, greeting: &str, signed: bool) -> Vec<u8> {
         let manifest = Manifest {
             api_version: "usehuxley.io/v1".into(),
@@ -221,6 +222,7 @@ impl Setup {
                 datasets: vec!["widget-counts".into()],
                 frameworks: vec!["widget-rules".into()],
                 standards: vec!["widget-standards".into()],
+                snippets: vec!["greeting".into()],
             },
             files: BTreeMap::new(),
         };
@@ -276,6 +278,13 @@ impl Setup {
             ),
             ("templates/starter.yaml", template.to_string().into_bytes()),
             (
+                "snippets/greeting.yaml",
+                format!(
+                    "name: Greeting\nformat: markdown\ncontent: |\n  # {greeting}\n  Hi {{{{ inputs.name }}}}\n"
+                )
+                .into_bytes(),
+            ),
+            (
                 "standards/widget-standards.json",
                 json!({ "standards": [{
                     "key": "widgets.count-daily", "category": "Widgets",
@@ -325,6 +334,7 @@ fn rewrite(pack: &[u8], name: &str, content: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
 async fn packs_are_reviewed_installed_and_upgraded() {
     let Some(s) = setup().await else { return };
     // The review: what it adds, where it connects, its scripts, its signer.
@@ -346,7 +356,7 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         .iter()
         .map(|i| i["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["add"; 8]);
+    assert_eq!(actions, ["add"; 9]);
 
     // Installing needs the version reviewed.
     let (status, _) = s.install(&s.owner, &review, "9.9.9").await;
@@ -397,6 +407,15 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     assert!(workflow.to_string().contains("hello again"), "{workflow}");
     let (_, script) = s.get(&format!("/api/v1/scripts/{script_id}")).await;
     assert!(script.to_string().contains("hello again"), "{script}");
+    // Its snippet got a new version.
+    let snippet_id = upgraded["items"]["snippets"]["greeting"].as_str().unwrap();
+    let (_, snippet) = s.get(&format!("/api/v1/snippets/{snippet_id}")).await;
+    assert_eq!(
+        snippet["content"], "# hello again\nHi {{ inputs.name }}\n",
+        "{snippet}"
+    );
+    assert_eq!(snippet["currentVersion"], 2, "{snippet}");
+    assert_eq!(snippet["format"], "markdown");
     // The dataset gained its new column, in place.
     // The pack's framework is imported for the instance, a version per pack version.
     assert!(
@@ -563,7 +582,7 @@ async fn exported_packs_install_elsewhere() {
     let request = json!({
         "orgId": s.org, "key": "contoso/exported", "name": "Exported", "version": "2.0.0",
         "publisher": "Contoso", "integrations": ids("integrations"), "workflows": ids("workflows"),
-        "forms": ids("forms"), "scripts": ids("scripts")
+        "forms": ids("forms"), "scripts": ids("scripts"), "snippets": ids("snippets")
     });
     let (status, bytes) = s.export(&request).await;
     assert_eq!(
@@ -577,6 +596,12 @@ async fn exported_packs_install_elsewhere() {
     assert_eq!(pack.manifest.contents.scripts, ["hello"]);
     assert!(pack.signature.is_none());
     assert!(pack.text("scripts/hello.py").unwrap().contains("hello"));
+    assert_eq!(pack.manifest.contents.snippets, ["greeting"]);
+    assert!(
+        pack.text("snippets/greeting.yaml")
+            .unwrap()
+            .contains("# hello")
+    );
 
     // It installs in another organization, as new items.
     let other = s.new_org().await;

@@ -11,6 +11,7 @@ const SPACE_OF: Record<string, string> = {
 	Runs: 'Engine',
 	Forms: 'Engine',
 	Scripts: 'Engine',
+	Snippets: 'Engine',
 	Integrations: 'Engine',
 	Datasets: 'Engine',
 	Dashboards: 'Business',

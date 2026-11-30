@@ -10270,6 +10270,114 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/snippets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Snippets you can see. */
+		get: operations['list_snippets'];
+		put?: never;
+		post: operations['create_snippet'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A snippet with its current version. */
+		get: operations['get_snippet'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a snippet, or changes its description or format (not a new
+		 *     version: the content stays as it is).
+		 */
+		patch: operations['update_snippet'];
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/archive': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['archive_snippet'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['restore_snippet'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every version, newest first. */
+		get: operations['list_snippet_versions'];
+		put?: never;
+		/**
+		 * Saves the next version and makes it current. With `baseVersion`, a
+		 *     snippet changed meanwhile is a 409. Unchanged content saves nothing.
+		 */
+		post: operations['save_snippet_version'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One version's content. */
+		get: operations['get_snippet_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/tags': {
 		parameters: {
 			query?: never;
@@ -15255,6 +15363,12 @@ export interface components {
 			integrations?: string[];
 			scripts?: string[];
 			/**
+			 * @description Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and
+			 *     `content`). Installing adds them, or saves a new version of the
+			 *     pack's own.
+			 */
+			snippets?: string[];
+			/**
 			 * @description Advisory standards (`standards/<key>.json`: a list of standards).
 			 *     Installing adds new ones and updates the pack's own, except those
 			 *     edited on the instance.
@@ -15554,6 +15668,11 @@ export interface components {
 		CreateServiceAccountRequest: {
 			description?: string;
 			name: string;
+		};
+		CreateSnippetRequest: {
+			/** Format: uuid */
+			orgId: string;
+			snippet: components['schemas']['NewSnippet'];
 		};
 		CreateTokenRequest: {
 			/**
@@ -16247,6 +16366,7 @@ export interface components {
 			orgId: string;
 			publisher?: string;
 			scripts?: string[];
+			snippets?: string[];
 			/** @description Semver, e.g. `1.0.0`. */
 			version: string;
 			workflows?: string[];
@@ -16489,7 +16609,7 @@ export interface components {
 		 * @description What a folder holds.
 		 * @enum {string}
 		 */
-		FolderKind: 'workflow' | 'form' | 'script' | 'dataset';
+		FolderKind: 'workflow' | 'form' | 'script' | 'dataset' | 'snippet';
 		/**
 		 * @description Which forecast an open opportunity counts in.
 		 * @enum {string}
@@ -18197,7 +18317,7 @@ export interface components {
 			folderId?: string | null;
 			/** @description 1 to 500 items of that kind, all moved or none. */
 			itemIds: string[];
-			/** @description What's being moved: workflows, forms, scripts or datasets. */
+			/** @description What's being moved: workflows, forms, scripts, datasets or snippets. */
 			kind: components['schemas']['FolderKind'];
 		};
 		MoveOrgRequest: {
@@ -18338,6 +18458,25 @@ export interface components {
 				[key: string]: unknown;
 			} | null;
 			source: string;
+		};
+		/** @description A new snippet. */
+		NewSnippet: {
+			content: string;
+			description?: string | null;
+			format: components['schemas']['SnippetFormat'];
+			key: string;
+			name: string;
+		};
+		/** @description The next version of a snippet. */
+		NewSnippetVersion: {
+			/**
+			 * Format: int32
+			 * @description The version this edit started from: if the snippet has moved on
+			 *     since, nothing is saved (409).
+			 */
+			baseVersion?: number | null;
+			content: string;
+			notes?: string | null;
 		};
 		NewStatusReport: {
 			body: string;
@@ -22357,6 +22496,58 @@ export interface components {
 			security?: string | null;
 			/** @description Default: the IMAP username. */
 			username?: string | null;
+		};
+		/** @description A snippet with its current version's content. */
+		Snippet: components['schemas']['SnippetSummary'] & {
+			content: string;
+		};
+		/** @description Changes to a snippet's name, description or format (not versioned). */
+		SnippetDetails: {
+			description?: string | null;
+			format: components['schemas']['SnippetFormat'];
+			name: string;
+		};
+		/**
+		 * @description What a snippet holds. It picks the editor's highlighting and a check on
+		 *     save; `json` snippets also come out of `snippet()` as a value, not text.
+		 * @enum {string}
+		 */
+		SnippetFormat: 'text' | 'markdown' | 'html' | 'json' | 'yaml' | 'xml' | 'prompt';
+		SnippetSummary: {
+			archived: boolean;
+			/** Format: int32 */
+			currentVersion: number;
+			description?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its folder (none: unfiled).
+			 */
+			folderId?: string | null;
+			format: components['schemas']['SnippetFormat'];
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Installed from a built-in pack: it stays in its System folder. */
+			system: boolean;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		SnippetVersion: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			notes?: string | null;
+			/** Format: int32 */
+			version: number;
+		};
+		SnippetVersionContent: {
+			content: string;
+			/** Format: int32 */
+			version: number;
 		};
 		Sort: {
 			/**
@@ -44144,6 +44335,252 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_snippets: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SnippetSummary'][];
+				};
+			};
+		};
+	};
+	create_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateSnippetRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SnippetDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+		};
+	};
+	restore_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+		};
+	};
+	list_snippet_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SnippetVersion'][];
+				};
+			};
+		};
+	};
+	save_snippet_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewSnippetVersion'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_snippet_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SnippetVersionContent'];
 				};
 			};
 		};

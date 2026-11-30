@@ -1,4 +1,4 @@
-//! Folders to organize workflows, forms, scripts and datasets: per
+//! Folders to organize workflows, forms, scripts, datasets and snippets: per
 //! organization and kind, nestable. An item is in one folder of its kind and
 //! organization, or none (unfiled).
 //!
@@ -30,10 +30,17 @@ pub enum FolderKind {
     Form,
     Script,
     Dataset,
+    Snippet,
 }
 
 impl FolderKind {
-    pub const ALL: [Self; 4] = [Self::Workflow, Self::Form, Self::Script, Self::Dataset];
+    pub const ALL: [Self; 5] = [
+        Self::Workflow,
+        Self::Form,
+        Self::Script,
+        Self::Dataset,
+        Self::Snippet,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -41,6 +48,7 @@ impl FolderKind {
             Self::Form => "form",
             Self::Script => "script",
             Self::Dataset => "dataset",
+            Self::Snippet => "snippet",
         }
     }
 
@@ -52,6 +60,7 @@ impl FolderKind {
             Self::Form => "forms",
             Self::Script => "scripts",
             Self::Dataset => "datasets",
+            Self::Snippet => "snippets",
         }
     }
 
@@ -76,7 +85,7 @@ impl TryFrom<String> for FolderKind {
 pub enum FolderError {
     #[error("folder not found")]
     NotFound,
-    /// The workflow, form, script or dataset to move doesn't exist (here).
+    /// The workflow, form, script, dataset or snippet to move doesn't exist (here).
     #[error("not found")]
     ItemNotFound,
     #[error("there's already a folder named {0:?} here")]
@@ -137,6 +146,7 @@ const SELECT: &str = "SELECT f.id, f.org_id, f.kind, f.parent_id, f.name, f.syst
             WHEN 'workflow' THEN (SELECT count(*) FROM workflows i WHERE i.folder_id = f.id) \
             WHEN 'form' THEN (SELECT count(*) FROM forms i WHERE i.folder_id = f.id) \
             WHEN 'script' THEN (SELECT count(*) FROM scripts i WHERE i.folder_id = f.id) \
+            WHEN 'snippet' THEN (SELECT count(*) FROM snippets i WHERE i.folder_id = f.id) \
             ELSE (SELECT count(*) FROM datasets i WHERE i.folder_id = f.id) END) AS items, \
         f.created_at \
    FROM folders f";

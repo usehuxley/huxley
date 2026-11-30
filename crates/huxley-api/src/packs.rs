@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "frameworks",
     "standards",
     "datasets",
@@ -23,6 +23,7 @@ pub const KINDS: [&str; 8] = [
     "workflows",
     "forms",
     "scripts",
+    "snippets",
     "templates",
 ];
 
@@ -83,6 +84,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "workflows" => &c.workflows,
         "forms" => &c.forms,
         "scripts" => &c.scripts,
+        "snippets" => &c.snippets,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
         "standards" => &c.standards,
@@ -102,6 +104,7 @@ pub(crate) async fn existing(
         "workflows" => "workflows",
         "forms" => "forms",
         "scripts" => "scripts",
+        "snippets" => "snippets",
         "datasets" => "datasets",
         // Templates have no key: a pack's own are tracked by id.
         _ => return Ok(None),
@@ -474,6 +477,59 @@ impl Target<'_> {
         Ok(script.summary.id)
     }
 
+    async fn snippet(
+        &mut self,
+        pack: &Pack,
+        key: &str,
+        current: Option<Uuid>,
+    ) -> Result<Uuid, InstallError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct SnippetFile {
+            name: String,
+            #[serde(default)]
+            description: Option<String>,
+            format: huxley_snippets::SnippetFormat,
+            content: String,
+        }
+        let bad = |e: &dyn std::fmt::Display| content_error("snippets", key, e);
+        let text = pack
+            .text(&format!("snippets/{key}.yaml"))
+            .unwrap_or_default();
+        let file: SnippetFile = serde_saphyr::from_str(text).map_err(|e| bad(&e))?;
+        let snippet = if let Some(id) = current {
+            let details = huxley_snippets::SnippetDetails {
+                name: file.name,
+                description: file.description,
+                format: file.format,
+            };
+            let version = huxley_snippets::NewSnippetVersion {
+                content: file.content,
+                notes: Some(format!(
+                    "From pack {} {}",
+                    pack.manifest.key, pack.manifest.version
+                )),
+                base_version: None,
+            };
+            // The content first: the new format may need it.
+            huxley_snippets::save_version(&mut *self.conn, self.ctx, id, &version)
+                .await
+                .map_err(|e| bad(&e))?;
+            huxley_snippets::update_details(&mut *self.conn, self.ctx, id, &details).await
+        } else {
+            let input = huxley_snippets::NewSnippet {
+                key: key.to_owned(),
+                name: file.name,
+                description: file.description,
+                format: file.format,
+                content: file.content,
+            };
+            huxley_snippets::create(&mut *self.conn, self.ctx, self.org_id, &input).await
+        }
+        .map_err(|e| bad(&e))?;
+        Ok(snippet.summary.id)
+    }
+
     async fn workflow(
         &mut self,
         expr: &huxley_expr::Engine,
@@ -618,20 +674,29 @@ pub async fn install(
         }
     }
     // Dependencies first: workflows may use the datasets, integrations,
-    // forms and scripts.
-    for kind in ["datasets", "integrations", "forms", "scripts", "workflows"] {
+    // forms, scripts and snippets.
+    for kind in [
+        "datasets",
+        "integrations",
+        "forms",
+        "scripts",
+        "snippets",
+        "workflows",
+    ] {
         for key in keys(pack, kind) {
             let at = id_of(kind, key);
             let id = match kind {
                 "integrations" => target.integration(pack, key, at).await?,
                 "forms" => target.form(pack, key, at).await?,
                 "scripts" => target.script(pack, key, at).await?,
+                "snippets" => target.snippet(pack, key, at).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
             };
             let folder_kind = match kind {
                 "forms" => Some(FolderKind::Form),
                 "scripts" => Some(FolderKind::Script),
+                "snippets" => Some(FolderKind::Snippet),
                 "datasets" => Some(FolderKind::Dataset),
                 "workflows" => Some(FolderKind::Workflow),
                 _ => None,
@@ -720,6 +785,8 @@ pub struct ExportRequest {
     pub forms: Vec<Uuid>,
     #[serde(default)]
     pub scripts: Vec<Uuid>,
+    #[serde(default)]
+    pub snippets: Vec<Uuid>,
 }
 
 fn json_bytes(value: &impl Serialize) -> Vec<u8> {
@@ -792,6 +859,20 @@ pub async fn export(
             script.source.clone().into_bytes(),
         );
         contents.scripts.push(summary.key.clone());
+    }
+    for id in &request.snippets {
+        let snippet = huxley_snippets::get(&mut *conn, *id)
+            .await
+            .map_err(|_| elsewhere("snippet"))?;
+        let summary = &snippet.summary;
+        if summary.org_id != request.org_id {
+            return Err(elsewhere("snippet"));
+        }
+        // JSON is YAML too.
+        let file = json!({ "name": summary.name, "description": summary.description,
+                           "format": summary.format, "content": snippet.content });
+        files.insert(format!("snippets/{}.yaml", summary.key), json_bytes(&file));
+        contents.snippets.push(summary.key.clone());
     }
     for id in &request.workflows {
         let workflow = huxley_workflows::get(&mut *conn, expr, *id)
