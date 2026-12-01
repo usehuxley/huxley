@@ -117,10 +117,20 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/project-status-reports/pack.yaml"),
-        files: &[(
-            "workflows/weekly-status-reports.yaml",
-            include_str!("../builtin/project-status-reports/workflows/weekly-status-reports.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/weekly-status-reports.yaml",
+                include_str!(
+                    "../builtin/project-status-reports/workflows/weekly-status-reports.yaml"
+                ),
+            ),
+            (
+                "snippets/status-report-instructions.yaml",
+                include_str!(
+                    "../builtin/project-status-reports/snippets/status-report-instructions.yaml"
+                ),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/presales-scoping/pack.yaml"),
@@ -132,6 +142,16 @@ const SOURCES: &[Source] = &[
             (
                 "workflows/draft-estimate.yaml",
                 include_str!("../builtin/presales-scoping/workflows/draft-estimate.yaml"),
+            ),
+            (
+                "snippets/scope-draft-instructions.yaml",
+                include_str!("../builtin/presales-scoping/snippets/scope-draft-instructions.yaml"),
+            ),
+            (
+                "snippets/estimate-draft-instructions.yaml",
+                include_str!(
+                    "../builtin/presales-scoping/snippets/estimate-draft-instructions.yaml"
+                ),
             ),
         ],
     },
@@ -179,17 +199,33 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/ai-auto-documentation/pack.yaml"),
-        files: &[(
-            "workflows/document-resolution.yaml",
-            include_str!("../builtin/ai-auto-documentation/workflows/document-resolution.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/document-resolution.yaml",
+                include_str!("../builtin/ai-auto-documentation/workflows/document-resolution.yaml"),
+            ),
+            (
+                "snippets/resolution-doc-instructions.yaml",
+                include_str!(
+                    "../builtin/ai-auto-documentation/snippets/resolution-doc-instructions.yaml"
+                ),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/ai-ticket-insights/pack.yaml"),
-        files: &[(
-            "workflows/summarize-ticket.yaml",
-            include_str!("../builtin/ai-ticket-insights/workflows/summarize-ticket.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/summarize-ticket.yaml",
+                include_str!("../builtin/ai-ticket-insights/workflows/summarize-ticket.yaml"),
+            ),
+            (
+                "snippets/ticket-summary-instructions.yaml",
+                include_str!(
+                    "../builtin/ai-ticket-insights/snippets/ticket-summary-instructions.yaml"
+                ),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/skill-gaps/pack.yaml"),
@@ -200,10 +236,16 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/ai-triage/pack.yaml"),
-        files: &[(
-            "workflows/triage-ticket.yaml",
-            include_str!("../builtin/ai-triage/workflows/triage-ticket.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/triage-ticket.yaml",
+                include_str!("../builtin/ai-triage/workflows/triage-ticket.yaml"),
+            ),
+            (
+                "snippets/triage-instructions.yaml",
+                include_str!("../builtin/ai-triage/snippets/triage-instructions.yaml"),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/ai-sentiment/pack.yaml"),
@@ -215,6 +257,10 @@ const SOURCES: &[Source] = &[
             (
                 "workflows/sentiment-declining.yaml",
                 include_str!("../builtin/ai-sentiment/workflows/sentiment-declining.yaml"),
+            ),
+            (
+                "snippets/sentiment-instructions.yaml",
+                include_str!("../builtin/ai-sentiment/snippets/sentiment-instructions.yaml"),
             ),
         ],
     },

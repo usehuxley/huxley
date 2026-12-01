@@ -10,6 +10,7 @@ metadata:
     work likely took (suggested to whoever resolved it, if they logged no
     time on it). Set the kb_draft_template variable to a knowledge
     template's key to have articles written to that template.
+    The AI's instructions are the Resolution documentation instructions snippet (resolution-doc-instructions).
 spec:
   triggers:
     - type: event
@@ -33,18 +34,7 @@ spec:
           {{ (steps.ticket.output.ticket.title ~ '\n\n' ~ (steps.ticket.output.ticket.description or '') ~ '\n\n'
               ~ (steps.ticket.output.notes[-30:] | map(attribute='body') | join('\n---\n')))[:16000] }}
         instructions: >-
-          A service desk ticket was just resolved: its title, description, then
-          its notes, oldest first. Write a resolution note of at most 80 words:
-          the cause and the fix, for a technician who meets this again. Decide
-          whether the fix would help others (not one-off, not client-specific
-          secrets); if so, draft a knowledge article: a short title and a
-          Markdown body with symptoms, cause and steps. Estimate the minutes of
-          hands-on work it took (5 to 480). Never include passwords or secrets.
-          {% if steps.template.output is defined and steps.template.output.found %}
-          Write the article body to this template: keep its headings, in order,
-          and fill each one in; leave out a section only if it doesn't apply.
-
-          {{ steps.template.output.body }}{% endif %}
+          {{ snippet('resolution-doc-instructions', template=(steps.template.output.body if steps.template.output is defined and steps.template.output.found else '')) }}
         schema:
           type: object
           properties:

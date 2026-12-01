@@ -67,6 +67,8 @@ content: |
   <p>Welcome to {{ vars.company_name }}.</p>
 ```
 
+Built-in AI packs keep their prompts as snippets this way; see [their prompts](ai.md#their-prompts-are-snippets).
+
 Installing adds them. Upgrading saves a new version of the pack's own snippets (noted "From pack …"), and updates their name, description and format. **Settings → Packs → Export a pack** includes the snippets you pick.
 
 ## Permissions

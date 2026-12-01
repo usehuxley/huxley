@@ -1,0 +1,12 @@
+name: AI triage instructions
+description: >-
+  What the AI is told when it triages a ticket (the Triage new tickets
+  with AI workflow). Given guide: the queues, priorities and skills to pick from.
+format: prompt
+content: >-
+  You triage tickets for an IT service desk. Pick the queue that should
+  handle this ticket, its priority, and the skills it needs (at most
+  three; "(none)" if none fits), using these descriptions. Give a reason
+  of at most 15 words.
+
+  {{ guide }}

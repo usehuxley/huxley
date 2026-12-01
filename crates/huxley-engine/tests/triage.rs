@@ -41,7 +41,12 @@ async fn mock_anthropic() -> u16 {
                     .cloned()
                     .unwrap_or(Json::Null)
             };
+            // Each workflow's instructions are its pack's snippet, rendered:
+            // check they arrived (a failed check fails the run).
+            let asked = body.to_string();
+            let expect = |phrase: &str| assert!(asked.contains(phrase), "{phrase:?} reached the model");
             let answer = if props["resolution_note"].is_object() {
+                expect("A service desk ticket was just resolved");
                 // Written to a knowledge template when the instructions
                 // carry one (its heading is "Known issue marker").
                 let templated = body.to_string().contains("Known issue marker");
@@ -57,17 +62,22 @@ async fn mock_anthropic() -> u16 {
                     "minutes": 45,
                 })
             } else if props["highlights"].is_object() {
+                expect("weekly status report for a client's IT project");
                 json!({
                     "summary": "The firewall was swapped on schedule.",
                     "highlights": ["Firewall swapped"], "risks": [], "next_steps": ["Cut over the VPN"],
                 })
             } else if props["summary"].is_object() {
+                expect("catch up on a service desk ticket");
                 json!({
                     "summary": "One person's VPN won't connect since this morning.",
                     "people": ["Ada", "ada"], "devices": ["LAPTOP-42"], "applications": ["GlobalProtect"],
                     "errors": ["Gateway unreachable"], "next_step": "Check the VPN gateway's certificate.",
                 })
             } else {
+                expect("You triage tickets for an IT service desk");
+                // The guide (queue descriptions) was rendered into them.
+                expect("Network problems");
                 json!({
                     "queue": pick(&props["queue"]["enum"], "Network"),
                     "priority": "p2",
@@ -132,6 +142,22 @@ async fn a_new_ticket_gets_its_queue_priority_and_skills() {
     assert!(applied);
 }
 
+/// Installs a built-in pack's snippets (its AI prompts) at `org`, as
+/// installing the pack would, so its workflows can run here.
+async fn install_snippets(tx: &mut sqlx::PgConnection, org: Uuid, pack_key: &str) {
+    let ctx = RequestContext::system(Via::System);
+    let pack = huxley_packs::Pack::read(huxley_packs::builtin::bytes(pack_key).unwrap()).unwrap();
+    for key in &pack.manifest.contents.snippets {
+        let mut file: Json =
+            serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap()).unwrap();
+        file["key"] = json!(key);
+        let input: huxley_snippets::NewSnippet = serde_json::from_value(file).unwrap();
+        huxley_snippets::create(&mut *tx, &ctx, org, &input)
+            .await
+            .unwrap();
+    }
+}
+
 /// A provider with a client, Hardware and Network queues, a Networking
 /// skill, and a client's untouched ticket.
 async fn world(pools: &huxley_db::testing::TestPools) -> (Uuid, Vec<Uuid>, Uuid, Uuid) {
@@ -140,6 +166,10 @@ async fn world(pools: &huxley_db::testing::TestPools) -> (Uuid, Vec<Uuid>, Uuid,
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let provider = org(&mut tx, root, "provider").await;
     let client = org(&mut tx, provider, "client").await;
+    install_snippets(&mut tx, provider, "huxley/ai-triage").await;
+    install_snippets(&mut tx, provider, "huxley/ai-ticket-insights").await;
+    install_snippets(&mut tx, provider, "huxley/ai-auto-documentation").await;
+    install_snippets(&mut tx, provider, "huxley/project-status-reports").await;
     for module in ["crm", "servicedesk", "workforce"] {
         huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
             .await

@@ -8,6 +8,7 @@ metadata:
     insight, asks the AI provider for a short summary, the people, devices,
     applications and errors it mentions, and a next step, and shows them on
     the ticket.
+    The AI's instructions are the Ticket summary instructions snippet (ticket-summary-instructions).
 spec:
   triggers:
     - id: noted
@@ -29,12 +30,7 @@ spec:
           {{ (steps.ticket.output.ticket.title ~ '\n\n' ~ (steps.ticket.output.ticket.description or '') ~ '\n\n'
               ~ (steps.ticket.output.notes[-20:] | map(attribute='body') | join('\n---\n')))[:12000] }}
         instructions: >-
-          You help IT technicians catch up on a service desk ticket: its title,
-          description, then its notes and replies, oldest first. Summarize it in
-          at most 60 words: the problem, what's been tried, and where it stands.
-          List the people, devices (names or asset tags), applications and error
-          messages it mentions, each short. Suggest the single most useful next
-          step in at most 20 words. Never include passwords or secrets.
+          {{ snippet('ticket-summary-instructions', render=true) }}
         schema:
           type: object
           properties:

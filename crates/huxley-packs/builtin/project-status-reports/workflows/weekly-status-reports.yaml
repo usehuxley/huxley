@@ -8,6 +8,7 @@ metadata:
     each active project and has the AI provider draft a status report. The
     draft is saved on the project (not shared with the client until the
     manager shares it) and the project's manager is told.
+    The AI's instructions are the Status report instructions snippet (status-report-instructions).
 spec:
   triggers:
     - type: schedule
@@ -28,15 +29,7 @@ spec:
           with:
             text: "{{ project | to_json }}"
             instructions: >-
-              You write a weekly status report for a client's IT project, from
-              its facts as JSON: what was completed this period, hours logged,
-              budget used, milestones reached and coming up, tasks that are
-              overdue or waiting, scope changes waiting for approval, and its
-              health with reasons. Write for the client: plain and specific,
-              no internal jargon, never invent anything that isn't in the
-              facts. Give a summary of at most 80 words, up to five highlights,
-              up to five risks or blockers (empty if none), and up to five
-              next steps.
+              {{ snippet('status-report-instructions', render=true) }}
             schema:
               type: object
               properties:

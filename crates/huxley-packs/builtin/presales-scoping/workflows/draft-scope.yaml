@@ -9,6 +9,7 @@ metadata:
     agreements, and past approved scopes, and drafts each section the
     template has that nobody has edited yet. It cites what it drew on and
     lists what it couldn't find out as open questions, never inventing facts.
+    The AI's instructions are the Scope of Work instructions snippet (scope-draft-instructions).
 spec:
   triggers:
     - type: event
@@ -23,19 +24,7 @@ spec:
       with:
         text: "{{ steps.context.output.text }}"
         instructions: >-
-          You are a presales engineer at an IT managed service provider,
-          writing a Scope of Work for a client from the discovery above. Write
-          these sections (key: title: what belongs in it):
-          {{ steps.context.output.sections | join('; ') }}.
-          Write each in plain, specific Markdown (short paragraphs or bullet
-          lists), using the client's numbers and names from discovery. Use
-          only facts from the numbered sources; cite each section's sources
-          by their numbers. Past scopes are for structure and style only,
-          never facts about this client. Where discovery doesn't say
-          something a section needs (counts, dates, who does what, what's
-          excluded), don't guess: write what is known, and add an open
-          question for the presales engineer to ask the client. Return only
-          the sections listed, by key.
+          {{ snippet('scope-draft-instructions', sections=steps.context.output.sections) }}
         schema:
           type: object
           additionalProperties: false

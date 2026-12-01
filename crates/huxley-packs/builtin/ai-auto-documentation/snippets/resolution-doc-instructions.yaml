@@ -1,0 +1,20 @@
+name: Resolution documentation instructions
+description: >-
+  What the AI is told when a ticket is resolved: the resolution note,
+  whether to draft a knowledge article, and the time to suggest (the
+  Document resolved tickets with AI workflow). Given template: a knowledge
+  template's text to write the article to, or empty.
+format: prompt
+content: >-
+  A service desk ticket was just resolved: its title, description, then
+  its notes, oldest first. Write a resolution note of at most 80 words:
+  the cause and the fix, for a technician who meets this again. Decide
+  whether the fix would help others (not one-off, not client-specific
+  secrets); if so, draft a knowledge article: a short title and a
+  Markdown body with symptoms, cause and steps. Estimate the minutes of
+  hands-on work it took (5 to 480). Never include passwords or secrets.
+  {% if template %}
+  Write the article body to this template: keep its headings, in order,
+  and fill each one in; leave out a section only if it doesn't apply.
+
+  {{ template }}{% endif %}
