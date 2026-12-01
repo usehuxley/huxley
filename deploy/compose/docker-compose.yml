@@ -46,6 +46,9 @@ x-huxley-env: &huxley-env
   HUXLEY_UPLOADS__SCAN__CLAMAV__ADDRESS: ${HUXLEY_CLAMAV_ADDRESS:-tcp://clamav:3310}
   HUXLEY_UPLOADS__SCAN__METADEFENDER__URL: ${HUXLEY_METADEFENDER_URL:-https://api.metadefender.com/v4}
   HUXLEY_UPLOADS__SCAN__METADEFENDER__API_KEY: ${HUXLEY_METADEFENDER_API_KEY:-}
+  # Pack registries to browse, and publisher keys to trust (docs/packs.md).
+  HUXLEY_PACKS__REGISTRIES: ${HUXLEY_PACK_REGISTRIES:-[]}
+  HUXLEY_PACKS__TRUSTED_KEYS: ${HUXLEY_PACK_TRUSTED_KEYS:-[]}
 
 services:
   postgres:

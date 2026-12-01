@@ -243,6 +243,34 @@ mod tests {
     }
 
     #[test]
+    fn pack_registries_come_from_env() {
+        // The compose file's defaults: empty lists.
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("HUXLEY_PACKS__REGISTRIES", "[]");
+            jail.set_env("HUXLEY_PACKS__TRUSTED_KEYS", "[]");
+            let config = Config::load(None).unwrap();
+            assert!(config.packs.registries.is_empty());
+            assert!(config.packs.trusted_keys.is_empty());
+            Ok(())
+        });
+        figment::Jail::expect_with(|jail| {
+            jail.set_env(
+                "HUXLEY_PACKS__REGISTRIES",
+                r#"[{url="https://packs.usehuxley.io/index.json", key="hxpk_r"}]"#,
+            );
+            jail.set_env("HUXLEY_PACKS__TRUSTED_KEYS", r#"["hxpk_p"]"#);
+            let config = Config::load(None).unwrap();
+            assert_eq!(
+                config.packs.registries[0].url,
+                "https://packs.usehuxley.io/index.json"
+            );
+            assert_eq!(config.packs.registries[0].key.as_deref(), Some("hxpk_r"));
+            assert_eq!(config.packs.trusted_keys, vec!["hxpk_p"]);
+            Ok(())
+        });
+    }
+
+    #[test]
     fn runner_gateway_settings_come_from_env() {
         figment::Jail::expect_with(|jail| {
             jail.set_env("HUXLEY_RUNNERS__BIND", "0.0.0.0:8443");

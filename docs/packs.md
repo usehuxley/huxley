@@ -48,7 +48,9 @@ url = "https://packs.contoso.example/index.json"
 key = "hxpk_…"   # optional: the registry's key; then its index must be signed by it
 ```
 
-Or `HUXLEY_PACKS__REGISTRIES='[{url="https://packs.contoso.example/index.json", key="hxpk_…"}]'`.
+Or `HUXLEY_PACKS__REGISTRIES='[{url="https://packs.contoso.example/index.json", key="hxpk_…"}]'`. With Docker Compose, set `HUXLEY_PACK_REGISTRIES` and `HUXLEY_PACK_TRUSTED_KEYS` in `.env` instead.
+
+The community registry is at [packs.usehuxley.io](https://packs.usehuxley.io), which shows its registry key and the key its packs are signed with. While Huxley is pre-release, it's there for testing.
 
 Each registry gets a card in **Settings → Packs** listing its packs. For each one it shows:
 
