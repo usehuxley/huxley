@@ -22,6 +22,8 @@ Things to know about installing:
   - the pack's templates are replaced
   - dataset definitions are changed to match (new columns added); their rows are kept
   - items an older version had and the new one doesn't are left alone
+  - the review marks items **changed here** since the pack installed them: an edited workflow draft is replaced (published versions stay), and other items get a new version over yours (yours stays in the history)
+- **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
 - **Permissions:** installing needs `pack:install` *and* the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
 - Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.
 

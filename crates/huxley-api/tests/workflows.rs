@@ -2205,3 +2205,110 @@ async fn actions_run_with_the_record_they_were_run_on() {
         );
     }
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
+async fn breaking_changes_are_flagged_with_the_callers_they_break() {
+    let Some(s) = setup().await else { return };
+    let target_key = key("greet");
+    let (_, created) = s.create(greeter(&target_key)).await;
+    let id = created["id"].as_str().unwrap().to_owned();
+    let impact_uri = format!("/api/v1/workflows/{id}/impact");
+    let publish = format!("/api/v1/workflows/{id}/publish");
+    let draft = format!("/api/v1/workflows/{id}/draft");
+
+    // Nothing published: nothing to break.
+    let (status, impact) = s.get(&s.owner, &impact_uri).await;
+    assert_eq!(status, StatusCode::OK, "{impact}");
+    assert_eq!(impact["against"], Value::Null);
+    assert_eq!(impact["breaking"], false);
+    let (_, first) = s.post(&s.owner, &publish, json!({})).await;
+    assert_eq!(first["changes"], json!([]));
+    assert_eq!(first["breaking"], false);
+
+    // A published caller that passes `name` and reads `greeting`.
+    let caller_key = key("caller");
+    let caller_doc = json!({
+        "apiVersion": "usehuxley.io/v1",
+        "kind": "Workflow",
+        "metadata": { "key": caller_key, "name": "Caller" },
+        "spec": {
+            "steps": [{ "id": "hello", "type": "subworkflow", "workflow": target_key,
+                        "with": { "name": "Ada" } }],
+            "outputs": { "said": "{{ steps.hello.output.greeting }}" }
+        }
+    });
+    let (status, caller) = s.create(caller_doc).await;
+    assert_eq!(status, StatusCode::CREATED, "{caller}");
+    let caller_id = caller["id"].as_str().unwrap();
+    let (status, _) = s
+        .post(
+            &s.owner,
+            &format!("/api/v1/workflows/{caller_id}/publish"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // An optional input added: listed, not breaking; the caller is shown.
+    let mut doc = greeter(&target_key);
+    doc["spec"]["inputs"]["properties"]["title"] = json!({ "type": "string" });
+    let (status, _) = call(
+        &s.app,
+        "PUT",
+        &draft,
+        &s.owner,
+        Some(json!({ "revision": 1, "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, impact) = s.get(&s.owner, &impact_uri).await;
+    assert_eq!(impact["against"], 1);
+    assert_eq!(impact["breaking"], false);
+    assert_eq!(impact["changes"][0]["kind"], "input_added");
+    assert_eq!(impact["callers"][0]["key"], caller_key.as_str(), "{impact}");
+    assert_eq!(impact["callers"][0]["version"], 1);
+    assert_eq!(impact["callers"][0]["problems"], json!([]));
+
+    // Required `title`, and `greeting` gone: breaking, and exactly how.
+    doc["spec"]["inputs"]["required"] = json!(["name", "title"]);
+    doc["spec"]["outputs"] = json!({ "line": "{{ steps.greet.output }}" });
+    let (status, _) = call(
+        &s.app,
+        "PUT",
+        &draft,
+        &s.owner,
+        Some(json!({ "revision": 2, "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, impact) = s.get(&s.owner, &impact_uri).await;
+    assert_eq!(impact["breaking"], true, "{impact}");
+    assert_eq!(
+        impact["callers"][0]["problems"],
+        json!([
+            "Step `hello` doesn't pass required input `title`",
+            "Reads output `greeting` of step `hello`, which is removed"
+        ])
+    );
+
+    // Publishing records it on the version.
+    let (status, second) = s.post(&s.owner, &publish, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second["breaking"], true);
+    let kinds: Vec<&str> = second["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["input_added", "output_added", "output_removed"]);
+    let (_, versions) = s
+        .get(&s.owner, &format!("/api/v1/workflows/{id}/versions"))
+        .await;
+    assert_eq!(versions[0]["breaking"], true);
+    assert_eq!(versions[1]["breaking"], false);
+    // The draft now matches what's published: no changes.
+    let (_, impact) = s.get(&s.owner, &impact_uri).await;
+    assert_eq!(impact["changes"], json!([]));
+}

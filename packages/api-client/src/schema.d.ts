@@ -11904,6 +11904,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/workflows/{id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What publishing the draft would change in the workflow's inputs and
+		 *     outputs, and which published workflows calling it would break.
+		 */
+		get: operations['get_workflow_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/workflows/{id}/preview': {
 		parameters: {
 			query?: never;
@@ -14434,6 +14454,29 @@ export interface components {
 			 */
 			writeBack?: boolean;
 		};
+		/**
+		 * @description A published workflow that calls another as a subworkflow, and what a
+		 *     new version of that one would break in it.
+		 */
+		Caller: {
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/**
+			 * @description What would go wrong in it with the draft published. Only breaking
+			 *     changes are checked.
+			 */
+			problems: string[];
+			/**
+			 * Format: int32
+			 * @description Its published version that makes the call.
+			 */
+			version: number;
+			/** Format: uuid */
+			workflowId: string;
+		};
 		CancelRunResponse: {
 			/** @description False if the run had already finished. */
 			cancelled: boolean;
@@ -14687,10 +14730,18 @@ export interface components {
 			 */
 			version?: number | null;
 		};
-		/** @description One difference, and whether it can break workflows or connections. */
+		/** @description One change to a workflow's inputs or outputs. */
 		Change: {
+			/** @description Callers that worked before could fail, or miss what they read. */
 			breaking: boolean;
+			/**
+			 * @description `input_added`, `input_removed`, `input_required`, `input_optional`,
+			 *     `input_type`, `input_values`, `output_added` or `output_removed`.
+			 */
+			kind: string;
 			message: string;
+			/** @description The input or output. */
+			name: string;
 		};
 		ChangeCalendar: {
 			changes: components['schemas']['CalendarChange'][];
@@ -16954,6 +17005,22 @@ export interface components {
 			security?: string | null;
 			username: string;
 		};
+		/** @description What publishing the draft would change for those who use the workflow. */
+		Impact: {
+			/**
+			 * Format: int32
+			 * @description The published version the draft is compared with (none: nothing is
+			 *     published yet, so nothing can break).
+			 */
+			against?: number | null;
+			breaking: boolean;
+			/**
+			 * @description Published workflows that call this one by key, in its organization
+			 *     or one above or below it, that the caller can see.
+			 */
+			callers: components['schemas']['Caller'][];
+			changes: components['schemas']['Change'][];
+		};
 		/** @description An asset affected when another goes down. */
 		Impacted: {
 			/**
@@ -17120,6 +17187,7 @@ export interface components {
 			importedAt: string;
 			/** Format: uuid */
 			importedBy?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
 			sourceFormat: string;
 			/** Format: int32 */
 			version: number;
@@ -18805,6 +18873,16 @@ export interface components {
 				[key: string]: components['schemas']['ActionOverlay'];
 			};
 			rateLimit?: components['schemas']['RateLimit'] | null;
+		};
+		/** @description The pack a version came from. */
+		PackOrigin: {
+			/** @description Changed here after the pack installed it (workflow drafts only). */
+			edited?: boolean;
+			/** @description The pack's key, e.g. `usehuxley/m365-onboarding`. */
+			key: string;
+			name: string;
+			/** @description The pack's version (semver). */
+			version: string;
 		};
 		/**
 		 * @description How a list action pages through its results. Paths are dot-separated
@@ -21016,6 +21094,11 @@ export interface components {
 			 *     (something else has this key: installing is refused).
 			 */
 			action: string;
+			/**
+			 * @description An update replaces changes made here since the pack installed it
+			 *     (they stay in the item's version history).
+			 */
+			changedHere: boolean;
 			key: string;
 			kind: string;
 		};
@@ -22108,6 +22191,7 @@ export interface components {
 			/** Format: uuid */
 			createdBy?: string | null;
 			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
 			/** Format: int32 */
 			version: number;
 		};
@@ -22541,6 +22625,7 @@ export interface components {
 			/** Format: uuid */
 			createdBy?: string | null;
 			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
 			/** Format: int32 */
 			version: number;
 		};
@@ -24068,7 +24153,12 @@ export interface components {
 			version: number;
 		};
 		VersionSummary: {
+			/** @description Some change could break callers that worked with the version before. */
+			breaking: boolean;
+			/** @description What changed in the inputs and outputs since the version before. */
+			changes: components['schemas']['Change'][];
 			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
 			/** Format: date-time */
 			publishedAt: string;
 			/** Format: uuid */
@@ -24171,6 +24261,7 @@ export interface components {
 			draft: {
 				[key: string]: unknown;
 			};
+			draftPack?: components['schemas']['PackOrigin'] | null;
 		};
 		/** @enum {string} */
 		WorkflowStatus: 'active' | 'archived';
@@ -47762,6 +47853,35 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_workflow_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -1123,3 +1123,114 @@ async fn form_fillers_see_form_folders(s: &Setup, form: &str, form_folder: &Valu
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
+async fn versions_record_the_pack_they_came_from() {
+    let Some(s) = setup().await else { return };
+    let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
+    let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let id = |kind: &str, key: &str| installed["items"][kind][key].as_str().unwrap().to_owned();
+    let (workflow, script, snippet, integration) = (
+        id("workflows", "greet"),
+        id("scripts", "hello"),
+        id("snippets", "greeting"),
+        id("integrations", "widgets"),
+    );
+    let from =
+        |version: &str| json!({ "key": "contoso/widgets", "name": "Widgets", "version": version });
+
+    // Each versioned item's version, and the workflow's draft, name the pack.
+    let (_, detail) = s.get(&format!("/api/v1/workflows/{workflow}")).await;
+    assert_eq!(detail["draftPack"], from("1.0.0"), "{detail}");
+    for kind in ["scripts", "snippets", "integrations"] {
+        let item = match kind {
+            "scripts" => &script,
+            "snippets" => &snippet,
+            _ => &integration,
+        };
+        let (status, versions) = s.get(&format!("/api/v1/{kind}/{item}/versions")).await;
+        assert_eq!(status, StatusCode::OK, "{versions}");
+        assert_eq!(versions[0]["pack"], from("1.0.0"), "{kind}: {versions}");
+    }
+
+    // Publishing the untouched draft carries the pack over.
+    let publish = format!("/api/v1/workflows/{workflow}/publish");
+    let (status, published) = s
+        .send(
+            &s.owner,
+            "POST",
+            &publish,
+            "application/json",
+            b"{}".to_vec(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["pack"], from("1.0.0"));
+
+    // Changes made here: a script version, and an edited draft, published.
+    let body = json!({ "source": "result = 'mine'\n", "notes": "ours" });
+    let (status, saved) = s
+        .send(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/scripts/{script}/versions"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert!(status.is_success(), "{saved}");
+    let mut document = detail["draft"].clone();
+    document["spec"]["steps"][0]["output"] = json!("ours");
+    let body = json!({ "revision": detail["revision"], "document": document });
+    let (status, saved) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/workflows/{workflow}/draft"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["draftPack"]["edited"], true, "{saved}");
+    let (_, published) = s
+        .send(
+            &s.owner,
+            "POST",
+            &publish,
+            "application/json",
+            b"{}".to_vec(),
+        )
+        .await;
+    assert_eq!(published["pack"]["edited"], true, "{published}");
+    let (_, versions) = s.get(&format!("/api/v1/scripts/{script}/versions")).await;
+    assert_eq!(versions[0]["pack"], Value::Null);
+
+    // The upgrade's review says which items it would replace changes in.
+    let (_, review) = s.upload(&s.owner, s.pack("1.1.0", "hello", false)).await;
+    let changed: Vec<(&str, &str)> = review["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["changedHere"] == true)
+        .map(|i| (i["kind"].as_str().unwrap(), i["key"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        changed,
+        [("workflows", "greet"), ("scripts", "hello")],
+        "{review}"
+    );
+    let (status, _) = s.install(&s.owner, &review, "1.1.0").await;
+    assert_eq!(status, StatusCode::CREATED);
+    // Afterwards: the script's new version and the new draft are the pack's.
+    let (_, versions) = s.get(&format!("/api/v1/scripts/{script}/versions")).await;
+    assert_eq!(versions[0]["pack"], from("1.1.0"), "{versions}");
+    let (_, detail) = s.get(&format!("/api/v1/workflows/{workflow}")).await;
+    assert_eq!(detail["draftPack"], from("1.1.0"), "{detail}");
+    // Unchanged content saves no new version: the snippet's stays 1.0.0's.
+    let (_, versions) = s.get(&format!("/api/v1/snippets/{snippet}/versions")).await;
+    assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
+    assert_eq!(versions[0]["pack"], from("1.0.0"));
+}

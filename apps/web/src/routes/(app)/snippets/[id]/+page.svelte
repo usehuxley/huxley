@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -164,6 +165,7 @@
 								Version {v.version}
 							</a>
 							<span class="text-fg-muted">· {when(v.createdAt)}</span>
+							{#if v.pack}<p class="text-xs text-fg-muted">{fromPack(v.pack)}</p>{/if}
 							{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}
 						</li>
 					{/each}

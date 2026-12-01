@@ -106,6 +106,9 @@ pub struct ScriptVersion {
     pub created_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The pack this version came from, if it did.
+    #[sqlx(json(nullable))]
+    pub pack: Option<huxley_db::origin::PackOrigin>,
 }
 
 /// A new script.
@@ -378,7 +381,7 @@ pub async fn version_source(
 pub async fn versions(conn: &mut PgConnection, id: Uuid) -> ScriptResult<Vec<ScriptVersion>> {
     summary(&mut *conn, id).await?;
     Ok(sqlx::query_as(
-        "SELECT version, notes, created_by, created_at FROM script_versions \
+        "SELECT version, notes, created_by, created_at, pack FROM script_versions \
           WHERE script_id = $1 ORDER BY version DESC",
     )
     .bind(id)

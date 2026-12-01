@@ -108,6 +108,13 @@
 							<li class="flex items-center justify-between gap-4 py-2">
 								<span>
 									{kinds[item.kind] ?? item.kind} <code class="font-mono text-xs">{item.key}</code>
+									{#if item.changedHere}
+										<span class="block text-xs text-warning">
+											{item.kind === 'workflows'
+												? 'Its draft was edited here: the update replaces the draft (published versions stay).'
+												: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
+										</span>
+									{/if}
 								</span>
 								<Badge
 									tone={item.action === 'conflict'

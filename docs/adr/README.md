@@ -117,3 +117,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [111](0111-business-reviews.md) | Business reviews are assembled into a snapshot from live data and frozen at delivery; cadence creates them ahead of time | Accepted |
 | [112](0112-advisory-dashboards-and-assistance.md) | Advisor and compliance dashboards are live queries; AI drafts cite numbered facts from the snapshot; meeting times come from staff calendars only | Accepted |
 | [113](0113-snippets.md) | Snippets are versioned library text read with `snippet()`, recorded per run like lookups | Accepted |
+| [114](0114-interface-changes-and-pack-origin.md) | Versions stay numbered; each workflow version records what changed in its interface, and versions record their pack | Accepted |

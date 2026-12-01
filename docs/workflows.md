@@ -53,6 +53,13 @@ Connections follow from the order and nesting of the steps, so the canvas can't 
 - **Test run:** runs the draft without publishing it (needs edit rights).
 - **Archive:** stops triggers and runs; history stays. Restore brings the published version's triggers back.
 - **Compare** any two versions, or a version and the draft.
+- **Interface changes:** a workflow's inputs and outputs are what other workflows rely on when they call it. Next to **Publish**, the page lists what the saved draft changes in them since the published version. A change is **breaking** when a caller that worked could now fail or miss what it reads:
+  - a new required input (without a default), or an input made required
+  - an input or output removed
+  - a type that doesn't widen, or fewer allowed values
+
+  Additions, and types or values that widen, are listed but don't break.
+- **Callers:** with a breaking change, the page also lists the published workflows that call this one as a subworkflow (in its organization, or one above or below), and what would break in each: a required input a step doesn't pass, a removed input it passes, inputs passed as one expression, or a removed output it reads. You confirm before publishing a change that breaks one. Each version keeps its list of changes, and breaking versions are marked in the history (ADR-114). The API is `GET /api/v1/workflows/{id}/impact`.
 
 ## Folders
 
