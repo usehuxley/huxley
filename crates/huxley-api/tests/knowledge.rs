@@ -513,3 +513,138 @@ async fn articles_are_linked_to_tickets_and_suggested() {
     let k = s.ok(&p.tech, "GET", &uri, None).await;
     assert_eq!(k["linked"], json!([]));
 }
+
+#[tokio::test]
+async fn templates_are_kept_by_publishers_and_read_by_writers() {
+    let Some(s) = setup().await else { return };
+    let p = people(&s).await;
+    let category = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/kb/categories",
+            Some(json!({ "orgId": s.provider, "category": { "name": unique("Fixes") } })),
+        )
+        .await;
+    let template = json!({ "orgId": s.provider, "template": {
+        "name": "Known issue", "description": "A problem and its fix.", "title": "Known issue: ",
+        "body": "## Symptoms\n\n## Fix\n", "categoryId": category["id"],
+        "visibility": "clients", "tags": ["Fix", "fix", "known-issue"],
+    } });
+
+    // Writers can't keep templates; publishers can.
+    let (status, _) = s
+        .call(
+            &p.tech,
+            "POST",
+            "/api/v1/kb/templates",
+            Some(template.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let made = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/kb/templates",
+            Some(template.clone()),
+        )
+        .await;
+    assert_eq!(
+        made["title"], "Known issue: ",
+        "a title keeps its trailing space"
+    );
+    assert_eq!(made["categoryName"], category["name"]);
+    assert_eq!(made["tags"], json!(["fix", "known-issue"]));
+    let id = made["id"].as_str().unwrap().to_owned();
+
+    // The same name twice at one organization is refused.
+    let (status, problem) = s
+        .call(&s.owner, "POST", "/api/v1/kb/templates", Some(template))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(field(&problem), "/name");
+
+    // Writers read them, readers don't, and nor does a client's technician.
+    let listed = s.ok(&p.tech, "GET", "/api/v1/kb/templates", None).await;
+    assert!(listed.as_array().unwrap().iter().any(|t| t["id"] == id));
+    let read = s
+        .ok(&p.tech, "GET", &format!("/api/v1/kb/templates/{id}"), None)
+        .await;
+    assert_eq!(read["body"], "## Symptoms\n\n## Fix");
+    for who in [&p.reader, &p.outsider] {
+        let (status, _) = s
+            .call(who, "GET", &format!("/api/v1/kb/templates/{id}"), None)
+            .await;
+        assert!(
+            status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+            "{status}"
+        );
+    }
+
+    // Changes need the version read; a stale one is refused.
+    let change = json!({ "name": "Known issue", "body": "## Fix\n", "version": 1 });
+    let changed = s
+        .ok(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/kb/templates/{id}"),
+            Some(change.clone()),
+        )
+        .await;
+    assert_eq!(changed["version"], 2);
+    assert_eq!(changed["categoryId"], Value::Null);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/kb/templates/{id}"),
+            Some(change),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    s.ok(
+        &s.owner,
+        "DELETE",
+        &format!("/api/v1/kb/templates/{id}"),
+        None,
+    )
+    .await;
+    let (status, _) = s
+        .call(&p.tech, "GET", &format!("/api/v1/kb/templates/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn starter_templates_are_added_once() {
+    let Some(s) = setup().await else { return };
+    let added = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/kb/templates/starters",
+            Some(json!({ "orgId": s.provider })),
+        )
+        .await;
+    let names: Vec<&str> = added
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["How-to", "Troubleshooting", "Runbook", "Client overview"]
+    );
+    let again = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/kb/templates/starters",
+            Some(json!({ "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(again, json!([]));
+}

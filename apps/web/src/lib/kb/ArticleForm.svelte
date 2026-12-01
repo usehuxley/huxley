@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { ArticleBody, Button, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
+	import { Button, Field, Input, Select } from '@usehuxley/ui';
+	import BodyEditor from './BodyEditor.svelte';
 
 	type Option = { value: string; label: string };
 	let {
 		article,
+		start,
 		orgs,
 		categories,
 		errors = {},
@@ -20,6 +22,14 @@
 			tags: string[];
 			version: number;
 		};
+		/** A new article's starting values: a template's. */
+		start?: {
+			title: string;
+			body: string;
+			categoryId?: string | null;
+			visibility: string;
+			tags: string[];
+		};
 		/** Where a new article can go. */
 		orgs: Option[];
 		categories: Option[];
@@ -27,26 +37,11 @@
 		submitLabel: string;
 	} = $props();
 
+	// A new article starts from a template's values, if one was chosen.
+	// The form is remade (with {#key}) when they change.
 	// svelte-ignore state_referenced_locally
-	let body = $state(article?.body ?? '');
-	let tab: 'write' | 'preview' = $state('write');
-	let preview = $state('');
-	let previewing = $state(false);
-
-	async function showPreview() {
-		tab = 'preview';
-		previewing = true;
-		try {
-			const res = await fetch('/knowledge/preview', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ body })
-			});
-			preview = res.ok ? ((await res.json()) as { html: string }).html : '';
-		} finally {
-			previewing = false;
-		}
-	}
+	const values = article ?? start;
+	let body = $state(values?.body ?? '');
 
 	const visibilities: Option[] = [
 		{ value: 'internal', label: 'Internal: technicians only' },
@@ -61,7 +56,7 @@
 	{/if}
 	<div class="grid gap-4 sm:grid-cols-2">
 		<Field label="Title" for="kb-title" error={errors.title} class="sm:col-span-2">
-			<Input id="kb-title" name="title" required maxlength={300} value={article?.title ?? ''} />
+			<Input id="kb-title" name="title" required maxlength={300} value={values?.title ?? ''} />
 		</Field>
 		{#if !article}
 			<Field
@@ -78,7 +73,7 @@
 				id="kb-category"
 				name="categoryId"
 				options={[{ value: '', label: 'None' }, ...categories]}
-				value={article?.categoryId ?? ''}
+				value={values?.categoryId ?? ''}
 			/>
 		</Field>
 		<Field label="Who can see it" for="kb-visibility" error={errors.visibility}>
@@ -86,67 +81,15 @@
 				id="kb-visibility"
 				name="visibility"
 				options={visibilities}
-				value={article?.visibility ?? 'internal'}
+				value={values?.visibility ?? 'internal'}
 			/>
 		</Field>
 		<Field label="Tags" for="kb-tags" hint="Separated by commas" error={errors.tags}>
-			<Input id="kb-tags" name="tags" value={article?.tags.join(', ') ?? ''} />
+			<Input id="kb-tags" name="tags" value={values?.tags.join(', ') ?? ''} />
 		</Field>
 	</div>
 
-	<div class="flex flex-col gap-2">
-		<div class="flex items-center justify-between">
-			<span class="text-sm font-medium text-fg" id="kb-body-label">Text</span>
-			<div class="flex gap-1" role="tablist" aria-label="Text">
-				<button
-					type="button"
-					role="tab"
-					aria-selected={tab === 'write'}
-					class="rounded-control px-2 py-1 text-sm {tab === 'write'
-						? 'bg-surface-sunken text-fg'
-						: 'text-fg-muted'}"
-					onclick={() => (tab = 'write')}
-				>
-					Write
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-selected={tab === 'preview'}
-					class="rounded-control px-2 py-1 text-sm {tab === 'preview'
-						? 'bg-surface-sunken text-fg'
-						: 'text-fg-muted'}"
-					onclick={showPreview}
-				>
-					Preview
-				</button>
-			</div>
-		</div>
-		<div hidden={tab !== 'write'}>
-			<CodeEditor
-				id="kb-body"
-				name="body"
-				label="Text"
-				language="markdown"
-				lines={20}
-				bind:value={body}
-				placeholder="Markdown: # headings, **bold**, `code`, lists, tables and [links](https://…)"
-			/>
-		</div>
-		{#if tab === 'preview'}
-			<div
-				class="min-h-40 rounded-control border border-border bg-surface px-4 py-3"
-				aria-busy={previewing}
-			>
-				{#if body.trim() === ''}
-					<p class="text-sm text-fg-muted">Nothing to preview yet.</p>
-				{:else}
-					<ArticleBody html={preview} label="Preview" />
-				{/if}
-			</div>
-		{/if}
-		{#if errors.body}<p class="text-sm text-danger">{errors.body}</p>{/if}
-	</div>
+	<BodyEditor bind:value={body} error={errors.body} />
 
 	<div><Button type="submit" variant="primary">{submitLabel}</Button></div>
 </form>

@@ -10,9 +10,14 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	if (!user.grantedPermissions.includes('kb:write')) error(403, 'You may not write articles.');
 	const client = api(event);
-	const [orgs, categories] = await Promise.all([
+	const templateId = event.url.searchParams.get('template');
+	const [orgs, categories, templates, template] = await Promise.all([
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/kb/categories')
+		client.GET('/api/v1/kb/categories'),
+		client.GET('/api/v1/kb/templates'),
+		templateId
+			? client.GET('/api/v1/kb/templates/{id}', { params: { path: { id: templateId } } })
+			: null
 	]);
 	if (categories.response.status === 404) error(404, 'The knowledge base is turned off.');
 	const list = orgs.data ?? [];
@@ -26,7 +31,16 @@ export const load: PageServerLoad = async (event) => {
 				label: o.name
 			})
 		),
-		categories: (categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))
+		categories: (categories.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+		templates: (templates.data ?? []).map((t) => ({
+			id: t.id,
+			name: t.name,
+			description: t.description,
+			orgName: t.orgName
+		})),
+		/** The chosen template's values, to start the article from. */
+		template: template?.data ?? null,
+		templateMissing: templateId !== null && !template?.data
 	};
 };
 

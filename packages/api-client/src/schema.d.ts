@@ -6944,6 +6944,66 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/kb/templates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Templates you can see, by name: starting points for new articles. */
+		get: operations['list_kb_templates'];
+		put?: never;
+		/**
+		 * Adds a template at an organization (`kb:publish` there), for articles
+		 *     there and below.
+		 */
+		post: operations['create_kb_template'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/kb/templates/starters': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds Huxley's starter templates (how-to, troubleshooting, runbook and
+		 *     client overview) at an organization, skipping any whose name is taken
+		 *     there. Returns the ones added.
+		 */
+		post: operations['add_kb_starter_templates'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/kb/templates/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_kb_template'];
+		/** Changes a template (send the `version` you read). */
+		put: operations['update_kb_template'];
+		post?: never;
+		/** Deletes a template. Articles started from it don't change. */
+		delete: operations['delete_kb_template'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/kb/tickets/{ticket_id}/articles': {
 		parameters: {
 			query?: never;
@@ -17849,6 +17909,48 @@ export interface components {
 			number: number;
 			title: string;
 		};
+		KbStarterTemplates: {
+			/** Format: uuid */
+			orgId: string;
+		};
+		KbTemplate: {
+			/** @description The new article's text, in markdown. */
+			body: string;
+			/** Format: uuid */
+			categoryId?: string | null;
+			categoryName?: string | null;
+			/** @description When to use it. */
+			description: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			tags: string[];
+			/** @description The new article's title, e.g. `How to: `. */
+			title: string;
+			/** Format: int32 */
+			version: number;
+			/** @description `internal`, `clients` or `public`. */
+			visibility: string;
+		};
+		KbTemplateInput: {
+			body?: string | null;
+			/** Format: uuid */
+			categoryId?: string | null;
+			description?: string | null;
+			name: string;
+			tags?: string[] | null;
+			title?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+			/** @description Default `internal`. */
+			visibility?: string | null;
+		};
 		/** @description An article linked to (or suggested for) a ticket. */
 		KbTicketArticle: {
 			categoryName?: string | null;
@@ -18440,6 +18542,11 @@ export interface components {
 			category: components['schemas']['KbCategoryInput'];
 			/** Format: uuid */
 			orgId: string;
+		};
+		NewKbTemplate: {
+			/** Format: uuid */
+			orgId: string;
+			template: components['schemas']['KbTemplateInput'];
 		};
 		NewLink: {
 			/**
@@ -37672,6 +37779,160 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	list_kb_templates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KbTemplate'][];
+				};
+			};
+		};
+	};
+	create_kb_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewKbTemplate'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KbTemplate'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_kb_starter_templates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['KbStarterTemplates'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KbTemplate'][];
+				};
+			};
+		};
+	};
+	get_kb_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KbTemplate'];
+				};
+			};
+		};
+	};
+	update_kb_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['KbTemplateInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KbTemplate'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_kb_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

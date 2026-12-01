@@ -18192,6 +18192,195 @@
 				}
 			}
 		},
+		"/api/v1/kb/templates": {
+			"get": {
+				"tags": ["knowledge"],
+				"summary": "Templates you can see, by name: starting points for new articles.",
+				"operationId": "list_kb_templates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/KbTemplate"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["knowledge"],
+				"summary": "Adds a template at an organization (`kb:publish` there), for articles\nthere and below.",
+				"operationId": "create_kb_template",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewKbTemplate"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/KbTemplate"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/kb/templates/starters": {
+			"post": {
+				"tags": ["knowledge"],
+				"summary": "Adds Huxley's starter templates (how-to, troubleshooting, runbook and\nclient overview) at an organization, skipping any whose name is taken\nthere. Returns the ones added.",
+				"operationId": "add_kb_starter_templates",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/KbStarterTemplates"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/KbTemplate"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/kb/templates/{id}": {
+			"get": {
+				"tags": ["knowledge"],
+				"operationId": "get_kb_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/KbTemplate"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["knowledge"],
+				"summary": "Changes a template (send the `version` you read).",
+				"operationId": "update_kb_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/KbTemplateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/KbTemplate"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["knowledge"],
+				"summary": "Deletes a template. Articles started from it don't change.",
+				"operationId": "delete_kb_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/kb/tickets/{ticket_id}/articles": {
 			"get": {
 				"tags": ["knowledge"],
@@ -47004,6 +47193,119 @@
 					}
 				}
 			},
+			"KbStarterTemplates": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"KbTemplate": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"description",
+					"title",
+					"body",
+					"visibility",
+					"tags",
+					"version"
+				],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "The new article's text, in markdown."
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"categoryName": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": "string",
+						"description": "When to use it."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"tags": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"title": {
+						"type": "string",
+						"description": "The new article's title, e.g. `How to: `."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"visibility": {
+						"type": "string",
+						"description": "`internal`, `clients` or `public`."
+					}
+				}
+			},
+			"KbTemplateInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"body": {
+						"type": ["string", "null"]
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"tags": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string"
+						}
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					},
+					"visibility": {
+						"type": ["string", "null"],
+						"description": "Default `internal`."
+					}
+				},
+				"additionalProperties": false
+			},
 			"KbTicketArticle": {
 				"type": "object",
 				"description": "An article linked to (or suggested for) a ticket.",
@@ -48405,6 +48707,20 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewKbTemplate": {
+				"type": "object",
+				"required": ["orgId", "template"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"template": {
+						"$ref": "#/components/schemas/KbTemplateInput"
 					}
 				},
 				"additionalProperties": false

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { History, Pencil } from '@lucide/svelte';
+	import { FileText, History, Pencil } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, toast, ArticleBody } from '@usehuxley/ui';
 	import { STATUS_LABELS, statusTone } from '#lib/kb/form.ts';
 	import type { PageProps } from './$types';
@@ -80,6 +80,11 @@
 				<Button href={resolve('/(app)/knowledge/[id]/revisions', { id: a.id })} variant="ghost">
 					<History size={16} /> Revisions
 				</Button>
+				{#if a.canPublish}
+					<Button href="{resolve('/(app)/knowledge/templates/new')}?from={a.id}" variant="ghost">
+						<FileText size={16} /> Save as template
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</header>

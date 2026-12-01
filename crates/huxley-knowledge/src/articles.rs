@@ -352,7 +352,7 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> KbResult<Article> {
     })
 }
 
-fn visibility(value: Option<&str>) -> KbResult<Option<String>> {
+pub(crate) fn visibility(value: Option<&str>) -> KbResult<Option<String>> {
     match value {
         None => Ok(None),
         Some(v) if VISIBILITIES.contains(&v) => Ok(Some(v.to_owned())),
@@ -363,7 +363,7 @@ fn visibility(value: Option<&str>) -> KbResult<Option<String>> {
     }
 }
 
-fn tags(value: Option<&[String]>) -> KbResult<Option<Vec<String>>> {
+pub(crate) fn tags(value: Option<&[String]>) -> KbResult<Option<Vec<String>>> {
     let Some(value) = value else { return Ok(None) };
     let mut out: Vec<String> = Vec::new();
     for tag in value {
@@ -383,7 +383,11 @@ fn tags(value: Option<&[String]>) -> KbResult<Option<Vec<String>>> {
 
 /// Checks a category is one the transaction can see, at the article's
 /// organization or above it.
-async fn category(conn: &mut PgConnection, org_id: Uuid, id: Option<Uuid>) -> KbResult<()> {
+pub(crate) async fn category(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    id: Option<Uuid>,
+) -> KbResult<()> {
     let Some(id) = id else { return Ok(()) };
     let fits: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM kb_categories c JOIN organizations co ON co.id = c.org_id \

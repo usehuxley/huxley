@@ -5,7 +5,8 @@
 //! - `kb:write`: write articles there, see their drafts and history, and
 //!   submit them for review.
 //! - `kb:publish`: approve or reject reviews, publish directly, archive and
-//!   restore, change who can see a published article, and keep categories.
+//!   restore, change who can see a published article, and keep categories
+//!   and templates. Writers (`kb:write`) read templates to start articles.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -18,6 +19,7 @@ use huxley_knowledge::articles::{
 };
 use huxley_knowledge::categories::{self, Category, CategoryInput};
 use huxley_knowledge::links::{self, LinkedTicket, TicketArticle};
+use huxley_knowledge::templates::{self, Template, TemplateInput};
 use huxley_knowledge::{KbError, MODULE};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -36,6 +38,17 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/categories/{id}",
             put(update_kb_category).delete(delete_kb_category),
+        )
+        .route(
+            "/templates",
+            get(list_kb_templates).post(create_kb_template),
+        )
+        .route("/templates/starters", post(add_kb_starter_templates))
+        .route(
+            "/templates/{id}",
+            get(get_kb_template)
+                .put(update_kb_template)
+                .delete(delete_kb_template),
         )
         .route("/articles", get(list_articles).post(create_article))
         .route("/articles/{id}", get(get_article).patch(update_article))
@@ -223,6 +236,127 @@ pub async fn delete_kb_category(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- Templates ----
+
+/// Templates you can see, by name: starting points for new articles.
+#[utoipa::path(get, path = "/api/v1/kb/templates", tag = "knowledge",
+    responses((status = 200, body = Vec<Template>)))]
+pub async fn list_kb_templates(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<Template>>> {
+    require_module(&state, MODULE).await?;
+    let scope = authed
+        .module_scope(&state, permissions::KB_WRITE, MODULE)
+        .await?;
+    Ok(Json(scoped(&state, &scope, templates::list).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/kb/templates/{id}", tag = "knowledge", params(("id" = Uuid, Path)),
+    responses((status = 200, body = Template)))]
+pub async fn get_kb_template(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Template>> {
+    let org = owner(&state, "kb_templates", id).await?;
+    let scope = allow(&state, &authed, permissions::KB_WRITE, org).await?;
+    Ok(Json(
+        scoped(&state, &scope, async |tx| templates::get(tx, id).await).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewKbTemplate {
+    pub org_id: Uuid,
+    pub template: TemplateInput,
+}
+
+/// Adds a template at an organization (`kb:publish` there), for articles
+/// there and below.
+#[utoipa::path(post, path = "/api/v1/kb/templates", tag = "knowledge", request_body = NewKbTemplate,
+    responses((status = 201, body = Template), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_kb_template(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<NewKbTemplate>,
+) -> ApiResult<(StatusCode, Json<Template>)> {
+    let scope = allow(&state, &authed, permissions::KB_PUBLISH, body.org_id).await?;
+    let ctx = authed.user.ctx.clone();
+    let template = scoped(&state, &scope, async |tx| {
+        templates::create(tx, &ctx, body.org_id, &body.template).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(template)))
+}
+
+/// Changes a template (send the `version` you read).
+#[utoipa::path(put, path = "/api/v1/kb/templates/{id}", tag = "knowledge", params(("id" = Uuid, Path)),
+    request_body = TemplateInput,
+    responses((status = 200, body = Template), (status = 409, body = ApiError, content_type = "application/problem+json"),
+        (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update_kb_template(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TemplateInput>,
+) -> ApiResult<Json<Template>> {
+    let org = owner(&state, "kb_templates", id).await?;
+    let scope = allow(&state, &authed, permissions::KB_PUBLISH, org).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        scoped(&state, &scope, async |tx| {
+            templates::update(tx, &ctx, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Deletes a template. Articles started from it don't change.
+#[utoipa::path(delete, path = "/api/v1/kb/templates/{id}", tag = "knowledge", params(("id" = Uuid, Path)),
+    responses((status = 204)))]
+pub async fn delete_kb_template(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let org = owner(&state, "kb_templates", id).await?;
+    let scope = allow(&state, &authed, permissions::KB_PUBLISH, org).await?;
+    let ctx = authed.user.ctx.clone();
+    scoped(&state, &scope, async |tx| {
+        templates::delete(tx, &ctx, id).await
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KbStarterTemplates {
+    pub org_id: Uuid,
+}
+
+/// Adds Huxley's starter templates (how-to, troubleshooting, runbook and
+/// client overview) at an organization, skipping any whose name is taken
+/// there. Returns the ones added.
+#[utoipa::path(post, path = "/api/v1/kb/templates/starters", tag = "knowledge", request_body = KbStarterTemplates,
+    responses((status = 200, body = Vec<Template>)))]
+pub async fn add_kb_starter_templates(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<KbStarterTemplates>,
+) -> ApiResult<Json<Vec<Template>>> {
+    let scope = allow(&state, &authed, permissions::KB_PUBLISH, body.org_id).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        scoped(&state, &scope, async |tx| {
+            templates::add_starters(tx, &ctx, body.org_id).await
+        })
+        .await?,
+    ))
 }
 
 // ---- Articles ----

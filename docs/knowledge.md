@@ -42,8 +42,8 @@ Someone who may publish can also publish a draft directly, without a review.
 | Permission | Lets you |
 |---|---|
 | `kb:read` | Read published articles at the organization and below. |
-| `kb:write` | Write articles, see drafts and revisions, and submit them for review. |
-| `kb:publish` | Approve, reject, publish, archive and restore articles; change who can see a published article; keep categories. |
+| `kb:write` | Write articles (from templates too), see drafts and revisions, and submit them for review. |
+| `kb:publish` | Approve, reject, publish, archive and restore articles; change who can see a published article; keep categories and templates. |
 
 Technicians have `kb:read` and `kb:write`, and read-only users have `kb:read`. Who publishes is up to you: give `kb:publish` with a custom role. Owners and admins have everything.
 
@@ -75,6 +75,15 @@ Linking needs `ticket:write` on the ticket and `kb:read` where the article is; a
 
 Publishers keep categories under **Knowledge → Categories**. A category belongs to an organization, and articles there and below can use it. Deleting a category leaves its articles uncategorized.
 
+## Templates
+
+A template is a starting point for new articles: a title to finish (such as `How to: `), the text's headings and prompts, and a category, who can see it, and tags. Writers find them under **Knowledge → Templates**.
+
+- **Using one:** **Use** on a template, or **Start from** on **New article**, fills in the form. Choosing another template, or **Blank article**, starts the form again. The article doesn't remember its template, so changing or deleting a template changes no articles.
+- **Keeping them:** publishers add, change and delete templates. Like a category, a template belongs to an organization, and articles there and below can use it.
+- **From an article:** **Save as template** on an article starts a new template from its text, category, visibility and tags. Take out what's specific to that article before saving.
+- **Starter templates:** **Add starter templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name is already there.
+
 ## Events
 
 Workflows can react to articles:
@@ -101,6 +110,8 @@ Each carries the article's `title`, `status`, `visibility`, `revision` and the `
 | `POST /api/v1/kb/articles/{id}/submit`, `/publish`, `/reject`, `/archive`, `/restore` | Move it through review (`publish` and `reject` take a `comment`) |
 | `GET /api/v1/kb/articles/{id}/revisions`, `/revisions/{number}` | Its revisions |
 | `GET`, `POST /api/v1/kb/categories`, `PUT`, `DELETE /api/v1/kb/categories/{id}` | Categories |
+| `GET`, `POST /api/v1/kb/templates`, `GET`, `PUT`, `DELETE /api/v1/kb/templates/{id}` | Templates (`POST` takes `orgId` and `template`; `PUT` the `version` you read) |
+| `POST /api/v1/kb/templates/starters` | Add the starter templates at `orgId`; returns the ones added |
 | `POST /api/v1/kb/preview` | Markdown rendered as an article shows it |
 | `GET /api/v1/kb/tickets/{ticketId}/articles` | A ticket's linked and suggested articles, and whether you may link |
 | `POST /api/v1/kb/tickets/{ticketId}/articles`, `DELETE …/articles/{articleId}` | Link an article (`articleId`); unlink it |
