@@ -1,0 +1,53 @@
+# Users and access
+
+Who can sign in to Huxley, how, and what they can reach.
+
+## Organizations and roles
+
+Your MSP and its clients form a tree of organizations. People hold **roles** at an organization, and a role applies there and to every organization below it. So a technician with a role at your MSP works across every client, and a client's own administrator sees only their organization.
+
+The first user, made when Huxley is installed, holds the **Owner** role at the root organization. If every owner is locked out, `huxley admin create-user --owner` makes a new one from the server's command line (see [Installing](installation.md#if-every-owner-is-locked-out)).
+
+Organizations carry your own details too: **custom fields** (typed, optionally required, and optionally limited to one client's part of the tree), **tags** and **attachments**.
+
+## Teams
+
+**Settings → Teams** groups people and service accounts. Roles granted to a team apply to every member, on top of their own roles. Teams are also how work is assigned, for example in the [service desk](servicedesk.md).
+
+## Signing in
+
+### Passwords, passkeys and two-factor authentication
+
+From their profile, people can:
+
+- **add passkeys.** A passkey works both as a second factor after a password, and on its own for passwordless sign-in. Passkeys need `HUXLEY_AUTH__PUBLIC_URL` set (see [Configuration](configuration.md#web-addresses-proxies-and-sessions)).
+- **turn on two-factor authentication** with an authenticator app. It comes with single-use recovery codes.
+
+**Settings → Security** can require two-factor authentication for everyone, for particular roles, or for particular organizations. People it covers who haven't set it up can do nothing else until they have.
+
+If someone loses both their authenticator and their recovery codes, an administrator can remove it under **Settings → Users**. Only an owner can do that for another owner.
+
+### Single sign-on
+
+**Settings → Single sign-on** connects Microsoft Entra ID, Google, Okta, Authentik, Keycloak, or any OpenID Connect provider. For each one you can:
+
+- restrict it to your email domains;
+- create accounts the first time someone signs in;
+- map group or app-role claims to Huxley roles.
+
+The redirect URI to register with the provider is `<HUXLEY_AUTH__PUBLIC_URL>/login/oidc/callback`. To create and remove accounts from your identity provider ahead of sign-in, see [Provisioning (SCIM)](scim.md).
+
+### Sessions and lockouts
+
+Sessions end after a period without activity, and after a fixed time whatever happens. Accounts lock for a while after repeated failed sign-ins. The lengths are settings: see [Configuration](configuration.md#web-addresses-proxies-and-sessions).
+
+## API access
+
+- **Personal access tokens:** people create them on their profile, for their own scripts and tools. They're scoped and expire within a year.
+- **Service accounts:** administrators create them under **Settings → Service accounts**. They're identities for integrations rather than people: they hold roles like anyone else, and sign in with API tokens only.
+
+Send a token as `Authorization: Bearer hxp_…`.
+
+## Notifications
+
+The bell in the app, and email, tell people about changes to their account and access as they happen. Each person chooses how they get each kind of notification, except security notices, which always arrive both ways.

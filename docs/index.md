@@ -16,6 +16,6 @@ Huxley is an automation platform for managed service providers (MSPs). It runs w
 
 ## Where to start
 
-[Build your first workflow](getting-started.md): from an empty organization to a published workflow that a form starts, in about ten minutes.
+[Install Huxley](installation.md) with Docker Compose, then [build your first workflow](getting-started.md): from an empty organization to a published workflow that a form starts, in about ten minutes.
 
 The HWF JSON Schema is at [`/schemas/hwf/v1.json`](/schemas/hwf/v1.json). Point your editor at it to get autocomplete for workflow files.
