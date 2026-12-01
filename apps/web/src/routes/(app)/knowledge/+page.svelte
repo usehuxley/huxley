@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { BookOpen, Plus, Search, Sparkles, Tags } from '@lucide/svelte';
+	import { BookOpen, FileText, Plus, Search, Sparkles, Tags } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, Input, Select } from '@usehuxley/ui';
 	import { STATUS_LABELS, statusTone } from '#lib/kb/form.ts';
 	import type { PageProps } from './$types';
@@ -40,6 +40,9 @@
 				</Button>
 			{/if}
 			{#if data.canWrite}
+				<Button href={resolve('/(app)/knowledge/templates')} variant="secondary">
+					<FileText size={16} /> Templates
+				</Button>
 				<Button href={resolve('/(app)/knowledge/new')} variant="primary">
 					<Plus size={16} /> New article
 				</Button>

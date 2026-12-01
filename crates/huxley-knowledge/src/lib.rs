@@ -12,6 +12,7 @@ pub mod highlight;
 pub mod links;
 pub mod markdown;
 pub mod portal;
+pub mod templates;
 
 pub use markdown::render;
 

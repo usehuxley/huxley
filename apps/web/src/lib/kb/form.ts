@@ -30,3 +30,14 @@ export const statusTone = (status: string) =>
 			: status === 'archived'
 				? 'neutral'
 				: 'info';
+
+/** A template's fields from its form. The title keeps a trailing space ("How to: "). */
+export function templateFields(form: FormData) {
+	const fields = articleFields(form);
+	return {
+		...fields,
+		title: formString(form, 'title').trimStart(),
+		name: formString(form, 'name'),
+		description: formString(form, 'description') || null
+	};
+}
