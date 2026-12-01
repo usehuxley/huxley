@@ -8,7 +8,8 @@ metadata:
     note (added as an internal note), whether the fix is worth a knowledge
     article (drafted into review, linked to the ticket), and how long the
     work likely took (suggested to whoever resolved it, if they logged no
-    time on it).
+    time on it). Set the kb_draft_template variable to a knowledge
+    template's key to have articles written to that template.
 spec:
   triggers:
     - type: event
@@ -20,6 +21,11 @@ spec:
       with:
         ticket_id: "{{ trigger.subject_id }}"
         notes: true
+    - id: template
+      type: core.kb.template
+      if: "{{ vars.kb_draft_template is defined and vars.kb_draft_template }}"
+      with:
+        template: "{{ vars.kb_draft_template }}"
     - id: judge
       type: ai.extract
       with:
@@ -34,6 +40,11 @@ spec:
           secrets); if so, draft a knowledge article: a short title and a
           Markdown body with symptoms, cause and steps. Estimate the minutes of
           hands-on work it took (5 to 480). Never include passwords or secrets.
+          {% if steps.template.output is defined and steps.template.output.found %}
+          Write the article body to this template: keep its headings, in order,
+          and fill each one in; leave out a section only if it doesn't apply.
+
+          {{ steps.template.output.body }}{% endif %}
         schema:
           type: object
           properties:
@@ -55,6 +66,8 @@ spec:
       with:
         title: "{{ steps.judge.output.article_title }}"
         body: "{{ steps.judge.output.article_body }}"
+        template: >-
+          {{ vars.kb_draft_template if steps.template.output is defined and steps.template.output.found else '' }}
         ticket_id: "{{ trigger.subject_id }}"
     - id: time
       type: core.time.suggest

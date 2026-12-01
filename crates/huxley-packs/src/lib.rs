@@ -30,6 +30,7 @@ pub const FOLDERS: &[&str] = &[
     "forms/",
     "scripts/",
     "snippets/",
+    "kb-templates/",
     "templates/",
     "datasets/",
     "frameworks/",
@@ -86,6 +87,11 @@ pub struct Contents {
     /// pack's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snippets: Vec<String>,
+    /// Knowledge templates (`kb-templates/<key>.yaml`: `name`,
+    /// `description`, `title`, `body`, `visibility` and `tags`). Installing
+    /// adds them, or updates the pack's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kb_templates: Vec<String>,
     /// Datasets the pack's workflows write to (`datasets/<key>.json`: a
     /// dataset definition without its key). Installing makes or changes
     /// the definition; rows are never touched.

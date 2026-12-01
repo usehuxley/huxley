@@ -1,6 +1,7 @@
 //! The auto-documentation steps (ADR-051): `core.kb.draft` drafts a
-//! knowledge article (into review) from a ticket, and `core.time.suggest`
-//! suggests time for whoever resolved it.
+//! knowledge article (into review) from a ticket, optionally following a
+//! knowledge template that `core.kb.template` reads, and
+//! `core.time.suggest` suggests time for whoever resolved it.
 
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
@@ -22,6 +23,15 @@ fn id(input: &Json, key: &str) -> Result<Option<Uuid>, Json> {
             .map(Some)
             .map_err(|_| error("input", format!("{key} isn't an id"))),
     }
+}
+
+/// A text input, trimmed; empty is none.
+fn text(input: &Json, key: &str) -> Option<String> {
+    input[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 impl Engine {
@@ -48,16 +58,39 @@ impl Engine {
         }
         let ctx = RequestContext::system(Via::Workflow);
         let kb = |e: huxley_knowledge::KbError| error("input", e.to_string());
+        let mut title = input["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let mut tags = vec!["ai-draft".to_owned()];
+        let (mut category_id, mut visibility) = (None, None);
+        if let Some(key) = text(input, "template") {
+            let template = huxley_knowledge::templates::find(&mut tx, at, &key)
+                .await
+                .map_err(|e| match e {
+                    huxley_knowledge::KbError::NotFound => {
+                        error("not_found", format!("No knowledge template {key:?} here"))
+                    }
+                    other => internal(other),
+                })?;
+            if title.is_empty() {
+                template.title.trim().clone_into(&mut title);
+            }
+            category_id = template.category_id;
+            visibility = Some(template.visibility);
+            tags.extend(template.tags.into_iter().filter(|t| t != "ai-draft"));
+        }
         let article = huxley_knowledge::articles::create(
             &mut tx,
             &ctx,
             &huxley_knowledge::articles::ArticleInput {
                 org_id: at,
-                title: input["title"].as_str().unwrap_or_default().to_owned(),
+                title,
                 body: input["body"].as_str().map(str::to_owned),
-                category_id: None,
-                visibility: None,
-                tags: Some(vec!["ai-draft".into()]),
+                category_id,
+                visibility,
+                tags: Some(tags),
             },
         )
         .await
@@ -78,6 +111,44 @@ impl Engine {
         }
         tx.commit().await.map_err(internal)?;
         Ok(json!({ "article_id": id_, "status": status }))
+    }
+
+    /// `core.kb.template`: the knowledge template with key `template` at
+    /// `org_id` (default the run's, which it must be in) or the nearest
+    /// organization above. Output: its fields and `found`, or `found: false`
+    /// with the rest null when there's none.
+    pub(crate) async fn kb_template(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let at = id(input, "org_id")?.unwrap_or(org_id);
+        let subtree = self.subtree(org_id).await?;
+        if !subtree.contains(&at) {
+            return Err(error("input", "org_id is outside the run's organization"));
+        }
+        let key = text(input, "template").ok_or_else(|| error("input", "template is required"))?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        if !huxley_modules::is_active_at(&mut tx, huxley_knowledge::MODULE, at)
+            .await
+            .map_err(internal)?
+        {
+            return Err(error(
+                "module_disabled",
+                "The knowledge base is turned off for this organization",
+            ));
+        }
+        let found = huxley_knowledge::templates::find(&mut tx, at, &key).await;
+        tx.commit().await.map_err(internal)?;
+        match found {
+            Ok(t) => Ok(json!({
+                "found": true, "key": t.key, "name": t.name, "description": t.description,
+                "title": t.title, "body": t.body, "visibility": t.visibility, "tags": t.tags,
+            })),
+            Err(huxley_knowledge::KbError::NotFound) => Ok(json!({
+                "found": false, "key": key, "name": null, "description": null,
+                "title": null, "body": null, "visibility": null, "tags": null,
+            })),
+            Err(e) => Err(internal(e)),
+        }
     }
 
     /// `core.time.suggest`: suggests `minutes` on a ticket (in the run's

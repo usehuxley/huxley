@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "AdvisoryRecordCheck": {
+      "additionalProperties": false,
+      "description": "What an automatic check of a standard found\n(`core.advisory.record_check`): `standard` (its key, e.g.\n`identity.mfa-everyone`, or id), `aligned` (true or false), and\noptionally `org_id` (the client; default the run's organization), a\n`summary` and the `data` behind it. It becomes the client's alignment\nwith the standard (unless marked not applicable), and a drift to\nmisaligned raises `standard.misaligned`. Output: the alignment.",
+      "properties": {
+        "aligned": true,
+        "data": true,
+        "org_id": true,
+        "standard": true,
+        "summary": true
+      },
+      "required": [
+        "standard",
+        "aligned"
+      ],
+      "type": "object"
+    },
+    "AdvisoryReviewsDue": {
+      "additionalProperties": false,
+      "description": "Business review cadence (`core.advisory.reviews_due`), in the run's\norganization and below: for each client whose service tier's cadence\nsays a review is due within its lead time, and that has none being\nprepared, the next review is created (assigned to the vCIO, assembled)\nand `review.due` raised; and each action item past its due date raises\n`action_item.overdue` once. Output: `{ reminders: [...] }`, each with a\n`kind` (`review_due`, `action_item_overdue`) and a `recipient`.",
+      "type": "object"
+    },
     "AiClassify": {
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
@@ -496,6 +517,53 @@
       ],
       "type": "object"
     },
+    "GrcExpiringEvidence": {
+      "additionalProperties": false,
+      "description": "Compliance evidence about to expire (`core.grc.expiring_evidence`), in\nthe run's organization and below: current evidence whose valid-until\ndate is within `days` (default 14). Each piece raises\n`evidence.expiring` once. Output: `{ evidence: [...] }`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
+    "GrcPolicyReviews": {
+      "additionalProperties": false,
+      "description": "Policy reminders (`core.grc.policy_reviews`), in the run's organization\nand below: published policies whose review is due within `days`\n(default 14), each announced once (`policy.review_due`), with how many\npeople haven't read them. Output: `{ reminders: [...] }`, each with the\npolicy owner as a `recipient`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
+    "GrcRecordTest": {
+      "additionalProperties": false,
+      "description": "What a compliance control test found (`core.grc.record_test`):\n`test_id` (the control test this workflow runs for), `passed` (true or\nfalse), and optionally a `summary` and the `data` behind the result.\nIt's kept as the control's evidence in the program, valid for the\ntest's validity period when it passed; a failure raises\n`control.failed`. Output: the evidence.",
+      "properties": {
+        "data": true,
+        "passed": true,
+        "summary": true,
+        "test_id": true
+      },
+      "required": [
+        "test_id",
+        "passed"
+      ],
+      "type": "object"
+    },
+    "GrcRiskReviews": {
+      "additionalProperties": false,
+      "description": "Risk reminders (`core.grc.risk_reviews`), in the run's organization and\nbelow: risks whose review is due within `days` (default 7), client\nacceptances expiring within `days`, and acceptances that have lapsed\n(their risks go back to identified). Each is announced once\n(`risk.review_due`, `risk_acceptance.expiring`,\n`risk_acceptance.expired`). Output: `{ reminders: [...] }`, each with\nthe risk owner as a `recipient`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
+    "GrcVendorReviews": {
+      "additionalProperties": false,
+      "description": "Vendor reminders (`core.grc.vendor_reviews`), in the run's organization\nand below: active vendors whose review is due within `days` (default\n30), and their documents (SOC 2 reports, insurance certificates…)\nexpiring within `days`, each announced once (`vendor.review_due`,\n`vendor_document.expiring`). Output: `{ reminders: [...] }`, each with a\n`kind` and the vendor owner as a `recipient`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
     "HealthCompute": {
       "additionalProperties": false,
       "description": "Client health for today (`core.health.compute`): each client company in\nthe run's organization and below gets a score, 0 to 100, from weighted\nfactors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,\nrenewals, sentiment), with the reasons; those that dropped 10 points or\nmore from a week before emit `client.health_declining`, and those whose\nmessages turned negative emit `client.sentiment_declining` (at most\nweekly). It takes nothing. Output: `{ companies, declining: [{ org_id,\nname, score, previous, reasons }], sentiment_falling: [{ org_id, name,\nrecent, previous, explanations }] }`.",
@@ -632,11 +700,12 @@
     },
     "KbDraft": {
       "additionalProperties": false,
-      "description": "A knowledge article to draft (`core.kb.draft`): its `title` and `body`\n(Markdown), at `org_id` (default the run's organization), tagged\n`ai-draft`, submitted for review unless `submit` is false, and linked\nto `ticket_id` if given. Output: `{ article_id, status }`.",
+      "description": "A knowledge article to draft (`core.kb.draft`): its `title` and `body`\n(Markdown), at `org_id` (default the run's organization), tagged\n`ai-draft`, submitted for review unless `submit` is false, and linked\nto `ticket_id` if given. With `template` (a knowledge template's key),\nthe article takes the template's category, visibility and tags, and\nits title when `title` is empty. Output: `{ article_id, status }`.",
       "properties": {
         "body": true,
         "org_id": true,
         "submit": true,
+        "template": true,
         "ticket_id": true,
         "title": true
       },
@@ -652,6 +721,18 @@
       "properties": {
         "limit": true
       },
+      "type": "object"
+    },
+    "KbTemplateLookup": {
+      "additionalProperties": false,
+      "description": "A knowledge template to read (`core.kb.template`): the one with key\n`template` at `org_id` (default the run's organization), else at the\nnearest organization above it. Output: `{ found, key, name,\ndescription, title, body, visibility, tags }`; `found` is false (and\nthe rest null) when there's none, so a workflow can carry on without\nit.",
+      "properties": {
+        "org_id": true,
+        "template": true
+      },
+      "required": [
+        "template"
+      ],
       "type": "object"
     },
     "MailFetch": {
@@ -4198,6 +4279,73 @@
         },
         {
           "additionalProperties": false,
+          "description": "Read a knowledge template by key (the `knowledge` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.kb.template",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/KbTemplateLookup"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Suggest a time entry for whoever worked a ticket (the `servicedesk`\nmodule).",
           "properties": {
             "continue_on_error": {
@@ -4997,6 +5145,475 @@
             "type",
             "id",
             "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Record what a compliance control test found (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.record_test",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRecordTest"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Announce compliance evidence about to expire (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.expiring_evidence",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcExpiringEvidence",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find risk reviews due and acceptances lapsing (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.risk_reviews",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRiskReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find policy reviews due (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.policy_reviews",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcPolicyReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find vendor reviews due and vendor documents expiring (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.vendor_reviews",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcVendorReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Record what an automatic check of a standard found (the `advisory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.advisory.record_check",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AdvisoryRecordCheck"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Create business reviews due by cadence, and find overdue action items (the `advisory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.advisory.reviews_due",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AdvisoryReviewsDue",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
           ],
           "type": "object"
         },

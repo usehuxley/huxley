@@ -4,7 +4,7 @@ import { apiHeaders, apiUrl } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { RequestHandler } from './$types';
 
-const KINDS = ['integrations', 'workflows', 'forms', 'scripts', 'snippets'] as const;
+const KINDS = ['integrations', 'workflows', 'forms', 'scripts', 'snippets', 'kbTemplates'] as const;
 
 /** Exports the chosen items as a pack and hands the file to the browser. */
 export const POST: RequestHandler = async (event) => {

@@ -15,9 +15,11 @@
 		forms: 'Form',
 		scripts: 'Script',
 		snippets: 'Snippet',
+		kb_templates: 'Knowledge template',
 		templates: 'Template',
 		datasets: 'Dataset (its definition; rows are kept)',
-		frameworks: 'Compliance framework (for the whole instance)'
+		frameworks: 'Compliance framework (for the whole instance)',
+		standards: 'Advisory standards (for the whole instance)'
 	};
 	const actions: Record<string, string> = {
 		add: 'Adds',
@@ -39,7 +41,8 @@
 		['workflows', 'Workflows (their drafts)'],
 		['forms', 'Forms'],
 		['scripts', 'Scripts'],
-		['snippets', 'Snippets']
+		['snippets', 'Snippets'],
+		['kbTemplates', 'Knowledge templates']
 	] as const;
 	let hasExportable = $derived(exportKinds.some(([k]) => data.exportable[k].length > 0));
 </script>
@@ -53,8 +56,8 @@
 		<div>
 			<h2 class="text-xl font-semibold text-fg">Packs</h2>
 			<p class="mt-1 text-sm text-fg-muted">
-				Packs bundle integrations, workflows, forms, scripts, snippets and templates to share
-				between instances.
+				Packs bundle integrations, workflows, forms, scripts, snippets, knowledge templates and more
+				to share between instances.
 			</p>
 		</div>
 		{#if data.orgs.length > 1}
@@ -112,7 +115,9 @@
 										<span class="block text-xs text-warning">
 											{item.kind === 'workflows'
 												? 'Its draft was edited here: the update replaces the draft (published versions stay).'
-												: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
+												: item.kind === 'kb_templates'
+													? 'Changed here since it was installed: the update replaces your changes (its category stays).'
+													: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
 										</span>
 									{/if}
 								</span>

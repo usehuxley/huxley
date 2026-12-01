@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { FileText, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, Field, Select, toast } from '@usehuxley/ui';
+	import { fromPack } from '#lib/packs/origin.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -70,8 +71,12 @@
 								<Badge tone="neutral">{VISIBILITY[t.visibility] ?? t.visibility}</Badge>
 							</p>
 							{#if t.description}<p class="mt-0.5 text-sm text-fg-muted">{t.description}</p>{/if}
+							{#if t.pack}
+								<p class="mt-0.5 text-xs text-fg-subtle">{fromPack(t.pack)}</p>
+							{/if}
 							<p class="mt-0.5 text-xs text-fg-subtle">
-								{t.orgName}{t.categoryName ? ` · ${t.categoryName}` : ''}{t.tags.length
+								<code>{t.key}</code> · {t.orgName}{t.categoryName ? ` · ${t.categoryName}` : ''}{t
+									.tags.length
 									? ` · ${t.tags.join(', ')}`
 									: ''}
 							</p>
