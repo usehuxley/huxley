@@ -249,8 +249,8 @@ mod tests {
             jail.set_env("HUXLEY_PACKS__REGISTRIES", "[]");
             jail.set_env("HUXLEY_PACKS__TRUSTED_KEYS", "[]");
             let config = Config::load(None).unwrap();
-            assert!(config.packs.registries.is_empty());
-            assert!(config.packs.trusted_keys.is_empty());
+            assert_eq!(config.packs.registries.len(), 0);
+            assert_eq!(config.packs.trusted_keys, Vec::<String>::new());
             Ok(())
         });
         figment::Jail::expect_with(|jail| {
