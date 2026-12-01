@@ -405,6 +405,7 @@ impl<'a> Walker<'a> {
             | Step::WorkforceInsights(_)
             | Step::TicketInsight(_)
             | Step::KbDraft(_)
+            | Step::KbTemplate(_)
             | Step::TimeSuggest(_)
             | Step::ReportSend(_)
             | Step::ChangeDecide(_)
@@ -897,6 +898,7 @@ fn with_block(step: &Step) -> Json {
         Step::WorkforceInsights(s) => serde_json::to_value(&s.insights),
         Step::TicketInsight(s) => serde_json::to_value(&s.insight),
         Step::KbDraft(s) => serde_json::to_value(&s.draft),
+        Step::KbTemplate(s) => serde_json::to_value(&s.lookup),
         Step::TimeSuggest(s) => serde_json::to_value(&s.suggest),
         Step::ReportSend(s) => serde_json::to_value(&s.report),
         Step::ChangeDecide(s) => serde_json::to_value(&s.decide),

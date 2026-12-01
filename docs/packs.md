@@ -1,6 +1,6 @@
 # Packs
 
-A **pack** bundles integrations, workflows, forms, scripts, snippets, templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
+A **pack** bundles integrations, workflows, forms, scripts, snippets, knowledge templates, workflow templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
 
 ## Installing a pack
 
@@ -19,10 +19,10 @@ Things to know about installing:
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
   - scripts and snippets get a new version and workflows a new draft
   - integration specs are updated, and your own overlay edits stay
-  - the pack's templates are replaced
+  - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
   - dataset definitions are changed to match (new columns added); their rows are kept
   - items an older version had and the new one doesn't are left alone
-  - the review marks items **changed here** since the pack installed them: an edited workflow draft is replaced (published versions stay), and other items get a new version over yours (yours stays in the history)
+  - the review marks items **changed here** since the pack installed them: an edited workflow draft is replaced (published versions stay), a knowledge template's changes are replaced, and other items get a new version over yours (yours stays in the history)
 - **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
 - **Permissions:** installing needs `pack:install` *and* the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
 - Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.
@@ -88,7 +88,7 @@ You can add one from the Integrations catalog, or review it under **Settings →
 
 ## Exporting a pack
 
-**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts and snippets into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets and knowledge templates (without their category) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
 
 To sign it, use your key:
 
@@ -110,6 +110,7 @@ workflows/<key>.yaml       an HWF workflow
 forms/<key>.json           a form: { name, schema, ui }
 scripts/<key>.json         a script's name, language and parameters, with scripts/<key>.ps1, .py or .js
 snippets/<key>.yaml        a snippet: { name, description, format, content } (see Snippets)
+kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, columns, primaryKey }
 frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)

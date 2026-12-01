@@ -431,6 +431,9 @@ pub enum Step {
     /// Draft a knowledge article, into review (the `knowledge` module).
     #[serde(rename = "core.kb.draft")]
     KbDraft(KbDraftStep),
+    /// Read a knowledge template by key (the `knowledge` module).
+    #[serde(rename = "core.kb.template")]
+    KbTemplate(KbTemplateStep),
     /// Suggest a time entry for whoever worked a ticket (the `servicedesk`
     /// module).
     #[serde(rename = "core.time.suggest")]
@@ -902,6 +905,11 @@ step!(KbDraftStep {
     pub draft: KbDraft,
 });
 
+step!(KbTemplateStep {
+    #[serde(rename = "with")]
+    pub lookup: KbTemplateLookup,
+});
+
 step!(TimeSuggestStep {
     #[serde(rename = "with")]
     pub suggest: TimeSuggest,
@@ -1138,6 +1146,7 @@ impl Step {
             WorkforceInsights,
             TicketInsight,
             KbDraft,
+            KbTemplate,
             TimeSuggest,
             ReportSend,
             ChangeDecide,
@@ -1227,6 +1236,7 @@ impl Step {
             Self::WorkforceInsights(_) => "core.workforce.insights",
             Self::TicketInsight(_) => "core.ticket.insight",
             Self::KbDraft(_) => "core.kb.draft",
+            Self::KbTemplate(_) => "core.kb.template",
             Self::TimeSuggest(_) => "core.time.suggest",
             Self::ReportSend(_) => "core.report.send",
             Self::ChangeDecide(_) => "core.change.decide",
@@ -1836,18 +1846,36 @@ pub struct TicketInsight {
 /// A knowledge article to draft (`core.kb.draft`): its `title` and `body`
 /// (Markdown), at `org_id` (default the run's organization), tagged
 /// `ai-draft`, submitted for review unless `submit` is false, and linked
-/// to `ticket_id` if given. Output: `{ article_id, status }`.
+/// to `ticket_id` if given. With `template` (a knowledge template's key),
+/// the article takes the template's category, visibility and tags, and
+/// its title when `title` is empty. Output: `{ article_id, status }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KbDraft {
     pub title: Value,
     pub body: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submit: Option<Value>,
+}
+
+/// A knowledge template to read (`core.kb.template`): the one with key
+/// `template` at `org_id` (default the run's organization), else at the
+/// nearest organization above it. Output: `{ found, key, name,
+/// description, title, body, visibility, tags }`; `found` is false (and
+/// the rest null) when there's none, so a workflow can carry on without
+/// it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KbTemplateLookup {
+    pub template: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
 }
 
 /// A time entry to suggest (`core.time.suggest`): `minutes` on `ticket_id`

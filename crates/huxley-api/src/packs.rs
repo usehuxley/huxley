@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 9] = [
+pub const KINDS: [&str; 10] = [
     "frameworks",
     "standards",
     "datasets",
@@ -25,6 +25,7 @@ pub const KINDS: [&str; 9] = [
     "forms",
     "scripts",
     "snippets",
+    "kb_templates",
     "templates",
 ];
 
@@ -89,6 +90,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "forms" => &c.forms,
         "scripts" => &c.scripts,
         "snippets" => &c.snippets,
+        "kb_templates" => &c.kb_templates,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
         "standards" => &c.standards,
@@ -109,6 +111,7 @@ pub(crate) async fn existing(
         "forms" => "forms",
         "scripts" => "scripts",
         "snippets" => "snippets",
+        "kb_templates" => "kb_templates",
         "datasets" => "datasets",
         // Templates have no key: a pack's own are tracked by id.
         _ => return Ok(None),
@@ -261,6 +264,11 @@ pub async fn review(
                             )
                             .await?
                         }
+                        "kb_templates" => huxley_knowledge::templates::changed_since_install(
+                            &mut *conn, id, pack_key,
+                        )
+                        .await
+                        .map_err(|e| content_error(kind, key, e))?,
                         _ => false,
                     };
                     "update"
@@ -563,6 +571,66 @@ impl Target<'_> {
         Ok(snippet.summary.id)
     }
 
+    /// Adds a knowledge template, or updates the pack's own, and records
+    /// that the pack installed it as it now is.
+    async fn kb_template(
+        &mut self,
+        pack: &Pack,
+        key: &str,
+        current: Option<Uuid>,
+        origin: &PackOrigin,
+    ) -> Result<Uuid, InstallError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct TemplateFile {
+            name: String,
+            #[serde(default)]
+            description: Option<String>,
+            #[serde(default)]
+            title: Option<String>,
+            #[serde(default)]
+            body: Option<String>,
+            #[serde(default)]
+            visibility: Option<String>,
+            #[serde(default)]
+            tags: Option<Vec<String>>,
+        }
+        use huxley_knowledge::templates;
+        let bad = |e: &dyn std::fmt::Display| content_error("kb-templates", key, e);
+        let text = pack
+            .text(&format!("kb-templates/{key}.yaml"))
+            .unwrap_or_default();
+        let file: TemplateFile = serde_saphyr::from_str(text).map_err(|e| bad(&e))?;
+        let mut input = templates::TemplateInput {
+            key: Some(key.to_owned()),
+            name: file.name,
+            description: file.description,
+            title: file.title,
+            body: file.body,
+            category_id: None,
+            visibility: file.visibility,
+            tags: file.tags,
+            version: None,
+        };
+        let template = match current {
+            Some(id) => {
+                // Keep the category chosen here: a pack can't know them.
+                let now = templates::get(&mut *self.conn, id)
+                    .await
+                    .map_err(|e| bad(&e))?;
+                input.category_id = now.category_id;
+                input.version = Some(now.version);
+                templates::update(&mut *self.conn, self.ctx, id, &input).await
+            }
+            None => templates::create(&mut *self.conn, self.ctx, self.org_id, &input).await,
+        }
+        .map_err(|e| bad(&e))?;
+        templates::stamp(&mut *self.conn, template.id, origin)
+            .await
+            .map_err(|e| bad(&e))?;
+        Ok(template.id)
+    }
+
     async fn workflow(
         &mut self,
         expr: &huxley_expr::Engine,
@@ -720,6 +788,7 @@ pub async fn install(
         "forms",
         "scripts",
         "snippets",
+        "kb_templates",
         "workflows",
     ] {
         for key in keys(pack, kind) {
@@ -739,6 +808,7 @@ pub async fn install(
                 "forms" => target.form(pack, key, at).await?,
                 "scripts" => target.script(pack, key, at).await?,
                 "snippets" => target.snippet(pack, key, at).await?,
+                "kb_templates" => target.kb_template(pack, key, at, &origin).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
             };
@@ -849,6 +919,10 @@ pub struct ExportRequest {
     pub scripts: Vec<Uuid>,
     #[serde(default)]
     pub snippets: Vec<Uuid>,
+    /// Knowledge templates (without their category, which is particular
+    /// to this instance).
+    #[serde(default)]
+    pub kb_templates: Vec<Uuid>,
 }
 
 fn json_bytes(value: &impl Serialize) -> Vec<u8> {
@@ -859,6 +933,7 @@ fn json_bytes(value: &impl Serialize) -> Vec<u8> {
 /// its organization (as the system: the caller checks access). Workflows
 /// are exported as their current drafts; connections and secrets never
 /// are.
+#[allow(clippy::too_many_lines)] // one pass per kind of content
 pub async fn export(
     conn: &mut PgConnection,
     expr: &huxley_expr::Engine,
@@ -935,6 +1010,22 @@ pub async fn export(
                            "format": summary.format, "content": snippet.content });
         files.insert(format!("snippets/{}.yaml", summary.key), json_bytes(&file));
         contents.snippets.push(summary.key.clone());
+    }
+    for id in &request.kb_templates {
+        let template = huxley_knowledge::templates::get(&mut *conn, *id)
+            .await
+            .map_err(|_| elsewhere("knowledge template"))?;
+        if template.org_id != request.org_id {
+            return Err(elsewhere("knowledge template"));
+        }
+        let file = json!({ "name": template.name, "description": template.description,
+                           "title": template.title, "body": template.body,
+                           "visibility": template.visibility, "tags": template.tags });
+        files.insert(
+            format!("kb-templates/{}.yaml", template.key),
+            json_bytes(&file),
+        );
+        contents.kb_templates.push(template.key);
     }
     for id in &request.workflows {
         let workflow = huxley_workflows::get(&mut *conn, expr, *id)

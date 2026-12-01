@@ -307,7 +307,7 @@ pub async fn list_installed(
 }
 
 /// Builds an unsigned pack of an organization's integrations, workflows
-/// (their drafts), forms and scripts. Sign it with `huxley pack sign`.
+/// (their drafts), forms, scripts, snippets and knowledge templates. Sign it with `huxley pack sign`.
 /// Connections and secrets are never included.
 #[utoipa::path(post, path = "/api/v1/packs/export", operation_id = "export_pack", tag = "packs",
     request_body = ExportRequest,
@@ -331,6 +331,12 @@ pub async fn export(
     }
     if !body.scripts.is_empty() {
         needed.push(permissions::SCRIPT_READ);
+    }
+    if !body.snippets.is_empty() {
+        needed.push(permissions::SNIPPET_READ);
+    }
+    if !body.kb_templates.is_empty() {
+        needed.push(permissions::KB_WRITE);
     }
     for permission in needed {
         authed.require_at(&state, permission, body.org_id).await?;

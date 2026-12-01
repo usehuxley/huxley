@@ -69,6 +69,11 @@ async fn setup() -> Option<Setup> {
     .await
     .unwrap()
     .id;
+    // Knowledge templates are read through the knowledge module's API (the
+    // module is instance-wide: other tests may have it on too).
+    huxley_modules::set_enabled(&mut tx, &ctx, "knowledge", true, false)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let owner = login(&app, &user(&pools, true).await).await;
     Some(Setup {
@@ -223,6 +228,7 @@ impl Setup {
                 frameworks: vec!["widget-rules".into()],
                 standards: vec!["widget-standards".into()],
                 snippets: vec!["greeting".into()],
+                kb_templates: vec!["widget-fix".into()],
             },
             files: BTreeMap::new(),
         };
@@ -281,6 +287,13 @@ impl Setup {
                 "snippets/greeting.yaml",
                 format!(
                     "name: Greeting\nformat: markdown\ncontent: |\n  # {greeting}\n  Hi {{{{ inputs.name }}}}\n"
+                )
+                .into_bytes(),
+            ),
+            (
+                "kb-templates/widget-fix.yaml",
+                format!(
+                    "name: Widget fix\ntitle: 'Widget fix: '\nvisibility: clients\ntags: [widgets]\nbody: |\n  ## {greeting}\n"
                 )
                 .into_bytes(),
             ),
@@ -356,7 +369,7 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         .iter()
         .map(|i| i["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["add"; 9]);
+    assert_eq!(actions, ["add"; 10]);
 
     // Installing needs the version reviewed.
     let (status, _) = s.install(&s.owner, &review, "9.9.9").await;
@@ -582,7 +595,8 @@ async fn exported_packs_install_elsewhere() {
     let request = json!({
         "orgId": s.org, "key": "contoso/exported", "name": "Exported", "version": "2.0.0",
         "publisher": "Contoso", "integrations": ids("integrations"), "workflows": ids("workflows"),
-        "forms": ids("forms"), "scripts": ids("scripts"), "snippets": ids("snippets")
+        "forms": ids("forms"), "scripts": ids("scripts"), "snippets": ids("snippets"),
+        "kbTemplates": ids("kb_templates")
     });
     let (status, bytes) = s.export(&request).await;
     assert_eq!(
@@ -601,6 +615,13 @@ async fn exported_packs_install_elsewhere() {
         pack.text("snippets/greeting.yaml")
             .unwrap()
             .contains("# hello")
+    );
+
+    assert_eq!(pack.manifest.contents.kb_templates, ["widget-fix"]);
+    let template = pack.text("kb-templates/widget-fix.yaml").unwrap();
+    assert!(
+        template.contains("## hello") && template.contains("clients"),
+        "{template}"
     );
 
     // It installs in another organization, as new items.
@@ -1132,11 +1153,12 @@ async fn versions_record_the_pack_they_came_from() {
     let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
     assert_eq!(status, StatusCode::CREATED, "{installed}");
     let id = |kind: &str, key: &str| installed["items"][kind][key].as_str().unwrap().to_owned();
-    let (workflow, script, snippet, integration) = (
+    let (workflow, script, snippet, integration, template) = (
         id("workflows", "greet"),
         id("scripts", "hello"),
         id("snippets", "greeting"),
         id("integrations", "widgets"),
+        id("kb_templates", "widget-fix"),
     );
     let from =
         |version: &str| json!({ "key": "contoso/widgets", "name": "Widgets", "version": version });
@@ -1208,6 +1230,27 @@ async fn versions_record_the_pack_they_came_from() {
     let (_, versions) = s.get(&format!("/api/v1/scripts/{script}/versions")).await;
     assert_eq!(versions[0]["pack"], Value::Null);
 
+    // The knowledge template names its pack until it's changed here.
+    let tpl = format!("/api/v1/kb/templates/{template}");
+    let (_, t) = s.get(&tpl).await;
+    assert_eq!(t["pack"], from("1.0.0"), "{t}");
+    assert_eq!(
+        (t["key"].as_str(), t["visibility"].as_str()),
+        (Some("widget-fix"), Some("clients"))
+    );
+    let body = json!({ "name": "Widget fix", "body": "Ours.", "version": t["version"] });
+    let (status, t) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &tpl,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    assert_eq!(t["pack"]["edited"], true, "{t}");
+
     // The upgrade's review says which items it would replace changes in.
     let (_, review) = s.upload(&s.owner, s.pack("1.1.0", "hello", false)).await;
     let changed: Vec<(&str, &str)> = review["items"]
@@ -1219,7 +1262,11 @@ async fn versions_record_the_pack_they_came_from() {
         .collect();
     assert_eq!(
         changed,
-        [("workflows", "greet"), ("scripts", "hello")],
+        [
+            ("workflows", "greet"),
+            ("scripts", "hello"),
+            ("kb_templates", "widget-fix")
+        ],
         "{review}"
     );
     let (status, _) = s.install(&s.owner, &review, "1.1.0").await;
@@ -1229,6 +1276,9 @@ async fn versions_record_the_pack_they_came_from() {
     assert_eq!(versions[0]["pack"], from("1.1.0"), "{versions}");
     let (_, detail) = s.get(&format!("/api/v1/workflows/{workflow}")).await;
     assert_eq!(detail["draftPack"], from("1.1.0"), "{detail}");
+    let (_, t) = s.get(&tpl).await;
+    assert_eq!(t["pack"], from("1.1.0"), "{t}");
+    assert_eq!(t["body"], "## hello", "the pack's text replaces ours");
     // Unchanged content saves no new version: the snippet's stays 1.0.0's.
     let (_, versions) = s.get(&format!("/api/v1/snippets/{snippet}/versions")).await;
     assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");

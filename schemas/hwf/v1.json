@@ -700,11 +700,12 @@
     },
     "KbDraft": {
       "additionalProperties": false,
-      "description": "A knowledge article to draft (`core.kb.draft`): its `title` and `body`\n(Markdown), at `org_id` (default the run's organization), tagged\n`ai-draft`, submitted for review unless `submit` is false, and linked\nto `ticket_id` if given. Output: `{ article_id, status }`.",
+      "description": "A knowledge article to draft (`core.kb.draft`): its `title` and `body`\n(Markdown), at `org_id` (default the run's organization), tagged\n`ai-draft`, submitted for review unless `submit` is false, and linked\nto `ticket_id` if given. With `template` (a knowledge template's key),\nthe article takes the template's category, visibility and tags, and\nits title when `title` is empty. Output: `{ article_id, status }`.",
       "properties": {
         "body": true,
         "org_id": true,
         "submit": true,
+        "template": true,
         "ticket_id": true,
         "title": true
       },
@@ -720,6 +721,18 @@
       "properties": {
         "limit": true
       },
+      "type": "object"
+    },
+    "KbTemplateLookup": {
+      "additionalProperties": false,
+      "description": "A knowledge template to read (`core.kb.template`): the one with key\n`template` at `org_id` (default the run's organization), else at the\nnearest organization above it. Output: `{ found, key, name,\ndescription, title, body, visibility, tags }`; `found` is false (and\nthe rest null) when there's none, so a workflow can carry on without\nit.",
+      "properties": {
+        "org_id": true,
+        "template": true
+      },
+      "required": [
+        "template"
+      ],
       "type": "object"
     },
     "MailFetch": {
@@ -4255,6 +4268,73 @@
             },
             "with": {
               "$ref": "#/$defs/KbDraft"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read a knowledge template by key (the `knowledge` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.kb.template",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/KbTemplateLookup"
             }
           },
           "required": [

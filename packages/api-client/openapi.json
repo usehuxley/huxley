@@ -21096,7 +21096,7 @@
 		"/api/v1/packs/export": {
 			"post": {
 				"tags": ["packs"],
-				"summary": "Builds an unsigned pack of an organization's integrations, workflows\n(their drafts), forms and scripts. Sign it with `huxley pack sign`.\nConnections and secrets are never included.",
+				"summary": "Builds an unsigned pack of an organization's integrations, workflows\n(their drafts), forms, scripts, snippets and knowledge templates. Sign it with `huxley pack sign`.\nConnections and secrets are never included.",
 				"operationId": "export_pack",
 				"requestBody": {
 					"content": {
@@ -41258,6 +41258,13 @@
 							"type": "string"
 						}
 					},
+					"kb_templates": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Knowledge templates (`kb-templates/<key>.yaml`: `name`,\n`description`, `title`, `body`, `visibility` and `tags`). Installing\nadds them, or updates the pack's own."
+					},
 					"scripts": {
 						"type": "array",
 						"items": {
@@ -43718,6 +43725,14 @@
 							"type": "string",
 							"format": "uuid"
 						}
+					},
+					"kbTemplates": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Knowledge templates (without their category, which is particular\nto this instance)."
 					},
 					"key": {
 						"type": "string",
@@ -47209,6 +47224,7 @@
 				"required": [
 					"id",
 					"orgId",
+					"key",
 					"orgName",
 					"name",
 					"description",
@@ -47238,6 +47254,10 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"key": {
+						"type": "string",
+						"description": "Unique at its organization, e.g. `known-issue`."
+					},
 					"name": {
 						"type": "string"
 					},
@@ -47247,6 +47267,17 @@
 					},
 					"orgName": {
 						"type": "string"
+					},
+					"pack": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PackOrigin",
+								"description": "The pack it came from (`edited`: changed here since)."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"tags": {
 						"type": "array",
@@ -47281,6 +47312,10 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "New templates only (default: from the name). It can't change, as\npacks and workflows name the template by it."
 					},
 					"name": {
 						"type": "string"

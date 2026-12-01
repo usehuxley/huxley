@@ -47,6 +47,8 @@ test.describe('knowledge templates', () => {
 		await page.getByRole('button', { name: 'Save template' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
 		await expect(list.getByText(name)).toBeVisible();
+		// Its key was made from its name.
+		await expect(list.getByText(`known-issue-${stamp}`, { exact: true })).toBeVisible();
 
 		// Using it fills in a new article.
 		await page.getByRole('link', { name: `Use ${name}` }).click();

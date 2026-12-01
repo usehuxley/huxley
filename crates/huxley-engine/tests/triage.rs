@@ -42,11 +42,18 @@ async fn mock_anthropic() -> u16 {
                     .unwrap_or(Json::Null)
             };
             let answer = if props["resolution_note"].is_object() {
+                // Written to a knowledge template when the instructions
+                // carry one (its heading is "Known issue marker").
+                let templated = body.to_string().contains("Known issue marker");
                 json!({
                     "resolution_note": "The VPN client's certificate had expired; renewed it.",
                     "article_worthwhile": true,
-                    "article_title": "VPN fails after the client certificate expires",
-                    "article_body": "## Symptoms\nThe VPN won't connect.\n\n## Fix\nRenew the certificate.",
+                    "article_title": if templated { "" } else { "VPN fails after the client certificate expires" },
+                    "article_body": if templated {
+                        "## Known issue marker\nThe VPN certificate expired."
+                    } else {
+                        "## Symptoms\nThe VPN won't connect.\n\n## Fix\nRenew the certificate."
+                    },
                     "minutes": 45,
                 })
             } else if props["highlights"].is_object() {
@@ -330,6 +337,85 @@ async fn a_resolved_ticket_is_documented() {
             .await
             .unwrap();
     assert_eq!((who, minutes), (tech, 45));
+}
+
+#[tokio::test]
+async fn a_resolved_ticket_is_documented_to_a_template() {
+    let Some(db) = isolated("autodoc_template").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let (provider, _, _, ticket) = world(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "knowledge", true, false)
+        .await
+        .unwrap();
+    let category = huxley_knowledge::categories::create(
+        &mut tx,
+        &ctx,
+        provider,
+        &serde_json::from_value(json!({ "name": "Known issues" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    huxley_knowledge::templates::create(
+        &mut tx,
+        &ctx,
+        provider,
+        &serde_json::from_value(json!({
+            "key": "known-issue", "name": "Known issue", "title": "Known issue: VPN",
+            "body": "## Known issue marker\n", "categoryId": category.id,
+            "visibility": "clients", "tags": ["known-issue"],
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    huxley_variables::set(
+        &mut tx,
+        &ctx,
+        &crypto,
+        provider,
+        "kb_draft_template",
+        &serde_json::from_value(json!({ "type": "string", "value": "known-issue" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let engine = engine_with_ai(&pools, provider).await;
+    let (status, error) = run_pack(
+        &engine,
+        &pools,
+        provider,
+        ticket,
+        DOCUMENT,
+        "ticket.status_changed",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    // The AI wrote to the template, and the draft took its title (the AI
+    // gave none), category, visibility and tags.
+    let (title, body, category_id, visibility, tags): (
+        String,
+        String,
+        Option<Uuid>,
+        String,
+        Vec<String>,
+    ) = sqlx::query_as(
+        "SELECT a.title, a.body, a.category_id, a.visibility, a.tags FROM kb_articles a \
+               JOIN kb_article_tickets l ON l.article_id = a.id WHERE l.ticket_id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(title, "Known issue: VPN");
+    assert!(body.starts_with("## Known issue marker"), "{body}");
+    assert_eq!(category_id, Some(category.id));
+    assert_eq!(visibility, "clients");
+    assert_eq!(tags, ["ai-draft", "known-issue"]);
 }
 
 /// Runs a pack workflow as `event` about `ticket` would, until it finishes.

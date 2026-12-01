@@ -1575,6 +1575,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.kb.template';
+			with: KbTemplateLookup;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.time.suggest';
 			with: TimeSuggest;
 	  }
@@ -3430,7 +3461,9 @@ export interface TicketInsight {
  * A knowledge article to draft (`core.kb.draft`): its `title` and `body`
  * (Markdown), at `org_id` (default the run's organization), tagged
  * `ai-draft`, submitted for review unless `submit` is false, and linked
- * to `ticket_id` if given. Output: `{ article_id, status }`.
+ * to `ticket_id` if given. With `template` (a knowledge template's key),
+ * the article takes the template's category, visibility and tags, and
+ * its title when `title` is empty. Output: `{ article_id, status }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "KbDraft".
@@ -3439,8 +3472,24 @@ export interface KbDraft {
 	body: unknown;
 	org_id?: unknown;
 	submit?: unknown;
+	template?: unknown;
 	ticket_id?: unknown;
 	title: unknown;
+}
+/**
+ * A knowledge template to read (`core.kb.template`): the one with key
+ * `template` at `org_id` (default the run's organization), else at the
+ * nearest organization above it. Output: `{ found, key, name,
+ * description, title, body, visibility, tags }`; `found` is false (and
+ * the rest null) when there's none, so a workflow can carry on without
+ * it.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "KbTemplateLookup".
+ */
+export interface KbTemplateLookup {
+	org_id?: unknown;
+	template: unknown;
 }
 /**
  * A time entry to suggest (`core.time.suggest`): `minutes` on `ticket_id`

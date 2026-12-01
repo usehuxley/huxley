@@ -21,7 +21,7 @@ export const load: PageServerLoad = async (event) => {
 	}
 	if (!data) error(503, 'Could not load packs.');
 	// What can be exported from here (lists you can't see come back empty).
-	const [builtin, registries, integrations, workflows, forms, scripts, snippets] =
+	const [builtin, registries, integrations, workflows, forms, scripts, snippets, kbTemplates] =
 		await Promise.all([
 			client.GET('/api/v1/packs/builtin'),
 			client.GET('/api/v1/packs/registry', { params: { query: { orgId } } }),
@@ -29,7 +29,8 @@ export const load: PageServerLoad = async (event) => {
 			client.GET('/api/v1/workflows'),
 			client.GET('/api/v1/forms'),
 			client.GET('/api/v1/scripts'),
-			client.GET('/api/v1/snippets')
+			client.GET('/api/v1/snippets'),
+			client.GET('/api/v1/kb/templates')
 		]);
 	const here = <T extends { orgId: string; id: string; key: string; name: string }>(items?: T[]) =>
 		(items ?? [])
@@ -46,7 +47,8 @@ export const load: PageServerLoad = async (event) => {
 			workflows: here(workflows.data),
 			forms: here(forms.data),
 			scripts: here(scripts.data),
-			snippets: here(snippets.data)
+			snippets: here(snippets.data),
+			kbTemplates: here(kbTemplates.data)
 		}
 	};
 };

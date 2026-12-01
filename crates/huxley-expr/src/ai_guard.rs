@@ -55,6 +55,7 @@ const SAFE: &[&str] = &[
     "core.workforce.insights",
     "core.ticket.insight",
     "core.kb.draft",
+    "core.kb.template",
     "core.time.suggest",
     "core.expense.read_receipt",
     "core.scope.context",

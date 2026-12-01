@@ -7927,7 +7927,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Builds an unsigned pack of an organization's integrations, workflows
-		 *     (their drafts), forms and scripts. Sign it with `huxley pack sign`.
+		 *     (their drafts), forms, scripts, snippets and knowledge templates. Sign it with `huxley pack sign`.
 		 *     Connections and secrets are never included.
 		 */
 		post: operations['export_pack'];
@@ -15472,6 +15472,12 @@ export interface components {
 			 */
 			frameworks?: string[];
 			integrations?: string[];
+			/**
+			 * @description Knowledge templates (`kb-templates/<key>.yaml`: `name`,
+			 *     `description`, `title`, `body`, `visibility` and `tags`). Installing
+			 *     adds them, or updates the pack's own.
+			 */
+			kb_templates?: string[];
 			scripts?: string[];
 			/**
 			 * @description Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and
@@ -16470,6 +16476,11 @@ export interface components {
 			description?: string;
 			forms?: string[];
 			integrations?: string[];
+			/**
+			 * @description Knowledge templates (without their category, which is particular
+			 *     to this instance).
+			 */
+			kbTemplates?: string[];
 			/** @description `<owner>/<name>`, lowercase. */
 			key: string;
 			name: string;
@@ -17923,10 +17934,13 @@ export interface components {
 			description: string;
 			/** Format: uuid */
 			id: string;
+			/** @description Unique at its organization, e.g. `known-issue`. */
+			key: string;
 			name: string;
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+			pack?: components['schemas']['PackOrigin'] | null;
 			tags: string[];
 			/** @description The new article's title, e.g. `How to: `. */
 			title: string;
@@ -17940,6 +17954,11 @@ export interface components {
 			/** Format: uuid */
 			categoryId?: string | null;
 			description?: string | null;
+			/**
+			 * @description New templates only (default: from the name). It can't change, as
+			 *     packs and workflows name the template by it.
+			 */
+			key?: string | null;
 			name: string;
 			tags?: string[] | null;
 			title?: string | null;

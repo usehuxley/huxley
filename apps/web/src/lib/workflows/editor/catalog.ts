@@ -898,8 +898,26 @@ export const STEPS: StepSpec[] = [
 		fields: [
 			{ path: 'with.title', label: 'Title', kind: 'expression' },
 			{ path: 'with.body', label: 'Body (Markdown)', kind: 'expression' },
+			{
+				path: 'with.template',
+				label: 'Knowledge template',
+				kind: 'expression',
+				hint: "A template's key: the article takes its category, visibility and tags (and its title, if the title is empty)"
+			},
 			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression' },
 			{ path: 'with.submit', label: 'Submit for review', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'core.kb.template',
+		label: 'Read a knowledge template',
+		description:
+			'A knowledge template by key (here or the nearest organization above), for an AI step to write to. found is false if there is none.',
+		group: 'Data',
+		module: 'knowledge',
+		template: { with: { template: '' } },
+		fields: [
+			{ path: 'with.template', label: 'Template key', kind: 'expression', hint: 'e.g. known-issue' }
 		]
 	},
 	{

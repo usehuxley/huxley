@@ -37,6 +37,7 @@ export function templateFields(form: FormData) {
 	return {
 		...fields,
 		title: formString(form, 'title').trimStart(),
+		key: formString(form, 'key').trim() || null,
 		name: formString(form, 'name'),
 		description: formString(form, 'description') || null
 	};

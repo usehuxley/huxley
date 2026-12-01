@@ -9,6 +9,7 @@
 
 	type Option = { value: string; label: string };
 	type Values = {
+		key?: string;
 		name: string;
 		description: string;
 		title: string;
@@ -52,6 +53,26 @@
 		<Field label="Name" for="tpl-name" error={errors.name}>
 			<Input id="tpl-name" name="name" required maxlength={100} value={template?.name ?? ''} />
 		</Field>
+		{#if template?.version !== undefined}
+			<Field label="Key" for="tpl-key" hint="Packs and workflows name it by its key.">
+				<Input id="tpl-key" value={template.key ?? ''} readonly />
+			</Field>
+		{:else}
+			<Field
+				label="Key"
+				for="tpl-key"
+				hint="Optional: made from the name if you leave it out. Packs and workflows name the template by it, so it can't change later."
+				error={errors.key}
+			>
+				<Input
+					id="tpl-key"
+					name="key"
+					maxlength={64}
+					pattern="[a-z][a-z0-9\-]*"
+					placeholder="known-issue"
+				/>
+			</Field>
+		{/if}
 		{#if orgs.length > 0}
 			<Field
 				label="Organization"

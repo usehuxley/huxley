@@ -82,7 +82,33 @@ A template is a starting point for new articles: a title to finish (such as `How
 - **Using one:** **Use** on a template, or **Start from** on **New article**, fills in the form. Choosing another template, or **Blank article**, starts the form again. The article doesn't remember its template, so changing or deleting a template changes no articles.
 - **Keeping them:** publishers add, change and delete templates. Like a category, a template belongs to an organization, and articles there and below can use it.
 - **From an article:** **Save as template** on an article starts a new template from its text, category, visibility and tags. Take out what's specific to that article before saving.
-- **Starter templates:** **Add starter templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name is already there.
+- **Starter templates:** **Add starter templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name or key is already there.
+- **Keys:** each template has a key, unique at its organization, such as `known-issue`. It's made from the name unless you give one, and it can't change, because packs and workflows name the template by it. A workflow uses the nearest template with that key: at its organization, else the closest one above.
+
+### In packs
+
+[Packs](packs.md) carry knowledge templates as `kb-templates/<key>.yaml`, with `name`, `description`, `title`, `body`, `visibility` and `tags`:
+
+```yaml
+name: Known issue
+description: A problem many clients hit, and its fix.
+title: "Known issue: "
+visibility: internal
+tags: [known-issue]
+body: |
+  ## Symptoms
+
+  ## Fix
+```
+
+Installing adds them at the organization. An upgrade updates the pack's own, keeping the category chosen here (a pack can't know your categories), and the review says when one was changed here since. **Settings → Packs → Export a pack** includes them. Templates installed by a pack show where they came from ("From Widgets 1.3.0").
+
+### In workflows
+
+- **`core.kb.template`** reads a template by key (`template`). Its output is the template's `title`, `body`, `visibility`, `tags` and so on, with `found: false` when there's none. Give its `body` to an AI step to write an article to the template's headings.
+- **`core.kb.draft`** takes a `template` key too. The draft takes the template's category, visibility and tags (as well as `ai-draft`), and its title when the step's `title` is empty.
+
+The built-in **AI auto-documentation** pack does both when the organization variable `kb_draft_template` names a template: articles it drafts from resolved tickets follow that template (see [Auto-documentation](servicedesk.md#auto-documentation)).
 
 ## Events
 
@@ -110,7 +136,7 @@ Each carries the article's `title`, `status`, `visibility`, `revision` and the `
 | `POST /api/v1/kb/articles/{id}/submit`, `/publish`, `/reject`, `/archive`, `/restore` | Move it through review (`publish` and `reject` take a `comment`) |
 | `GET /api/v1/kb/articles/{id}/revisions`, `/revisions/{number}` | Its revisions |
 | `GET`, `POST /api/v1/kb/categories`, `PUT`, `DELETE /api/v1/kb/categories/{id}` | Categories |
-| `GET`, `POST /api/v1/kb/templates`, `GET`, `PUT`, `DELETE /api/v1/kb/templates/{id}` | Templates (`POST` takes `orgId` and `template`; `PUT` the `version` you read) |
+| `GET`, `POST /api/v1/kb/templates`, `GET`, `PUT`, `DELETE /api/v1/kb/templates/{id}` | Templates (`POST` takes `orgId` and `template`, with an optional `key`; `PUT` the `version` you read) |
 | `POST /api/v1/kb/templates/starters` | Add the starter templates at `orgId`; returns the ones added |
 | `POST /api/v1/kb/preview` | Markdown rendered as an article shows it |
 | `GET /api/v1/kb/tickets/{ticketId}/articles` | A ticket's linked and suggested articles, and whether you may link |
