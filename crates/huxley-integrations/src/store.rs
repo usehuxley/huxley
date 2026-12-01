@@ -85,6 +85,9 @@ pub struct IntegrationVersion {
     pub imported_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub imported_at: OffsetDateTime,
+    /// The pack this version came from, if it did.
+    #[sqlx(json(nullable))]
+    pub pack: Option<huxley_db::origin::PackOrigin>,
 }
 
 const SUMMARY: &str = "id, org_id, key, name, description, current_version, created_at, updated_at";
@@ -474,7 +477,7 @@ pub async fn versions(conn: &mut PgConnection, id: Uuid) -> StoreResult<Vec<Inte
     Ok(sqlx::query_as(
         "SELECT version, source_format, definition->>'version' AS api_version, \
                 jsonb_array_length(definition->'actions') AS actions, \
-                jsonb_array_length(warnings) AS warnings, imported_by, imported_at \
+                jsonb_array_length(warnings) AS warnings, imported_by, imported_at, pack \
            FROM integration_versions WHERE integration_id = $1 ORDER BY version DESC",
     )
     .bind(id)

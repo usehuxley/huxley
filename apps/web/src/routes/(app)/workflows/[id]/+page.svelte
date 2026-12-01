@@ -14,6 +14,8 @@
 		toast,
 		tray
 	} from '@usehuxley/ui';
+	import { fromPack } from '#lib/packs/origin.ts';
+	import InterfaceChanges from '#lib/workflows/InterfaceChanges.svelte';
 	import { lintJson, lintWorkflowYaml } from '#lib/workflows/yaml-lint.ts';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
 	import VisualEditor from '#lib/workflows/editor/VisualEditor.svelte';
@@ -92,6 +94,18 @@
 			}
 		};
 	};
+
+	// What publishing the saved draft would change, and whom it breaks.
+	let impact = $derived(data.impact);
+	let breakingCallers = $derived(
+		impact?.breaking ? impact.callers.filter((c) => c.problems.length > 0) : []
+	);
+	let confirmed = $state(false);
+	// A new draft (or a publish) asks again.
+	$effect(() => {
+		void impact;
+		confirmed = false;
+	});
 
 	function when(value: string | null | undefined): string {
 		return value ? new Date(value).toLocaleString() : '';
@@ -211,24 +225,89 @@
 			{/snippet}
 		</Tabs>
 		{#if canPublish && !archived}
-			<form
-				method="POST"
-				action="?/publish"
-				class="mt-4 flex flex-wrap items-end gap-3 border-t border-border pt-4"
-				use:enhance={notify}
-			>
-				<Field label="Release notes" for="notes" hint="Optional">
-					<Input id="notes" name="notes" maxlength={500} />
-				</Field>
-				<Button
-					type="submit"
-					variant="secondary"
-					disabled={edited || visualDirty || workflow.diagnostics.length > 0}
+			<div class="mt-4 flex flex-col gap-3 border-t border-border pt-4">
+				{#if workflow.draftPack}
+					<p class="text-xs text-fg-muted">Draft: {fromPack(workflow.draftPack)}</p>
+				{/if}
+				{#if impact?.against && !edited && !visualDirty}
+					<section class="flex flex-col gap-2" aria-label="What publishing changes">
+						{#if impact.changes.length === 0}
+							<p class="text-sm text-fg-muted">
+								Inputs and outputs are the same as version {impact.against}.
+							</p>
+						{:else}
+							<p class="flex items-center gap-2 text-sm font-medium text-fg">
+								Changes to inputs and outputs since version {impact.against}
+							</p>
+							<InterfaceChanges changes={impact.changes} />
+							{#if impact.breaking}
+								{#if impact.callers.length === 0}
+									<p class="text-sm text-fg-muted">
+										No published workflow you can see calls this one.
+									</p>
+								{:else}
+									<p class="text-sm font-medium text-fg">Workflows that call this one</p>
+									<ul class="flex flex-col gap-2" aria-label="Callers">
+										{#each impact.callers as caller (caller.workflowId)}
+											<li class="text-sm">
+												<a
+													href={resolve('/(app)/workflows/[id]', { id: caller.workflowId })}
+													class="text-accent hover:underline"
+												>
+													{caller.name}
+												</a>
+												<span class="text-fg-muted">
+													· {caller.orgName} · version {caller.version}
+												</span>
+												{#if caller.problems.length > 0}
+													<ul class="mt-1 ml-4 list-disc text-danger">
+														{#each caller.problems as problem (problem)}
+															<li>
+																{#each problem.split('`') as part, i (i)}{#if i % 2}<code>
+																			{part}
+																		</code>{:else}{part}{/if}{/each}
+															</li>
+														{/each}
+													</ul>
+												{:else}
+													<p class="text-xs text-fg-muted">Nothing found that breaks.</p>
+												{/if}
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							{/if}
+						{/if}
+					</section>
+				{/if}
+				<form
+					method="POST"
+					action="?/publish"
+					class="flex flex-wrap items-end gap-3"
+					use:enhance={notify}
 				>
-					Publish version {(workflow.currentVersion ?? 0) + 1}
-				</Button>
-				{#if edited || visualDirty}<span class="text-sm text-fg-muted">Save first</span>{/if}
-			</form>
+					<Field label="Release notes" for="notes" hint="Optional">
+						<Input id="notes" name="notes" maxlength={500} />
+					</Field>
+					{#if breakingCallers.length > 0 && !edited && !visualDirty}
+						<label class="flex items-center gap-2 pb-2 text-sm text-fg">
+							<input type="checkbox" bind:checked={confirmed} />
+							Publish anyway: I'll update the workflows that call it
+						</label>
+					{/if}
+					<Button
+						type="submit"
+						variant="secondary"
+						disabled={edited ||
+							visualDirty ||
+							workflow.diagnostics.length > 0 ||
+							(breakingCallers.length > 0 && !confirmed)}
+					>
+						Publish version {(workflow.currentVersion ?? 0) + 1}
+					</Button>
+					{#if edited || visualDirty}<span class="text-sm text-fg-muted">Save first</span>{/if}
+				</form>
+			</div>
 		{/if}
 	</Card>
 
@@ -386,10 +465,20 @@
 			{:else}
 				<ul class="flex flex-col gap-2">
 					{#each data.versions as version (version.version)}
-						<li class="text-sm">
-							<span class="font-medium text-fg">Version {version.version}</span>
-							<span class="text-fg-muted"> · {when(version.publishedAt)}</span>
+						<li class="flex flex-col gap-1 text-sm">
+							<p class="flex flex-wrap items-center gap-2">
+								<span class="font-medium text-fg">Version {version.version}</span>
+								<span class="text-fg-muted">{when(version.publishedAt)}</span>
+								{#if version.breaking}<Badge tone="danger">Breaking</Badge>{/if}
+							</p>
+							{#if version.pack}<p class="text-xs text-fg-muted">{fromPack(version.pack)}</p>{/if}
 							{#if version.notes}<p class="text-fg-muted">{version.notes}</p>{/if}
+							{#if version.changes.length > 0}
+								<InterfaceChanges
+									changes={version.changes}
+									label="Version {version.version} interface changes"
+								/>
+							{/if}
 						</li>
 					{/each}
 				</ul>

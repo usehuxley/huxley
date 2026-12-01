@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -519,6 +520,9 @@
 							{#if version.warnings}· {version.warnings} notes{/if}
 							· {when(version.importedAt)}
 						</span>
+						{#if version.pack}<span class="block text-xs text-fg-muted">
+								{fromPack(version.pack)}
+							</span>{/if}
 					</span>
 					{#if version.version === integration.currentVersion}
 						<Badge tone="success">Current</Badge>

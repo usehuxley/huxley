@@ -12,6 +12,7 @@
 
 pub mod audit;
 pub mod folders;
+pub mod origin;
 pub mod outbox;
 pub mod scans;
 #[cfg(feature = "testing")]

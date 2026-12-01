@@ -6,10 +6,12 @@
 //! Publishing requires none: structure (`huxley-hwf`) and expressions
 //! (`huxley-expr`) both have to check out.
 
+pub mod interface;
 pub mod triggers;
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
+use huxley_db::origin::PackOrigin;
 use huxley_hwf::Diagnostic;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -94,6 +96,8 @@ pub struct WorkflowDetail {
     /// Problems that would stop the draft being published. Empty when it's ready.
     #[schema(value_type = Vec<DiagnosticView>)]
     pub diagnostics: Vec<Diagnostic>,
+    /// The pack the draft came from, if it did.
+    pub draft_pack: Option<PackOrigin>,
 }
 
 /// A problem with a workflow document, and where it is.
@@ -112,6 +116,14 @@ pub struct VersionSummary {
     pub published_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub published_at: OffsetDateTime,
+    /// What changed in the inputs and outputs since the version before.
+    #[sqlx(json)]
+    pub changes: Vec<interface::Change>,
+    /// Some change could break callers that worked with the version before.
+    pub breaking: bool,
+    /// The pack the published draft came from.
+    #[sqlx(json(nullable))]
+    pub pack: Option<PackOrigin>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -162,6 +174,7 @@ fn detail(expr: &huxley_expr::Engine, summary: WorkflowSummary, draft: Json) -> 
         summary,
         draft,
         diagnostics,
+        draft_pack: None,
     }
 }
 
@@ -195,11 +208,14 @@ pub async fn get(
     id: Uuid,
 ) -> WorkflowResult<WorkflowDetail> {
     let summary = summary(&mut *conn, id).await?;
-    let (draft,): (Json,) = sqlx::query_as("SELECT draft FROM workflows WHERE id = $1")
-        .bind(id)
-        .fetch_one(conn)
-        .await?;
-    Ok(detail(expr, summary, draft))
+    let (draft, pack): (Json, Option<sqlx::types::Json<PackOrigin>>) =
+        sqlx::query_as("SELECT draft, draft_pack FROM workflows WHERE id = $1")
+            .bind(id)
+            .fetch_one(conn)
+            .await?;
+    let mut detail = detail(expr, summary, draft);
+    detail.draft_pack = pack.map(|p| p.0);
+    Ok(detail)
 }
 
 /// Creates a workflow from a (possibly incomplete) draft.
@@ -271,7 +287,9 @@ pub async fn save_draft(
     }
     let updated = sqlx::query(
         "UPDATE workflows SET draft = $3, name = $4, description = $5, updated_by = $6, \
-                updated_at = now(), revision = revision + 1 \
+                updated_at = now(), revision = revision + 1, \
+                draft_pack = CASE WHEN draft IS DISTINCT FROM $3 \
+                                  THEN draft_pack || '{\"edited\": true}' ELSE draft_pack END \
           WHERE id = $1 AND revision = $2",
     )
     .bind(id)
@@ -307,14 +325,20 @@ pub async fn publish(
     id: Uuid,
     notes: Option<&str>,
 ) -> WorkflowResult<Version> {
-    let (org_id, status, draft, current): (Uuid, WorkflowStatus, Json, Option<i32>) =
-        sqlx::query_as(
-            "SELECT org_id, status, draft, current_version FROM workflows WHERE id = $1 FOR UPDATE",
-        )
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?
-        .ok_or(WorkflowError::NotFound)?;
+    let (org_id, status, draft, current, pack): (
+        Uuid,
+        WorkflowStatus,
+        Json,
+        Option<i32>,
+        Option<Json>,
+    ) = sqlx::query_as(
+        "SELECT org_id, status, draft, current_version, draft_pack FROM workflows \
+          WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(WorkflowError::NotFound)?;
     if status == WorkflowStatus::Archived {
         return Err(WorkflowError::Archived);
     }
@@ -322,11 +346,17 @@ pub async fn publish(
     if !diagnostics.is_empty() {
         return Err(WorkflowError::Invalid(diagnostics));
     }
+    let changes = match current {
+        Some(v) => interface::compare(&self::version(&mut *conn, id, v).await?.document, &draft),
+        None => Vec::new(),
+    };
+    let breaking = interface::breaking(&changes);
     let version = current.unwrap_or(0) + 1;
     let notes = notes.map(str::trim).filter(|n| !n.is_empty());
     sqlx::query(
-        "INSERT INTO workflow_versions (workflow_id, version, org_id, document, notes, published_by) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO workflow_versions (workflow_id, version, org_id, document, notes, published_by, \
+                changes, breaking, pack) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(version)
@@ -334,6 +364,9 @@ pub async fn publish(
     .bind(&draft)
     .bind(notes)
     .bind(ctx.actor.id())
+    .bind(sqlx::types::Json(&changes))
+    .bind(breaking)
+    .bind(pack)
     .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE workflows SET current_version = $2, updated_at = now() WHERE id = $1")
@@ -348,17 +381,117 @@ pub async fn publish(
         AuditRecord::new("workflow.published")
             .org(org_id)
             .target("workflow", id)
-            .details(json!({ "version": version })),
+            .details(json!({ "version": version, "breaking": breaking })),
     )
     .await
     .map_err(db)?;
     self::version(conn, id, version).await
 }
 
+/// A published workflow that calls another as a subworkflow, and what a
+/// new version of that one would break in it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Caller {
+    pub workflow_id: Uuid,
+    pub key: String,
+    pub name: String,
+    pub org_id: Uuid,
+    pub org_name: String,
+    /// Its published version that makes the call.
+    pub version: i32,
+    /// What would go wrong in it with the draft published. Only breaking
+    /// changes are checked.
+    pub problems: Vec<String>,
+}
+
+/// What publishing the draft would change for those who use the workflow.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Impact {
+    /// The published version the draft is compared with (none: nothing is
+    /// published yet, so nothing can break).
+    pub against: Option<i32>,
+    pub changes: Vec<interface::Change>,
+    pub breaking: bool,
+    /// Published workflows that call this one by key, in its organization
+    /// or one above or below it, that the caller can see.
+    pub callers: Vec<Caller>,
+}
+
+/// What publishing the draft of `id` would change, and for whom.
+pub async fn impact(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Impact> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        key: String,
+        name: String,
+        org_id: Uuid,
+        org_name: String,
+        version: i32,
+        document: Json,
+    }
+    let (org_id, key, draft, current): (Uuid, String, Json, Option<i32>) =
+        sqlx::query_as("SELECT org_id, key, draft, current_version FROM workflows WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(WorkflowError::NotFound)?;
+    let changes = match current {
+        Some(v) => interface::compare(&version(&mut *conn, id, v).await?.document, &draft),
+        None => Vec::new(),
+    };
+    let breaking = interface::breaking(&changes);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT w.id, w.key, w.name, w.org_id, o.name AS org_name, v.version, v.document \
+           FROM workflows w \
+           JOIN organizations o ON o.id = w.org_id \
+           JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
+          CROSS JOIN (SELECT path FROM organizations WHERE id = $3) t \
+          WHERE w.status = 'active' AND w.id <> $1 \
+            AND (o.path @> t.path OR o.path <@ t.path) \
+            AND jsonb_path_exists(v.document, \
+                  '$.** ? (@.type == \"subworkflow\" && @.workflow == $k)', \
+                  jsonb_build_object('k', $2::text)) \
+          ORDER BY lower(w.name), w.id",
+    )
+    .bind(id)
+    .bind(&key)
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let breaking_changes: Vec<interface::Change> =
+        changes.iter().filter(|c| c.breaking).cloned().collect();
+    let callers = rows
+        .into_iter()
+        .filter(|r| !interface::calls(&r.document, &key).is_empty())
+        .map(|r| Caller {
+            problems: if breaking {
+                interface::problems(&r.document, &key, &breaking_changes, &draft)
+            } else {
+                Vec::new()
+            },
+            workflow_id: r.id,
+            key: r.key,
+            name: r.name,
+            org_id: r.org_id,
+            org_name: r.org_name,
+            version: r.version,
+        })
+        .collect();
+    Ok(Impact {
+        against: current,
+        changes,
+        breaking,
+        callers,
+    })
+}
+
 pub async fn versions(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Vec<VersionSummary>> {
     summary(&mut *conn, id).await?;
     Ok(sqlx::query_as(
-        "SELECT version, notes, published_by, published_at FROM workflow_versions \
+        "SELECT version, notes, published_by, published_at, changes, breaking, pack \
+           FROM workflow_versions \
           WHERE workflow_id = $1 ORDER BY version DESC",
     )
     .bind(id)
@@ -374,7 +507,8 @@ pub async fn version(conn: &mut PgConnection, id: Uuid, version: i32) -> Workflo
         document: Json,
     }
     let row: Row = sqlx::query_as(
-        "SELECT version, notes, published_by, published_at, document FROM workflow_versions \
+        "SELECT version, notes, published_by, published_at, changes, breaking, pack, document \
+           FROM workflow_versions \
           WHERE workflow_id = $1 AND version = $2",
     )
     .bind(id)

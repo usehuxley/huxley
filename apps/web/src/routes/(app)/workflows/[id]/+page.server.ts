@@ -9,11 +9,12 @@ export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
 	const params = { path: { id } };
-	const [workflow, versions, triggers, runs] = await Promise.all([
+	const [workflow, versions, triggers, runs, impact] = await Promise.all([
 		client.GET('/api/v1/workflows/{id}', { params }),
 		client.GET('/api/v1/workflows/{id}/versions', { params }),
 		client.GET('/api/v1/workflows/{id}/triggers', { params }),
-		client.GET('/api/v1/runs', { params: { query: { workflowId: id, limit: 10 } } })
+		client.GET('/api/v1/runs', { params: { query: { workflowId: id, limit: 10 } } }),
+		client.GET('/api/v1/workflows/{id}/impact', { params })
 	]);
 	if (workflow.response.status === 404) error(404, 'Workflow not found.');
 	if (!workflow.data) error(503, 'Could not load the workflow.');
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async (event) => {
 		workflow: workflow.data,
 		yaml: toYaml(workflow.data.draft),
 		versions: versions.data ?? [],
+		impact: impact.data ?? null,
 		triggers: triggers.data ?? [],
 		runs: runs.data ?? [],
 		// Webhooks are served on the same host (the proxy sends /hooks to the API).

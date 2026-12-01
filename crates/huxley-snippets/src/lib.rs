@@ -133,6 +133,9 @@ pub struct SnippetVersion {
     pub created_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The pack this version came from, if it did.
+    #[sqlx(json(nullable))]
+    pub pack: Option<huxley_db::origin::PackOrigin>,
 }
 
 /// A new snippet.
@@ -453,7 +456,7 @@ pub async fn version_content(
 pub async fn versions(conn: &mut PgConnection, id: Uuid) -> SnippetResult<Vec<SnippetVersion>> {
     summary(&mut *conn, id).await?;
     Ok(sqlx::query_as(
-        "SELECT version, notes, created_by, created_at FROM snippet_versions \
+        "SELECT version, notes, created_by, created_at, pack FROM snippet_versions \
           WHERE snippet_id = $1 ORDER BY version DESC",
     )
     .bind(id)

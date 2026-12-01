@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use huxley_core::RequestContext;
 use huxley_db::folders::{self, FolderKind};
+use huxley_db::origin::{PackOrigin, Versioned};
 use huxley_packs::{Pack, Trust};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
@@ -36,6 +37,9 @@ pub struct ReviewItem {
     /// `add`, `update` (installed by this pack before) or `conflict`
     /// (something else has this key: installing is refused).
     pub action: String,
+    /// An update replaces changes made here since the pack installed it
+    /// (they stay in the item's version history).
+    pub changed_here: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -231,8 +235,36 @@ pub async fn review(
     for kind in KINDS {
         for key in keys(pack, kind) {
             let ours = mine.get(kind).and_then(|m| m.get(key)).copied();
+            let mut changed_here = false;
             let action = match existing(&mut *conn, org_id, kind, key).await? {
-                Some(id) if Some(id) == ours => "update",
+                Some(id) if Some(id) == ours => {
+                    let pack_key = &pack.manifest.key;
+                    changed_here = match kind {
+                        "scripts" => {
+                            Versioned::Script
+                                .changed_since_install(&mut *conn, id, pack_key)
+                                .await?
+                        }
+                        "snippets" => {
+                            Versioned::Snippet
+                                .changed_since_install(&mut *conn, id, pack_key)
+                                .await?
+                        }
+                        "integrations" => {
+                            Versioned::Integration
+                                .changed_since_install(&mut *conn, id, pack_key)
+                                .await?
+                        }
+                        "workflows" => {
+                            huxley_db::origin::workflow_changed_since_install(
+                                &mut *conn, id, pack_key,
+                            )
+                            .await?
+                        }
+                        _ => false,
+                    };
+                    "update"
+                }
                 Some(_) => "conflict",
                 None if ours.is_some()
                     && matches!(kind, "templates" | "frameworks" | "standards") =>
@@ -245,6 +277,7 @@ pub async fn review(
                 kind: kind.to_owned(),
                 key: key.clone(),
                 action: action.to_owned(),
+                changed_here,
             });
         }
     }
@@ -652,6 +685,12 @@ pub async fn install(
     let id_of = |kind: &str, key: &str| current.get(kind).and_then(|m| m.get(key)).copied();
     let mut items = previous.clone();
     items.remove("templates");
+    let origin = PackOrigin {
+        key: pack.manifest.key.clone(),
+        name: pack.manifest.name.clone(),
+        version: pack.manifest.version.clone(),
+        edited: false,
+    };
     let mut target = Target {
         conn: &mut *conn,
         ctx,
@@ -685,6 +724,16 @@ pub async fn install(
     ] {
         for key in keys(pack, kind) {
             let at = id_of(kind, key);
+            let versioned = match kind {
+                "scripts" => Some(Versioned::Script),
+                "snippets" => Some(Versioned::Snippet),
+                "integrations" => Some(Versioned::Integration),
+                _ => None,
+            };
+            let before = match (versioned, at) {
+                (Some(v), Some(id)) => v.current(&mut *target.conn, id).await?,
+                _ => None,
+            };
             let id = match kind {
                 "integrations" => target.integration(pack, key, at).await?,
                 "forms" => target.form(pack, key, at).await?,
@@ -693,6 +742,19 @@ pub async fn install(
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
             };
+            // Record where the new version (or the workflow's draft) came
+            // from. An upgrade that changed nothing saves no version.
+            if let Some(v) = versioned {
+                if at.is_none() || v.current(&mut *target.conn, id).await? != before {
+                    v.stamp(&mut *target.conn, id, &origin).await?;
+                }
+            } else if kind == "workflows" {
+                sqlx::query("UPDATE workflows SET draft_pack = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(sqlx::types::Json(&origin))
+                    .execute(&mut *target.conn)
+                    .await?;
+            }
             let folder_kind = match kind {
                 "forms" => Some(FolderKind::Form),
                 "scripts" => Some(FolderKind::Script),

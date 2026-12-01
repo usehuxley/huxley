@@ -41,6 +41,7 @@ pub fn workflow_routes() -> Router<AppState> {
         .route("/{id}/restore", post(restore))
         .route("/{id}/run-as", put(set_run_as))
         .route("/{id}/versions", get(versions))
+        .route("/{id}/impact", get(impact))
         .route("/{id}/versions/{version}", get(version))
         .route("/{id}/runs", post(start_run))
         .route("/{id}/triggers", get(triggers))
@@ -691,6 +692,27 @@ pub async fn versions(
         .map_err(map_workflow)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(versions))
+}
+
+/// What publishing the draft would change in the workflow's inputs and
+/// outputs, and which published workflows calling it would break.
+#[utoipa::path(get, path = "/api/v1/workflows/{id}/impact", operation_id = "get_workflow_impact", tag = "workflows",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = huxley_workflows::Impact), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn impact(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<huxley_workflows::Impact>> {
+    authorize(&state, &authed, permissions::WORKFLOW_READ, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let impact = huxley_workflows::impact(&mut tx, id)
+        .await
+        .map_err(map_workflow)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(impact))
 }
 
 #[utoipa::path(get, path = "/api/v1/workflows/{id}/versions/{version}", operation_id = "get_workflow_version", tag = "workflows",
