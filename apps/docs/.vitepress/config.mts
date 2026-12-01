@@ -48,7 +48,7 @@ export default defineConfig({
 	},
 	themeConfig: {
 		nav: [
-			{ text: 'Guide', link: '/getting-started' },
+			{ text: 'Guide', link: '/installation' },
 			{ text: 'Workflows', link: '/workflows' },
 			{ text: 'HWF schema', link: '/schemas/hwf/v1.json', target: '_blank' }
 		],
@@ -57,9 +57,12 @@ export default defineConfig({
 				text: 'Getting started',
 				items: [
 					{ text: 'Introduction', link: '/' },
+					{ text: 'Installing', link: '/installation' },
 					{ text: 'Your first workflow', link: '/getting-started' },
 					{ text: 'Search', link: '/search' },
+					{ text: 'Users and access', link: '/accounts' },
 					{ text: 'Running Huxley', link: '/operations' },
+					{ text: 'Configuration', link: '/configuration' },
 					{ text: 'Backup and restore', link: '/backup' },
 					{ text: 'Kubernetes', link: '/kubernetes' },
 					{ text: 'Cloud templates', link: '/cloud' },

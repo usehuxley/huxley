@@ -133,11 +133,52 @@ With a key service, the KEK never leaves it: Huxley asks it to wrap and unwrap d
 
 **What an AWS role needs:** `kms:Encrypt` and `kms:Decrypt` on the key. Every request carries the encryption context `huxley=data-key`, so you can require it in the key policy (`kms:EncryptionContext:huxley`), and CloudTrail shows it. Turn on automatic key rotation; old wraps keep decrypting.
 
+### Vault and OpenBao
+
+Make a Transit key for Huxley:
+
+```sh
+bao secrets enable transit
+bao write -f transit/keys/huxley        # aes256-gcm96
+# Huxley's policy: update on transit/encrypt/huxley and transit/decrypt/huxley.
+```
+
+Then set `HUXLEY_CRYPTO__VAULT__ADDRESS` and one way to sign in:
+
+- a periodic token: `HUXLEY_CRYPTO__VAULT__TOKEN`;
+- AppRole: `HUXLEY_CRYPTO__VAULT__APPROLE__ROLE_ID` and `HUXLEY_CRYPTO__VAULT__APPROLE__SECRET_ID`;
+- Kubernetes: `HUXLEY_CRYPTO__VAULT__KUBERNETES__ROLE`.
+
+Optionally, set `HUXLEY_CRYPTO__VAULT__MOUNT` (default `transit`), `__KEY` (default `huxley`), `__NAMESPACE`, and `__CA_CERT_FILE` for a private CA.
+
+Huxley checks at startup that it can wrap and unwrap with the key. It unwraps each organization's data key once per process, so Vault isn't on the request path.
+
+After rotating the key inside Vault, `huxley admin rewrap-keys --all` moves data keys to its newest version, so older versions can be retired with `min_decryption_version`.
+
+### Azure Key Vault
+
+Make an RSA key (3072 or 4096 bits) in a Key Vault or Managed HSM, and give Huxley's identity the *Key Vault Crypto User* role on it. Then set `HUXLEY_CRYPTO__AZURE_KEY_VAULT__VAULT_URL`, e.g. `https://contoso.vault.azure.net`, and `__KEY` if the key isn't named `huxley`.
+
+Huxley signs in with:
+
+- managed identity by default (Container Apps, App Service, or a VM); for a user-assigned identity, set `__AUTH__CLIENT_ID`;
+- workload identity on AKS, when `AZURE_FEDERATED_TOKEN_FILE` is set;
+- or an app registration's secret: `__AUTH__TENANT_ID`, `__AUTH__CLIENT_ID` and `__AUTH__CLIENT_SECRET`.
+
+Rotate the key in Key Vault whenever you like. Each wrapped data key remembers its key version, and `huxley admin rewrap-keys --all` moves them all to the newest one.
+
 ### Changing where the KEK lives
 
-1. Configure both the old KEK and the new one, and set `HUXLEY_CRYPTO__ACTIVE` to the new one (`kek`, `vault`, `azure_key_vault` or `aws_kms`).
+1. Configure both the old KEK and the new one, and set `HUXLEY_CRYPTO__ACTIVE` to the new one (`local`, `vault`, `azure_key_vault` or `aws_kms`).
 2. Run `huxley admin rewrap-keys`. It re-wraps every data key with the active KEK. The secrets themselves aren't re-encrypted.
 3. Remove the old KEK.
 
-To retire a configured KEK, list it in `HUXLEY_CRYPTO__RETIRED_KEKS` while you rewrap.
+### Rotating a configured KEK
+
+1. Make a new KEK with `huxley admin generate-kek`.
+2. Set it as `HUXLEY_CRYPTO__KEK`, with the old one in `HUXLEY_CRYPTO__RETIRED_KEKS`, and restart.
+3. Run `huxley admin rewrap-keys`.
+4. Remove the retired KEK.
+
+The server refuses to start if any data key was wrapped by a KEK it doesn't have, so a missed step shows up straight away rather than as unreadable secrets.
 
