@@ -11,6 +11,7 @@ metadata:
     organization only takes suggestions.
     Accuracy evaluations run it by hand on labeled samples: then it records
     the answer instead of changing a ticket.
+    The AI's instructions are the AI triage instructions snippet (triage-instructions).
 spec:
   triggers:
     - id: raised
@@ -42,12 +43,7 @@ spec:
           {{ steps.ticket.output.ticket.title ~ '\n\n' ~ (steps.ticket.output.ticket.description or '')
              if trigger.subject_id is defined else inputs.text }}
         instructions: >-
-          You triage tickets for an IT service desk. Pick the queue that should
-          handle this ticket, its priority, and the skills it needs (at most
-          three; "(none)" if none fits), using these descriptions. Give a reason
-          of at most 15 words.
-
-          {{ steps.options.output.guide }}
+          {{ snippet('triage-instructions', guide=steps.options.output.guide) }}
         schema:
           type: object
           properties:

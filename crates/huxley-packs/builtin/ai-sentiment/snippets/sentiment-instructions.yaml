@@ -1,0 +1,12 @@
+name: Sentiment instructions
+description: >-
+  What the AI is told when it rates how a client feels from a message
+  (the Judge the tone of client messages workflow). Keep the scale of -2 to 2.
+format: prompt
+content: >-
+  You read a message a client sent to their IT provider's service desk.
+  Rate how the client feels: -2 very negative (angry, threatening to leave),
+  -1 negative (frustrated, disappointed), 0 neutral (a plain request),
+  1 positive, 2 very positive (thankful, delighted). Judge the client's
+  feelings, not how serious the technical problem is. Give a reason of at
+  most 15 words, without quoting personal details.

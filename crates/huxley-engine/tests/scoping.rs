@@ -30,6 +30,11 @@ async fn mock_anthropic() -> u16 {
             let answer = if estimating {
                 // Role 1 and product 1 are the first in the lists it was given.
                 assert!(asked.contains("[1] Engineer"), "the roles reached the model");
+                // The instructions are the pack's snippet, rendered.
+                assert!(
+                    asked.contains("estimating the work in the Scope of Work above"),
+                    "the estimate instructions reached the model"
+                );
                 json!({
                     "tasks": [
                         { "phase": "Prepare", "name": "Set up the tenant", "role": 1, "low": 2, "likely": 3, "high": 6,
@@ -43,6 +48,10 @@ async fn mock_anthropic() -> u16 {
                 })
             } else {
                 assert!(asked.contains("40 mailboxes"), "the discovery reached the model");
+                assert!(
+                    asked.contains("writing a Scope of Work") && asked.contains("in_scope"),
+                    "the scope instructions, with their sections, reached the model"
+                );
                 json!({
                 "sections": [
                     { "key": "in_scope", "body": "- Migrate 40 mailboxes to Microsoft 365", "sources": [1] },
@@ -63,6 +72,22 @@ async fn mock_anthropic() -> u16 {
     port
 }
 
+/// Installs a built-in pack's snippets (its AI prompts) at `org`, as
+/// installing the pack would, so its workflows can run here.
+async fn install_snippets(tx: &mut sqlx::PgConnection, org: Uuid, pack_key: &str) {
+    let ctx = RequestContext::system(Via::System);
+    let pack = huxley_packs::Pack::read(huxley_packs::builtin::bytes(pack_key).unwrap()).unwrap();
+    for key in &pack.manifest.contents.snippets {
+        let mut file: Json =
+            serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap()).unwrap();
+        file["key"] = json!(key);
+        let input: huxley_snippets::NewSnippet = serde_json::from_value(file).unwrap();
+        huxley_snippets::create(&mut *tx, &ctx, org, &input)
+            .await
+            .unwrap();
+    }
+}
+
 /// An MSP, a client with an opportunity, and its scope: discovery added,
 /// objectives written by people, a draft asked for.
 async fn world(pools: &huxley_db::testing::TestPools) -> (Uuid, Uuid, Uuid) {
@@ -78,6 +103,7 @@ async fn world(pools: &huxley_db::testing::TestPools) -> (Uuid, Uuid, Uuid) {
         .await
         .unwrap()
         .id;
+    install_snippets(&mut tx, provider, "huxley/presales-scoping").await;
     let client = huxley_orgs::create(
         &mut tx,
         &ctx,

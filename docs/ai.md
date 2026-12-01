@@ -98,6 +98,25 @@ Built-in packs that use these steps:
 - **AI ticket insights** keeps a summary, entities and a next step on each ticket ([Ticket insights](servicedesk.md#ticket-insights)).
 - **AI auto-documentation** drafts a resolution note, a knowledge article for review and suggested time when a ticket is resolved ([Auto-documentation](servicedesk.md#auto-documentation)).
 
+### Their prompts are snippets
+
+What each built-in AI workflow tells the AI is an **AI prompt** [snippet](snippets.md) in its pack, so you can change the wording without editing the workflow, and reuse a prompt in workflows of your own. They're under **Engine → Snippets**, in each pack's System folder:
+
+| Snippet | Workflow | Given |
+|---|---|---|
+| `triage-instructions` | Triage new tickets with AI | `guide`: the queues, priorities and skills to pick from |
+| `ticket-summary-instructions` | Summarize tickets with AI | |
+| `sentiment-instructions` | Judge the tone of client messages | |
+| `resolution-doc-instructions` | Document resolved tickets with AI | `template`: a knowledge template's text, or empty |
+| `status-report-instructions` | Draft weekly project status reports | |
+| `scope-draft-instructions` | Draft a Scope of Work with AI | `sections`: the sections to write |
+| `estimate-draft-instructions` | Draft the estimate (WBS and BOM) with AI | `roles` and `products`: the numbered lists to pick from |
+
+How to change one:
+
+- **For everyone:** save a new version of the snippet. Keep what the workflow's output schema needs (a sentiment score from -2 to 2, say), because the schema still decides the answer's shape. When the pack is upgraded, the review marks the snippet **changed here**, and the upgrade saves the pack's version over yours. Yours stays in the snippet's history, to restore or merge.
+- **For one client:** add a snippet with the same key at that client. Runs there use it, because a run takes the nearest snippet at or above its organization.
+
 ## Embeddings provider
 
 Searching [tickets by meaning](servicedesk.md#search-by-meaning) turns text into *embeddings*, lists of numbers that are close together for texts about the same thing. Anthropic has no embeddings API, so embeddings have their own provider, often another vendor than the one that answers.
