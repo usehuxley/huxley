@@ -1,5 +1,8 @@
-//! `huxley pack`: make signing keys, build packs from a folder, and look
-//! inside a pack (ADR-028).
+//! `huxley pack`: make signing keys, build packs from a folder, look inside
+//! a pack, and index a folder of packs as a registry (ADR-028, ADR-093).
+//! The `huxley` server binary and the standalone `huxley-pack` binary both
+//! run these commands; the standalone one builds without the server, for
+//! pack authors and registry CI.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,8 +20,9 @@ pub enum PackCommand {
         out: PathBuf,
     },
     /// Build a pack from a folder: `pack.yaml` (the manifest, without
-    /// `files`) and the integrations/, workflows/, forms/, scripts/,
-    /// templates/ and docs/ folders.
+    /// `files`) and its content folders (integrations/, workflows/, forms/,
+    /// scripts/, snippets/, templates/, datasets/, frameworks/, standards/
+    /// and docs/).
     Build {
         dir: PathBuf,
         #[arg(long)]
@@ -153,15 +157,8 @@ fn build(dir: &Path, out: &Path, key: Option<&Path>) -> anyhow::Result<()> {
     let manifest: Manifest =
         serde_saphyr::from_str(&manifest_text).context("pack.yaml isn't a valid manifest")?;
     let mut files = BTreeMap::new();
-    for folder in [
-        "integrations",
-        "workflows",
-        "forms",
-        "scripts",
-        "templates",
-        "docs",
-    ] {
-        collect(dir, &dir.join(folder), &mut files)?;
+    for folder in huxley_packs::FOLDERS {
+        collect(dir, &dir.join(folder.trim_end_matches('/')), &mut files)?;
     }
     let key = match key {
         Some(path) => Some(SigningKey::from_text(
@@ -239,7 +236,11 @@ fn inspect(file: &Path, trust: &[String]) -> anyhow::Result<()> {
         ("Workflows", &c.workflows),
         ("Forms", &c.forms),
         ("Scripts", &c.scripts),
+        ("Snippets", &c.snippets),
         ("Templates", &c.templates),
+        ("Datasets", &c.datasets),
+        ("Frameworks", &c.frameworks),
+        ("Standards", &c.standards),
     ] {
         if !keys.is_empty() {
             println!("{kind}: {}", keys.join(", "));

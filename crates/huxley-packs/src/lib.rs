@@ -23,8 +23,8 @@ pub const MAX_BYTES: usize = 20 * 1024 * 1024;
 pub const MAX_FILES: usize = 500;
 const MANIFEST: &str = "manifest.json";
 const SIGNATURE: &str = "signature.json";
-/// Where content files may be.
-const FOLDERS: &[&str] = &[
+/// Where content files may be (each ends in `/`).
+pub const FOLDERS: &[&str] = &[
     "integrations/",
     "workflows/",
     "forms/",

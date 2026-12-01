@@ -3018,6 +3018,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "huxley-pack-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "huxley-packs",
+ "serde-saphyr",
+ "serde_json",
+]
+
+[[package]]
 name = "huxley-packs"
 version = "0.1.0"
 dependencies = [
@@ -3178,6 +3189,7 @@ dependencies = [
  "huxley-modules",
  "huxley-notify",
  "huxley-orgs",
+ "huxley-pack-cli",
  "huxley-packs",
  "huxley-runners",
  "huxley-scan",

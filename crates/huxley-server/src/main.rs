@@ -7,7 +7,6 @@ mod admin;
 mod codegen;
 mod config;
 mod mcp_cli;
-mod pack_cli;
 mod restore;
 mod roles;
 mod runner;
@@ -66,7 +65,7 @@ enum Command {
     /// Make signing keys, build packs, and look inside them.
     Pack {
         #[command(subcommand)]
-        command: pack_cli::PackCommand,
+        command: huxley_pack_cli::PackCommand,
     },
     /// Huxley's MCP server over stdio (relayed to a server's /mcp).
     Mcp(mcp_cli::McpArgs),
@@ -94,7 +93,7 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Healthcheck { addr } => healthcheck(addr),
-        Command::Pack { command } => pack_cli::run(command),
+        Command::Pack { command } => huxley_pack_cli::run(command),
         Command::Workflows { command } => workflow_cli::run(command).await,
         Command::Mcp(args) => mcp_cli::run(args).await,
         Command::Runner { command } => {

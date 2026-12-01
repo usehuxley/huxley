@@ -40,6 +40,12 @@ Installing a newer version upgrades in place:
 
 ## Test it
 
+The `huxley pack` commands come with the server. Without one, install the standalone `huxley-pack`, which takes the same commands (`huxley-pack build …`):
+
+```sh
+cargo install --git https://github.com/usehuxley/huxley huxley-pack-cli --locked
+```
+
 ```sh
 huxley pack build ./my-pack --out my-pack-1.0.0.hxpack
 huxley pack inspect my-pack-1.0.0.hxpack
