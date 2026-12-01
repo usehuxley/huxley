@@ -229,7 +229,7 @@
 		>
 			<img src={mark ?? defaultMark} alt="" class="size-10 object-contain" />
 		</a>
-		{#each spaces as space (space.id)}
+		{#each spaces.filter((s) => s.railButton !== false) as space (space.id)}
 			{@const on = space.id === activeSpace?.id}
 			<a
 				href={space.href}
