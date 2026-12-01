@@ -26,4 +26,10 @@ export type Space = {
 	paths: string[];
 	badge?: number | null;
 	menu?: SpaceMenuGroup[];
+	/**
+	 * False when the app draws the space's rail button itself, e.g. Settings
+	 * at the bottom of the rail (`railEnd`). Its menu still opens on its
+	 * pages.
+	 */
+	railButton?: boolean;
 };

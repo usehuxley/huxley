@@ -23,16 +23,15 @@
 		type Space,
 		type SpaceMenuItem
 	} from '@usehuxley/ui';
-	import { visibleSections } from '#lib/permissions.ts';
+	import { settingsMenu } from '#lib/permissions.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
 	let can = (p: string) => data.user.grantedPermissions.includes(p);
 	let on = (m: string) => data.user.activeModules.includes(m);
-	let canSeeSettings = $derived(
-		visibleSections(data.user.grantedPermissions, data.user.activeModules).length > 0
-	);
+	let settings = $derived(settingsMenu(data.user.grantedPermissions, data.user.activeModules));
+	let canSeeSettings = $derived(settings.length > 0);
 
 	function item(show: boolean, href: string, label: string): SpaceMenuItem[] {
 		return show ? [{ href, label }] : [];
@@ -268,6 +267,16 @@
 						]
 					}
 				]
+			},
+			{
+				// Its button is the gear at the bottom of the rail (railEnd).
+				id: 'settings',
+				label: 'Settings',
+				icon: Settings,
+				href: '/settings',
+				paths: ['/settings'],
+				railButton: false,
+				menu: settings
 			}
 		];
 		// A space with nothing in it is left off; the rest open on their first page.

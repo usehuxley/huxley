@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { visibleSections } from './permissions';
+import { SETTINGS_SECTIONS, settingsMenu, visibleSections } from './permissions';
 
 describe('visibleSections', () => {
 	it('shows only sections the user has permissions for', () => {
@@ -23,5 +23,29 @@ describe('visibleSections', () => {
 		expect(
 			visibleSections(['servicedesk:configure'], ['crm', 'servicedesk']).map((s) => s.key)
 		).toEqual(['queues', 'sla', 'triage', 'work-types', 'responses', 'mailboxes']);
+	});
+});
+
+describe('settingsMenu', () => {
+	it('groups the visible sections, leaving out empty groups', () => {
+		expect(settingsMenu(['org:read', 'user:read', 'audit:read', 'pack:install'])).toEqual([
+			{
+				label: 'Organization',
+				items: [
+					{ href: '/settings/organizations', label: 'Organizations' },
+					{ href: '/settings/users', label: 'Users' },
+					{ href: '/settings/teams', label: 'Teams' }
+				]
+			},
+			{ label: 'Security', items: [{ href: '/settings/audit', label: 'Audit log' }] },
+			{ label: 'Platform', items: [{ href: '/settings/packs', label: 'Packs' }] }
+		]);
+	});
+
+	it('puts every section in a group', () => {
+		const all = SETTINGS_SECTIONS.map((s) => s.permission);
+		const modules = SETTINGS_SECTIONS.flatMap((s) => ('module' in s ? [s.module] : []));
+		const listed = settingsMenu(all, modules).flatMap((g) => g.items);
+		expect(listed).toHaveLength(SETTINGS_SECTIONS.length);
 	});
 });

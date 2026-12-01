@@ -29,6 +29,13 @@ test.describe('settings (as the bootstrap owner)', () => {
 			.getByRole('link', { name: 'Settings' })
 			.click();
 		await expect(page).toHaveURL(/\/settings\/organizations$/);
+		// Its sections are a menu beside the rail, in groups.
+		const menu = page.getByRole('complementary', { name: 'Settings menu' });
+		await expect(menu.getByText('Organization', { exact: true })).toBeVisible();
+		await expect(menu.getByRole('link', { name: 'Organizations' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
 
 		// Create a client under the root organization (the first row).
 		await page.getByRole('button', { name: 'Add' }).first().click();
@@ -37,7 +44,7 @@ test.describe('settings (as the bootstrap owner)', () => {
 		await expect(page.getByText(orgName)).toBeVisible();
 
 		// Create a user with a generated password.
-		await page.getByRole('link', { name: 'Users' }).click();
+		await menu.getByRole('link', { name: 'Users' }).click();
 		await page.getByRole('button', { name: 'Add user' }).click();
 		await page.getByLabel('Name').fill('Taylor Tech');
 		await page.locator('#new-email').fill(userEmail);
@@ -54,7 +61,7 @@ test.describe('settings (as the bootstrap owner)', () => {
 		await expect(page.getByText(`at ${orgName} and its sub-organizations`)).toBeVisible();
 
 		// The audit log records it.
-		await page.getByRole('link', { name: 'Audit log' }).click();
+		await menu.getByRole('link', { name: 'Audit log' }).click();
 		await page.getByLabel('Filter by action prefix').fill('role.assigned');
 		await page.getByRole('button', { name: 'Filter' }).click();
 		await expect(page).toHaveURL(/action=role\.assigned/);
