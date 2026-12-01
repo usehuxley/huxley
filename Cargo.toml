@@ -65,6 +65,7 @@ huxley-portal = { path = "crates/huxley-portal" }
 huxley-orgs = { path = "crates/huxley-orgs" }
 huxley-runners = { path = "crates/huxley-runners" }
 huxley-templates = { path = "crates/huxley-templates" }
+huxley-pack-cli = { path = "crates/huxley-pack-cli" }
 huxley-packs = { path = "crates/huxley-packs" }
 huxley-datasets = { path = "crates/huxley-datasets" }
 huxley-ai = { path = "crates/huxley-ai" }
