@@ -28,6 +28,7 @@ This is a long-term project. The plan follows four rules:
 | **M5: Service Desk Beta** | 7–8 | Client portal, TypeScript SDK, AI ticket features, CSAT/NPS, client health, reporting |
 | **M6: Operations Suite** | 9–10 | Change mgmt, problem mgmt, project mgmt, sales/CPQ with quote approval and presales scoping, inventory, procurement |
 | **M7: 1.0** | 11–14 | Invoice generation + accounting sync (QBO/Xero) with internal approval, expenses, scale/HA hardening, vCIO/vCISO advisory with business reviews, GRC, stable APIs |
+| **1.1–1.x: Huxley agent** | Agent A1–A4 | Optional endpoint agent for Windows, macOS and Linux: inventory (1.1), then passkey-approved signed scripts (1.2), then updates, own code signing, ad-hoc scripts |
 
 ---
 
@@ -377,6 +378,7 @@ This is a long-term project. The plan follows four rules:
 - **Scale/HA**: Helm chart with KEDA autoscaling, worker pools by job class, PgBouncer, read replicas, partition maintenance automation, retention jobs, published performance benchmarks for small/medium/large reference sizes.
 - **Deployment templates**: DigitalOcean (App Platform/DOKS + managed services, Marketplace image), Azure (Container Apps + Flexible Server + Key Vault, Bicep/Terraform).
 - **Security**: external penetration test, ASVS L2 gap review, threat model refresh, SIEM audit streaming, SCIM provisioning.
+- **Huxley agent groundwork (A0, design §6.10)**: STRIDE threat model, key hierarchy and task envelope spec, external review alongside the penetration test. No code. Before the API freeze, check that the RMM packs' script and job actions (run script, get job, get output) have exactly the shape the Huxley Agent integration will use.
 - **Observability**: production Grafana dashboards and alert rules in `deploy/observability/`, tail-sampling collector config, Azure Monitor wiring in Azure templates.
 - **Community**: public pack registry, pack authoring docs, contribution guidelines for integrations.
 - **API stability**: freeze `/api/v1`, deprecation policy, semantic versioning, upgrade guides.
@@ -430,9 +432,39 @@ Two modules, `grc` (§8.18) and `advisory` (§8.17). GRC comes first, because ad
   - the action items carry into the next quarter's review
 - The MSP runs its own compliance program on the same module, for its own audit.
 
-Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the accessibility audit, and the i18n framework.
+Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the accessibility audit, and the i18n framework. The Huxley agent groundwork (A0) is done by the freeze.
 
 **→ Release M7: Huxley 1.0**
+
+---
+
+### Huxley agent (after 1.0)
+
+An optional first-party endpoint agent (design §6.10, ADR-117) for Windows, macOS and Linux. Integrations stay the default way to work inside customer networks. The rule for every slice: compromising the Huxley server alone must not be enough to run code on an endpoint. Each slice ships behind a feature flag, off by default. A0 is done before 1.0 (Phase 13).
+
+- **A1 (1.1): inventory, no code execution.**
+  - `huxley-agent` for all three OSes: unprivileged network process, privileged core with no network (Landlock + seccomp on Linux, service-SID firewall rule on Windows), hardware-backed device keys where available.
+  - Signed installers: MSI, notarized `.pkg`, `.deb`/`.rpm`/tarball. Per-org config passed next to the binary (MSI properties, MDM profile, config file), never built into it.
+  - `huxley-agent-gateway` as its own service, DB role and CA. Enrolment tokens, pending approval and auto-approval rules, 7-day certs, revocation, clone detection.
+  - Inventory to the CMDB as another source. Local hash-chained audit log. Portal visibility for clients.
+- **A2 (1.2): signed script execution.** External pen test before it's enabled for anyone.
+  - Org root key setup in both custody modes (offline hardware with at least two keys and an optional Shamir backup, or KMS), signed policy, rotation.
+  - Script approval with passkeys and optional quorum. Dispatch key and task envelopes. Typed parameters passed as data.
+  - Capability ceilings (inventory by default when unset), lowered remotely, raised only locally or by root-signed policy.
+  - Huxley Agent integration: `run_script`, `get_job`, `get_job_output`, `wait_for_job`, `get_inventory`, `list_devices`, and the agent triggers.
+  - Blast-radius guard (25 devices or more than one client), sliding-window counts, standing approvals for scheduled workflows.
+  - Client controls in the portal: run history, lower ceilings, turn off ad-hoc, co-approval rules.
+- **A3 (1.x): updates and own signing.** TUF updates with rollout rings and version pinning. `huxley agent sign` for implementors' own code-signing certs.
+- **A4 (1.x): ad-hoc scripts and GRC.** Ad-hoc scripts with a passkey per run, client co-approval, GRC evidence hooks.
+
+Needs from the project owner: a Windows code-signing cert (e.g. Azure Trusted Signing), an Apple Developer ID, an offline TUF root ceremony, and the external review and pen test.
+
+**Exit criteria (A2):**
+- A Windows, a macOS and a Linux device are enrolled with a token, approved, and show up in the CMDB with their inventory.
+- A script approved by one technician's passkey runs on a device from a workflow, and its output comes back as step output.
+- With the database and dispatch key in an attacker's hands (simulated), an unapproved script, an approved script outside its scope, and a replayed envelope are all refused by the agent and show up as `agent.task_rejected`.
+- A device installed with the `inventory` ceiling refuses every script, whatever the server sends.
+- A client lowers the ceiling of its devices in the portal, and the next run is refused.
 
 ---
 
@@ -442,7 +474,7 @@ Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the a
 |---|---|
 | **PSA/documentation importers** | ConnectWise PSA, HaloPSA, Autotask, IT Glue/Hudu, delivered as packs. |
 | **Chat and phone intake** | Teams chat, live chat widget, telephony (3CX, RingCentral, etc.) as ticket intake channels. Workflows and webhooks can bridge these before then. |
-| **Huxley agent** | First-party on-prem agent (design §6.9). Only if integration-based execution proves insufficient. |
+| **Agent relays and OpenRC** | Relays for sites without internet (TLS passed through, not terminated) and Alpine/OpenRC support, if asked for (design §6.10.11). |
 | **External MCP client step** | `mcp.call` step to call tools on external MCP servers from workflows. |
 
 ## 4. Cross-cutting tracks (run continuously)
