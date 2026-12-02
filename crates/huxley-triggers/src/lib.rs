@@ -67,7 +67,7 @@ pub async fn tick(engine: &Engine) -> TriggerResult<usize> {
         "SELECT t.id, t.workflow_id, t.org_id, t.trigger_id, t.config, t.next_run_at, \
                 w.current_version, w.status = 'active' AS active \
            FROM workflow_triggers t JOIN workflows w ON w.id = t.workflow_id \
-          WHERE t.type = 'schedule' AND t.next_run_at <= now() \
+          WHERE t.type = 'schedule' AND t.enabled AND t.next_run_at <= now() \
           ORDER BY t.next_run_at LIMIT $1 FOR UPDATE OF t SKIP LOCKED",
     )
     .bind(BATCH)
@@ -272,7 +272,7 @@ pub async fn find_webhook(engine: &Engine, public_id: &str) -> TriggerResult<Opt
     let row: Option<(Uuid, Uuid, String, Json, i32)> = sqlx::query_as(
         "SELECT t.workflow_id, t.org_id, t.trigger_id, t.config, w.current_version \
            FROM workflow_triggers t JOIN workflows w ON w.id = t.workflow_id \
-          WHERE t.public_id = $1 AND t.type = 'webhook' AND w.status = 'active' \
+          WHERE t.public_id = $1 AND t.type = 'webhook' AND t.enabled AND w.status = 'active' \
             AND w.current_version IS NOT NULL",
     )
     .bind(public_id)

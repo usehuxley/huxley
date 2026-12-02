@@ -372,17 +372,21 @@
 	</Card>
 
 	<div class="grid gap-6 md:grid-cols-2">
-		<Card title="Triggers" description="From the published version.">
+		<Card
+			title="Triggers"
+			description="From the published version. To change them, select Start on the canvas."
+		>
 			{#if data.triggers.length === 0}
 				<p class="text-sm text-fg-muted">
 					{workflow.currentVersion ? 'Started by hand only.' : 'Publish to activate triggers.'}
 				</p>
 			{:else}
-				<ul class="flex flex-col gap-3">
+				<ul class="flex flex-col gap-3" aria-label="Published triggers">
 					{#each data.triggers as trigger (trigger.triggerId)}
 						<li class="text-sm">
 							<span class="font-medium text-fg">{trigger.triggerId}</span>
 							<span class="text-fg-muted">({trigger.type})</span>
+							{#if !trigger.enabled}<Badge tone="neutral">Off</Badge>{/if}
 							{#if trigger.publicId}
 								<p class="mt-1 font-mono text-xs break-all text-fg-muted">
 									POST {data.publicUrl}/hooks/{trigger.publicId}

@@ -349,7 +349,7 @@ pub(crate) async fn workflow_tools(state: &AppState, authed: &Authed) -> Vec<Wor
                JOIN workflows w ON w.id = t.workflow_id \
                JOIN organizations o ON o.id = w.org_id \
                JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
-              WHERE t.type = 'mcp_tool' AND w.status = 'active' \
+              WHERE t.type = 'mcp_tool' AND t.enabled AND w.status = 'active' \
               ORDER BY w.key, w.id",
         )
         .fetch_all(&mut *tx)

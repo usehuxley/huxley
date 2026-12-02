@@ -119,7 +119,9 @@
 								title: n.title,
 								detail: n.detail,
 								failure: n.id === 'on_error',
-								direction
+								direction,
+								// The workflow's start opens its triggers.
+								editor: n.id === 'start' ? editor : undefined
 							}
 						: { kind: n.kind, direction }
 			};

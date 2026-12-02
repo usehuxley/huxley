@@ -6903,6 +6903,10 @@
                 "null"
               ]
             },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "id": {
               "type": [
                 "string",
@@ -6950,6 +6954,10 @@
                 }
               ]
             },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "id": {
               "type": [
                 "string",
@@ -6981,6 +6989,10 @@
           "additionalProperties": false,
           "description": "A domain event, such as `ticket.created`.",
           "properties": {
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "event": {
               "description": "e.g. `ticket.created`.",
               "type": "string"
@@ -7023,6 +7035,10 @@
                 "string",
                 "null"
               ]
+            },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
             },
             "id": {
               "type": [
@@ -7072,6 +7088,10 @@
           "additionalProperties": false,
           "description": "A form submission.",
           "properties": {
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "form": {
               "description": "The form's key.",
               "type": "string"
@@ -7103,6 +7123,10 @@
                 "string",
                 "null"
               ]
+            },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
             },
             "id": {
               "type": [

@@ -26,7 +26,7 @@ const STEP_LAST = [
 	'timeout',
 	'continue_on_error'
 ];
-const TRIGGER_FIRST = ['type', 'id'];
+const TRIGGER_FIRST = ['type', 'id', 'disabled'];
 
 function ordered(object: Record<string, unknown>, first: string[], last: string[] = []) {
 	const keys = Object.keys(object);

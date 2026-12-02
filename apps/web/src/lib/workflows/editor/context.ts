@@ -22,8 +22,11 @@ export interface EditorContext {
 	select(path: Path | null): void;
 	/** Records that the document changed. */
 	changed(): void;
-	/** Problems belonging to the step at this path key. */
+	/** Problems belonging to the step at this path key (or to the
+	 * triggers, at `spec.triggers`). */
 	problems(key: string): string[];
+	/** Problems whose path is `prefix` or inside it. */
+	problemsWithin(prefix: string): string[];
 	/** Integration actions the workflow can call. */
 	actions: ActionChoice[];
 	/** Evaluates an expression against the workflow's latest run, if offered. */

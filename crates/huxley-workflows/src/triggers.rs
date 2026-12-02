@@ -22,6 +22,8 @@ pub struct TriggerView {
     #[serde(rename = "type")]
     #[sqlx(rename = "type")]
     pub kind: String,
+    /// False when the trigger is switched off (`disabled: true`).
+    pub enabled: bool,
     /// Webhooks: the path to POST to, `/hooks/{publicId}`.
     pub public_id: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -102,6 +104,7 @@ pub async fn sync(
         let trigger_id = trigger.id().unwrap_or(trigger.type_name()).to_owned();
         let config = serde_json::to_value(trigger).unwrap_or(Json::Null);
         let next_run_at = match trigger {
+            _ if !trigger.enabled() => None,
             Trigger::Schedule(schedule) => {
                 let zone = schedule_zone(conn, org_id, schedule).await?;
                 next_run(schedule, &zone, now)
@@ -113,11 +116,12 @@ pub async fn sync(
         let public = matches!(trigger, Trigger::Webhook(_)).then(public_id);
         sqlx::query(
             "INSERT INTO workflow_triggers (id, workflow_id, org_id, trigger_id, type, config, \
-                    public_id, next_run_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+                    public_id, next_run_at, enabled) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
              ON CONFLICT (workflow_id, trigger_id) DO UPDATE SET \
                     type = EXCLUDED.type, \
                     config = EXCLUDED.config, \
+                    enabled = EXCLUDED.enabled, \
                     public_id = CASE WHEN EXCLUDED.type = 'webhook' \
                                      THEN COALESCE(workflow_triggers.public_id, EXCLUDED.public_id) END, \
                     next_run_at = CASE \
@@ -138,6 +142,7 @@ pub async fn sync(
         .bind(&config)
         .bind(public)
         .bind(next_run_at)
+        .bind(trigger.enabled())
         .execute(&mut *conn)
         .await?;
         // A changed poll starts over: its next check is a new baseline.
@@ -175,7 +180,7 @@ pub async fn clear(conn: &mut PgConnection, workflow_id: Uuid) -> WorkflowResult
 
 pub async fn list(conn: &mut PgConnection, workflow_id: Uuid) -> WorkflowResult<Vec<TriggerView>> {
     Ok(sqlx::query_as(
-        "SELECT trigger_id, type, public_id, next_run_at, last_run_at, last_error \
+        "SELECT trigger_id, type, enabled, public_id, next_run_at, last_run_at, last_error \
            FROM workflow_triggers \
           WHERE workflow_id = $1 ORDER BY trigger_id",
     )

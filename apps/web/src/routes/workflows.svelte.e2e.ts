@@ -57,6 +57,79 @@ test.describe('workflows', () => {
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
 	);
 
+	test('triggers are added, switched off and removed on the canvas', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `triggers-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await page.getByLabel('Name').fill(`Triggers ${key}`);
+		await page.getByLabel('Key').fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Triggers ${key}`);
+
+		// Start opens what starts the workflow.
+		const start = page.getByRole('button', { name: /^Start: .*Edit triggers$/ });
+		await start.click();
+		const panel = page.getByRole('group', { name: 'Triggers' });
+		const card = (name: string) =>
+			panel.locator('details').filter({ has: page.locator('summary', { hasText: name }) });
+		// Toasts pile up: a save is done when nothing is unsaved.
+		const save = async () => {
+			await page.getByRole('button', { name: 'Save draft' }).click();
+			await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+		};
+		const open = (name: string) =>
+			card(name).evaluate((d) => {
+				(d as HTMLDetailsElement).open = true;
+			});
+
+		// A schedule with a bad cron is reported against it.
+		await panel.getByLabel('Add a trigger').selectOption('schedule');
+		await panel.getByRole('button', { name: 'Add', exact: true }).click();
+		const cron = card('Schedule').getByLabel('Cron');
+		await cron.fill('every morning');
+		await cron.blur();
+		await panel.getByLabel('Add a trigger').selectOption('webhook');
+		await panel.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(start).toContainText('Schedule, Webhook');
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved, with 1 problem')).toBeVisible();
+		await expect(card('Schedule')).toContainText('use five fields');
+		await expect(start).toHaveAccessibleName(/Schedule/);
+
+		await card('Schedule').getByLabel('Cron').fill('0 7 * * *');
+		await card('Schedule').getByLabel('Cron').blur();
+		await save();
+		await page.getByRole('button', { name: 'Publish version 1' }).click();
+		await expect(page.getByText('Version 1 published')).toBeVisible();
+		const listed = page.getByRole('list', { name: 'Published triggers' });
+		await expect(listed).toContainText('schedule');
+		await expect(listed).toContainText('/hooks/wh_');
+		await expect(listed.getByText('Off', { exact: true })).toHaveCount(0);
+
+		// Switched off: kept, but marked, and its address stays.
+		if (!(await panel.isVisible())) await start.click();
+		await open('Webhook');
+		await card('Webhook').getByLabel('Starts runs').uncheck();
+		await expect(start).toContainText('Webhook (off)');
+		await save();
+		await page.getByRole('button', { name: 'Publish version 2' }).click();
+		await expect(page.getByText('Version 2 published')).toBeVisible();
+		await expect(listed.getByText('Off', { exact: true })).toHaveCount(1);
+		await expect(listed).toContainText('/hooks/wh_');
+
+		// Removed: the YAML no longer has it.
+		if (!(await panel.isVisible())) await start.click();
+		await open('Schedule');
+		await card('Schedule').getByRole('button', { name: 'Remove trigger' }).click();
+		await expect(start).toContainText('Webhook (off)');
+		await expect(start).not.toContainText('Schedule');
+		await save();
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText('disabled: true');
+		await expect(yaml).not.toContainText('type: schedule');
+	});
+
 	test('build, publish and run a workflow', async ({ browser }) => {
 		const page = await signIn(browser);
 		await openFromMenu(page, 'Workflows');

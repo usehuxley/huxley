@@ -387,5 +387,7 @@
 		{/if}
 	</div>
 {:else}
-	<p class="text-sm text-fg-muted">Select a step to edit it, or add one with +.</p>
+	<p class="text-sm text-fg-muted">
+		Select a step to edit it, or add one with +. Select Start to change what starts the workflow.
+	</p>
 {/if}

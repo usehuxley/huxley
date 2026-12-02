@@ -114,6 +114,19 @@ impl Trigger {
         }
     }
 
+    /// Whether the trigger starts runs. Manual runs can't be switched off.
+    pub const fn enabled(&self) -> bool {
+        match self {
+            Self::Manual(_) => true,
+            Self::Schedule(t) => !t.disabled,
+            Self::Webhook(t) => !t.disabled,
+            Self::Event(t) => !t.disabled,
+            Self::Poll(t) => !t.disabled,
+            Self::Form(t) => !t.disabled,
+            Self::McpTool(t) => !t.disabled,
+        }
+    }
+
     pub const fn type_name(&self) -> &'static str {
         match self {
             Self::Manual(_) => "manual",
@@ -139,6 +152,9 @@ pub struct ManualTrigger {
 pub struct ScheduleTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// Five-field cron expression. Set this or `interval`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cron: Option<String>,
@@ -158,6 +174,9 @@ pub struct ScheduleTrigger {
 pub struct WebhookTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<WebhookAuth>,
     #[serde(default)]
@@ -220,6 +239,9 @@ pub enum HmacAlgorithm {
 pub struct EventTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// e.g. `ticket.created`.
     pub event: String,
     /// Start a run only when this expression is true. `event` is in scope.
@@ -232,6 +254,9 @@ pub struct EventTrigger {
 pub struct PollTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// The list action: `<integration key>/<action key>`.
     pub action: String,
     /// A connection key; default: the nearest one, as for action steps.
@@ -267,6 +292,9 @@ pub enum PollOn {
 pub struct FormTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// The form's key.
     pub form: String,
 }
@@ -276,6 +304,9 @@ pub struct FormTrigger {
 pub struct McpToolTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// What the tool does, for the model. Defaults to the workflow's description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

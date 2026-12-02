@@ -58,7 +58,7 @@ describe('canvas layout', () => {
 		expect(a.y).toBeGreaterThan(start.y);
 		expect(b.y).toBeGreaterThan(a.y);
 		expect(a.x).toBe(b.x);
-		expect(l.nodes.find((n) => n.id === 'start')).toMatchObject({ detail: 'manual' });
+		expect(l.nodes.find((n) => n.id === 'start')).toMatchObject({ detail: 'Manual' });
 	});
 
 	it('fans an if out into labelled lanes that rejoin', () => {
