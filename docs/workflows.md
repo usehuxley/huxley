@@ -277,8 +277,8 @@ Keep workflows in a repository and let CI publish them. Pull requests validate, 
 - [GitLab CI](../examples/git-sync/gitlab-ci.yml)
 - [Azure Pipelines](../examples/git-sync/azure-pipelines.yml)
 
-Each needs `HUXLEY_SERVER`, `HUXLEY_ORG` and a secret `HUXLEY_TOKEN`. The token should belong to a service account and be scoped to `workflow:read`, `workflow:write` and `workflow:publish`. The pipelines run the CLI from the `ghcr.io/usehuxley/huxley` image, so pin the version that matches your server. Each published version's notes record the commit.
+Each needs `HUXLEY_SERVER`, `HUXLEY_ORG` and a secret `HUXLEY_TOKEN`. The token should belong to a service account and be scoped to `workflow:read`, `workflow:write` and `workflow:publish`, plus the permissions for any other kinds the repository keeps. The pipelines use [`huxley sync`](git-sync.md#files-on-your-machine-huxley-sync), which handles forms, scripts, snippets, integrations and knowledge templates as well as workflows. The pipelines run the CLI from the `ghcr.io/usehuxley/huxley` image, so pin the version that matches your server. Each published version's notes record the commit.
 
-To start a repository from what's already in Huxley, run `huxley workflows pull --dir workflows/` and commit the result.
+To start a repository from what's already in Huxley, run `huxley sync pull --dir .` (or `huxley workflows pull --dir workflows/` for drafts) and commit the result.
 
 To keep the repository up to date as workflows are published in Huxley, turn on [Git sync](git-sync.md). It commits each publish in the same layout. `push --publish` skips workflows whose file matches their published version, so a pipeline that pushes every file publishes only what changed.

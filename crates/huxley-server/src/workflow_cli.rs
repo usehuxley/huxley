@@ -278,7 +278,7 @@ fn files(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     Ok(found(paths)?.into_iter().map(|f| f.path).collect())
 }
 
-fn show_folder(path: &[String]) -> String {
+pub(crate) fn show_folder(path: &[String]) -> String {
     if path.is_empty() {
         "unfiled".to_owned()
     } else {
@@ -346,15 +346,15 @@ fn validate(paths: &[PathBuf]) -> anyhow::Result<()> {
 
 // ---- the server ----
 
-struct Client {
+pub(crate) struct Client {
     http: reqwest::Client,
     base: String,
     token: String,
-    org_id: String,
+    pub(crate) org_id: String,
 }
 
 impl Client {
-    async fn new(server: &Connection) -> anyhow::Result<Self> {
+    pub(crate) async fn new(server: &Connection) -> anyhow::Result<Self> {
         huxley_runners::install_crypto_provider();
         let mut client = Self {
             http: reqwest::Client::builder()
@@ -368,7 +368,7 @@ impl Client {
         Ok(client)
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: reqwest::Method,
         path: &str,
@@ -398,11 +398,11 @@ impl Client {
         Ok(body)
     }
 
-    async fn get(&self, path: &str) -> anyhow::Result<Json> {
+    pub(crate) async fn get(&self, path: &str) -> anyhow::Result<Json> {
         self.send(reqwest::Method::GET, path, None).await
     }
 
-    async fn post(&self, path: &str, body: &Json) -> anyhow::Result<Json> {
+    pub(crate) async fn post(&self, path: &str, body: &Json) -> anyhow::Result<Json> {
         self.send(reqwest::Method::POST, path, Some(body)).await
     }
 
@@ -417,9 +417,10 @@ impl Client {
         Ok(found["id"].as_str().unwrap_or_default().to_owned())
     }
 
-    /// The organization's workflow folders.
-    async fn folders(&self) -> anyhow::Result<Vec<Json>> {
-        let all = self.get("/api/v1/folders?kind=workflow").await?;
+    /// The organization's folders of `kind` (workflow, form, script,
+    /// snippet).
+    pub(crate) async fn folders_of(&self, kind: &str) -> anyhow::Result<Vec<Json>> {
+        let all = self.get(&format!("/api/v1/folders?kind={kind}")).await?;
         Ok(all
             .as_array()
             .into_iter()
@@ -431,8 +432,16 @@ impl Client {
 
     /// The id of the folder at `path` (none: unfiled), made if it isn't
     /// there. Names match ignoring case, or as written by `pull`.
-    async fn folder_at(
+    /// The organization's workflow folders.
+    async fn folders(&self) -> anyhow::Result<Vec<Json>> {
+        self.folders_of("workflow").await
+    }
+
+    /// The id of the `kind` folder at `path` (none: unfiled), made if it
+    /// isn't there. Names match ignoring case, or as written by `pull`.
+    pub(crate) async fn folder_of(
         &self,
+        kind: &str,
         folders: &mut Vec<Json>,
         path: &[String],
     ) -> anyhow::Result<Option<String>> {
@@ -450,7 +459,7 @@ impl Client {
                 let made = self
                     .post(
                         "/api/v1/folders",
-                        &json!({ "kind": "workflow", "orgId": self.org_id, "folder": { "name": part, "parentId": parent } }),
+                        &json!({ "kind": kind, "orgId": self.org_id, "folder": { "name": part, "parentId": parent } }),
                     )
                     .await?;
                 println!("made folder {}", made["name"].as_str().unwrap_or(part));
@@ -478,7 +487,7 @@ impl Client {
 
 /// The names from the top down to folder `id` (empty: unfiled), as
 /// directory names.
-fn folder_path(folders: &[Json], id: Option<&str>) -> Vec<String> {
+pub(crate) fn folder_path(folders: &[Json], id: Option<&str>) -> Vec<String> {
     let mut path = Vec::new();
     let mut at = id;
     while let Some(id) = at {
@@ -595,7 +604,7 @@ async fn diff(client: &Client, paths: &[PathBuf]) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn push(
+pub(crate) async fn push(
     client: &Client,
     paths: &[PathBuf],
     publish: bool,
@@ -694,18 +703,31 @@ async fn file_in(
     key: &str,
     folder: &[String],
 ) -> anyhow::Result<()> {
+    file_as(client, "workflow", folders, saved, key, folder).await
+}
+
+/// Moves a saved item of `kind` into the folder its file is in, if it
+/// isn't there. A move the server refuses is reported, not fatal.
+pub(crate) async fn file_as(
+    client: &Client,
+    kind: &str,
+    folders: &mut Vec<Json>,
+    saved: &Json,
+    key: &str,
+    folder: &[String],
+) -> anyhow::Result<()> {
     let current = folder_path(folders, saved["folderId"].as_str());
     if current == folder {
         return Ok(());
     }
-    let target = match client.folder_at(folders, folder).await {
+    let target = match client.folder_of(kind, folders, folder).await {
         Ok(target) => target,
         Err(e) => {
             println!("  couldn't make folder {}: {e:#}", show_folder(folder));
             return Ok(());
         }
     };
-    let body = json!({ "kind": "workflow", "itemIds": [saved["id"]], "folderId": target });
+    let body = json!({ "kind": kind, "itemIds": [saved["id"]], "folderId": target });
     match client.post("/api/v1/folders/move", &body).await {
         Ok(_) => println!("moved {key} to {}", show_folder(folder)),
         Err(e) => println!("  left {key} in {}: {e:#}", show_folder(&current)),
@@ -981,14 +1003,14 @@ mod tests {
 /// `pull`, `diff` and `push` against a real API on localhost: folders
 /// become directories and back.
 #[cfg(test)]
-mod folder_tests {
+pub(crate) mod folder_tests {
     use super::*;
     use huxley_core::{RequestContext, Via};
     use huxley_db::testing::{ensure_root, isolated};
     use huxley_db::{OrgScope, begin_scoped};
 
     /// A server, an owner's token, and the root organization's id.
-    async fn server() -> Option<(huxley_db::testing::IsolatedDb, Connection)> {
+    pub(crate) async fn server() -> Option<(huxley_db::testing::IsolatedDb, Connection)> {
         let db = isolated("cli_folders").await?;
         let pools = db.pools.clone();
         let root = ensure_root(&pools).await;
@@ -1108,7 +1130,7 @@ mod folder_tests {
         }
         let mut folders = client.folders().await.unwrap();
         let ops = client
-            .folder_at(&mut folders, &["Ops".to_owned()])
+            .folder_of("workflow", &mut folders, &["Ops".to_owned()])
             .await
             .unwrap();
         let alpha = client.workflows().await.unwrap()["alpha"]["id"].clone();

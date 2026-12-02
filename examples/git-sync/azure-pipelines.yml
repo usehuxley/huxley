@@ -1,12 +1,16 @@
-# Publish workflows from this repository to Huxley.
+# Publish what's in this repository to Huxley: workflows, forms, scripts,
+# snippets, integrations and knowledge templates, in the layout Git sync
+# commits (see docs: Git sync).
 # Pipeline variables: HUXLEY_SERVER, HUXLEY_ORG, and HUXLEY_TOKEN (secret):
-# an API token scoped to workflow:read, workflow:write and workflow:publish.
+# an API token scoped to workflow:read, workflow:write and workflow:publish,
+# plus form:manage, script:manage, snippet:manage, integration:manage and
+# kb:write for the other kinds.
 # Pull requests are validated, tested and diffed; main publishes.
 trigger:
   branches: { include: [main] }
-  paths: { include: [workflows] }
+  paths: { include: [workflows, forms, scripts, snippets, integrations, kb-templates] }
 pr:
-  paths: { include: [workflows] }
+  paths: { include: [workflows, forms, scripts, snippets, integrations, kb-templates] }
 
 pool:
   vmImage: ubuntu-latest
@@ -25,13 +29,13 @@ steps:
     env: { HUXLEY_TOKEN: $(HUXLEY_TOKEN) }
   - script: >-
       docker run --rm -v "$PWD:/repo" -w /repo -e HUXLEY_SERVER -e HUXLEY_ORG -e HUXLEY_TOKEN
-      "$(HUXLEY_IMAGE)" workflows diff workflows/ || true
+      "$(HUXLEY_IMAGE)" sync diff . || true
     displayName: What would change
     condition: eq(variables['Build.Reason'], 'PullRequest')
     env: { HUXLEY_TOKEN: $(HUXLEY_TOKEN) }
   - script: >-
       docker run --rm -v "$PWD:/repo" -w /repo -e HUXLEY_SERVER -e HUXLEY_ORG -e HUXLEY_TOKEN
-      "$(HUXLEY_IMAGE)" workflows push workflows/ --publish --notes "$(Build.SourceVersion)"
+      "$(HUXLEY_IMAGE)" sync push . --publish --notes "$(Build.SourceVersion)"
     displayName: Publish
     condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     env: { HUXLEY_TOKEN: $(HUXLEY_TOKEN) }

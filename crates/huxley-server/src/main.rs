@@ -11,6 +11,7 @@ mod restore;
 mod roles;
 mod runner;
 mod shutdown;
+mod sync_cli;
 mod workflow_cli;
 
 use std::path::PathBuf;
@@ -70,6 +71,12 @@ enum Command {
     /// Huxley's MCP server over stdio (relayed to a server's /mcp).
     Mcp(mcp_cli::McpArgs),
     /// Workflows as code: validate, pull, diff, push and run HWF files.
+    /// Every kind of published item as files, in Git sync's layout: pull,
+    /// diff and push them.
+    Sync {
+        #[command(subcommand)]
+        command: sync_cli::SyncCommand,
+    },
     Workflows {
         #[command(subcommand)]
         command: workflow_cli::WorkflowCommand,
@@ -95,6 +102,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Healthcheck { addr } => healthcheck(addr),
         Command::Pack { command } => huxley_pack_cli::run(command),
         Command::Workflows { command } => workflow_cli::run(command).await,
+        Command::Sync { command } => sync_cli::run(command).await,
         Command::Mcp(args) => mcp_cli::run(args).await,
         Command::Runner { command } => {
             let telemetry =

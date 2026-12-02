@@ -1,14 +1,17 @@
-# Publish workflows from this repository to Huxley.
+# Publish what's in this repository to Huxley: workflows, forms, scripts,
+# snippets, integrations and knowledge templates, in the layout Git sync
+# commits (see docs: Git sync).
 # Copy into .gitlab-ci.yml. CI/CD variables: HUXLEY_SERVER, HUXLEY_ORG, and
 # HUXLEY_TOKEN (masked, protected): an API token scoped to workflow:read,
-# workflow:write and workflow:publish.
+# workflow:write and workflow:publish, plus form:manage, script:manage,
+# snippet:manage, integration:manage and kb:write for the other kinds.
 # Merge requests are validated, tested and diffed; the default branch publishes.
 .huxley:
   image:
     name: ghcr.io/usehuxley/huxley:latest # pin the version that matches your server
     entrypoint: [""]
   rules:
-    - changes: ["workflows/**/*"]
+    - changes: &huxley ["workflows/**/*", "forms/**/*", "scripts/**/*", "snippets/**/*", "integrations/**/*", "kb-templates/**/*"]
 
 huxley:check:
   extends: .huxley
@@ -16,14 +19,14 @@ huxley:check:
   script:
     - huxley workflows validate workflows/
     - huxley workflows test workflows/
-    - huxley workflows diff workflows/ || true
+    - huxley sync diff . || true
 
 huxley:publish:
   extends: .huxley
   stage: deploy
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes: ["workflows/**/*"]
+      changes: *huxley
   resource_group: huxley-publish
   script:
-    - huxley workflows push workflows/ --publish --notes "$CI_COMMIT_SHORT_SHA: $CI_COMMIT_TITLE"
+    - huxley sync push . --publish --notes "$CI_COMMIT_SHORT_SHA: $CI_COMMIT_TITLE"

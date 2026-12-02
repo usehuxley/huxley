@@ -726,6 +726,7 @@ use crate::workforce_routes;
         crate::git_sync_routes::remove,
         crate::git_sync_routes::test,
         crate::git_sync_routes::resync,
+        crate::git_sync_routes::files,
         crate::scan_routes::status,
         crate::scan_routes::list,
         crate::scan_routes::rescan,

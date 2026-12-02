@@ -12516,6 +12516,47 @@
 				}
 			}
 		},
+		"/api/v1/git-sync/files": {
+			"get": {
+				"tags": ["git_sync"],
+				"summary": "The organization's published items as the files Git sync writes,\nlaid out from the top (`workflows/…`, `forms/…`). Only the kinds the\ncaller can read are included. `huxley sync` pulls and compares these.",
+				"operationId": "git_sync_files",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "includeSystem",
+						"in": "query",
+						"description": "Built-in items too (those in System folders, and integrations from\nbuilt-in packs).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/GitSyncFile"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/git-sync/resync": {
 			"post": {
 				"tags": ["git_sync"],
@@ -44981,6 +45022,27 @@
 					"version": {
 						"type": ["integer", "null"],
 						"format": "int32"
+					}
+				}
+			},
+			"GitSyncFile": {
+				"type": "object",
+				"description": "A file as Git sync writes it.",
+				"required": ["kind", "key", "path", "content"],
+				"properties": {
+					"content": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"description": "workflow, form, script, snippet, integration or `kb_template`."
+					},
+					"path": {
+						"type": "string",
+						"description": "From the top of the layout: `workflows/Ops/onboard.yaml`."
 					}
 				}
 			},

@@ -2,7 +2,7 @@
 
 Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates) to a GitHub or GitLab repository. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
 
-It works alongside [Publishing from Git](workflows.md#publishing-from-git): Git sync takes what's published in Huxley to the repository, and the CI pipelines take merged workflow changes from the repository to Huxley. Use either one, or both.
+It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync takes what's published in Huxley to the repository, and `huxley sync push`, run by hand or by CI, takes changes made in the repository back to Huxley. Use either one, or both.
 
 ## Connecting a repository
 
@@ -67,12 +67,40 @@ A file that's already in the repository exactly as it should be isn't committed 
 
 With **Open a pull request into the branch**, commits go to the branch `huxley/sync`, and Huxley opens one pull request (a merge request on GitLab) into your branch. Later changes are added to the same pull request while it's open. Once it's merged or closed, the next change starts `huxley/sync` again from your branch and opens a new one. The settings page links to the open pull request.
 
+## Files on your machine: `huxley sync`
+
+`huxley sync` works with the same files from the command line, or from CI, without a connection:
+
+```sh
+export HUXLEY_SERVER=https://huxley.example.com
+export HUXLEY_TOKEN=hxp_…          # an API token: Profile → API tokens
+export HUXLEY_ORG="Contoso MSP"    # the organization's name or id
+
+huxley sync pull --dir .           # write everything published, as Git sync does
+huxley sync diff .                 # what differs from what's published (exits 1 if anything does)
+huxley sync push . --publish       # save what changed here back to Huxley
+```
+
+- **pull** writes byte for byte what Git sync commits. If an item has moved, for example to another folder, `pull` removes its old files.
+- **diff** compares YAML as values, so formatting doesn't count as a difference. It lists files that changed, files only on the server, and files only here.
+- **push** saves only what changed, and never deletes anything:
+  - New items are created.
+  - A changed script, snippet or integration spec gets a new version.
+  - A changed form or knowledge template is saved.
+  - A file moved to another folder moves its item there.
+  - Workflows are saved as drafts, and published with `--publish` as `huxley workflows push` does. Other kinds take effect when they're saved.
+  - `--notes` labels the new versions.
+  - A script's name, description and language can only be changed in Huxley.
+- **Permissions:** what the token can read decides which kinds `pull` and `diff` see. `push` needs each kind's permission: `workflow:write` (and `workflow:publish`), `form:manage`, `script:manage`, `snippet:manage`, `integration:manage` and `kb:write`.
+
+Run these in the connection's folder if it has one, for example `huxley sync diff huxley/`.
+
 ## Using it with CI
 
-If the repository also publishes to Huxley through the [CI pipelines](workflows.md#publishing-from-git), the two don't loop:
+The pipelines in [`examples/git-sync`](https://github.com/usehuxley/huxley/tree/main/examples/git-sync) check pull requests with `huxley sync diff` and publish merges with `huxley sync push --publish`, for GitHub Actions, GitLab CI and Azure Pipelines. With Git sync on as well, the two don't loop:
 
 - **Direct commits** carry `[skip ci]`, which GitHub Actions and GitLab CI honour, so they don't run the pipeline.
-- **Merged pull requests** do run it. `huxley workflows push --publish` skips any workflow whose file matches its published version, so nothing is published twice.
+- **Merged pull requests** do run it. `push` skips everything whose file matches what's published, so nothing is saved or published twice.
 
 ## Disconnecting
 
