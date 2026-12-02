@@ -1,5 +1,5 @@
-//! Git sync (ADR-116): an organization's connection to the repository its
-//! published workflows are committed to. Needs `git_sync:manage` at the
+//! Git sync (ADR-116): an organization's connection to the repository what
+//! it publishes is committed to. Needs `git_sync:manage` at the
 //! organization.
 
 use axum::extract::{Query, State};

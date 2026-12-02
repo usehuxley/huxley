@@ -836,3 +836,151 @@ async fn a_refused_token_backs_off_and_catches_up() {
     assert!(engine.delete_git_connection(&ctx, org).await.unwrap());
     assert_eq!(repo.lock().unwrap().files("main").len(), 3);
 }
+
+/// Runs `sql` with `org` as $1.
+async fn run(pools: &huxley_db::testing::TestPools, org: Uuid, sql: &'static str) {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    // Our own id, quoted: nothing from outside the test.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        sql.replace("$ORG", &format!("'{org}'")),
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A form, a script in a folder, a snippet, a knowledge template, an
+/// integration and a built-in one.
+const SEED: &str = "INSERT INTO folders (id, org_id, kind, name) VALUES ('00000000-0000-7000-8000-00000000f001', $ORG, 'script', 'Onboarding');
+         INSERT INTO forms (id, org_id, key, name, description, schema) VALUES
+           ('00000000-0000-7000-8000-000000000001', $ORG, 'new-starter', 'New starter', 'Who is joining',
+            '{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}}}');
+         INSERT INTO scripts (id, org_id, key, name, language, current_version, folder_id) VALUES
+           ('00000000-0000-7000-8000-000000000002', $ORG, 'make-mailbox', 'Make a mailbox', 'python', 1,
+            '00000000-0000-7000-8000-00000000f001');
+         INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES
+           ('00000000-0000-7000-8000-000000000002', 1, $ORG, E'print(\"hello\")\\n', '{\"type\": \"object\"}');
+         INSERT INTO snippets (id, org_id, key, name, format, current_version) VALUES
+           ('00000000-0000-7000-8000-000000000003', $ORG, 'welcome', 'Welcome', 'markdown', 1);
+         INSERT INTO snippet_versions (snippet_id, version, org_id, content) VALUES
+           ('00000000-0000-7000-8000-000000000003', 1, $ORG, E'# Welcome\\n\\nGlad you''re here.\\n');
+         INSERT INTO kb_templates (id, org_id, key, name, title, body, tags) VALUES
+           ('00000000-0000-7000-8000-000000000004', $ORG, 'runbook', 'Runbook', 'Runbook: ', E'## Steps\\n', '{ops}');
+         INSERT INTO integrations (id, org_id, key, name, current_version) VALUES
+           ('00000000-0000-7000-8000-000000000005', $ORG, 'psa', 'PSA', 1),
+           ('00000000-0000-7000-8000-000000000006', $ORG, 'graph', 'Graph', 1);
+         INSERT INTO integration_versions (integration_id, version, org_id, source_format, spec, definition) VALUES
+           ('00000000-0000-7000-8000-000000000005', 1, $ORG, 'openapi3', '{\"openapi\": \"3.0.0\", \"info\": {\"title\": \"PSA\"}, \"paths\": {}}', '{}'),
+           ('00000000-0000-7000-8000-000000000006', 1, $ORG, 'openapi3', '{\"openapi\": \"3.0.0\", \"info\": {\"title\": \"Graph\"}, \"paths\": {}}', '{}');
+         INSERT INTO pack_installs (id, org_id, pack_key, name, version, trust, items) VALUES
+           ('00000000-0000-7000-8000-0000000000a1', $ORG, 'huxley/graph', 'Graph', '1.0.0', 'built_in',
+            '{\"integrations\": {\"graph\": \"00000000-0000-7000-8000-000000000006\"}}');";
+
+/// A script in another language, an overlay, an archived form and a
+/// changed template.
+const CHANGES: &str = "UPDATE scripts SET language = 'javascript', current_version = 2 WHERE key = 'make-mailbox';
+         INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES
+           ('00000000-0000-7000-8000-000000000002', 2, $ORG, E'console.log(\"hello\");\\n', '{\"type\": \"object\"}');
+         UPDATE integrations SET overlay = '{\"baseUrl\": \"https://psa.example\"}' WHERE key = 'psa';
+         UPDATE forms SET archived = true WHERE key = 'new-starter';
+         UPDATE kb_templates SET body = E'## Steps\\n\\n## Rollback\\n', version = version + 1 WHERE key = 'runbook';";
+
+#[tokio::test]
+async fn every_kind_is_committed_in_its_folder() {
+    let Some(db) = isolated("git_sync_kinds").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let org = ensure_root(&pools).await;
+    let engine = engine(&pools);
+    let ctx = RequestContext::system(Via::System);
+    let repo = repo_with_readme();
+    let base = serve(github(repo.clone())).await;
+
+    run(&pools, org, SEED).await;
+    engine
+        .save_git_connection(&ctx, org, &github_input(&base))
+        .await
+        .unwrap();
+    assert_eq!(engine.sync_git().await.unwrap(), 5);
+    {
+        let repo = repo.lock().unwrap();
+        let files = repo.files("main");
+        let paths: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            paths,
+            [
+                "README.md",
+                "huxley/forms/new-starter.yaml",
+                "huxley/integrations/psa.yaml",
+                "huxley/kb-templates/runbook.yaml",
+                "huxley/scripts/Onboarding/make-mailbox.py",
+                "huxley/scripts/Onboarding/make-mailbox.yaml",
+                "huxley/snippets/welcome.yaml",
+            ],
+            "the built-in integration is left out"
+        );
+        assert_eq!(
+            files["huxley/scripts/Onboarding/make-mailbox.py"],
+            "print(\"hello\")\n"
+        );
+        assert!(
+            files["huxley/scripts/Onboarding/make-mailbox.yaml"]
+                .starts_with("name: Make a mailbox\n")
+        );
+        let snippet = &files["huxley/snippets/welcome.yaml"];
+        assert!(
+            snippet.contains("content: |\n  # Welcome\n\n  Glad you're here.\n"),
+            "{snippet}"
+        );
+        let form = &files["huxley/forms/new-starter.yaml"];
+        assert!(
+            form.starts_with("name: New starter\ndescription: Who is joining\n"),
+            "{form}"
+        );
+        assert!(files["huxley/integrations/psa.yaml"].starts_with("openapi: \"3.0.0\"\ninfo:\n"));
+        assert!(files["huxley/kb-templates/runbook.yaml"].contains("tags:\n- ops\n"));
+        let message = repo.message("main");
+        assert!(
+            message.contains("- Publish script make-mailbox v1"),
+            "{message}"
+        );
+        assert!(
+            message.contains("- Update knowledge template runbook"),
+            "{message}"
+        );
+    }
+
+    // A script in another language moves its source; an overlay is a
+    // second file; an archived form goes; a changed template is rewritten.
+    run(&pools, org, CHANGES).await;
+    assert_eq!(engine.sync_git().await.unwrap(), 4);
+    let repo = repo.lock().unwrap();
+    let files = repo.files("main");
+    let paths: Vec<&str> = files.keys().map(String::as_str).collect();
+    assert_eq!(
+        paths,
+        [
+            "README.md",
+            "huxley/integrations/psa.overlay.yaml",
+            "huxley/integrations/psa.yaml",
+            "huxley/kb-templates/runbook.yaml",
+            "huxley/scripts/Onboarding/make-mailbox.js",
+            "huxley/scripts/Onboarding/make-mailbox.yaml",
+            "huxley/snippets/welcome.yaml",
+        ]
+    );
+    assert_eq!(
+        files["huxley/integrations/psa.overlay.yaml"],
+        "baseUrl: https://psa.example\n"
+    );
+    assert!(files["huxley/scripts/Onboarding/make-mailbox.yaml"].contains("language: javascript"));
+    assert!(files["huxley/kb-templates/runbook.yaml"].contains("## Rollback"));
+    let message = repo.message("main");
+    assert!(message.contains("- Remove form new-starter"), "{message}");
+    assert!(
+        message.contains("- Publish script make-mailbox v2"),
+        "{message}"
+    );
+}

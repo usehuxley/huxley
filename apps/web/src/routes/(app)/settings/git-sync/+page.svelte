@@ -61,9 +61,10 @@
 		<div>
 			<h2 class="text-xl font-semibold text-fg">Git sync</h2>
 			<p class="mt-1 text-sm text-fg-muted">
-				Commit this organization's published workflows to a GitHub or GitLab repository, as
-				<code>huxley workflows pull</code> writes them. Each publish becomes a commit, so the repository
-				shows what runs and how it changed. To publish from Git, use the CI pipelines in the docs.
+				Commit what this organization publishes to a GitHub or GitLab repository: workflows (as
+				<code>huxley workflows pull</code> writes them), forms, scripts, snippets, integrations and knowledge
+				templates. Each publish becomes a commit, so the repository shows what runs and how it changed.
+				To publish workflows from Git, use the CI pipelines in the docs.
 			</p>
 		</div>
 		{#if data.orgs.length > 1}
@@ -213,7 +214,7 @@
 			</div>
 			<label class="flex items-center gap-2 text-sm text-fg">
 				<input type="checkbox" name="includeSystem" checked={c?.includeSystem ?? false} />
-				Include built-in workflows (from the System folder)
+				Include built-in items (from System folders and built-in packs)
 			</label>
 			<label class="flex items-center gap-2 text-sm text-fg">
 				<input type="checkbox" name="enabled" checked={c?.enabled ?? true} />

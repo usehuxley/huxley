@@ -62,7 +62,7 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not save the connection.')
 			});
 		}
-		return { saved: true, message: 'Saved. Published workflows are committed shortly.' };
+		return { saved: true, message: 'Saved. What’s published is committed shortly.' };
 	},
 	test: async (event) => {
 		const orgId = orgOf(event, await event.request.formData());
@@ -83,7 +83,7 @@ export const actions: Actions = {
 		});
 		if (response.status !== 204)
 			return fail(response.status, { message: problemMessage(problem, 'Could not start it.') });
-		return { message: 'Every workflow will be written again shortly.' };
+		return { message: 'Everything will be written again shortly.' };
 	},
 	delete: async (event) => {
 		const orgId = orgOf(event, await event.request.formData());
