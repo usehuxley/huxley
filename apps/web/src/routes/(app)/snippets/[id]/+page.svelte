@@ -24,7 +24,7 @@
 	<title>{snippet.name} · Snippets · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header>
 		<a
 			href={resolve('/(app)/snippets')}

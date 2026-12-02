@@ -33,7 +33,7 @@
 	<title>{c.ref} · {data.program.name} · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-5xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a
 			href="{resolve('/(app)/compliance/programs/[id]', { id: data.program.id })}?tab=controls"

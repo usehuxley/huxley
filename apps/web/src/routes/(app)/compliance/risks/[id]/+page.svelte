@@ -33,7 +33,7 @@
 	<title>{r.title} · Risks · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-5xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
 			<a href={resolve('/(app)/compliance/risks')} class="text-sm text-fg-muted hover:text-fg">

@@ -17,7 +17,7 @@
 	<title>{r.ref} · {r.frameworkName} · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-4xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a
 			href={resolve('/(app)/compliance/frameworks/[id]', { id: r.frameworkId })}

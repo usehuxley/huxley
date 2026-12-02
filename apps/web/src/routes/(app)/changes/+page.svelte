@@ -26,7 +26,7 @@
 
 <svelte:head><title>Changes · Huxley</title></svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<div>
 		<h1 class="text-2xl font-semibold text-fg">Changes</h1>
 		<p class="mt-1 text-fg-muted">

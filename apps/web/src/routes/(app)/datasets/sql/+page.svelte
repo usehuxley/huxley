@@ -24,7 +24,7 @@
 	<title>SQL console · Datasets · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header>
 		<a href={resolve('/(app)/datasets')} class="text-sm text-fg-muted hover:underline">Datasets</a>
 		<h1 class="text-2xl font-semibold text-fg">SQL console</h1>

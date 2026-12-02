@@ -20,7 +20,7 @@
 	<title>{data.template.name} · Templates · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-2xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header>
 		<a
 			href={resolve('/(app)/workflows/templates')}

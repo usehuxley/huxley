@@ -64,7 +64,7 @@
 	<title>{item.name} · Inventory · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/inventory')} class="text-sm text-fg-muted hover:text-fg">
 			← Inventory

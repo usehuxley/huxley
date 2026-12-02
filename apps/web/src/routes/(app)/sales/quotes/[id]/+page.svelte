@@ -255,7 +255,7 @@
 	<title>{q.title} · Quotes · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/sales/quotes')} class="text-sm text-fg-muted hover:text-fg">
 			← Quotes

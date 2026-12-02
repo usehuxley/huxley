@@ -51,7 +51,7 @@
 	<title>{r.title} · Business reviews · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-6xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<a

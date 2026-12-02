@@ -23,7 +23,7 @@
 	<title>Runs · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header>
 		<h1 class="text-2xl font-semibold text-fg">Runs</h1>
 		<p class="mt-1 text-sm text-fg-muted">Every workflow run you can see, newest first.</p>

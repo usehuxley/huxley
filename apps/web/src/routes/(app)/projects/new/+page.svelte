@@ -16,7 +16,7 @@
 
 <svelte:head><title>New project · Huxley</title></svelte:head>
 
-<div class="mx-auto flex max-w-3xl flex-col gap-4">
+<div class="flex flex-col gap-4">
 	<div>
 		<a href={resolve('/(app)/projects')} class="text-sm text-accent hover:underline">Projects</a>
 		<h1 class="mt-1 text-2xl font-semibold text-fg">New project</h1>

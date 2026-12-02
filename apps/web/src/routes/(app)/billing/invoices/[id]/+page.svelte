@@ -110,7 +110,7 @@
 	<title>{invRef(i.number)} · Invoices · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/billing/invoices')} class="text-sm text-fg-muted hover:text-fg">
 			← Invoices

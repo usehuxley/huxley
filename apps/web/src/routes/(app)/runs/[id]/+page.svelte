@@ -77,7 +77,7 @@
 	<title>Run · {data.workflow?.name ?? 'Workflow'} · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	{#if data.workflow}
 		<a
 			href={resolve('/(app)/workflows/[id]', { id: data.workflow.id })}
