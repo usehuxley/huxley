@@ -4757,6 +4757,65 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/git-sync': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_git_sync'];
+		/**
+		 * Connects the organization to a repository, or changes the connection.
+		 *     Pointing it at another repository, branch or folder writes every item
+		 *     there again.
+		 */
+		put: operations['save_git_sync'];
+		post?: never;
+		/** Disconnects the organization. The repository keeps its files. */
+		delete: operations['delete_git_sync'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/git-sync/resync': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Writes every item again on the next pass, for a repository whose files
+		 *     were changed or removed outside Huxley.
+		 */
+		post: operations['resync_git_sync'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/git-sync/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Checks the token can read the repository and its branch. */
+		post: operations['test_git_sync'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/assessments/{id}': {
 		parameters: {
 			query?: never;
@@ -16895,6 +16954,100 @@ export interface components {
 			limit?: number | null;
 			/** Format: uuid */
 			orgId: string;
+		};
+		/** @description An organization's connection, as it's shown: never its token. */
+		GitConnection: {
+			apiUrl: string;
+			branch: string;
+			/** @description The open pull (merge) request, in pull request mode. */
+			changeUrl?: string | null;
+			enabled: boolean;
+			/**
+			 * Format: int32
+			 * @description Failed passes in a row.
+			 */
+			failures: number;
+			/**
+			 * Format: int64
+			 * @description Files Huxley keeps in the repository.
+			 */
+			files: number;
+			/** @description Where in the repository the files go ('' for the top). */
+			folder: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Built-in (system) workflows are written too. */
+			includeSystem: boolean;
+			lastCommitUrl?: string | null;
+			lastError?: string | null;
+			/** Format: date-time */
+			lastSyncedAt?: string | null;
+			mode: components['schemas']['GitSyncMode'];
+			/** Format: uuid */
+			orgId: string;
+			provider: components['schemas']['GitProvider'];
+			repository: string;
+			/** @description Every item will be written again on the next pass. */
+			resync: boolean;
+		};
+		/** @description A new connection, or changes to one. */
+		GitConnectionInput: {
+			/**
+			 * @description The API address: left out for GitHub.com or GitLab.com. GitHub
+			 *     Enterprise Server's ends in `/api/v3`.
+			 */
+			apiUrl?: string | null;
+			branch: string;
+			enabled?: boolean;
+			folder?: string | null;
+			includeSystem?: boolean;
+			mode: components['schemas']['GitSyncMode'];
+			provider: components['schemas']['GitProvider'];
+			/** @description `owner/name` on GitHub; the project's full path on GitLab. */
+			repository: string;
+			/**
+			 * @description An access token that can write the repository's contents (and open
+			 *     pull requests, in that mode). Left out when changing a connection,
+			 *     the current one stays.
+			 */
+			token?: string | null;
+		};
+		/** @enum {string} */
+		GitProvider: 'github' | 'gitlab';
+		/** @description A file a commit wrote, moved or removed. */
+		GitSyncChange: {
+			/** @description added, changed, moved or removed. */
+			action: string;
+			key: string;
+			kind: string;
+			path: string;
+			/** Format: int32 */
+			version?: number | null;
+		};
+		/** @description A commit made, or a pass that failed. */
+		GitSyncLogEntry: {
+			/** Format: date-time */
+			at: string;
+			changeUrl?: string | null;
+			changes: components['schemas']['GitSyncChange'][];
+			commitSha?: string | null;
+			commitUrl?: string | null;
+			error?: string | null;
+			/** Format: uuid */
+			id: string;
+		};
+		/** @enum {string} */
+		GitSyncMode: 'direct' | 'pull_request';
+		/** @description The organization's connection (if it has one) and its latest commits. */
+		GitSyncState: {
+			connection?: components['schemas']['GitConnection'] | null;
+			/** @description Newest first. */
+			log: components['schemas']['GitSyncLogEntry'][];
+		};
+		/** @description How checking the connection went. */
+		GitSyncTest: {
+			message: string;
+			ok: boolean;
 		};
 		/** @description One grant that gives a permission. */
 		GrantSource: {
@@ -33751,6 +33904,135 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_git_sync: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GitSyncState'];
+				};
+			};
+		};
+	};
+	save_git_sync: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GitConnectionInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GitConnection'];
+				};
+			};
+		};
+	};
+	delete_git_sync: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	resync_git_sync: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_git_sync: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GitSyncTest'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

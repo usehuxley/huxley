@@ -75,6 +75,7 @@ permissions! {
     SNIPPET_READ = "snippet:read", Org, "View snippets (reusable text for workflows)";
     SNIPPET_MANAGE = "snippet:manage", Org, "Add snippets and change them";
     PACK_INSTALL = "pack:install", Org, "Install, upgrade and export packs";
+    GIT_SYNC_MANAGE = "git_sync:manage", Org, "Connect an organization to a Git repository, where what it publishes is committed";
     DATASET_READ = "dataset:read", Org, "View datasets and their rows";
     DATASET_MANAGE = "dataset:manage", Org, "Create and change datasets, and write their rows";
     AI_MANAGE = "ai:manage", Org, "Set up the AI provider (with its key and budget) and see AI usage";

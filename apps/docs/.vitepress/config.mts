@@ -78,6 +78,7 @@ export default defineConfig({
 					{ text: 'Workflows', link: '/workflows' },
 					{ text: 'Expressions', link: '/expressions' },
 					{ text: 'TypeScript SDK', link: '/sdk' },
+					{ text: 'Git sync', link: '/git-sync' },
 					{ text: 'Integrations', link: '/integrations' },
 					{ text: 'Forms', link: '/forms' },
 					{ text: 'Scripts and runners', link: '/runners' },

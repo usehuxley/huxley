@@ -119,3 +119,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [113](0113-snippets.md) | Snippets are versioned library text read with `snippet()`, recorded per run like lookups | Accepted |
 | [114](0114-interface-changes-and-pack-origin.md) | Versions stay numbered; each workflow version records what changed in its interface, and versions record their pack | Accepted |
 | [115](0115-knowledge-templates.md) | Knowledge templates are keyed starting points, shipped in packs and followed by AI drafts | Accepted |
+| [116](0116-git-sync.md) | Git sync commits what's published to a repository; Git stays the way in through CI | Accepted |

@@ -74,6 +74,7 @@ fn platform_routes() -> Router<AppState> {
     Router::new()
         .merge(crate::retention_routes::routes())
         .merge(crate::audit_stream_routes::routes())
+        .merge(crate::git_sync_routes::routes())
         .merge(crate::scan_routes::routes())
 }
 
