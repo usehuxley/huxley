@@ -1,0 +1,477 @@
+//! What Git sync writes: each kind of item an organization publishes, as
+//! the files it becomes in the repository, and how to tell it changed.
+//!
+//! The layout follows packs' (`workflows/`, `forms/`, `scripts/`,
+//! `snippets/`, `integrations/`, `kb-templates/`), with folders in Huxley
+//! as directories for the kinds that have them. Workflows are written
+//! exactly as `huxley workflows pull` writes them.
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use super::Settings;
+use crate::{EngineError, EngineResult};
+
+/// An item as it should be in the repository.
+#[derive(Debug, Clone)]
+pub(super) struct Item {
+    pub kind: &'static str,
+    pub id: Uuid,
+    pub key: String,
+    /// Its files, the main one first.
+    pub paths: Vec<String>,
+    /// What's written: `v3`, or a change time or count for kinds without
+    /// published versions.
+    pub marker: String,
+    /// The version shown in commit messages.
+    pub version: Option<i32>,
+}
+
+/// What the connection last wrote for an item.
+#[derive(Debug, Clone)]
+pub(super) struct Tracked {
+    pub kind: String,
+    pub id: Uuid,
+    pub key: String,
+    pub paths: Vec<String>,
+    pub marker: String,
+}
+
+/// An item's files (in the order of its paths), and who published it with
+/// what notes.
+pub(super) struct File {
+    pub contents: Vec<String>,
+    pub notes: Option<String>,
+    pub by: Option<String>,
+}
+
+/// How a kind is named in commit messages.
+pub(super) fn label(kind: &str) -> &str {
+    match kind {
+        "kb_template" => "knowledge template",
+        other => other,
+    }
+}
+
+type Folders = HashMap<Uuid, (Option<Uuid>, String)>;
+
+/// A folder's names from the top down, as directory names.
+fn folder_path(folders: &Folders, id: Option<Uuid>) -> String {
+    let mut out = Vec::new();
+    let mut at = id;
+    while let Some(id) = at {
+        let Some((parent, name)) = folders.get(&id) else {
+            break;
+        };
+        out.push(huxley_hwf::yaml::dir_name(name));
+        at = *parent;
+        if out.len() > 64 {
+            break;
+        }
+    }
+    out.iter().rev().fold(String::new(), |mut path, dir| {
+        path.push_str(dir);
+        path.push('/');
+        path
+    })
+}
+
+const fn extension(language: &str) -> &'static str {
+    match language.as_bytes() {
+        b"pwsh" => "ps1",
+        b"python" => "py",
+        b"javascript" => "js",
+        _ => "txt",
+    }
+}
+
+/// An item with published versions: its version is its marker.
+fn versioned(
+    c: &Settings,
+    kind: &'static str,
+    id: Uuid,
+    key: String,
+    path: &str,
+    version: i32,
+) -> Item {
+    Item {
+        kind,
+        id,
+        paths: vec![c.path(path)],
+        key,
+        marker: format!("v{version}"),
+        version: Some(version),
+    }
+}
+
+/// The organization's items as they should be in the repository.
+pub(super) async fn items(conn: &mut PgConnection, c: &Settings) -> EngineResult<Vec<Item>> {
+    let folders: Vec<(Uuid, Option<Uuid>, String)> =
+        sqlx::query_as("SELECT id, parent_id, name FROM folders WHERE org_id = $1")
+            .bind(c.org_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let folders: Folders = folders
+        .into_iter()
+        .map(|(id, parent, name)| (id, (parent, name)))
+        .collect();
+    let mut out = Vec::new();
+    workflows(conn, c, &folders, &mut out).await?;
+    forms(conn, c, &folders, &mut out).await?;
+    scripts(conn, c, &folders, &mut out).await?;
+    snippets(conn, c, &folders, &mut out).await?;
+    integrations(conn, c, &folders, &mut out).await?;
+    kb_templates(conn, c, &folders, &mut out).await?;
+    Ok(out)
+}
+
+async fn workflows(
+    conn: &mut PgConnection,
+    c: &Settings,
+    folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, Option<Uuid>, i32)> = sqlx::query_as(
+        "SELECT id, key, folder_id, current_version FROM workflows \
+          WHERE org_id = $1 AND status = 'active' AND current_version IS NOT NULL \
+            AND ($2 OR NOT system) ORDER BY key",
+    )
+    .bind(c.org_id)
+    .bind(c.include_system)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, folder, version) in rows {
+        let path = format!("workflows/{}{key}.yaml", folder_path(folders, folder));
+        out.push(versioned(c, "workflow", id, key, &path, version));
+    }
+    Ok(())
+}
+
+async fn forms(
+    conn: &mut PgConnection,
+    c: &Settings,
+    folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT id, key, folder_id, \
+                to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+           FROM forms WHERE org_id = $1 AND NOT archived AND ($2 OR NOT system) ORDER BY key",
+    )
+    .bind(c.org_id)
+    .bind(c.include_system)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, folder, changed) in rows {
+        let path = format!("forms/{}{key}.yaml", folder_path(folders, folder));
+        out.push(Item {
+            kind: "form",
+            id,
+            paths: vec![c.path(&path)],
+            key,
+            marker: changed,
+            version: None,
+        });
+    }
+    Ok(())
+}
+
+async fn scripts(
+    conn: &mut PgConnection,
+    c: &Settings,
+    folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, Option<Uuid>, i32, String)> = sqlx::query_as(
+        "SELECT id, key, folder_id, current_version, language::text FROM scripts \
+          WHERE org_id = $1 AND NOT archived AND current_version IS NOT NULL \
+            AND ($2 OR NOT system) ORDER BY key",
+    )
+    .bind(c.org_id)
+    .bind(c.include_system)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, folder, version, language) in rows {
+        let stem = format!("scripts/{}{key}", folder_path(folders, folder));
+        let mut item = versioned(c, "script", id, key, &format!("{stem}.yaml"), version);
+        item.paths
+            .push(c.path(&format!("{stem}.{}", extension(&language))));
+        out.push(item);
+    }
+    Ok(())
+}
+
+async fn snippets(
+    conn: &mut PgConnection,
+    c: &Settings,
+    folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, Option<Uuid>, i32)> = sqlx::query_as(
+        "SELECT id, key, folder_id, current_version FROM snippets \
+          WHERE org_id = $1 AND NOT archived AND current_version IS NOT NULL \
+            AND ($2 OR NOT system) ORDER BY key",
+    )
+    .bind(c.org_id)
+    .bind(c.include_system)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, folder, version) in rows {
+        let path = format!("snippets/{}{key}.yaml", folder_path(folders, folder));
+        out.push(versioned(c, "snippet", id, key, &path, version));
+    }
+    Ok(())
+}
+
+async fn integrations(
+    conn: &mut PgConnection,
+    c: &Settings,
+    _folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    // The overlay (edits made here to an imported spec) isn't versioned,
+    // so it's part of the marker.
+    // Integrations installed by a built-in pack are left out unless asked
+    // for, like built-in items of the kinds kept in a System folder.
+    let rows: Vec<(Uuid, String, i32, String, bool)> = sqlx::query_as(
+        "SELECT i.id, i.key, i.current_version, md5(i.overlay::text), i.overlay <> '{}'::jsonb \
+           FROM integrations i \
+          WHERE i.org_id = $1 AND i.current_version IS NOT NULL \
+            AND ($2 OR NOT EXISTS (SELECT 1 FROM pack_installs p, \
+                     jsonb_each_text(COALESCE(p.items -> 'integrations', '{}')) AS e (key, id) \
+                     WHERE p.trust = 'built_in' AND p.org_id = i.org_id AND e.id = i.id::text)) \
+          ORDER BY i.key",
+    )
+    .bind(c.org_id)
+    .bind(c.include_system)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, version, overlay, has_overlay) in rows {
+        let mut item = versioned(
+            c,
+            "integration",
+            id,
+            key.clone(),
+            &format!("integrations/{key}.yaml"),
+            version,
+        );
+        item.marker = format!("v{version}:{overlay}");
+        if has_overlay {
+            item.paths
+                .push(c.path(&format!("integrations/{key}.overlay.yaml")));
+        }
+        out.push(item);
+    }
+    Ok(())
+}
+
+async fn kb_templates(
+    conn: &mut PgConnection,
+    c: &Settings,
+    _folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    // Templates count their changes, but don't keep their versions.
+    let rows: Vec<(Uuid, String, i32)> =
+        sqlx::query_as("SELECT id, key, version FROM kb_templates WHERE org_id = $1 ORDER BY key")
+            .bind(c.org_id)
+            .fetch_all(conn)
+            .await?;
+    for (id, key, version) in rows {
+        let path = format!("kb-templates/{key}.yaml");
+        let mut item = versioned(c, "kb_template", id, key, &path, version);
+        item.version = None;
+        out.push(item);
+    }
+    Ok(())
+}
+
+pub(super) async fn tracked(conn: &mut PgConnection, id: Uuid) -> EngineResult<Vec<Tracked>> {
+    let rows: Vec<(String, Uuid, String, Vec<String>, String)> = sqlx::query_as(
+        "SELECT kind, item_id, key, paths, marker FROM git_sync_files WHERE connection_id = $1",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(kind, id, key, paths, marker)| Tracked {
+            kind,
+            id,
+            key,
+            paths,
+            marker,
+        })
+        .collect())
+}
+
+/// A value as a YAML file, `first` keys first and the rest sorted.
+fn yaml(item: &Item, value: &Value, first: &[&str]) -> EngineResult<String> {
+    huxley_hwf::yaml::to_yaml_with(value, first)
+        .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
+}
+
+const DESCRIBED: &[&str] = &["name", "description"];
+
+/// An item's files as they should be.
+pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    match item.kind {
+        "workflow" => render_workflow(conn, item).await,
+        "form" => render_form(conn, item).await,
+        "script" => render_script(conn, item).await,
+        "snippet" => render_snippet(conn, item).await,
+        "integration" => render_integration(conn, item).await,
+        "kb_template" => render_kb_template(conn, item).await,
+        other => Err(EngineError::Document(format!(
+            "git sync can't write {other}"
+        ))),
+    }
+}
+
+async fn render_workflow(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (document, notes, by): (Value, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT v.document, v.notes, u.display_name FROM workflow_versions v \
+           LEFT JOIN users u ON u.id = v.published_by \
+          WHERE v.workflow_id = $1 AND v.version = $2",
+    )
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let content = huxley_hwf::yaml::to_file(&document)
+        .map_err(|e| EngineError::Document(format!("workflow {}: {e}", item.key)))?;
+    Ok(File {
+        contents: vec![content],
+        notes,
+        by,
+    })
+}
+
+async fn render_form(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (name, description, schema, ui): (String, Option<String>, Value, Value) =
+        sqlx::query_as("SELECT name, description, schema, ui FROM forms WHERE id = $1")
+            .bind(item.id)
+            .fetch_one(conn)
+            .await?;
+    let file = json!({ "name": name, "description": description, "schema": schema, "ui": ui });
+    Ok(File {
+        contents: vec![yaml(item, &file, DESCRIBED)?],
+        notes: None,
+        by: None,
+    })
+}
+
+async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    type Row = (
+        String,
+        Option<String>,
+        String,
+        String,
+        Value,
+        Option<String>,
+        Option<String>,
+    );
+    let (name, description, language, source, parameters, notes, by): Row = sqlx::query_as(
+        "SELECT s.name, s.description, s.language::text, v.source, v.parameters, v.notes, u.display_name \
+           FROM scripts s JOIN script_versions v ON v.script_id = s.id AND v.version = $2 \
+           LEFT JOIN users u ON u.id = v.created_by WHERE s.id = $1",
+    )
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let meta = json!({ "name": name, "description": description, "language": language, "parameters": parameters });
+    Ok(File {
+        contents: vec![
+            yaml(item, &meta, &["name", "description", "language"])?,
+            source,
+        ],
+        notes,
+        by,
+    })
+}
+
+async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    type Row = (
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    );
+    let (name, description, format, content, notes, by): Row = sqlx::query_as(
+        "SELECT s.name, s.description, s.format, v.content, v.notes, u.display_name \
+           FROM snippets s JOIN snippet_versions v ON v.snippet_id = s.id AND v.version = $2 \
+           LEFT JOIN users u ON u.id = v.created_by WHERE s.id = $1",
+    )
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let file =
+        json!({ "name": name, "description": description, "format": format, "content": content });
+    Ok(File {
+        contents: vec![yaml(item, &file, &["name", "description", "format"])?],
+        notes,
+        by,
+    })
+}
+
+async fn render_integration(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (spec, overlay, by): (Value, Value, Option<String>) = sqlx::query_as(
+        "SELECT v.spec, i.overlay, u.display_name FROM integrations i \
+           JOIN integration_versions v ON v.integration_id = i.id AND v.version = $2 \
+           LEFT JOIN users u ON u.id = v.imported_by WHERE i.id = $1",
+    )
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let mut contents = vec![yaml(
+        item,
+        &spec,
+        &[
+            "openapi",
+            "swagger",
+            "info",
+            "servers",
+            "host",
+            "basePath",
+            "paths",
+            "components",
+        ],
+    )?];
+    if item.paths.len() > 1 {
+        contents.push(yaml(item, &overlay, &[])?);
+    }
+    Ok(File {
+        contents,
+        notes: None,
+        by,
+    })
+}
+
+async fn render_kb_template(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    type Row = (String, Option<String>, String, String, String, Vec<String>);
+    let (name, description, title, body, visibility, tags): Row = sqlx::query_as(
+        "SELECT name, description, title, body, visibility, tags FROM kb_templates WHERE id = $1",
+    )
+    .bind(item.id)
+    .fetch_one(conn)
+    .await?;
+    let file = json!({ "name": name, "description": description, "title": title,
+                       "visibility": visibility, "tags": tags, "body": body });
+    Ok(File {
+        contents: vec![yaml(
+            item,
+            &file,
+            &["name", "description", "title", "visibility", "tags", "body"],
+        )?],
+        notes: None,
+        by: None,
+    })
+}

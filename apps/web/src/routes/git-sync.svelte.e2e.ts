@@ -68,7 +68,7 @@ test.describe('git sync', () => {
 		await page.getByLabel('Repository', { exact: true }).fill('acme/automations');
 		await page.getByLabel('Access token', { exact: true }).fill('secret-token');
 		await page.getByRole('button', { name: 'Connect', exact: true }).click();
-		await expect(page.getByText('Saved. Published workflows are committed shortly.')).toBeVisible();
+		await expect(page.getByText('Saved. What’s published is committed shortly.')).toBeVisible();
 		await expect(page.getByRole('heading', { name: 'Status' })).toBeVisible();
 		await expect(page.getByRole('link', { name: 'acme/automations' })).toHaveAttribute(
 			'href',

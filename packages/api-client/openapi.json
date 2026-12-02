@@ -63801,7 +63801,7 @@
 		},
 		{
 			"name": "git_sync",
-			"description": "Committing published workflows to a GitHub or GitLab repository"
+			"description": "Committing what an organization publishes to a GitHub or GitLab repository"
 		},
 		{
 			"name": "modules",

@@ -178,6 +178,20 @@ fn order_document(document: &Json) -> Node {
     })
 }
 
+/// Any value as YAML: an object's `first` keys in that order, then the rest
+/// sorted (nested objects sorted too). Text with line breaks is written as
+/// a block, so it diffs line by line.
+///
+/// # Errors
+/// When the value can't be written as YAML (it always can, being JSON).
+pub fn to_yaml_with(value: &Json, first: &[&str]) -> Result<String, serde_saphyr::SerializeError> {
+    let node = match value {
+        Json::Object(map) => ordered(map, first, &[], &|_, v| plain(v)),
+        other => plain(other),
+    };
+    serde_saphyr::to_string(&node)
+}
+
 /// A workflow document as YAML, in the conventional order.
 ///
 /// # Errors
@@ -209,6 +223,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn values_put_chosen_keys_first_and_text_in_blocks() {
+        let value = json!({ "content": "line one\nline two\n", "b": 1, "name": "Welcome", "a": { "z": 1, "y": 2 } });
+        let yaml = to_yaml_with(&value, &["name"]).unwrap();
+        assert!(yaml.starts_with("name: Welcome\n"), "{yaml}");
+        assert!(
+            yaml.find("a:").unwrap() < yaml.find("b:").unwrap(),
+            "{yaml}"
+        );
+        assert!(
+            yaml.contains("content: |\n  line one\n  line two\n"),
+            "{yaml}"
+        );
+        let back: Json = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(back, value);
+    }
 
     #[test]
     fn canonical_order_reads_naturally() {

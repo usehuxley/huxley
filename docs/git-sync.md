@@ -1,8 +1,8 @@
 # Git sync
 
-Git sync commits an organization's published workflows to a GitHub or GitLab repository. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
+Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates) to a GitHub or GitLab repository. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
 
-It works alongside [Publishing from Git](workflows.md#publishing-from-git): Git sync takes what's published in Huxley to the repository, and the CI pipelines take merged changes from the repository to Huxley. Use either one, or both.
+It works alongside [Publishing from Git](workflows.md#publishing-from-git): Git sync takes what's published in Huxley to the repository, and the CI pipelines take merged workflow changes from the repository to Huxley. Use either one, or both.
 
 ## Connecting a repository
 
@@ -29,28 +29,39 @@ A self-managed host on a private network has to be allowed by the egress policy:
 
 ## What's written
 
-- Each published workflow is written to `workflows/<folder>/<key>.yaml`, under the connection's folder. The format and layout are the same as `huxley workflows pull` writes. Folders in Huxley become directories.
-- Only the published version is written, never drafts.
-- When a workflow moves to another folder, its file moves. When it's archived, its file is removed.
-- Built-in workflows from the System folder are left out unless **Include built-in workflows** is on.
-- Only an organization's own workflows are written, not those of organizations below it. A client organization can have its own connection.
+Files go under the connection's folder, one folder per kind, as packs lay them out. Folders in Huxley become directories.
+
+| Kind | Files | Written when |
+|---|---|---|
+| Workflows | `workflows/<folder>/<key>.yaml`, as `huxley workflows pull` writes them | A version is published |
+| Forms | `forms/<folder>/<key>.yaml`: name, description, schema and field hints | The form is saved |
+| Scripts | `scripts/<folder>/<key>.yaml` (name, description, language, parameters) and the source, `<key>.ps1`, `.py` or `.js` | A version is saved |
+| Snippets | `snippets/<folder>/<key>.yaml`: name, description, format and text | A version is saved |
+| Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
+| Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
+
+- For kinds with versions, only the newest published version is written, never a workflow's draft.
+- Text with line breaks, such as a snippet's text or a template's, is written as a YAML block, so changes diff line by line.
+- When an item moves to another folder, its files move. When it's archived, they're removed.
+- Built-in items are left out unless **Include built-in items** is on. These are the ones in a System folder, and integrations installed by a built-in pack.
+- Only an organization's own items are written, not those of organizations below it. A client organization can have its own connection.
 
 Huxley only changes files it wrote itself. READMEs, tests, CI files and anything else in the repository stay as they are.
 
-Connection credentials, variables and secrets never go to the repository: workflow files only refer to them by name.
+Connection credentials, variables and secrets never go to the repository: files only refer to them by name. A knowledge template's category isn't written either, since categories belong to one instance.
 
 ## Commits
 
 Huxley checks every few seconds. Everything published since the last check goes into a single commit:
 
-- One change: `Publish workflow onboard-user v4`, with the version's notes and who published it.
+- One change: `Publish workflow onboard-user v4`, with the version's notes and who published it. Forms and knowledge templates, which keep no versions, say `Update form new-starter`.
 - Several: `Sync 3 items from Huxley`, with a line for each.
 
 A file that's already in the repository exactly as it should be isn't committed again.
 
 **Recent commits** on the settings page links to each commit. If a commit fails, for example because the token expired or the branch is protected, the problem is shown there and Huxley retries with growing pauses. Saving the settings retries straight away.
 
-**Sync everything** writes every workflow again. Use it after the repository's files were changed or removed outside Huxley.
+**Sync everything** writes every item again. Use it after the repository's files were changed or removed outside Huxley.
 
 ### Pull request mode
 
@@ -65,4 +76,4 @@ If the repository also publishes to Huxley through the [CI pipelines](workflows.
 
 ## Disconnecting
 
-**Disconnect** stops syncing. The repository keeps its files. Connecting again later, or pointing the connection at another repository, branch or folder, writes every workflow there again.
+**Disconnect** stops syncing. The repository keeps its files. Connecting again later, or pointing the connection at another repository, branch or folder, writes everything there again.

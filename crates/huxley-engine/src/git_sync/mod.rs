@@ -6,6 +6,7 @@
 //! wrote, and only when something differs does it read the repository and
 //! commit, everything in one commit. It only touches files it wrote.
 
+mod items;
 mod remote;
 
 use std::collections::{HashMap, HashSet};
@@ -17,13 +18,14 @@ use huxley_crypto::Binding;
 use huxley_db::audit::{self, AuditRecord};
 use huxley_db::{OrgScope, begin_scoped};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use self::items::{File, Item, Tracked, items, label, render, tracked};
 pub use self::remote::blob_sha;
 use self::remote::{Change, Commit, Remote};
 use crate::{Engine, EngineError, EngineResult};
@@ -680,107 +682,6 @@ impl From<SettingsRow> for Settings {
     }
 }
 
-/// An item as it should be in the repository.
-#[derive(Debug, Clone)]
-struct Item {
-    kind: &'static str,
-    id: Uuid,
-    key: String,
-    path: String,
-    /// What's written: `v3`, or a change time.
-    marker: String,
-    version: Option<i32>,
-}
-
-/// What the connection last wrote for an item.
-#[derive(Debug, Clone)]
-struct Tracked {
-    kind: String,
-    id: Uuid,
-    key: String,
-    path: String,
-    marker: String,
-}
-
-/// The organization's items as they should be in the repository.
-async fn items(conn: &mut PgConnection, c: &Settings) -> EngineResult<Vec<Item>> {
-    let folders: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
-        "SELECT id, parent_id, name FROM folders WHERE org_id = $1 AND kind = 'workflow'",
-    )
-    .bind(c.org_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let folders: HashMap<Uuid, (Option<Uuid>, String)> = folders
-        .into_iter()
-        .map(|(id, parent, name)| (id, (parent, name)))
-        .collect();
-    let workflows: Vec<(Uuid, String, Option<Uuid>, i32)> = sqlx::query_as(
-        "SELECT id, key, folder_id, current_version FROM workflows \
-          WHERE org_id = $1 AND status = 'active' AND current_version IS NOT NULL \
-            AND ($2 OR NOT system) ORDER BY key",
-    )
-    .bind(c.org_id)
-    .bind(c.include_system)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok(workflows
-        .into_iter()
-        .map(|(id, key, folder, version)| {
-            let mut path = String::from("workflows/");
-            for dir in folder_path(&folders, folder) {
-                path.push_str(&dir);
-                path.push('/');
-            }
-            let _ = write!(path, "{key}.yaml");
-            Item {
-                kind: "workflow",
-                id,
-                path: c.path(&path),
-                key,
-                marker: format!("v{version}"),
-                version: Some(version),
-            }
-        })
-        .collect())
-}
-
-/// A folder's names from the top down, as directory names.
-fn folder_path(folders: &HashMap<Uuid, (Option<Uuid>, String)>, id: Option<Uuid>) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = id;
-    while let Some(id) = at {
-        let Some((parent, name)) = folders.get(&id) else {
-            break;
-        };
-        out.push(huxley_hwf::yaml::dir_name(name));
-        at = *parent;
-        if out.len() > 64 {
-            break;
-        }
-    }
-    out.reverse();
-    out
-}
-
-async fn tracked(conn: &mut PgConnection, id: Uuid) -> EngineResult<Vec<Tracked>> {
-    let rows: Vec<(String, Uuid, String, String, String)> = sqlx::query_as(
-        "SELECT kind, item_id, key, path, marker FROM git_sync_files WHERE connection_id = $1",
-    )
-    .bind(id)
-    .fetch_all(conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(kind, id, key, path, marker)| Tracked {
-            kind,
-            id,
-            key,
-            path,
-            marker,
-        })
-        .collect())
-}
-
 /// What a pass has to do.
 struct Plan {
     /// Items to write, with what was written for them before.
@@ -799,36 +700,14 @@ fn plan(items: Vec<Item>, tracked: Vec<Tracked>, resync: bool) -> Plan {
         let was = before.remove(&(item.kind.to_owned(), item.id));
         let same = was
             .as_ref()
-            .is_some_and(|t| t.path == item.path && t.marker == item.marker);
+            .is_some_and(|t| t.paths == item.paths && t.marker == item.marker);
         if resync || !same {
             pending.push((item, was));
         }
     }
     let mut removed: Vec<Tracked> = before.into_values().collect();
-    removed.sort_by(|a, b| a.path.cmp(&b.path));
+    removed.sort_by(|a, b| a.paths.cmp(&b.paths));
     Plan { pending, removed }
-}
-
-/// An item's file, and who published it with what notes.
-struct File {
-    content: String,
-    notes: Option<String>,
-    by: Option<String>,
-}
-
-async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
-    let (document, notes, by): (Value, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT v.document, v.notes, u.display_name FROM workflow_versions v \
-           LEFT JOIN users u ON u.id = v.published_by \
-          WHERE v.workflow_id = $1 AND v.version = $2",
-    )
-    .bind(item.id)
-    .bind(item.version)
-    .fetch_one(conn)
-    .await?;
-    let content = huxley_hwf::yaml::to_file(&document)
-        .map_err(|e| EngineError::Document(format!("workflow {}: {e}", item.key)))?;
-    Ok(File { content, notes, by })
 }
 
 /// Remembers what a pass wrote, and logs its commit.
@@ -841,17 +720,17 @@ async fn record(
 ) -> EngineResult<()> {
     for (item, _, _) in rendered {
         sqlx::query(
-            "INSERT INTO git_sync_files (connection_id, org_id, kind, item_id, key, path, marker) \
+            "INSERT INTO git_sync_files (connection_id, org_id, kind, item_id, key, paths, marker) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7) \
                  ON CONFLICT (connection_id, kind, item_id) DO UPDATE \
-                    SET key = $5, path = $6, marker = $7, synced_at = now()",
+                    SET key = $5, paths = $6, marker = $7, synced_at = now()",
         )
         .bind(c.id)
         .bind(c.org_id)
         .bind(item.kind)
         .bind(item.id)
         .bind(&item.key)
-        .bind(&item.path)
+        .bind(&item.paths)
         .bind(&item.marker)
         .execute(&mut *tx)
         .await?;
@@ -970,60 +849,79 @@ fn changes(
     rendered: &[(Item, Option<Tracked>, File)],
     removed: &[Tracked],
 ) -> (Vec<Change>, Vec<LoggedChange>) {
-    let writing: HashSet<&str> = rendered.iter().map(|(i, _, _)| i.path.as_str()).collect();
+    let writing: HashSet<&str> = rendered
+        .iter()
+        .flat_map(|(i, _, _)| i.paths.iter().map(String::as_str))
+        .collect();
+    // An old file goes if it's there and nothing is being written to it.
+    let stale = |path: &str| files.contains_key(path) && !writing.contains(path);
     let mut changes = Vec::new();
     let mut logged = Vec::new();
     for (item, before, file) in rendered {
-        let moved_from = before
-            .as_ref()
-            .map(|t| t.path.as_str())
-            .filter(|old| *old != item.path && files.contains_key(*old) && !writing.contains(old));
-        if let Some(old) = moved_from {
+        let old: Vec<&str> = before
+            .iter()
+            .flat_map(|t| t.paths.iter().map(String::as_str))
+            .filter(|p| stale(p))
+            .collect();
+        for path in &old {
             changes.push(Change::Delete {
-                path: old.to_owned(),
+                path: (*path).to_owned(),
             });
         }
-        let present = files.get(&item.path);
-        let differs = present != Some(&blob_sha(&file.content));
-        if differs {
-            changes.push(Change::Write {
-                path: item.path.clone(),
-                content: file.content.clone(),
-            });
+        let mut wrote = false;
+        for (path, content) in item.paths.iter().zip(&file.contents) {
+            if files.get(path) != Some(&blob_sha(content)) {
+                changes.push(Change::Write {
+                    path: path.clone(),
+                    content: content.clone(),
+                });
+                wrote = true;
+            }
         }
-        let action = match (moved_from.is_some(), differs, present.is_some()) {
-            (true, _, _) => "moved",
-            (false, true, true) => "changed",
-            (false, true, false) => "added",
-            (false, false, _) => continue,
+        let moved = before
+            .as_ref()
+            .and_then(|t| t.paths.first())
+            .is_some_and(|main| Some(main) != item.paths.first() && old.contains(&main.as_str()));
+        let action = if moved {
+            "moved"
+        } else if !wrote && old.is_empty() {
+            continue;
+        } else if files.contains_key(&item.paths[0]) {
+            "changed"
+        } else {
+            "added"
         };
         logged.push(LoggedChange {
             kind: item.kind.to_owned(),
             key: item.key.clone(),
-            path: item.path.clone(),
+            path: item.paths[0].clone(),
             action: action.to_owned(),
             version: item.version,
         });
     }
     for gone in removed {
-        if files.contains_key(&gone.path) && !writing.contains(gone.path.as_str()) {
+        let old: Vec<&String> = gone.paths.iter().filter(|p| stale(p)).collect();
+        if old.is_empty() {
+            continue;
+        }
+        for path in &old {
             changes.push(Change::Delete {
-                path: gone.path.clone(),
-            });
-            logged.push(LoggedChange {
-                kind: gone.kind.clone(),
-                key: gone.key.clone(),
-                path: gone.path.clone(),
-                action: "removed".to_owned(),
-                version: None,
+                path: (*path).clone(),
             });
         }
+        logged.push(LoggedChange {
+            kind: gone.kind.clone(),
+            key: gone.key.clone(),
+            path: gone.paths.first().cloned().unwrap_or_default(),
+            action: "removed".to_owned(),
+            version: None,
+        });
     }
     (changes, logged)
 }
 
 fn describe(change: &LoggedChange) -> String {
-    let what = format!("{} {}", change.kind, change.key);
+    let what = format!("{} {}", label(&change.kind), change.key);
     match (change.action.as_str(), change.version) {
         ("removed", _) => format!("Remove {what}"),
         ("moved", Some(v)) => format!("Move {what} (v{v})"),
@@ -1156,7 +1054,7 @@ mod tests {
             kind: "workflow",
             id: Uuid::from_u128(u128::from(key.as_bytes()[0])),
             key: key.into(),
-            path: path.into(),
+            paths: vec![path.into()],
             marker: format!("v{version}"),
             version: Some(version),
         }
@@ -1167,7 +1065,7 @@ mod tests {
             kind: item.kind.into(),
             id: item.id,
             key: item.key.clone(),
-            path: path.into(),
+            paths: vec![path.into()],
             marker: marker.into(),
         }
     }
@@ -1194,7 +1092,7 @@ mod tests {
     #[test]
     fn changes_compare_with_the_repository() {
         let file = |s: &str| File {
-            content: s.into(),
+            contents: vec![s.into()],
             notes: None,
             by: Some("Ada".into()),
         };
