@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { HOSTS, PROVIDER_OPTIONS, repositoryUrl, type GitProvider } from '#lib/git-sync.ts';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -10,12 +11,8 @@
 		(form as { errors?: Record<string, string> } | null)?.errors ?? {}
 	);
 	// svelte-ignore state_referenced_locally
-	let provider = $state<'github' | 'gitlab'>(data.connection?.provider ?? 'github');
-
-	const providers = [
-		{ value: 'github', label: 'GitHub' },
-		{ value: 'gitlab', label: 'GitLab' }
-	];
+	let provider = $state<GitProvider>(data.connection?.provider ?? 'github');
+	let host = $derived(HOSTS[provider]);
 	const modes = [
 		{ value: 'direct', label: 'Commit to the branch' },
 		{ value: 'pull_request', label: 'Open a pull request into the branch' }
@@ -27,14 +24,8 @@
 		removed: 'Removed'
 	};
 
-	/** The repository's web address, from its API address. */
-	function webUrl(conn: NonNullable<typeof c>): string {
-		const api = conn.apiUrl.replace(/\/+$/, '');
-		if (conn.provider === 'gitlab') return `${api}/${conn.repository}`;
-		const site =
-			api === 'https://api.github.com' ? 'https://github.com' : api.replace(/\/api\/v3$/, '');
-		return `${site}/${conn.repository}`;
-	}
+	const webUrl = (conn: NonNullable<typeof c>) =>
+		repositoryUrl(conn.provider, conn.apiUrl, conn.repository);
 
 	const said: SubmitFunction =
 		({ formElement }) =>
@@ -61,7 +52,8 @@
 		<div>
 			<h2 class="text-xl font-semibold text-fg">Git sync</h2>
 			<p class="mt-1 text-sm text-fg-muted">
-				Commit what this organization publishes to a GitHub or GitLab repository: workflows (as
+				Commit what this organization publishes to a Git repository on GitHub, GitLab, Gitea,
+				Forgejo, Bitbucket or Azure DevOps: workflows (as
 				<code>huxley workflows pull</code> writes them), forms, scripts, snippets, integrations and knowledge
 				templates. Each publish becomes a commit, so the repository shows what runs and how it changed.
 				To publish workflows from Git, use the CI pipelines in the docs.
@@ -152,37 +144,28 @@
 
 	<Card
 		title={c ? 'Settings' : 'Connect a repository'}
-		description="The token needs read and write access to the repository's contents, and to pull requests if Huxley opens them. On GitHub, use a fine-grained token for just this repository. On GitLab, a project access token with the api scope."
+		description="The token needs read and write access to the repository's contents, and to pull requests if Huxley opens them."
 	>
 		<form method="POST" action="?/save" class="flex flex-col gap-4" use:enhance={said}>
 			<input type="hidden" name="orgId" value={data.orgId} />
 			<div class="grid gap-4 md:grid-cols-2">
 				<Field label="Provider" for="gs-provider">
-					<Select id="gs-provider" name="provider" bind:value={provider} options={providers} />
+					<Select
+						id="gs-provider"
+						name="provider"
+						bind:value={provider}
+						options={PROVIDER_OPTIONS}
+					/>
 				</Field>
-				<Field
-					label="API address"
-					for="gs-api"
-					error={errors.apiUrl}
-					hint={provider === 'github'
-						? 'Leave empty for GitHub.com. GitHub Enterprise Server: https://github.example.com/api/v3'
-						: 'Leave empty for GitLab.com, or your GitLab, such as https://gitlab.example.com'}
-				>
+				<Field label="API address" for="gs-api" error={errors.apiUrl} hint={host.apiHint}>
 					<Input
 						id="gs-api"
 						name="apiUrl"
 						type="url"
-						value={c && c.apiUrl !== 'https://api.github.com' && c.apiUrl !== 'https://gitlab.com'
-							? c.apiUrl
-							: ''}
+						value={c && c.apiUrl !== HOSTS[c.provider].api ? c.apiUrl : ''}
 					/>
 				</Field>
-				<Field
-					label="Repository"
-					for="gs-repo"
-					error={errors.repository}
-					hint={provider === 'github' ? 'owner/name' : 'The project path, such as group/project'}
-				>
+				<Field label="Repository" for="gs-repo" error={errors.repository} hint={host.repository}>
 					<Input id="gs-repo" name="repository" required value={c?.repository ?? ''} />
 				</Field>
 				<Field label="Branch" for="gs-branch" error={errors.branch}>
@@ -207,7 +190,7 @@
 					label="Access token"
 					for="gs-token"
 					error={errors.token}
-					hint={c ? 'Set. Leave empty to keep it.' : 'Stored encrypted'}
+					hint={`${host.token} ${c ? 'Set: leave empty to keep it.' : 'Stored encrypted.'}`}
 				>
 					<Input id="gs-token" name="token" type="password" autocomplete="off" required={!c} />
 				</Field>
