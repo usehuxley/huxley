@@ -41,7 +41,7 @@ Each budget threshold (50, 75, 90 and 100% by default) raises `project.budget_th
 
 ## Capacity and who does what
 
-**Projects → Capacity** shows, for each person and week:
+**Desk → Capacity** shows, for each person and week:
 
 - the hours they work: their schedule, less approved time off, or 40 hours a week without a schedule
 - what's booked: appointments, plus the remaining estimates of their open project tasks spread over each task's dates

@@ -17,8 +17,8 @@
 			<p class="mt-1 text-fg-muted">Client projects: their tasks, milestones and budget.</p>
 		</div>
 		<div class="flex gap-2">
-			<Button href={resolve('/(app)/projects/capacity')} variant="ghost">Capacity</Button>
 			{#if data.canManage}
+				<Button href={resolve('/(app)/projects/templates')}>Project templates</Button>
 				<Button href={resolve('/(app)/projects/new')} variant="primary">
 					<Plus size={16} /> New project
 				</Button>

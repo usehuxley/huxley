@@ -20,6 +20,7 @@
 	});
 
 	let canWrite = $derived(data.user.grantedPermissions.includes('ticket:write'));
+	let canTemplates = $derived(data.user.grantedPermissions.includes('servicedesk:configure'));
 	let queueOptions = $derived([
 		{ value: '', label: 'All queues' },
 		...data.queues.map((q) => ({ value: q.id, label: q.name }))
@@ -133,11 +134,16 @@
 			<h1 class="text-2xl font-semibold text-fg">Tickets</h1>
 			<p class="mt-1 text-fg-muted">Requests and incidents from your clients.</p>
 		</div>
-		{#if canWrite}
-			<Button href={resolve('/(app)/tickets/new')} variant="primary">
-				<Plus size={16} /> New ticket
-			</Button>
-		{/if}
+		<div class="flex gap-2">
+			{#if canTemplates}
+				<Button href={resolve('/(app)/tickets/templates')}>Ticket templates</Button>
+			{/if}
+			{#if canWrite}
+				<Button href={resolve('/(app)/tickets/new')} variant="primary">
+					<Plus size={16} /> New ticket
+				</Button>
+			{/if}
+		</div>
 	</header>
 
 	<nav aria-label="Ticket views" class="flex gap-1 overflow-x-auto border-b border-border">

@@ -119,7 +119,7 @@ test.describe('projects', () => {
 		await expect(page.getByRole('link', { name: `Rollout for ${stamp}` })).toBeVisible();
 
 		// Capacity: the task's 8 hours fall in the week of 7 January 2030.
-		await page.getByRole('link', { name: 'Capacity', exact: true }).click();
+		await openFromMenu(page, 'Capacity');
 		await page.goto('/projects/capacity?from=2030-01-07');
 		const row = page
 			.getByRole('row')
