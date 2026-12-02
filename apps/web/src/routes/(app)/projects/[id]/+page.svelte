@@ -30,7 +30,7 @@
 
 <svelte:head><title>{p.name} · Huxley</title></svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-4">
+<div class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-end justify-between gap-3">
 		<div>
 			<a href={resolve('/(app)/projects')} class="text-sm text-accent hover:underline">Projects</a>

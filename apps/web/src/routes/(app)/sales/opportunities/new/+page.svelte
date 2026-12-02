@@ -13,7 +13,7 @@
 	<title>New opportunity · Sales · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-3xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/sales')} class="text-sm text-fg-muted hover:text-fg">← Pipeline</a>
 		<h1 class="mt-2 text-[26px] font-extrabold tracking-tight text-fg">New opportunity</h1>

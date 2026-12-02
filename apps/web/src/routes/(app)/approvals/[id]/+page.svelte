@@ -11,7 +11,7 @@
 	<title>{data.approval.title} · Approvals · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-3xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<a
 		href={resolve('/(app)/approvals')}
 		class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"

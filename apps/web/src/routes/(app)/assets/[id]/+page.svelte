@@ -63,7 +63,7 @@
 	<title>{a.name} · Assets · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-start justify-between gap-4">
 		<div class="min-w-0">
 			<p class="text-sm">

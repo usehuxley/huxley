@@ -152,7 +152,7 @@
 	<title>Assistant · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-6 lg:flex-row">
+<div class="flex flex-col gap-6 lg:flex-row">
 	<aside class="flex shrink-0 flex-col gap-2 lg:w-64">
 		<a href={resolve('/(app)/assistant')} class="text-sm font-medium hover:underline">
 			New conversation

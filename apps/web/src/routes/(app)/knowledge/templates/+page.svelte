@@ -30,7 +30,7 @@
 	<title>Templates · Knowledge · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-4xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">
 		<div>
 			<p class="text-sm">

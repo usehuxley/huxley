@@ -17,7 +17,7 @@
 	<title>Compare · {data.workflow.name} · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<a
 		href={resolve('/(app)/workflows/[id]', { id: data.workflow.id })}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"

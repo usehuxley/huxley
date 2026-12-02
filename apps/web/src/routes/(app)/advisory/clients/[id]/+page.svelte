@@ -44,7 +44,7 @@
 	<title>{p.orgName} · Advisory · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-6xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<a href={resolve('/(app)/advisory/clients')} class="text-sm text-fg-muted hover:text-fg">

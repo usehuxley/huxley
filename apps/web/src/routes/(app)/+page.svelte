@@ -70,7 +70,7 @@
 	<title>Home · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">

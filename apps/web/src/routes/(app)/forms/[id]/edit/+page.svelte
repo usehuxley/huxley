@@ -67,7 +67,7 @@
 	<title>Edit {data.form.name} · Forms · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<header>
 		<a
 			href={resolve('/(app)/forms/[id]', { id: data.form.id })}

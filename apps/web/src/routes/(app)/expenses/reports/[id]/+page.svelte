@@ -29,7 +29,7 @@
 	<title>EXP-{r.number} · Expense reports · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-4xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/expenses/reports')} class="text-sm text-fg-muted hover:text-fg">
 			← Expense reports

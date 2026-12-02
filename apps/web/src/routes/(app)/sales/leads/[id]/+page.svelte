@@ -44,7 +44,7 @@
 	<title>{lead.companyName} · Leads · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-4xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/sales/leads')} class="text-sm text-fg-muted hover:text-fg">← Leads</a>
 		<div class="mt-2 flex flex-wrap items-start justify-between gap-3">

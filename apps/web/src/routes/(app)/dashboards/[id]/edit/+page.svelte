@@ -50,7 +50,7 @@
 
 <svelte:head><title>Edit {d.name} · Huxley</title></svelte:head>
 
-<div class="flex max-w-3xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<div>
 		<a
 			href={resolve('/(app)/dashboards/[id]', { id: d.id })}

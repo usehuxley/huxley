@@ -16,7 +16,7 @@
 	<title>{s.question} · Standards · Huxley</title>
 </svelte:head>
 
-<div class="flex max-w-4xl flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/advisory/standards')} class="text-sm text-fg-muted hover:text-fg">
 			Standards

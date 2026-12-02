@@ -11,7 +11,7 @@
 	<title>New quote · Sales · Huxley</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-2xl flex-col gap-6">
+<div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/sales/quotes')} class="text-sm text-fg-muted hover:text-fg">
 			← Quotes
