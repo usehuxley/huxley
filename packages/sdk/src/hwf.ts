@@ -2648,6 +2648,10 @@ export type Trigger =
 			 * Five-field cron expression. Set this or `interval`.
 			 */
 			cron?: string | null;
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
 			id?: string | null;
 			/**
 			 * Inputs for each scheduled run.
@@ -2665,6 +2669,10 @@ export type Trigger =
 	  }
 	| {
 			auth?: WebhookAuth | null;
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
 			id?: string | null;
 			response?: 'async' | 'sync';
 			/**
@@ -2674,6 +2682,10 @@ export type Trigger =
 			type: 'webhook';
 	  }
 	| {
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
 			/**
 			 * e.g. `ticket.created`.
 			 */
@@ -2694,6 +2706,10 @@ export type Trigger =
 			 * A connection key; default: the nearest one, as for action steps.
 			 */
 			connection?: string | null;
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
 			id?: string | null;
 			/**
 			 * How often to check, e.g. `5m` (at least `1m`).
@@ -2720,6 +2736,10 @@ export type Trigger =
 	  }
 	| {
 			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
+			/**
 			 * The form's key.
 			 */
 			form: string;
@@ -2731,6 +2751,10 @@ export type Trigger =
 			 * What the tool does, for the model. Defaults to the workflow's description.
 			 */
 			description?: string | null;
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
 			id?: string | null;
 			type: 'mcp_tool';
 	  };

@@ -4,8 +4,9 @@
 	import { insertStep } from './insert.ts';
 	import type { Insert } from './layout.ts';
 	import StepPanel from './StepPanel.svelte';
-	import type { Path } from './catalog.ts';
-	import { ownerOf } from './problems.ts';
+	import TriggerPanel from './TriggerPanel.svelte';
+	import { pathKey, type Path } from './catalog.ts';
+	import { TRIGGERS_KEY, ownerOf } from './problems.ts';
 	import type { ActionChoice, EditorContext, PreviewResult, Problem } from './context.ts';
 
 	let {
@@ -75,6 +76,14 @@
 		problems(key) {
 			return byStep[key] ?? [];
 		},
+		problemsWithin(prefix) {
+			return diagnostics
+				.filter(
+					(d) =>
+						d.path === prefix || d.path.startsWith(`${prefix}.`) || d.path.startsWith(`${prefix}[`)
+				)
+				.map((d) => d.message);
+		},
 		get preview() {
 			return preview;
 		},
@@ -117,6 +126,8 @@
 					dirty = true;
 				}}
 			/>
+		{:else if selected && pathKey(selected) === TRIGGERS_KEY}
+			<TriggerPanel {editor} />
 		{:else}
 			<StepPanel {editor} />
 		{/if}

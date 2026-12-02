@@ -41,6 +41,7 @@ The **Visual** tab shows the workflow as a flow chart, from **Start** at the top
 - **If the run fails:** these steps sit in their own column.
 - **Adding steps:** select **+** on any connection, choose a step type, and it's inserted there.
 - **Editing steps:** select a step to edit it in the panel beside the canvas.
+- **Triggers:** select **Start** to add, change, switch off or remove what starts the workflow. Start lists them, with switched-off ones marked *(off)*.
 - **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
 - **Problems:** shown as a badge on the step they belong to.
 
@@ -101,6 +102,8 @@ You fill in a few **bindings**, such as who to tell or which script, and get a *
 | `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows on the workflow's Triggers card. |
 | `form` | Someone submits the form with this `form` key. The answers are the inputs, and the run happens in the organization it was submitted for, acting as the submitter. See [forms.md](forms.md). |
 | `mcp_tool` | Offers the published workflow as a tool in the [MCP server](mcp.md#your-workflows-as-tools) and the assistant, named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
+
+Any trigger but `manual` can be switched off with `disabled: true` (in the visual editor, clear **Starts runs**). It stays in the workflow and on its Triggers card, marked **Off**, but starts no runs once published: a webhook answers 404 and keeps its address for when it's switched back on, and a schedule or poll starts counting from when it is (a poll's first check again only records what's there).
 
 ## Steps
 

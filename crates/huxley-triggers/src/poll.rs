@@ -71,7 +71,7 @@ async fn claim(engine: &Engine) -> TriggerResult<Option<DuePoll>> {
         "SELECT t.id, t.workflow_id, t.org_id, t.trigger_id, t.config, t.last_run_at, \
                 w.current_version, w.status = 'active' AS active \
            FROM workflow_triggers t JOIN workflows w ON w.id = t.workflow_id \
-          WHERE t.type = 'poll' AND t.next_run_at <= now() \
+          WHERE t.type = 'poll' AND t.enabled AND t.next_run_at <= now() \
           ORDER BY t.next_run_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED",
     )
     .fetch_optional(&mut *tx)

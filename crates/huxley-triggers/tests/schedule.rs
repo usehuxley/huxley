@@ -234,3 +234,108 @@ async fn schedules_with_bad_inputs_are_skipped_and_webhook_ids_are_stable() {
     tx.commit().await.unwrap();
     assert_eq!(public(&pools).await, before);
 }
+
+/// Saves `draft` over the workflow's and publishes it.
+async fn republish(pools: &TestPools, workflow: Uuid, edit: impl FnOnce(&mut Value)) {
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let detail = huxley_workflows::get(&mut tx, &expr, workflow)
+        .await
+        .unwrap();
+    let mut changed = detail.draft.clone();
+    edit(&mut changed);
+    huxley_workflows::save_draft(
+        &mut tx,
+        &ctx,
+        &expr,
+        workflow,
+        detail.summary.revision,
+        changed,
+    )
+    .await
+    .unwrap();
+    huxley_workflows::publish(&mut tx, &ctx, &expr, workflow, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn switched_off_triggers_start_nothing_and_keep_their_address() {
+    let Some(pools) = pools().await else { return };
+    let org = org(&pools).await;
+    let engine = Engine::new(
+        pools.app.clone(),
+        huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
+    );
+    let key = format!("off-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let triggers = json!([
+        { "type": "schedule", "interval": "1h" },
+        { "type": "webhook" },
+    ]);
+    let workflow = publish(&pools, org, document(&key, &triggers, None)).await;
+    let public: String = sqlx::query_scalar(
+        "SELECT public_id FROM workflow_triggers WHERE workflow_id = $1 AND type = 'webhook'",
+    )
+    .bind(workflow)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert!(
+        huxley_triggers::find_webhook(&engine, &public)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    republish(&pools, workflow, |d| {
+        d["spec"]["triggers"][0]["disabled"] = json!(true);
+        d["spec"]["triggers"][1]["disabled"] = json!(true);
+    })
+    .await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let listed = huxley_workflows::triggers::list(&mut tx, workflow)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(listed.len(), 2, "switched off, not removed");
+    assert!(listed.iter().all(|t| !t.enabled));
+    assert_eq!(
+        listed
+            .iter()
+            .find(|t| t.kind == "webhook")
+            .and_then(|t| t.public_id.clone()),
+        Some(public.clone()),
+        "the webhook keeps its address"
+    );
+    assert!(
+        huxley_triggers::find_webhook(&engine, &public)
+            .await
+            .unwrap()
+            .is_none(),
+        "a switched-off webhook refuses calls"
+    );
+    make_due(&pools, workflow, "schedule").await;
+    for _ in 0..5 {
+        huxley_triggers::tick(&engine).await.unwrap();
+    }
+    assert_eq!(runs(&pools, workflow).await, vec![]);
+
+    // On again: the schedule counts from now, the webhook answers.
+    republish(&pools, workflow, |d| {
+        for t in d["spec"]["triggers"].as_array_mut().unwrap() {
+            t.as_object_mut().unwrap().remove("disabled");
+        }
+    })
+    .await;
+    let times = trigger_times(&pools, workflow).await;
+    let schedule = times.iter().find(|t| t.0 == "schedule").unwrap();
+    assert!(schedule.1.unwrap() > time::OffsetDateTime::now_utc());
+    assert!(
+        huxley_triggers::find_webhook(&engine, &public)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

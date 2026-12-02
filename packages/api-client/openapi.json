@@ -62499,8 +62499,12 @@
 			"TriggerView": {
 				"type": "object",
 				"description": "A trigger as the app shows it.",
-				"required": ["triggerId", "type"],
+				"required": ["triggerId", "type", "enabled"],
 				"properties": {
+					"enabled": {
+						"type": "boolean",
+						"description": "False when the trigger is switched off (`disabled: true`)."
+					},
 					"lastError": {
 						"type": ["string", "null"],
 						"description": "Polls: why the last check failed, if it did."

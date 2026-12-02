@@ -97,7 +97,7 @@ async fn dispatch_one(
            FROM workflow_triggers t \
            JOIN workflows w ON w.id = t.workflow_id \
            JOIN organizations o ON o.id = w.org_id \
-          WHERE t.type = 'event' AND w.status = 'active' AND w.current_version IS NOT NULL \
+          WHERE t.type = 'event' AND t.enabled AND w.status = 'active' AND w.current_version IS NOT NULL \
             AND t.created_at <= $2 \
             AND CASE WHEN $1::uuid IS NULL THEN o.parent_id IS NULL \
                      ELSE o.path @> (SELECT path FROM organizations WHERE id = $1) END",

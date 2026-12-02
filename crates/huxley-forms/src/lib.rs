@@ -558,7 +558,7 @@ pub async fn submit(
         "SELECT w.id, w.name, w.current_version, v.document FROM workflow_triggers t \
            JOIN workflows w ON w.id = t.workflow_id \
            JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
-          WHERE t.type = 'form' AND t.config->>'form' = $1 AND w.org_id = $2 \
+          WHERE t.type = 'form' AND t.enabled AND t.config->>'form' = $1 AND w.org_id = $2 \
             AND w.status = 'active' ORDER BY w.name",
     )
     .bind(&form.key)

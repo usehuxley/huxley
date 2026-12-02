@@ -34,7 +34,7 @@ const STEP_LAST: &[&str] = &[
     "timeout",
     "continue_on_error",
 ];
-const TRIGGER_FIRST: &[&str] = &["type", "id"];
+const TRIGGER_FIRST: &[&str] = &["type", "id", "disabled"];
 
 /// A JSON value with its object keys in a chosen order.
 enum Node {

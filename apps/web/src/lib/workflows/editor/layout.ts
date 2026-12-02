@@ -10,6 +10,7 @@
  * same, and nothing about positions is saved.
  */
 import { isStep, pathKey, stepSpec, type Path, type Step } from './catalog.ts';
+import { triggerSummary } from './triggers.ts';
 
 export const NODE_WIDTH = 248;
 export const NODE_HEIGHT = 76;
@@ -270,14 +271,6 @@ class Builder {
 		for (const { exit, insert } of exits) this.edge(exit, join, insert);
 		return joinTop + MARKER;
 	}
-}
-
-function triggerSummary(document: Record<string, unknown>): string {
-	const spec = isStep(document.spec) ? document.spec : {};
-	const types = asList(spec.triggers).flatMap((t) =>
-		isStep(t) && typeof t.type === 'string' ? [t.type] : []
-	);
-	return types.length > 0 ? types.join(', ') : 'manual';
 }
 
 /**

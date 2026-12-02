@@ -14,7 +14,7 @@ describe('visual editor helpers', () => {
 		expect(ownerOf('spec.steps[3].then[0].retry.on[1]')).toBe('spec.steps[3].then[0]');
 		expect(ownerOf('spec.on_error[0].with.title')).toBe('spec.on_error[0]');
 		expect(ownerOf('metadata.key')).toBeUndefined();
-		expect(ownerOf('spec.triggers[0].cron')).toBeUndefined();
+		expect(ownerOf('spec.triggers[0].cron')).toBe('spec.triggers');
 	});
 
 	it('paths match the server format', () => {
