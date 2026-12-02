@@ -101,6 +101,7 @@
 						label: 'Projects',
 						items: [
 							...item(on('projects') && can('project:read'), '/projects', 'Projects'),
+							...item(on('projects') && can('project:read'), '/projects/capacity', 'Capacity'),
 							...item(
 								on('projects') && can('project:manage'),
 								'/projects/templates',
