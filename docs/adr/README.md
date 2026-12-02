@@ -16,7 +16,7 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [010](0010-single-owner-instances-with-org-tree-tenancy.md) | Single-owner instances with org-tree tenancy | Accepted |
 | [011](0011-system-automations-ship-as-packs-of-workflows.md) | System automations ship as packs of workflows | Accepted |
 | [012](0012-mit-compatible-dependencies-only.md) | MIT-compatible dependencies only | Accepted |
-| [013](0013-on-prem-execution-through-integrations.md) | On-prem execution through integrations | Accepted |
+| [013](0013-on-prem-execution-through-integrations.md) | On-prem execution through integrations | Accepted (extended by 117) |
 | [014](0014-huxley-generates-invoices-accounting-systems-are-the-system.md) | Huxley generates invoices; accounting systems are the system of record | Accepted |
 | [015](0015-opentelemetry-as-the-only-instrumentation-standard.md) | OpenTelemetry as the only instrumentation standard | Accepted |
 | [016](0016-typescript-sdk-compiles-to-hwf-at-build-time.md) | TypeScript SDK compiles to HWF at build time | Accepted |
@@ -120,3 +120,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [114](0114-interface-changes-and-pack-origin.md) | Versions stay numbered; each workflow version records what changed in its interface, and versions record their pack | Accepted |
 | [115](0115-knowledge-templates.md) | Knowledge templates are keyed starting points, shipped in packs and followed by AI drafts | Accepted |
 | [116](0116-git-sync.md) | Git sync commits what's published to a repository; Git stays the way in through CI | Accepted |
+| [117](0117-huxley-agent.md) | An optional Huxley agent after 1.0, which a server compromise alone can't use to run code | Accepted |

@@ -37,7 +37,7 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
 
 ### 1.2 Non-goals (for now)
 
-- An RMM agent or remote control. Huxley integrates with RMMs; it does not replace them. Scripts on customer networks run **through integrations** (RMM script execution, Intune, Azure Arc). A first-party Huxley agent is left open as a future possibility but is not on the roadmap. (See §6.9.)
+- An RMM or remote control. Huxley integrates with RMMs; it does not replace them. Scripts on customer networks run **through integrations** (RMM script execution, Intune, Azure Arc). After 1.0, an optional first-party **Huxley agent** adds inventory and signed script execution for MSPs without an RMM, or where an RMM's integration is too limited. It has no remote control, shell, patching or AV. (See §6.9, §6.10.)
 - An accounting system. Huxley generates invoices and syncs them to the accounting platform (QuickBooks Online, Xero, etc.), which remains the system of record for payments, AR, and tax. (See §8.11.)
 - Multi-tenant SaaS for unrelated MSPs. One instance serves one owning company, which may own several MSPs. (See §4.4.)
 - Bundled hosted AI models. AI is bring-your-own-key (BYOK) or a self-hosted model endpoint.
@@ -399,7 +399,347 @@ ui:
   - Azure Arc Run Command.
 
   Workflows stay agent-free, and MSPs use the tooling they've already deployed (§7.3).
-- **Future possibility: a Huxley agent.** It is not on the roadmap. The worker ↔ runner protocol is kept transport-agnostic (gRPC over mTLS, where the runner pulls work) so a first-party agent could plug in later. It would connect outbound and run signed scripts, without changes to HWF or the engine.
+- **The Huxley agent (after 1.0, §6.10)** is an optional first-party endpoint agent. It connects outbound to its own gateway and runs only scripts approved with passkeys, and it appears to workflows as an integration with the same actions as RMM packs, so HWF and the engine don't change.
+
+### 6.10 Huxley agent (after 1.0)
+
+#### 6.10.1 Why, and what it is
+
+On-prem execution goes through integrations by default: RMM script execution, Intune and Azure Arc (§6.9). The Huxley agent is an optional addition after 1.0 (ADR-117), not a replacement. It serves two cases:
+
+- **No RMM or endpoint agent.** Smaller MSPs, or clients whose devices aren't managed, get inventory and script execution without buying an RMM.
+- **Alongside an RMM.** Some RMM integrations are too limited (no script output, no parameters, slow polling, poor scoping). There, the agent is a hardened execution path that Huxley controls end to end.
+
+The agent appears to workflows as a built-in integration, **Huxley Agent**, with the same actions RMM packs have. HWF and the engine don't change, and a workflow doesn't care whether NinjaOne or the Huxley agent runs its script.
+
+##### Scope
+
+| In scope | Out of scope |
+|---|---|
+| Device inventory and health facts, fed to the CMDB | Remote desktop or remote control |
+| Running approved, signed scripts | Interactive shell |
+| Self-update | Patch management engine |
+| Local audit log | Antivirus, EDR |
+
+Huxley is still not an RMM. The items on the right are what RMMs compete on, and they're also the largest attack surface.
+
+#### 6.10.2 The threat that drives the design
+
+The single endpoint is not the main risk. The main risk is that **Huxley becomes a way to control every endpoint of every client at once.** Kaseya VSA (2021) is the case to design against. Today, compromising a Huxley instance gets an attacker credentials and RMM API access. With an agent, it could get them code execution on every enrolled machine.
+
+The design rule:
+
+> **Compromising the Huxley server (API, database, worker or agent gateway) is not enough on its own to run arbitrary code on an endpoint.**
+
+Endpoints decide what to run from trust roots they pinned at install. They never take the server's word for it.
+
+Other threats, in brief:
+
+| Threat | Main control |
+|---|---|
+| Stolen or leaked agent cert used against Huxley | Separate agent CA and gateway; cert bound to one device and org; short-lived certs; revocation checked on every call |
+| A compromised endpoint attacks Huxley through its reports | Everything from agents is hostile input (§6.10.5.3) |
+| A compromised endpoint reports as another device or org | Identity comes from the client cert, never from the payload |
+| Leaked installer or enrolment token | New devices wait in **pending**; tokens expire, have use limits and are revocable |
+| Malicious update pushed to every agent | TUF with offline root; OS code signing; rollback protection |
+| Replay of an old task | Nonce + expiry in every task envelope; agents keep used nonces until expiry |
+| Approved script abused with malicious parameters | Parameters are typed data checked against a signed schema, never spliced into code |
+| Network attacker | TLS with pinned gateway CA; no listening ports on the endpoint |
+
+A STRIDE threat model per component (agent, gateway, signing flows, update channel) is the first deliverable (A0, §6.10.9). The design should be reviewed externally before execution ships.
+
+#### 6.10.3 Trust model
+
+##### 6.10.3.1 Keys
+
+| Key | Held by | Signs | If stolen |
+|---|---|---|---|
+| **Org root key** (one per provider org) | See §6.10.3.2 for the two custody modes | Approver list, capability policies, its own rotation | Full compromise of that provider org's agents. Used rarely |
+| **Approver keys** (passkeys, WebAuthn) | Individual technicians and admins | Approval of one script version; ad-hoc runs | The attacker can approve scripts. Every approval is visible, audited and attributable |
+| **Dispatch key** | Huxley worker, sealed with the KEK | One task envelope per run | Only already-approved scripts can be run, with typed parameters, within policy |
+| **Agent CA** | Huxley, sealed like the runner CA (ADR-025) but a separate CA | Agent client certs, gateway server cert | Impersonating the gateway to agents still can't produce valid task envelopes |
+| **Release keys** (TUF root/targets, OS code signing) | Huxley project, or the implementor (§6.10.7) | Agent binaries and update metadata | See §6.10.6 |
+
+##### 6.10.3.2 Root key custody: implementor's choice
+
+As with malware scanning, the implementor picks a mode at setup. The setting and its trade-off are shown in **Settings → Agents** and in the client portal (§6.10.8).
+
+- **Offline / hardware (recommended).** The root key lives on a hardware security key (FIDO2/PIV, e.g. a YubiKey) or an offline machine. It's never on the server. Signing happens through a guided ceremony: the browser (WebAuthn/PIV), or the `huxley` CLI on an offline machine. A server compromise can never forge a root signature. The cost is friction when approvers or policies change. Recovery from a lost root key is covered in §6.10.3.7.
+- **KMS-held.** The root key is held in an external KMS (Azure Key Vault, HashiCorp Vault, DO-compatible KMS, the same providers as the KEK), under a separate identity from the one Huxley's server uses for the KEK. Huxley asks the KMS to sign, and the KMS policy should require a separate approval or role. It's easier to run. It's weaker: someone who controls both the server and its KMS access can sign policies. Env/file KMS is **not** allowed for the root key in this mode.
+
+Both modes produce the same signatures, so agents don't care which one is used. Switching modes is a root rotation (§6.10.3.5).
+
+##### 6.10.3.3 Script approval
+
+1. A script version (content + parameter schema + allowed scopes: orgs, device groups, OS) is proposed in the script library.
+2. An approver approves it with a **passkey tap**. The WebAuthn challenge is the hash of {script content, parameter schema, scopes, version}. The assertion is stored with the script version.
+3. Optional quorum per org or per script: e.g. two approvers, the author can't approve their own script.
+4. Agents verify the assertion offline against the approver list signed by the root key. webauthn-rs (an allowed dependency) handles verification on both sides.
+
+A new version of a script needs a new approval. Approvals can be revoked. The revocation is part of the next signed policy, and the gateway also refuses to dispatch revoked versions.
+
+##### 6.10.3.4 Task envelopes
+
+Each run gets an envelope signed by the dispatch key:
+
+```
+{ envelope_version, task_id, nonce, org_id, device_id,
+  script_hash, approval_ref, parameters (JSON),
+  not_before, expires_at, run_as, limits { timeout, output_bytes } }
+```
+
+The agent runs it only if all of these hold:
+
+- the dispatch signature is valid, and the dispatch key is listed in the current root-signed policy;
+- `device_id` and `org_id` are this device's;
+- now is between `not_before` and `expires_at`, and the nonce hasn't been used;
+- `script_hash` has a valid approval whose scopes include this device;
+- `parameters` validate against the approved schema;
+- the script is allowed under the device's **capability ceiling** (§6.10.3.6).
+
+**Parameters are data.** They go to the script as a JSON file (or stdin) and a generated typed binding, never by string substitution into the script. Built-in helpers for PowerShell, Python, bash and zsh read them.
+
+**Ad-hoc scripts** are allowed with a **passkey tap per run**. The approver's assertion covers the envelope itself (script content + parameters + target devices), so it works for that run only. They're off by default per org, and they can be turned off per client (§6.10.8).
+
+##### 6.10.3.5 Policy and rotation
+
+The agent holds a **policy document** signed by the org root key:
+
+- approver public keys and quorum rules;
+- current dispatch public key(s), so the dispatch key can be rotated without a root ceremony each time (overlapping validity);
+- revoked approvals;
+- default and per-client capability limits (§6.10.3.6);
+- policy version (monotonic; agents refuse older versions).
+
+To rotate the root, a policy is signed by both the old and the new root. For a lost root, see §6.10.10.
+
+##### 6.10.3.6 Capability ceiling
+
+Each device has a ceiling, set at install and stored in agent config the server can't change. The install command generator in the UI makes the MSP choose one explicitly. If a config doesn't set it (hand-written, typo), the agent falls back to `inventory` (decided 2026-12-02):
+
+| Ceiling | Allows |
+|---|---|
+| `inventory` | Inventory and health only. No code execution of any kind |
+| `scripts` | + approved scripts |
+| `scripts+adhoc` | + passkey-approved ad-hoc scripts |
+
+Updates are allowed at every level (§6.10.6). The ceiling can be **lowered** remotely: by policy, by the client in the portal, or by the MSP. It can only be **raised** locally (by an administrator on the device, which includes deployment tooling like Intune/GPO/MDM) or by a policy signed with the org root key. A client that wants inventory only can therefore rely on Huxley being unable to run code on its devices, even if Huxley itself is compromised.
+
+##### 6.10.3.7 Root key recovery (offline mode)
+
+Decided 2026-12-02. Three layers, none of which involve the Huxley server holding key material:
+
+1. **At least two hardware keys are required.** The root ceremony can't finish until a backup key is enrolled. This covers the common case of a lost or broken key.
+2. **Optional Shamir paper backup, prompted at setup.** The root is split into shares (default 2-of-3) for different people or a safe. Huxley never holds a share. Optional, because not every MSP has somewhere sensible to keep them, but the setup strongly suggests it.
+3. **Last resort: redeploy the config.** Raising trust locally is already allowed (§6.10.3.6), so pushing a new root fingerprint through Intune, GPO, MDM or the RMM re-pins devices without touching each one by hand.
+
+KMS mode relies on the KMS's own backup instead.
+
+#### 6.10.4 Endpoint agent
+
+##### 6.10.4.1 Platforms
+
+Windows, macOS and Linux are all in the plan.
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Versions (first target) | Windows 10 22H2+, 11, Server 2016+ | 13+ (Intel and Apple silicon) | systemd distros: RHEL/Alma/Rocky 8+, Debian 11+, Ubuntu 20.04+ (static musl build); OpenRC/Alpine in a 1.x follow-up if asked for |
+| Packaging | MSI (signed) | `.pkg` (signed, notarized) | `.deb`, `.rpm`, tarball (signed) |
+| Service | Windows service (SYSTEM) | launchd daemon | systemd unit |
+| Key storage | TPM 2.0 via CNG (Platform Crypto Provider), else DPAPI-protected | Secure Enclave via Keychain, else Keychain | TPM2 if present, else a root-only file |
+| Script runtimes | PowerShell 5.1 / 7, cmd | zsh, bash, Python (if present) | bash, sh, Python (if present) |
+| Deployment | Intune, GPO, RMM, manual | MDM (Jamf, Kandji, Intune) + config profile for the needed privacy permissions (PPPC), manual | Ansible, cloud-init, RMM, manual |
+
+macOS needs an MDM profile to pre-grant some permissions (e.g. Full Disk Access for some inventory facts), otherwise the user must approve them. The agent works without them, with less inventory.
+
+##### 6.10.4.2 Structure
+
+Written in Rust, in this repo (`crates/huxley-agent*`), cross-compiled from CI. The dependency tree is kept small and goes through the same `cargo-deny`/`cargo-audit` policy.
+
+Two processes:
+
+- **`huxley-agent-net`** runs unprivileged (a dedicated service account / `_huxleyagent` / `huxley-agent` user). It only does network I/O with the gateway. This is the code that parses untrusted network data, so it isn't root.
+- **`huxley-agent-core`** runs as SYSTEM/root, with no network access of its own (Windows: firewall rule for the service SID; Linux: enforced inside the agent with Landlock network rules (kernel 6.7+) and seccomp, so it holds on any init system, with systemd `IPAddressDeny=any` as an extra layer where available; macOS: no network code compiled in). It verifies envelopes and policy, collects inventory and runs scripts.
+
+They talk over a local channel with ACLs (named pipe / Unix socket, peer credentials checked). Core accepts only envelopes and policy from net. It verifies everything itself and trusts nothing net says.
+
+##### 6.10.4.3 Connection
+
+- **Outbound only.** The endpoint has no listening ports.
+- A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Long-poll fallback for proxies that break HTTP/2.
+- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). This is how sites without direct internet access are served; relays are out of scope for now (§6.10.11).
+- Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
+
+##### 6.10.4.4 Identity and enrolment
+
+1. The device generates its key pair locally (non-exportable, hardware-backed where possible, §6.10.4.1).
+2. It sends a CSR with its enrolment token and some device facts (hardware serial, OS, hostname, TPM endorsement key if available).
+3. The gateway checks the token: it isn't expired, its use count isn't exhausted, and it belongs to an org.
+4. The device is **pending** by default. An admin approves it, or an auto-approval rule does (e.g. "token X, at most 50 devices, hostname matches `ACME-*`").
+5. Once approved, it gets a short-lived client cert (7 days like runners, auto-renewed) binding {device ID, org ID}.
+6. Revoking is one click, effective on the next call.
+
+Re-imaging or cloning: if two devices present the same identity, or the hardware facts change completely, the device is flagged and quarantined until an admin decides.
+
+##### 6.10.4.5 Execution
+
+- Each run gets a fresh working directory with an ACL limited to the run's account, deleted afterwards.
+- `run_as`: SYSTEM/root (the default for scripts that need it), or a dedicated low-privilege local account. Approval covers `run_as`, so a script approved as low-privilege can't be dispatched as SYSTEM.
+- The script hash is checked again just before execution, so a script swapped on disk after verification won't run.
+- Timeout, output size limit and kill of the whole process tree (Windows job objects, Linux cgroups, macOS process groups).
+- Secrets for a run (e.g. a vault item) are delivered inside the envelope, encrypted to the device's key. They're written to a file only the run's account can read, and wiped afterwards. Output is scrubbed of them before it's reported.
+- Windows: PowerShell runs with `-NoProfile -NonInteractive`, and script block logging stays on (it's the customer's EDR visibility, so we don't fight it). AMSI scans the content as usual.
+
+##### 6.10.4.6 Tamper resistance and local controls
+
+- Install directory, config and service definition are writable only by SYSTEM/root.
+- Config (gateway URL, pinned CAs, root key fingerprint, ceiling) is plain and readable, so local admins can audit it.
+- **Local audit log:** append-only and hash-chained. It records every envelope received, accepted or rejected (with the reason), and every policy change. It can be checked against Huxley's audit log, and a mismatch is evidence of tampering on one side or the other. Also sent to the local event log/syslog/unified log, so EDR/SIEM tools see it.
+- **Local kill switch:** a local administrator can stop, disable or uninstall the agent, and the server can't block that. We don't fight the device owner.
+- Uninstall tokens are optional (to stop casual removal by end users who have local admin). They never block a real administrator.
+
+##### 6.10.4.7 Inventory
+
+Hardware, OS and build, installed software, services, local users and admins, disks and encryption status (BitLocker/FileVault/LUKS), firewall and AV status (Windows Security Center, etc.), network interfaces, uptime, pending reboot, last logged-on user. Collected on a schedule and on demand, sent as diffs. It maps onto the CMDB (`huxley-cmdb`) as another source, with the existing reconciliation rules.
+
+#### 6.10.5 Huxley deployment side
+
+##### 6.10.5.1 Agent gateway
+
+- A **separate service** (`huxley-agent-gateway`, own binary and container), not part of the API. In many installs it's the only internet-facing part apart from the web/API, and the API itself may be internal.
+- Only these RPCs: enrol, renew, stream tasks, report result, push inventory, get policy, get update metadata.
+- Its own database role, with grants only on the agent tables, plus RLS by org. It can't read secrets (except the per-run envelopes already encrypted to a device), workflows or anything else.
+- Rate limits per device, per org and per IP; payload size caps; connection caps.
+- Scales out horizontally. Tasks are delivered through the existing queue, so any replica can serve any device.
+- Kubernetes: separate Deployment and NetworkPolicy. Compose/Podman: separate service on its own network, reaching only Postgres and the queue.
+
+##### 6.10.5.2 Separate CA
+
+The agent CA is not the runner CA. Runners are trusted infrastructure, endpoints are not. An agent cert must never be accepted by the runner gateway, and the reverse. Different CAs, different gateways, different EKUs/policy OIDs.
+
+##### 6.10.5.3 Everything from agents is hostile input
+
+An endpoint may be compromised, so for inventory, script output and exit data:
+
+- Strict schemas and size caps, checked at the gateway.
+- The device and org come from the cert, never from fields in the payload.
+- Output is stored as data and sanitized before rendering. It's never evaluated as an expression or template.
+- When it's passed to AI features it's marked as untrusted content, as a defence against prompt injection.
+- Workflow steps receive output as typed step output, like any integration response.
+
+##### 6.10.5.4 Dispatch
+
+- The worker builds envelopes, signs them with the dispatch key and queues them for the gateway.
+- Devices that are offline get their task when they reconnect, if it hasn't expired. Tasks never run late. The default expiry is set per action and is visible in the step's config.
+- Group targeting (a device group, an org, "all Windows servers in client X") expands to one envelope per device.
+- **Blast-radius guard** (decided 2026-12-02):
+  - A run needs a passkey confirmation when it targets **more than 25 devices, or more than one client**. Orgs can lower the threshold; raising it needs an org admin.
+  - A sliding-window count per technician and per workflow (default 100 devices in 15 minutes) stops a large run being split into small ones.
+  - Scheduled and triggered workflows use a **standing approval**: a passkey-signed approval of {workflow version, target group, maximum device count}, expiring after 90 days by default. A new workflow version, or the group growing past the maximum, cancels it.
+  - The guard runs on the server, so it protects against mistakes and compromised technician accounts, **not** a compromised server. Protection against a compromised server comes from signed approvals and device ceilings (§6.10.3).
+
+##### 6.10.5.5 Workflow integration
+
+Built-in **Huxley Agent** integration actions, mirroring RMM packs:
+
+- `run_script` (device or group; returns a job), `get_job`, `get_job_output`, `wait_for_job` (built on `wait_for_callback`)
+- `get_inventory`, `list_devices`
+- triggers: `agent.device_enrolled`, `agent.device_offline`, `agent.inventory_changed`, `agent.task_rejected`
+
+`agent.task_rejected` matters: an agent refusing a task (bad signature, wrong scope, ceiling) is a security event and goes to the audit log and SIEM export.
+
+#### 6.10.6 Updates
+
+- Delivered with **TUF** (The Update Framework). Root, targets, snapshot and timestamp roles are separate; offline root; protection against rollback, freeze and mix-and-match attacks. Rust: `tough` (Apache-2.0/MIT).
+- Every binary is also OS code-signed (Authenticode, Apple Developer ID + notarization, and a detached signature for Linux packages).
+- Staged rollout rings per org (canary → everyone), with automatic pause if the canary devices fail to report back.
+- The agent never downgrades, unless the root-signed policy explicitly allows a rollback to a named version.
+- Orgs can pin a version.
+
+#### 6.10.7 Builds, installers and code signing
+
+**Binaries are not generated per org or per instance.** Every Huxley install serves the same release build: reproducible, with an SBOM and Huxley's signatures. Reasons:
+
+- Signing on demand would put a code-signing key on the server, which breaks the rule in §6.10.2.
+- Reproducible, identical binaries are what customers, EDR vendors and auditors can check.
+
+Per-org setup is passed **next to** the signed binary, never inside it:
+
+- Windows: MSI public properties (`msiexec /i huxley-agent.msi ENROLL_TOKEN=… GATEWAY=… ROOT_FP=…`), or a `huxley-agent.toml` next to the MSI.
+- macOS: a configuration profile (managed preferences) via MDM, or a config file read by the `.pkg` postinstall.
+- Linux: `/etc/huxley-agent/agent.toml`, or flags to the install script.
+
+The UI gives a ready-made install command and config file per org/token, and shows the **root key fingerprint** to pin.
+
+##### 6.10.7.1 Bring your own code-signing cert
+
+Since binaries are fixed, an implementor who wants their own signature **re-signs the official release**. That's supported:
+
+- **Default:** Huxley-signed artifacts (Huxley's Windows cert, Apple Developer ID, release key). Nothing to set up.
+- **Own signing:**
+  - `huxley agent sign` (CLI) runs where the implementor's key lives, e.g. their CI, a signing machine, or with an HSM/cloud signer such as Azure Trusted Signing, a PKCS#11 HSM or a YubiKey. It removes our Authenticode signature and applies theirs (Windows); re-signs and notarizes with their Apple Developer account (macOS); adds their detached signature (Linux).
+  - Before re-signing, it verifies the input against Huxley's release signatures and SBOM, so you can only re-sign a genuine release.
+  - The signed artifacts are uploaded to Huxley, which only hosts them. **The signing key never touches the Huxley server.**
+  - The implementor's own TUF targets key signs the update metadata for their artifacts. Agents installed with own signing pin that key instead of Huxley's.
+  - The build is the same, so anyone can check that a re-signed binary is byte-identical to the official release apart from its signature.
+
+Why someone would want this: EDR/AV allowlisting by their own publisher, application control (WDAC/AppLocker/Santa) rules they already have, and the client seeing their MSP's name as publisher.
+
+##### 6.10.7.2 Bootstrap trust
+
+A fresh install has to trust something. The agent pins the gateway CA and the org root key fingerprint from its install config. If the server is compromised at the moment a device is installed, it could serve config pointing to an attacker's root. Mitigations:
+
+- Deploy through the MSP's own channel (Intune, GPO, MDM, RMM) with the root fingerprint as an explicit parameter, not fetched from Huxley.
+- The fingerprint is shown in the UI, in the client portal, and in the agent's local status command, so it can be checked out of band.
+- Devices already enrolled aren't affected: they keep the root they pinned.
+
+#### 6.10.8 Client control and transparency
+
+Clients (in the portal, with a portal permission such as `portal:agents:manage`) can:
+
+- see which of their devices have the agent, their ceiling, version and last check-in;
+- see the root custody mode (§6.10.3.2) and the root fingerprint;
+- see every run on their devices: script, approver(s), parameters (secrets redacted), output summary;
+- **lower** the ceiling for their devices or groups (e.g. inventory only), or turn off ad-hoc scripts;
+- require their own approval (a client contact's passkey) in addition to the MSP's for some or all scripts on their devices. This is a quorum rule in the policy;
+- export the run history for audits. It fits GRC evidence collection (§8.18): "who can run code on our endpoints and what did they run" is a common questionnaire item.
+
+Clients can't raise the ceiling beyond what's installed (§6.10.3.6), and they can't approve scripts on behalf of the MSP.
+
+#### 6.10.9 Phasing
+
+Decided 2026-12-02: **after 1.0**, except A0. Reasons: it's the most security-critical piece Huxley would have, it needs signing certs and its own external review, and putting it before 1.0 would push 1.0 back several phases. It's new API surface, not a breaking change, so it fits 1.x.
+
+Each phase ships behind a feature flag and is off by default.
+
+| Phase | When | Contents | Notes |
+|---|---|---|---|
+| **A0** | Before 1.0 | STRIDE threat model, ADR, key hierarchy and envelope spec, external review (alongside the planned pen test) | No code. Also check that the RMM pack actions (run script, get job, get output) have the shape the Huxley Agent integration will use exactly, since that's expensive to change after the API freeze |
+| **A1** | 1.1 | Agent (all three OSes), enrolment, gateway, agent CA, inventory → CMDB, local audit log, portal visibility | **No code execution.** Proves the infrastructure at low risk, and is useful on its own |
+| **A2** | 1.2 | Root ceremony (both custody modes), approvals with passkeys, policy, task envelopes, script execution, Huxley Agent integration actions, blast-radius guard, client controls | The security-critical phase. External pen test before it's enabled for anyone |
+| **A3** | 1.x | TUF updates, rollout rings, `huxley agent sign` (BYO code signing) | |
+| **A4** | 1.x | Ad-hoc scripts (per-run passkey), client co-approval, GRC evidence hooks | |
+
+#### 6.10.10 What it needs from people
+
+- **Code-signing:** a Windows signing cert (e.g. Azure Trusted Signing) and an Apple Developer ID account for Huxley's official builds. The project owner has to set these up.
+- **Signing macOS builds in CI** needs a macOS runner (GitHub-hosted is fine).
+- **External review** of the threat model (A0) and a pen test before A2 is enabled.
+- A **TUF root key ceremony** for Huxley's release root (offline, at least two hardware keys).
+
+#### 6.10.11 Decisions
+
+Decided 2026-12-02:
+
+- **Lost root key:** §6.10.3.7.
+- **Default ceiling:** §6.10.3.6.
+- **Placement in the plan:** §6.10.9.
+- **Blast-radius guard:** §6.10.5.4.
+- **Licensing:** the agent is free, with no device limits, under the same license as Huxley. Limits are operational only: published tested capacity per gateway replica, scaled out by adding replicas.
+- **Linux without systemd:** systemd only in A1; OpenRC/Alpine in a 1.x follow-up if asked for. The core process's network isolation is done in-agent (Landlock + seccomp, §6.10.4.2), so it doesn't depend on systemd.
+- **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic.
+
+Recorded in ADR-117. Build order: plan "Huxley agent (after 1.0)".
 
 ---
 
@@ -981,6 +1321,7 @@ Decisions are cached per request.
 | **Audit log** | Append-only `audit_events` (who, what, when, from where, via UI/API/MCP/workflow, before/after diff for config changes). Hash-chained for tamper evidence. Exportable to a SIEM via syslog/webhook/stream. |
 | **Input validation** | Strongly typed request DTOs (serde + validator). JSON Schema validation for dynamic inputs. Max sizes everywhere. |
 | **Supply chain** | `cargo-deny` (licenses: MIT-compatible only; advisories), `cargo-audit`, `pnpm audit`, Grype image scanning, GitHub Actions pinned to commit SHAs, pnpm minimum release age and blocked install scripts, Renovate, reproducible builds, SBOM (CycloneDX), cosign-signed images, signed packs. |
+| **Endpoint agent** | After 1.0 (§6.10): a server compromise alone can't run code on endpoints. Root-signed policy, passkey-approved scripts, per-run signed task envelopes, install-time capability ceilings, a separate gateway and CA, TUF updates. |
 | **Pack trust** | Packs are signed. Importing an unsigned or third-party pack shows a full manifest of what it adds (integrations, egress domains, scripts) and requires admin approval. |
 | **Data protection** | Per-org data retention policies, export and erase tooling for contacts (GDPR), encrypted backups guidance. |
 | **Security process** | `SECURITY.md` with a private disclosure policy, threat model kept in repo (STRIDE per component), periodic external review once mature. Target: **OWASP ASVS Level 2**. |
@@ -1167,6 +1508,8 @@ huxley/                              # main monorepo (MIT)
 │   ├── huxley-modules-billing/      # invoice generation, accounting sync
 │   ├── huxley-modules-advisory/     # vCIO/vCISO: standards, roadmaps, business reviews
 │   ├── huxley-modules-grc/          # frameworks, controls, evidence, risk, policies
+│   ├── huxley-agent/                # endpoint agent, after 1.0 (§6.10)
+│   ├── huxley-agent-gateway/        # agent gateway service, after 1.0 (§6.10)
 │   └── huxley-modules-reporting/    # semantic layer, widgets, dashboards
 ├── migrations/                      # sqlx migrations (ordered, per module prefix)
 ├── apps/
@@ -1242,7 +1585,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | ADR-010 | Single-owner instances; multiple MSPs modeled as provider orgs in the org tree; RLS on org scope | Matches the intended use (one company, possibly owning several MSPs) without a tenant layer. RLS is defense in depth. |
 | ADR-011 | System automations ship as packs of workflows | "Engine as the platform": everything inspectable and customizable. |
 | ADR-012 | MIT-compatible dependencies only (enforced by cargo-deny/license checker) | Licensing integrity. |
-| ADR-013 | On-prem execution via integrations (RMM, Intune, Arc); no first-party agent for now | Uses tooling MSPs already run; keeps runner protocol open for a future agent. |
+| ADR-013 | On-prem execution via integrations (RMM, Intune, Arc); no first-party agent for now (extended by ADR-117: an optional agent after 1.0) | Uses tooling MSPs already run; keeps runner protocol open for a future agent. |
 | ADR-014 | Huxley generates invoices; accounting systems are the system of record | Avoids rebuilding AR, payments, and tax compliance; syncs via integration packs. |
 | ADR-015 | OpenTelemetry as the only instrumentation standard (OTLP export) | Vendor-neutral; works with any backend operators already run, including Azure Monitor. |
 | ADR-016 | TypeScript SDK compiles to HWF at build time; no SDK runtime | One execution path, one security model; code and canvas stay interchangeable. |
@@ -1257,7 +1600,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | Question | Decision | Where reflected |
 |---|---|---|
 | Multi-tenancy | One instance serves one owning company. Multiple MSPs are supported only when a parent company owns them, modeled as provider orgs in the org tree. Not sold as multi-tenant SaaS. | §4.4, §5.1, ADR-010 |
-| On-prem script execution | Through integrations (RMM script execution, Intune, Azure Arc). A Huxley agent is a future possibility only. | §6.9, §7.3, ADR-013 |
+| On-prem script execution | Through integrations (RMM script execution, Intune, Azure Arc). A Huxley agent is a future possibility only. Superseded 2026-12-02: see "Huxley agent" in §18.1.1. | §6.9, §7.3, ADR-013 |
 | Billing scope | Invoice generation in Huxley, synced to QuickBooks Online, Xero, etc. via integrations. No payments or AR in Huxley. | §8.11, ADR-014 |
 | Project management | Included. Tasks are tickets, with templates, resource planning, budgets, and project billing. | §8.14 |
 | Workflows-as-code | YAML HWF from Phase 4; TypeScript SDK (compiles to HWF) in Phase 7, once system packs have exercised HWF. | §6.7, ADR-016 |
@@ -1273,6 +1616,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | Question | Decision | Where reflected |
 |---|---|---|
 | Skills, certifications and timesheets (2026-11-24) | Added as the `workforce` module. Skills, certifications and availability come in Phase 5, with dispatch. Timesheets come in Phase 6, with agreements. Dashboards are in Phase 7, and AI dispatch and skill gaps in Phase 8. | §8.15, plan Phases 5–8 |
+| Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux, after 1.0 (threat model and ADR before 1.0, inventory in 1.1, signed scripts in 1.2). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, plan "Huxley agent (after 1.0)" |
 | vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 
 ### 18.2 Still open
