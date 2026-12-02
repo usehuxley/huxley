@@ -83,6 +83,11 @@ fn spawn_scheduler(
         huxley_engine::audit_stream::run_shipper(ship_engine, ship_stop).await;
         Ok(())
     });
+    let (git_engine, git_stop) = (engine.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_engine::git_sync::run_syncer(git_engine, git_stop).await;
+        Ok(())
+    });
     // A broken setting is caught at startup (check_startup).
     if let Ok(Some(scanner)) = huxley_scan::Scanner::from_config(&config.uploads.scan) {
         let (scan_engine, scan_stop) = (

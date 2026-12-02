@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
+use huxley_hwf::yaml::{dir_name, to_yaml};
 use serde_json::{Value as Json, json};
 
 #[derive(Debug, Args)]
@@ -277,16 +278,6 @@ fn files(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     Ok(found(paths)?.into_iter().map(|f| f.path).collect())
 }
 
-/// A folder's name as a directory name: no slashes, and not hidden.
-fn dir_name(name: &str) -> String {
-    let name = name.trim().replace(['/', '\\'], "-");
-    match name.as_str() {
-        "" | "." | ".." => "_".to_owned(),
-        n if n.starts_with('.') => format!("_{}", &n[1..]),
-        _ => name,
-    }
-}
-
 fn show_folder(path: &[String]) -> String {
     if path.is_empty() {
         "unfiled".to_owned()
@@ -325,185 +316,6 @@ fn key_of(document: &Json, path: &Path) -> anyhow::Result<String> {
         .as_str()
         .map(str::to_owned)
         .with_context(|| format!("{} has no metadata.key", path.display()))
-}
-
-/// Tells editors (via the YAML language server) where HWF's schema is.
-const SCHEMA_COMMENT: &str =
-    "# yaml-language-server: $schema=https://usehuxley.io/schemas/hwf/v1.json";
-
-// HWF's keys in the order people write them: the same rules as the web
-// editor's YAML view (apps/web/src/lib/workflows/yaml.ts), so a draft
-// reads the same in both. Other keys are sorted.
-const TOP: &[&str] = &["apiVersion", "kind", "metadata", "spec", "ui"];
-const METADATA: &[&str] = &["key", "name", "description", "tags"];
-const SPEC: &[&str] = &[
-    "inputs", "triggers", "steps", "outputs", "on_error", "settings",
-];
-const STEP_FIRST: &[&str] = &["id", "type", "name", "description", "if"];
-const STEP_LAST: &[&str] = &[
-    "then",
-    "else",
-    "cases",
-    "default",
-    "items",
-    "as",
-    "concurrency",
-    "steps",
-    "branches",
-    "join",
-    "catch",
-    "finally",
-    "retry",
-    "timeout",
-    "continue_on_error",
-];
-const TRIGGER_FIRST: &[&str] = &["type", "id"];
-
-/// A JSON value with its object keys in a chosen order.
-enum Node {
-    Map(Vec<(String, Node)>),
-    Seq(Vec<Node>),
-    Leaf(Json),
-}
-
-impl serde::Serialize for Node {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeMap as _, SerializeSeq as _};
-        match self {
-            Self::Map(entries) => {
-                let mut out = serializer.serialize_map(Some(entries.len()))?;
-                for (key, value) in entries {
-                    out.serialize_entry(key, value)?;
-                }
-                out.end()
-            }
-            Self::Seq(items) => {
-                let mut out = serializer.serialize_seq(Some(items.len()))?;
-                for item in items {
-                    out.serialize_element(item)?;
-                }
-                out.end()
-            }
-            Self::Leaf(value) => value.serialize(serializer),
-        }
-    }
-}
-
-/// Any value, objects' keys sorted.
-fn plain(value: &Json) -> Node {
-    match value {
-        Json::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            Node::Map(
-                keys.into_iter()
-                    .map(|k| (k.clone(), plain(&map[k])))
-                    .collect(),
-            )
-        }
-        Json::Array(items) => Node::Seq(items.iter().map(plain).collect()),
-        other => Node::Leaf(other.clone()),
-    }
-}
-
-/// `object`'s keys: `first` (in order), the rest sorted, then `last`; each
-/// value converted by `child(key, value)`.
-fn ordered(
-    object: &serde_json::Map<String, Json>,
-    first: &[&str],
-    last: &[&str],
-    child: &dyn Fn(&str, &Json) -> Node,
-) -> Node {
-    let mut middle: Vec<&String> = object
-        .keys()
-        .filter(|k| !first.contains(&k.as_str()) && !last.contains(&k.as_str()))
-        .collect();
-    middle.sort();
-    let keys = first
-        .iter()
-        .filter(|k| object.contains_key(**k))
-        .map(|k| (*k).to_owned())
-        .chain(middle.into_iter().cloned())
-        .chain(
-            last.iter()
-                .filter(|k| object.contains_key(**k))
-                .map(|k| (*k).to_owned()),
-        );
-    Node::Map(
-        keys.map(|k| {
-            let node = child(&k, &object[&k]);
-            (k, node)
-        })
-        .collect(),
-    )
-}
-
-fn steps(value: &Json) -> Node {
-    match value {
-        Json::Array(items) => Node::Seq(items.iter().map(step).collect()),
-        other => plain(other),
-    }
-}
-
-fn keyed_blocks(value: &Json, first: &'static [&'static str]) -> Node {
-    match value {
-        Json::Array(items) => Node::Seq(
-            items
-                .iter()
-                .map(|item| match item {
-                    Json::Object(map) => ordered(map, first, &[], &|k, v| {
-                        if k == "steps" { steps(v) } else { plain(v) }
-                    }),
-                    other => plain(other),
-                })
-                .collect(),
-        ),
-        other => plain(other),
-    }
-}
-
-fn step(value: &Json) -> Node {
-    let Json::Object(map) = value else {
-        return plain(value);
-    };
-    ordered(map, STEP_FIRST, STEP_LAST, &|key, v| match key {
-        "then" | "else" | "default" | "steps" | "catch" | "finally" => steps(v),
-        "cases" => keyed_blocks(v, &["when", "steps"]),
-        "branches" => keyed_blocks(v, &["id", "steps"]),
-        _ => plain(v),
-    })
-}
-
-/// A workflow document with its keys in the conventional HWF order.
-fn order_document(document: &Json) -> Node {
-    let Json::Object(map) = document else {
-        return plain(document);
-    };
-    ordered(map, TOP, &[], &|key, v| match (key, v) {
-        ("metadata", Json::Object(m)) => ordered(m, METADATA, &[], &|_, v| plain(v)),
-        ("spec", Json::Object(spec)) => ordered(spec, SPEC, &[], &|key, v| match key {
-            "steps" | "on_error" => steps(v),
-            "triggers" => match v {
-                Json::Array(items) => Node::Seq(
-                    items
-                        .iter()
-                        .map(|t| match t {
-                            Json::Object(t) => ordered(t, TRIGGER_FIRST, &[], &|_, v| plain(v)),
-                            other => plain(other),
-                        })
-                        .collect(),
-                ),
-                other => plain(other),
-            },
-            _ => plain(v),
-        }),
-        _ => plain(v),
-    })
-}
-
-/// A workflow document as YAML, in the conventional order.
-pub fn to_yaml(document: &Json) -> anyhow::Result<String> {
-    serde_saphyr::to_string(&order_document(document)).context("failed to write YAML")
 }
 
 fn validate(paths: &[PathBuf]) -> anyhow::Result<()> {
@@ -720,7 +532,7 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
         }
         std::fs::create_dir_all(&path)?;
         path.push(format!("{key}.yaml"));
-        let text = format!("{SCHEMA_COMMENT}\n{}", to_yaml(&detail["draft"])?);
+        let text = huxley_hwf::yaml::to_file(&detail["draft"])?;
         std::fs::write(&path, text)
             .with_context(|| format!("failed to write {}", path.display()))?;
         println!("pulled {}", path.display());
@@ -845,6 +657,17 @@ async fn push(
         if publish {
             if !problems.is_empty() {
                 bail!("{key} has problems, so it can't be published");
+            }
+            // Publishing what's already published would only add a version
+            // (and Git sync would commit it back).
+            if let Some(current) = saved["currentVersion"].as_i64() {
+                let published = client
+                    .get(&format!("/api/v1/workflows/{id}/versions/{current}"))
+                    .await?;
+                if published["document"] == saved["draft"] {
+                    println!("{key} is unchanged: version {current} stays published");
+                    continue;
+                }
             }
             let published = client
                 .post(
@@ -1121,32 +944,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn canonical_order_reads_naturally() {
-        let doc = json!({
-            "spec": { "steps": [{ "with": { "b": 1, "a": 2 }, "type": "transform", "id": "x" }] },
-            "metadata": { "name": "N", "key": "k" },
-            "kind": "Workflow",
-            "apiVersion": "usehuxley.io/v1"
-        });
-        let yaml = to_yaml(&doc).unwrap();
-        let api = yaml.find("apiVersion").unwrap();
-        let kind = yaml.find("kind").unwrap();
-        let spec = yaml.find("spec").unwrap();
-        assert!(api < kind && kind < spec, "{yaml}");
-        assert!(
-            yaml.find("id: x").unwrap() < yaml.find("type: transform").unwrap(),
-            "{yaml}"
-        );
-        assert!(
-            yaml.find("a: 2").unwrap() < yaml.find("b: 1").unwrap(),
-            "{yaml}"
-        );
-        // It reads back as the same document.
-        let back: Json = serde_saphyr::from_str(&yaml).unwrap();
-        assert_eq!(back, doc);
-    }
-
-    #[test]
     fn expectations_match_subsets() {
         assert!(matches(&json!({ "a": 1 }), &json!({ "a": 1, "b": 2 })));
         assert!(matches(
@@ -1260,6 +1057,38 @@ mod folder_tests {
         let workflows = client.workflows().await.unwrap();
         let folders = client.folders().await.unwrap();
         show_folder(&folder_path(&folders, workflows[key]["folderId"].as_str()))
+    }
+
+    #[tokio::test]
+    async fn unchanged_workflows_are_not_published_again() {
+        async fn version(client: &Client) -> Json {
+            client.workflows().await.unwrap()["alpha"]["currentVersion"].clone()
+        }
+        let Some((_db, connection)) = server().await else {
+            return;
+        };
+        let client = Client::new(&connection).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("huxley-cli-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("alpha.yaml");
+        std::fs::write(&file, to_yaml(&workflow("alpha")).unwrap()).unwrap();
+        push(&client, std::slice::from_ref(&file), true, None)
+            .await
+            .unwrap();
+        assert_eq!(version(&client).await, 1);
+        // The same file again (as CI does after a merge): no new version.
+        push(&client, std::slice::from_ref(&file), true, None)
+            .await
+            .unwrap();
+        assert_eq!(version(&client).await, 1);
+        // A change is published.
+        let mut changed = workflow("alpha");
+        changed["metadata"]["description"] = json!("Now described");
+        std::fs::write(&file, to_yaml(&changed).unwrap()).unwrap();
+        push(&client, std::slice::from_ref(&file), true, None)
+            .await
+            .unwrap();
+        assert_eq!(version(&client).await, 2);
     }
 
     #[tokio::test]

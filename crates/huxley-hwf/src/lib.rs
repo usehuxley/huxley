@@ -10,6 +10,7 @@ pub mod cron;
 pub mod duration;
 pub mod model;
 mod validate;
+pub mod yaml;
 
 pub use model::*;
 pub use validate::{API_VERSION, Diagnostic, is_valid_key, is_valid_step_id, validate};
