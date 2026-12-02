@@ -1,6 +1,6 @@
 # Git sync
 
-Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates) to a GitHub or GitLab repository. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
+Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates) to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
 
 It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync takes what's published in Huxley to the repository, and `huxley sync push`, run by hand or by CI, takes changes made in the repository back to Huxley. Use either one, or both.
 
@@ -10,18 +10,24 @@ It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync
 
 | Setting | What it's for |
 |---|---|
-| **Provider** | GitHub (including GitHub Enterprise Server) or GitLab (GitLab.com or self-managed) |
-| **API address** | Leave it empty for GitHub.com or GitLab.com. For GitHub Enterprise Server, use `https://github.example.com/api/v3`. For a self-managed GitLab, use its address, such as `https://gitlab.example.com`. |
-| **Repository** | `owner/name` on GitHub, or the project's path on GitLab, such as `group/project` |
+| **Provider** | The Git host (see the table below) |
+| **API address** | Where the host's API is. Leave it empty for the public service; set it for one you run yourself. |
+| **Repository** | Which repository, written as the host names it (see below) |
 | **Branch** | The branch to commit to, or to open pull requests into. It must already exist, so an empty repository needs a first commit. |
 | **Folder** | Where in the repository the files go, such as `huxley`. Leave it empty for the top. |
 | **Changes** | Commit to the branch, or open a pull request into it (see below) |
 | **Access token** | A token that can read and write the repository's contents, and open pull requests if Huxley opens them. It's stored encrypted and never shown again. |
 
-For the token:
+| Host | API address | Repository | Token |
+|---|---|---|---|
+| **GitHub** | Empty for GitHub.com. Enterprise Server: `https://github.example.com/api/v3` | `owner/name` | A fine-grained personal access token (or a machine user's) for just this repository: **Contents: read and write**, plus **Pull requests: read and write** for pull request mode |
+| **GitLab** | Empty for GitLab.com, or your GitLab, such as `https://gitlab.example.com` | The project's path, such as `group/project` | A project access token with the `api` scope and the Developer role or above. If the branch is protected, the role must be allowed to push to it. |
+| **Gitea** | Your Gitea, such as `https://gitea.example.com` (empty: gitea.com). Gitea 1.22 or later. | `owner/name` | An access token with **repository: read and write** |
+| **Forgejo** | Your Forgejo, such as `https://forgejo.example.com` (empty: Codeberg). Forgejo 7 or later. | `owner/name` | An access token with **repository: read and write** |
+| **Bitbucket** | Empty: Bitbucket Cloud | `workspace/repository` | A repository access token with **Repositories: write** and **Pull requests: write**. An app password works too, entered as `username:app-password`. |
+| **Azure DevOps** | Empty for Azure DevOps Services. Azure DevOps Server: its address, such as `https://devops.example.com/tfs` | `organization/project/repository` (on Server, `collection/project/repository`) | A personal access token with **Code: read and write** |
 
-- **GitHub:** a fine-grained personal access token, or one for a machine user, limited to the one repository, with **Contents: read and write**, plus **Pull requests: read and write** for pull request mode.
-- **GitLab:** a project access token with the `api` scope and the Developer role or above. If the branch is protected, the role must be allowed to push to it.
+Bitbucket Data Center (the self-hosted Bitbucket) has a different API and isn't supported.
 
 **Check the connection** confirms the token can see the repository and the branch.
 
@@ -99,7 +105,7 @@ Run these in the connection's folder if it has one, for example `huxley sync dif
 
 The pipelines in [`examples/git-sync`](https://github.com/usehuxley/huxley/tree/main/examples/git-sync) check pull requests with `huxley sync diff` and publish merges with `huxley sync push --publish`, for GitHub Actions, GitLab CI and Azure Pipelines. With Git sync on as well, the two don't loop:
 
-- **Direct commits** carry `[skip ci]`, which GitHub Actions and GitLab CI honour, so they don't run the pipeline.
+- **Direct commits** carry `[skip ci]`, which GitHub Actions, GitLab CI, Gitea and Forgejo Actions, Bitbucket Pipelines and Azure Pipelines all honour, so they don't run the pipeline.
 - **Merged pull requests** do run it. `push` skips everything whose file matches what's published, so nothing is saved or published twice.
 
 ## Disconnecting

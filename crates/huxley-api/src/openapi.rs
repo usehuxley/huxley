@@ -1445,7 +1445,7 @@ use crate::workforce_routes;
         (name = "knowledge", description = "Knowledge base articles, their review and revisions, and categories (the knowledge module)"),
         (name = "users", description = "Users, roles, and role assignments"),
         (name = "audit", description = "The audit log"),
-        (name = "git_sync", description = "Committing what an organization publishes to a GitHub or GitLab repository"),
+        (name = "git_sync", description = "Committing what an organization publishes to a Git repository (GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps)"),
         (name = "modules", description = "Feature modules that can be turned on or off"),
         (name = "security", description = "Sign-in security policy"),
         (name = "fields", description = "Custom fields and tags on records"),

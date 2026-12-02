@@ -1,5 +1,6 @@
 //! Git sync (ADR-116): an organization's published items are committed to
-//! a GitHub or GitLab repository, as files in the layout the CLI pulls.
+//! a Git repository (GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure
+//! DevOps), as files in the layout the CLI pulls.
 //!
 //! A shipper checks each enabled connection every few seconds. It compares
 //! every item's newest version and path with what the connection last
@@ -45,6 +46,14 @@ pub enum Provider {
     Github,
     /// GitLab.com, or a self-managed GitLab.
     Gitlab,
+    /// Gitea (1.22 or later).
+    Gitea,
+    /// Forgejo (7 or later), Codeberg included.
+    Forgejo,
+    /// Bitbucket Cloud.
+    Bitbucket,
+    /// Azure DevOps Services, or Azure DevOps Server.
+    AzureDevops,
 }
 
 impl Provider {
@@ -52,6 +61,24 @@ impl Provider {
         match self {
             Self::Github => "https://api.github.com",
             Self::Gitlab => "https://gitlab.com",
+            Self::Gitea => "https://gitea.com",
+            Self::Forgejo => "https://codeberg.org",
+            Self::Bitbucket => "https://api.bitbucket.org",
+            Self::AzureDevops => "https://dev.azure.com",
+        }
+    }
+
+    /// What its repositories are called, as `check` explains them.
+    const fn repository_shape(self) -> &'static str {
+        match self {
+            Self::Gitlab => "the project's path, such as group/project",
+            Self::Bitbucket => "workspace/repository, as in the repository's address",
+            Self::AzureDevops => {
+                "organization/project/repository (on Azure DevOps Server, collection/project/repository)"
+            }
+            Self::Github | Self::Gitea | Self::Forgejo => {
+                "owner/name, as in the repository's address"
+            }
         }
     }
 }
@@ -220,17 +247,22 @@ fn check(input: &ConnectionInput) -> EngineResult<(String, String, String, Strin
     let repository = input.repository.trim().trim_matches('/').to_owned();
     let parts: Vec<&str> = repository.split('/').collect();
     let shaped = match input.provider {
-        Provider::Github => parts.len() == 2,
         Provider::Gitlab => parts.len() >= 2,
+        Provider::AzureDevops => parts.len() == 3,
+        Provider::Github | Provider::Gitea | Provider::Forgejo | Provider::Bitbucket => {
+            parts.len() == 2
+        }
     };
-    if !shaped || !parts.iter().all(|p| segment_ok(p)) || repository.len() > 300 {
-        return Err(invalid(
-            "repository",
-            match input.provider {
-                Provider::Github => "owner/name, as in the repository's address",
-                Provider::Gitlab => "the project's path, such as group/project",
-            },
-        ));
+    // Azure DevOps projects may have spaces in their names.
+    let named = |p: &&str| {
+        segment_ok(p)
+            || (input.provider == Provider::AzureDevops
+                && !p.trim().is_empty()
+                && p.chars()
+                    .all(|c| c == ' ' || !c.is_control() && !"\\?#%&*:<>|\"".contains(c)))
+    };
+    if !shaped || !parts.iter().all(named) || repository.len() > 300 {
+        return Err(invalid("repository", input.provider.repository_shape()));
     }
     let branch = input.branch.trim().to_owned();
     if branch.is_empty()
@@ -857,7 +889,12 @@ async fn push(
             None => (SYNC_BRANCH, base.clone(), None),
         },
     };
-    let files = remote.files(&parent, &c.folder).await?;
+    // Bitbucket reads the files about to be written to compare them.
+    let wanted: Vec<&str> = rendered
+        .iter()
+        .flat_map(|(i, _, _)| i.paths.iter().map(String::as_str))
+        .collect();
+    let files = remote.files(&parent, &c.folder, &wanted).await?;
     let (changes, logged) = changes(&files, rendered, removed);
     if changes.is_empty() {
         return Ok(Pushed {
@@ -1100,6 +1137,36 @@ mod tests {
             ..input()
         };
         assert_eq!(check(&gitlab).unwrap().0, "https://gitlab.com");
+        let azure = ConnectionInput {
+            provider: Provider::AzureDevops,
+            repository: "acme/Ops Team/automations".into(),
+            ..input()
+        };
+        assert_eq!(check(&azure).unwrap().0, "https://dev.azure.com");
+        for (provider, repository) in [
+            (Provider::AzureDevops, "acme/automations"),
+            (Provider::AzureDevops, "acme/Ops?/automations"),
+            (Provider::Bitbucket, "acme/Ops Team"),
+            (Provider::Forgejo, "a/b/c"),
+        ] {
+            let bad = ConnectionInput {
+                provider,
+                repository: repository.into(),
+                ..input()
+            };
+            assert!(check(&bad).is_err(), "{provider:?} {repository}");
+        }
+        for (provider, url) in [
+            (Provider::Gitea, "https://gitea.com"),
+            (Provider::Forgejo, "https://codeberg.org"),
+            (Provider::Bitbucket, "https://api.bitbucket.org"),
+        ] {
+            let ok = ConnectionInput {
+                provider,
+                ..input()
+            };
+            assert_eq!(check(&ok).unwrap().0, url);
+        }
     }
 
     fn item(key: &str, path: &str, version: i32) -> Item {

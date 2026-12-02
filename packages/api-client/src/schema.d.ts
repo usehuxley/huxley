@@ -17034,7 +17034,7 @@ export interface components {
 			token?: string | null;
 		};
 		/** @enum {string} */
-		GitProvider: 'github' | 'gitlab';
+		GitProvider: 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure_devops';
 		/** @description A file a commit wrote, moved or removed. */
 		GitSyncChange: {
 			/** @description added, changed, moved or removed. */

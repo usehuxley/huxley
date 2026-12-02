@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { isProvider } from '#lib/git-sync.ts';
 import { fieldErrors } from '#lib/tickets/server.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
@@ -31,8 +32,9 @@ function orgOf(event: RequestEvent, form: FormData) {
 
 function body(form: FormData) {
 	const token = formString(form, 'token');
+	const provider = formString(form, 'provider');
 	return {
-		provider: formString(form, 'provider') === 'gitlab' ? 'gitlab' : 'github',
+		provider: isProvider(provider) ? provider : 'github',
 		apiUrl: formString(form, 'apiUrl') || null,
 		repository: formString(form, 'repository'),
 		branch: formString(form, 'branch'),
