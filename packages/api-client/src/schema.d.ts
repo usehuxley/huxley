@@ -4779,6 +4779,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/git-sync/files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The organization's published items as the files Git sync writes,
+		 *     laid out from the top (`workflows/…`, `forms/…`). Only the kinds the
+		 *     caller can read are included. `huxley sync` pulls and compares these.
+		 */
+		get: operations['git_sync_files'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/git-sync/resync': {
 		parameters: {
 			query?: never;
@@ -17023,6 +17044,15 @@ export interface components {
 			path: string;
 			/** Format: int32 */
 			version?: number | null;
+		};
+		/** @description A file as Git sync writes it. */
+		GitSyncFile: {
+			content: string;
+			key: string;
+			/** @description workflow, form, script, snippet, integration or `kb_template`. */
+			kind: string;
+			/** @description From the top of the layout: `workflows/Ops/onboard.yaml`. */
+			path: string;
 		};
 		/** @description A commit made, or a pass that failed. */
 		GitSyncLogEntry: {
@@ -33982,6 +34012,32 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	git_sync_files: {
+		parameters: {
+			query: {
+				orgId: string;
+				/**
+				 * @description Built-in items too (those in System folders, and integrations from
+				 *     built-in packs).
+				 */
+				includeSystem?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GitSyncFile'][];
 				};
 			};
 		};

@@ -12,8 +12,27 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::Settings;
 use crate::{EngineError, EngineResult};
+
+/// Whose items, and where in the repository they go.
+pub(super) struct Scope<'a> {
+    pub org_id: Uuid,
+    /// Items in System folders, and integrations from built-in packs.
+    pub include_system: bool,
+    /// The connection's folder ('' for the top).
+    pub folder: &'a str,
+}
+
+impl Scope<'_> {
+    /// `path` within the folder.
+    fn path(&self, path: &str) -> String {
+        if self.folder.is_empty() {
+            path.to_owned()
+        } else {
+            format!("{}/{path}", self.folder)
+        }
+    }
+}
 
 /// An item as it should be in the repository.
 #[derive(Debug, Clone)]
@@ -90,7 +109,7 @@ const fn extension(language: &str) -> &'static str {
 
 /// An item with published versions: its version is its marker.
 fn versioned(
-    c: &Settings,
+    c: &Scope<'_>,
     kind: &'static str,
     id: Uuid,
     key: String,
@@ -108,7 +127,7 @@ fn versioned(
 }
 
 /// The organization's items as they should be in the repository.
-pub(super) async fn items(conn: &mut PgConnection, c: &Settings) -> EngineResult<Vec<Item>> {
+pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResult<Vec<Item>> {
     let folders: Vec<(Uuid, Option<Uuid>, String)> =
         sqlx::query_as("SELECT id, parent_id, name FROM folders WHERE org_id = $1")
             .bind(c.org_id)
@@ -130,7 +149,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Settings) -> EngineResult
 
 async fn workflows(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -152,7 +171,7 @@ async fn workflows(
 
 async fn forms(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -181,7 +200,7 @@ async fn forms(
 
 async fn scripts(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -206,7 +225,7 @@ async fn scripts(
 
 async fn snippets(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -228,7 +247,7 @@ async fn snippets(
 
 async fn integrations(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     _folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -270,7 +289,7 @@ async fn integrations(
 
 async fn kb_templates(
     conn: &mut PgConnection,
-    c: &Settings,
+    c: &Scope<'_>,
     _folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
@@ -308,9 +327,14 @@ pub(super) async fn tracked(conn: &mut PgConnection, id: Uuid) -> EngineResult<V
         .collect())
 }
 
-/// A value as a YAML file, `first` keys first and the rest sorted.
+/// A value as a YAML file, `first` keys first and the rest sorted. Empty
+/// fields (a form with no description) are left out.
 fn yaml(item: &Item, value: &Value, first: &[&str]) -> EngineResult<String> {
-    huxley_hwf::yaml::to_yaml_with(value, first)
+    let mut value = value.clone();
+    if let Value::Object(map) = &mut value {
+        map.retain(|_, v| !v.is_null());
+    }
+    huxley_hwf::yaml::to_yaml_with(&value, first)
         .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
 }
 

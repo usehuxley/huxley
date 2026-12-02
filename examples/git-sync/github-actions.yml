@@ -1,6 +1,10 @@
-# Publish workflows from this repository to Huxley.
+# Publish what's in this repository to Huxley: workflows, forms, scripts,
+# snippets, integrations and knowledge templates, in the layout Git sync
+# commits (see docs: Git sync).
 # Copy to .github/workflows/huxley.yml. Repository settings:
-#   secret   HUXLEY_TOKEN   an API token scoped to workflow:read, workflow:write, workflow:publish
+#   secret   HUXLEY_TOKEN   an API token scoped to workflow:read, workflow:write, workflow:publish,
+#                           plus form:manage, script:manage, snippet:manage, integration:manage
+#                           and kb:write for the other kinds you keep here
 #   variable HUXLEY_SERVER  e.g. https://huxley.example.com
 #   variable HUXLEY_ORG     the organization's name or id
 # Pull requests are validated, tested and diffed; pushes to main publish.
@@ -8,10 +12,10 @@ name: Huxley workflows
 
 on:
   pull_request:
-    paths: ["workflows/**"]
+    paths: ["workflows/**", "forms/**", "scripts/**", "snippets/**", "integrations/**", "kb-templates/**"]
   push:
     branches: [main]
-    paths: ["workflows/**"]
+    paths: ["workflows/**", "forms/**", "scripts/**", "snippets/**", "integrations/**", "kb-templates/**"]
 
 permissions:
   contents: read
@@ -39,7 +43,7 @@ jobs:
         # Differences are expected in a pull request: show them, don't fail.
         run: >-
           docker run --rm -v "$PWD:/repo" -w /repo -e HUXLEY_SERVER -e HUXLEY_ORG -e HUXLEY_TOKEN
-          "$HUXLEY_IMAGE" workflows diff workflows/ || true
+          "$HUXLEY_IMAGE" sync diff . || true
 
   publish:
     if: github.event_name == 'push'
@@ -51,4 +55,4 @@ jobs:
       - name: Publish
         run: >-
           docker run --rm -v "$PWD:/repo" -w /repo -e HUXLEY_SERVER -e HUXLEY_ORG -e HUXLEY_TOKEN
-          "$HUXLEY_IMAGE" workflows push workflows/ --publish --notes "${GITHUB_SHA::12}: $(git log -1 --format=%s)"
+          "$HUXLEY_IMAGE" sync push . --publish --notes "${GITHUB_SHA::12}: $(git log -1 --format=%s)"

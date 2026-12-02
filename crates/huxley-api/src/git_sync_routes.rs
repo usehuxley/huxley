@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::EngineError;
-use huxley_engine::git_sync::{self, ConnectionInput, GitConnection, LogEntry};
+use huxley_engine::git_sync::{self, ConnectionInput, GitConnection, LogEntry, RepoFile};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
         .route("/git-sync", get(show).put(save).delete(remove))
         .route("/git-sync/test", post(test))
         .route("/git-sync/resync", post(resync))
+        .route("/git-sync/files", get(files))
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -169,4 +170,55 @@ pub async fn resync(
     } else {
         Err(ApiError::not_found())
     }
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesQuery {
+    pub org_id: Uuid,
+    /// Built-in items too (those in System folders, and integrations from
+    /// built-in packs).
+    #[serde(default)]
+    pub include_system: bool,
+}
+
+/// What each kind needs to be read.
+const READ: &[(&str, &str)] = &[
+    ("workflow", permissions::WORKFLOW_READ),
+    ("form", permissions::FORM_MANAGE),
+    ("script", permissions::SCRIPT_READ),
+    ("snippet", permissions::SNIPPET_READ),
+    ("integration", permissions::INTEGRATION_READ),
+    ("kb_template", permissions::KB_WRITE),
+];
+
+/// The organization's published items as the files Git sync writes,
+/// laid out from the top (`workflows/…`, `forms/…`). Only the kinds the
+/// caller can read are included. `huxley sync` pulls and compares these.
+#[utoipa::path(get, path = "/api/v1/git-sync/files", operation_id = "git_sync_files", tag = "git_sync",
+    params(FilesQuery), responses((status = 200, body = Vec<RepoFile>)))]
+pub async fn files(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<FilesQuery>,
+) -> ApiResult<Json<Vec<RepoFile>>> {
+    let mut kinds = Vec::new();
+    let mut refused = None;
+    for (kind, permission) in READ {
+        match authed.require_at(&state, permission, query.org_id).await {
+            Ok(()) => kinds.push(*kind),
+            Err(e) => refused = Some(e),
+        }
+    }
+    if let (true, Some(e)) = (kinds.is_empty(), refused) {
+        return Err(e);
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let files = git_sync::files(&mut tx, query.org_id, query.include_system, &kinds)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(files))
 }

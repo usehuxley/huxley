@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use self::items::{File, Item, Tracked, items, label, render, tracked};
+use self::items::{File, Item, Scope, Tracked, items, label, render, tracked};
 pub use self::remote::blob_sha;
 use self::remote::{Change, Commit, Remote};
 use crate::{Engine, EngineError, EngineResult};
@@ -503,7 +503,7 @@ impl Engine {
         let Some(c) = settings_locked(&mut tx, id).await? else {
             return Ok(0);
         };
-        let items = items(&mut tx, &c).await?;
+        let items = items(&mut tx, &c.scope()).await?;
         let tracked = tracked(&mut tx, id).await?;
         let plan = plan(items, tracked, c.resync);
         if plan.pending.is_empty() && plan.removed.is_empty() {
@@ -560,6 +560,60 @@ impl Engine {
     }
 }
 
+/// A file as Git sync writes it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = GitSyncFile)]
+pub struct RepoFile {
+    /// workflow, form, script, snippet, integration or `kb_template`.
+    pub kind: String,
+    pub key: String,
+    /// From the top of the layout: `workflows/Ops/onboard.yaml`.
+    pub path: String,
+    pub content: String,
+}
+
+/// The kinds Git sync writes.
+pub const KINDS: &[&str] = &[
+    "workflow",
+    "form",
+    "script",
+    "snippet",
+    "integration",
+    "kb_template",
+];
+
+/// The organization's items of `kinds` as the files Git sync writes (no
+/// folder in front), for `huxley sync` to pull and compare with.
+pub async fn files(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    include_system: bool,
+    kinds: &[&str],
+) -> EngineResult<Vec<RepoFile>> {
+    let scope = Scope {
+        org_id,
+        include_system,
+        folder: "",
+    };
+    let mut out = Vec::new();
+    for item in items(&mut *conn, &scope).await? {
+        if !kinds.contains(&item.kind) {
+            continue;
+        }
+        let file = render(&mut *conn, &item).await?;
+        for (path, content) in item.paths.iter().zip(file.contents) {
+            out.push(RepoFile {
+                kind: item.kind.to_owned(),
+                key: item.key.clone(),
+                path: path.clone(),
+                content,
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn no_branch(branch: &str) -> String {
     format!(
         "The branch {branch} isn't in the repository. Create it first (an empty repository needs a first commit)."
@@ -608,12 +662,11 @@ impl Settings {
         }
     }
 
-    /// `path` within the connection's folder.
-    fn path(&self, path: &str) -> String {
-        if self.folder.is_empty() {
-            path.to_owned()
-        } else {
-            format!("{}/{path}", self.folder)
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            org_id: self.org_id,
+            include_system: self.include_system,
+            folder: &self.folder,
         }
     }
 }
