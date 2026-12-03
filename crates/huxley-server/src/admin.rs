@@ -18,15 +18,17 @@ pub enum AdminCommand {
     /// Set up a new instance: create the root organization and the first user.
     /// Applies migrations first. Fails if the instance is already set up.
     Bootstrap {
-        /// Name of the owning company (the root organization).
-        #[arg(long)]
+        /// Name of the owning company (the root organization). The setup
+        /// wizard asks for it again.
+        #[arg(long, default_value = "My Company")]
         org_name: String,
         /// Email of the first user.
         #[arg(long)]
         email: String,
-        /// Display name of the first user.
+        /// Display name of the first user (default: the email's local part).
+        /// The setup wizard asks for it again.
         #[arg(long)]
-        name: String,
+        name: Option<String>,
         /// Read the password from the first line of stdin. Without this, a
         /// random password is generated and printed once.
         #[arg(long)]
@@ -35,6 +37,12 @@ pub enum AdminCommand {
         /// only), `service-desk`, or `full`. Modules can be changed later.
         #[arg(long, default_value = "automation")]
         preset: String,
+        /// Mark first-run setup complete, so the first sign-in doesn't open
+        /// the setup wizard (for automated installs and tests). Without it,
+        /// the first owner to sign in sets their name and a new password,
+        /// the company name, modules and packs.
+        #[arg(long)]
+        skip_setup: bool,
     },
     /// Create a local user.
     CreateUser {
@@ -101,42 +109,18 @@ pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
             name,
             password_stdin,
             preset,
+            skip_setup,
         } => {
-            let preset = huxley_modules::Preset::parse(&preset).ok_or_else(|| {
-                anyhow::anyhow!("unknown preset `{preset}`: use automation, service-desk, or full")
-            })?;
-            let owner = huxley_db::connect_owner(db_config)?;
-            huxley_db::migrate(&owner)
-                .await
-                .context("migrations failed")?;
-            let db = huxley_db::connect(db_config)?;
-            let (password, generated) = password(password_stdin)?;
-            let ctx = RequestContext::system(Via::Cli);
-
-            let mut tx = begin_scoped(&db, &OrgScope::System).await?;
-            if huxley_orgs::root(&mut tx).await?.is_some() {
-                bail!("this instance is already set up (a root organization exists)");
-            }
-            let root = huxley_orgs::create_root(&mut tx, &ctx, &org_name).await?;
-            let user = huxley_auth::create_user(&mut tx, &ctx, &email, &name, &password).await?;
-            huxley_authz::grant_root_owner(&mut tx, &ctx, user.id).await?;
-            huxley_modules::apply_preset(&mut tx, &ctx, preset).await?;
-            audit::record(
-                &mut tx,
-                &ctx,
-                AuditRecord::new("instance.bootstrapped")
-                    .org(root.id)
-                    .target("user", user.id)
-                    .details(json!({ "rootOrg": root.name, "firstUser": user.email })),
+            bootstrap(
+                db_config,
+                &org_name,
+                &email,
+                name,
+                password_stdin,
+                &preset,
+                skip_setup,
             )
-            .await?;
-            tx.commit().await?;
-
-            println!("Instance set up.");
-            println!("  Root organization: {} ({})", root.name, root.id);
-            println!("  First user:        {} ({})", user.email, user.id);
-            print_generated(generated.then_some(password.as_str()));
-            Ok(())
+            .await
         }
         AdminCommand::CreateUser {
             email,
@@ -223,4 +207,63 @@ fn print_generated(password: Option<&str>) {
         println!("  Generated password: {password}");
         println!("  It is shown only once. Sign in and change it from your profile.");
     }
+}
+
+/// `admin bootstrap`: the root organization, the first owner, the preset's
+/// modules, and (with `skip_setup`) first-run setup marked complete.
+#[allow(clippy::fn_params_excessive_bools)]
+async fn bootstrap(
+    db_config: &huxley_db::DatabaseConfig,
+    org_name: &str,
+    email: &str,
+    name: Option<String>,
+    password_stdin: bool,
+    preset: &str,
+    skip_setup: bool,
+) -> anyhow::Result<()> {
+    let name = name.unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_owned());
+    let preset = huxley_modules::Preset::parse(preset).ok_or_else(|| {
+        anyhow::anyhow!("unknown preset `{preset}`: use automation, service-desk, or full")
+    })?;
+    let owner = huxley_db::connect_owner(db_config)?;
+    huxley_db::migrate(&owner)
+        .await
+        .context("migrations failed")?;
+    let db = huxley_db::connect(db_config)?;
+    let (password, generated) = password(password_stdin)?;
+    let ctx = RequestContext::system(Via::Cli);
+
+    let mut tx = begin_scoped(&db, &OrgScope::System).await?;
+    if huxley_orgs::root(&mut tx).await?.is_some() {
+        bail!("this instance is already set up (a root organization exists)");
+    }
+    let root = huxley_orgs::create_root(&mut tx, &ctx, org_name).await?;
+    let user = huxley_auth::create_user(&mut tx, &ctx, email, &name, &password).await?;
+    huxley_authz::grant_root_owner(&mut tx, &ctx, user.id).await?;
+    huxley_modules::apply_preset(&mut tx, &ctx, preset).await?;
+    if skip_setup {
+        huxley_orgs::setup::complete(&mut tx, &ctx, None).await?;
+    }
+    audit::record(
+        &mut tx,
+        &ctx,
+        AuditRecord::new("instance.bootstrapped")
+            .org(root.id)
+            .target("user", user.id)
+            .details(json!({ "rootOrg": root.name, "firstUser": user.email })),
+    )
+    .await?;
+    tx.commit().await?;
+
+    println!("Instance set up.");
+    println!("  Root organization: {} ({})", root.name, root.id);
+    println!("  First user:        {} ({})", user.email, user.id);
+    print_generated(generated.then_some(password.as_str()));
+    if !skip_setup {
+        println!(
+            "Sign in as {} to finish setting up: the setup wizard asks you to choose a new password.",
+            user.email
+        );
+    }
+    Ok(())
 }

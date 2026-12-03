@@ -1,0 +1,342 @@
+<script lang="ts">
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import { Badge, Button, Field, HuxleyMark, Input } from '@usehuxley/ui';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	let busy = $state(false);
+
+	const LABELS: Record<string, string> = {
+		account: 'Your account',
+		company: 'Company',
+		modules: 'Modules',
+		packs: 'Built-in packs',
+		registry: 'From a registry'
+	};
+
+	const pending: SubmitFunction = () => {
+		busy = true;
+		return async ({ update }) => {
+			await update({ reset: false });
+			busy = false;
+		};
+	};
+
+	let errors = $derived(
+		form && 'errors' in form
+			? (form.errors as Record<string, string>)
+			: ({} as Record<string, string>)
+	);
+	let message = $derived(form && 'message' in form ? String(form.message) : null);
+	let failed = $derived(form && 'failed' in form ? (form.failed as string[]) : []);
+	let at = $derived(data.step === 'finish' ? data.steps.length : data.steps.indexOf(data.step));
+	let byKey = $derived(new Map((data.modules ?? []).map((m) => [m.key, m])));
+
+	/** Modules picked in the form, so dependencies can be shown as they're chosen. */
+	let picked = $state<string[]>([]);
+	$effect(() => {
+		if (data.modules) picked = data.modules.filter((m) => m.enabled).map((m) => m.key);
+	});
+	function neededBy(key: string): string[] {
+		return (data.modules ?? [])
+			.filter((m) => picked.includes(m.key) && m.requires.includes(key))
+			.map((m) => m.name);
+	}
+
+	const trustLabel: Record<string, string> = {
+		trusted: 'Trusted',
+		built_in: 'Built in',
+		unknown_signer: 'Signed by an unknown key',
+		unsigned: 'Unsigned'
+	};
+</script>
+
+<svelte:head>
+	<title>Set up Huxley</title>
+</svelte:head>
+
+<main class="flex min-h-screen justify-center bg-bg px-4 py-10">
+	<div class="flex w-full max-w-2xl flex-col gap-6">
+		<header class="flex flex-col items-center gap-3 text-center">
+			<HuxleyMark size={40} />
+			<h1 class="text-xl font-semibold text-fg">Set up Huxley</h1>
+			<ol class="flex flex-wrap justify-center gap-2 text-xs" aria-label="Setup steps">
+				{#each data.steps as step, i (step)}
+					<li
+						class="rounded-full px-2.5 py-1 {i === at
+							? 'bg-accent text-accent-fg'
+							: i < at
+								? 'bg-success-soft text-success'
+								: 'bg-surface-muted text-fg-muted'}"
+						aria-current={i === at ? 'step' : undefined}
+					>
+						{i + 1}. {LABELS[step]}
+					</li>
+				{/each}
+			</ol>
+		</header>
+
+		<section class="rounded-card border border-border bg-surface p-6 shadow-card">
+			{#if message}
+				<p role="alert" class="mb-4 text-sm text-danger">{message}</p>
+			{/if}
+			{#if failed.length}
+				<div role="alert" class="mb-4 text-sm text-danger">
+					<p>Some packs weren't installed:</p>
+					<ul class="mt-1 list-disc pl-5">
+						{#each failed as line (line)}<li>{line}</li>{/each}
+					</ul>
+				</div>
+			{/if}
+
+			{#if data.step === 'account'}
+				<h2 class="text-lg font-semibold text-fg">Your account</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					You're signed in as {data.user.email}. Tell us your name, and replace the password you
+					were given with one only you know.
+				</p>
+				<form method="POST" action="?/account" use:enhance={pending} class="flex flex-col gap-4">
+					<Field label="Your name" for="displayName" error={errors.displayName} required>
+						<Input
+							id="displayName"
+							name="displayName"
+							required
+							maxlength={200}
+							autocomplete="name"
+							value={form && 'displayName' in form
+								? String(form.displayName)
+								: data.user.displayName}
+						/>
+					</Field>
+					<Field
+						label="Password you were given"
+						for="currentPassword"
+						error={errors.currentPassword}
+						required
+					>
+						<Input
+							id="currentPassword"
+							name="currentPassword"
+							type="password"
+							required
+							autocomplete="current-password"
+						/>
+					</Field>
+					<Field label="New password" for="newPassword" error={errors.newPassword} required>
+						<Input
+							id="newPassword"
+							name="newPassword"
+							type="password"
+							required
+							autocomplete="new-password"
+						/>
+					</Field>
+					<Field
+						label="New password again"
+						for="confirmPassword"
+						error={errors.confirmPassword}
+						required
+					>
+						<Input
+							id="confirmPassword"
+							name="confirmPassword"
+							type="password"
+							required
+							autocomplete="new-password"
+						/>
+					</Field>
+					{#if errors.form}<p role="alert" class="text-sm text-danger">{errors.form}</p>{/if}
+					<div class="flex justify-end">
+						<Button type="submit" disabled={busy}>Continue</Button>
+					</div>
+				</form>
+			{:else if data.step === 'company' && data.company}
+				<h2 class="text-lg font-semibold text-fg">Your company</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					The organization at the top of Huxley: your MSP, or the company that owns it. Clients go
+					below it.
+				</p>
+				<form method="POST" action="?/company" use:enhance={pending} class="flex flex-col gap-4">
+					<Field label="Company name" for="name" required>
+						<Input id="name" name="name" required maxlength={200} value={data.company.name} />
+					</Field>
+					<div class="flex justify-end">
+						<Button type="submit" disabled={busy}>Continue</Button>
+					</div>
+				</form>
+			{:else if data.step === 'modules' && data.modules}
+				<h2 class="text-lg font-semibold text-fg">Modules</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					The automation engine is always on. Pick what else to use; modules another one needs are
+					turned on with it. You can change this later under Settings → Modules.
+				</p>
+				<form method="POST" action="?/modules" use:enhance={pending} class="flex flex-col gap-4">
+					<ul class="flex flex-col divide-y divide-border" aria-label="Modules">
+						{#each data.modules as m (m.key)}
+							{@const needed = neededBy(m.key)}
+							<li class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+								<input
+									id="module-{m.key}"
+									type="checkbox"
+									name="module"
+									value={m.key}
+									bind:group={picked}
+									disabled={!m.released}
+									class="mt-1"
+								/>
+								<label for="module-{m.key}" class="min-w-0 text-sm">
+									<span class="font-medium text-fg">{m.name}</span>
+									{#if !m.released}<Badge tone="neutral">Not in this version</Badge>{/if}
+									<span class="block text-xs text-fg-muted">{m.description}</span>
+									{#if m.requires.length}
+										<span class="block text-xs text-fg-subtle">
+											Requires {m.requires.map((k) => byKey.get(k)?.name ?? k).join(', ')}
+										</span>
+									{/if}
+									{#if needed.length && !picked.includes(m.key)}
+										<span class="block text-xs text-warning">
+											Turned on anyway: {needed.join(', ')} needs it.
+										</span>
+									{/if}
+								</label>
+							</li>
+						{/each}
+					</ul>
+					<div class="flex justify-between">
+						<Button variant="ghost" href="?step=company">Back</Button>
+						<Button type="submit" disabled={busy}>Continue</Button>
+					</div>
+				</form>
+			{:else if data.step === 'packs' && data.builtin}
+				<h2 class="text-lg font-semibold text-fg">Built-in packs</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					Workflows and content that ship with Huxley, installed at your company. Their workflows
+					arrive as drafts in the System folder: publish them when you're ready. More are under
+					Settings → Packs.
+				</p>
+				<form method="POST" action="?/packs" use:enhance={pending} class="flex flex-col gap-4">
+					<ul class="flex flex-col divide-y divide-border" aria-label="Built-in packs">
+						{#each data.builtin as pack (pack.key)}
+							{@const installed = data.installed?.includes(pack.key)}
+							<li class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+								<input
+									id="pack-{pack.key}"
+									type="checkbox"
+									name="pack"
+									value={pack.key}
+									disabled={installed}
+									checked={installed}
+									class="mt-1"
+								/>
+								<label for="pack-{pack.key}" class="min-w-0 text-sm">
+									<span class="font-medium text-fg">{pack.name}</span>
+									{#if installed}<Badge tone="success">Installed</Badge>{/if}
+									<span class="block text-xs text-fg-muted">{pack.description}</span>
+								</label>
+							</li>
+						{/each}
+					</ul>
+					<div class="flex justify-between">
+						<Button variant="ghost" href="?step=modules">Back</Button>
+						<Button type="submit" disabled={busy}>{busy ? 'Installing…' : 'Continue'}</Button>
+					</div>
+				</form>
+			{:else if data.step === 'registry' && data.registries}
+				<h2 class="text-lg font-semibold text-fg">From a registry</h2>
+				{#if data.registries.length === 0}
+					<p class="mt-1 mb-4 text-sm text-fg-muted">
+						Integrations (Microsoft 365, Slack, QuickBooks Online, Xero, ConnectWise Automate,
+						ImmyBot and more) come as packs from a pack registry. None is configured. An
+						administrator can add one, such as
+						<a href="https://packs.usehuxley.io" class="text-accent hover:underline" rel="external">
+							packs.usehuxley.io
+						</a>, with <code>packs.registries</code> and <code>packs.trusted_keys</code> in the
+						configuration (see
+						<a
+							href="https://docs.usehuxley.io/packs#from-a-registry"
+							class="text-accent hover:underline"
+							rel="external"
+						>
+							Packs
+						</a>). You can also upload a pack's <code>.hxpack</code> later under Settings → Packs.
+					</p>
+					<form
+						method="POST"
+						action="?/registry"
+						use:enhance={pending}
+						class="flex justify-between"
+					>
+						<Button variant="ghost" href="?step=packs">Back</Button>
+						<Button type="submit" disabled={busy}>Continue</Button>
+					</form>
+				{:else}
+					<p class="mt-1 mb-4 text-sm text-fg-muted">
+						Integrations and other packs from your configured registries, installed at your company.
+						Check who signed each one before installing it.
+					</p>
+					<form method="POST" action="?/registry" use:enhance={pending} class="flex flex-col gap-4">
+						{#each data.registries as registry (registry.registry)}
+							<div>
+								<h3 class="text-sm font-medium text-fg">{registry.name}</h3>
+								{#if registry.error}
+									<p role="alert" class="text-sm text-danger">Couldn't read it: {registry.error}</p>
+								{:else}
+									<ul
+										class="mt-2 flex flex-col divide-y divide-border"
+										aria-label="{registry.name} packs"
+									>
+										{#each registry.packs as pack (pack.key)}
+											{@const newest = pack.versions[0]}
+											<li class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+												<input
+													id="reg-{registry.registry}-{pack.key}"
+													type="checkbox"
+													name="pack"
+													value="{registry.registry}|{pack.key}|{newest?.version}"
+													disabled={Boolean(pack.installed) || !newest}
+													checked={Boolean(pack.installed)}
+													class="mt-1"
+												/>
+												<label for="reg-{registry.registry}-{pack.key}" class="min-w-0 text-sm">
+													<span class="font-medium text-fg">{pack.name}</span>
+													<Badge tone={pack.trusted ? 'success' : 'warning'}>
+														{pack.trusted
+															? trustLabel.trusted
+															: newest?.signedBy
+																? trustLabel.unknown_signer
+																: trustLabel.unsigned}
+													</Badge>
+													{#if pack.installed}<Badge tone="success">Installed</Badge>{/if}
+													<span class="block text-xs text-fg-muted">{pack.description}</span>
+													{#if newest?.contents.integrations?.length}
+														<span class="block text-xs text-fg-subtle">
+															Adds integrations: {newest.contents.integrations.join(', ')}
+														</span>
+													{/if}
+												</label>
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							</div>
+						{/each}
+						<div class="flex justify-between">
+							<Button variant="ghost" href="?step=packs">Back</Button>
+							<Button type="submit" disabled={busy}>{busy ? 'Installing…' : 'Continue'}</Button>
+						</div>
+					</form>
+				{/if}
+			{:else if data.step === 'finish'}
+				<h2 class="text-lg font-semibold text-fg">You're set up</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					Next: add your clients, connect your integrations under Integrations, and publish the
+					workflows you installed. Everything here can be changed later under Settings.
+				</p>
+				<form method="POST" action="?/finish" use:enhance={pending} class="flex justify-between">
+					<Button variant="ghost" href="?step=registry">Back</Button>
+					<Button type="submit" disabled={busy}>Go to Huxley</Button>
+				</form>
+			{/if}
+		</section>
+	</div>
+</main>

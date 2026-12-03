@@ -10358,6 +10358,77 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/setup': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Where first-run setup is. */
+		get: operations['get_setup'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/setup/account': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * The account step: sets the owner's name and replaces the password they
+		 *     were given. Signs out their other sessions.
+		 */
+		post: operations['setup_account'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/setup/complete': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Finishes setup. Needs the account step done first. */
+		post: operations['complete_setup'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/setup/modules': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Sets exactly which feature modules are on. */
+		put: operations['setup_modules'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/sites/{id}': {
 		parameters: {
 			query?: never;
@@ -18467,6 +18538,11 @@ export interface components {
 			 *     `403 mfa-setup-required`.
 			 */
 			mfaSetupRequired: boolean;
+			/**
+			 * @description First-run setup isn't complete and this user (a root owner) is the
+			 *     one to do it: the app takes them to the setup wizard (ADR-119).
+			 */
+			setupRequired: boolean;
 		};
 		/** @description A ticket found by meaning. */
 		MeaningHit: {
@@ -22602,6 +22678,42 @@ export interface components {
 		SettingsRequest: components['schemas']['BillingSettings'] & {
 			/** Format: uuid */
 			orgId: string;
+		};
+		SetupAccountRequest: {
+			/**
+			 * Format: password
+			 * @description The password the owner was given.
+			 */
+			currentPassword: string;
+			displayName: string;
+			/** Format: password */
+			newPassword: string;
+		};
+		SetupModulesRequest: {
+			/**
+			 * @description The modules to have on. Modules they require are turned on too, and
+			 *     every other module is turned off.
+			 */
+			enabled: string[];
+		};
+		/** @description Where first-run setup is. */
+		SetupState: {
+			/**
+			 * Format: date-time
+			 * @description When the account step was done: the owner set their name and
+			 *     changed the password they were given.
+			 */
+			accountDoneAt?: string | null;
+			/** Format: date-time */
+			completedAt?: string | null;
+		};
+		/** @description Setup's state, for the signed-in user. */
+		SetupStatus: components['schemas']['SetupState'] & {
+			/**
+			 * @description Setup isn't complete and this user is the one to do it (a root
+			 *     owner): the app takes them to the wizard.
+			 */
+			required: boolean;
 		};
 		/** @description A tool call as the user sees it. */
 		ShownCall: {
@@ -44841,6 +44953,129 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['TicketType'][];
+				};
+			};
+		};
+	};
+	get_setup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SetupStatus'];
+				};
+			};
+		};
+	};
+	setup_account: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetupAccountRequest'];
+			};
+		};
+		responses: {
+			/** @description Name set and password changed */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	complete_setup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SetupStatus'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	setup_modules: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetupModulesRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModuleState'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

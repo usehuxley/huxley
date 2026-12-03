@@ -27604,6 +27604,140 @@
 				}
 			}
 		},
+		"/api/v1/setup": {
+			"get": {
+				"tags": ["setup"],
+				"summary": "Where first-run setup is.",
+				"operationId": "get_setup",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SetupStatus"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/setup/account": {
+			"post": {
+				"tags": ["setup"],
+				"summary": "The account step: sets the owner's name and replaces the password they\nwere given. Signs out their other sessions.",
+				"operationId": "setup_account",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetupAccountRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {
+						"description": "Name set and password changed"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/setup/complete": {
+			"post": {
+				"tags": ["setup"],
+				"summary": "Finishes setup. Needs the account step done first.",
+				"operationId": "complete_setup",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SetupStatus"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/setup/modules": {
+			"put": {
+				"tags": ["setup"],
+				"summary": "Sets exactly which feature modules are on.",
+				"operationId": "setup_modules",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetupModulesRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ModuleState"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/sites/{id}": {
 			"get": {
 				"tags": ["crm"],
@@ -48551,7 +48685,13 @@
 					},
 					{
 						"type": "object",
-						"required": ["grantedPermissions", "isOwner", "activeModules", "mfaSetupRequired"],
+						"required": [
+							"grantedPermissions",
+							"isOwner",
+							"activeModules",
+							"mfaSetupRequired",
+							"setupRequired"
+						],
 						"properties": {
 							"activeModules": {
 								"type": "array",
@@ -48574,6 +48714,10 @@
 							"mfaSetupRequired": {
 								"type": "boolean",
 								"description": "Policy requires a second factor and the user has none. Until they add\none, every API call except profile and MFA setup returns\n`403 mfa-setup-required`."
+							},
+							"setupRequired": {
+								"type": "boolean",
+								"description": "First-run setup isn't complete and this user (a root owner) is the\none to do it: the app takes them to the setup wizard (ADR-119)."
 							}
 						}
 					}
@@ -58887,6 +59031,72 @@
 					}
 				]
 			},
+			"SetupAccountRequest": {
+				"type": "object",
+				"required": ["displayName", "currentPassword", "newPassword"],
+				"properties": {
+					"currentPassword": {
+						"type": "string",
+						"format": "password",
+						"description": "The password the owner was given."
+					},
+					"displayName": {
+						"type": "string"
+					},
+					"newPassword": {
+						"type": "string",
+						"format": "password"
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetupModulesRequest": {
+				"type": "object",
+				"required": ["enabled"],
+				"properties": {
+					"enabled": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The modules to have on. Modules they require are turned on too, and\nevery other module is turned off."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetupState": {
+				"type": "object",
+				"description": "Where first-run setup is.",
+				"properties": {
+					"accountDoneAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the account step was done: the owner set their name and\nchanged the password they were given."
+					},
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
+			"SetupStatus": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/SetupState"
+					},
+					{
+						"type": "object",
+						"required": ["required"],
+						"properties": {
+							"required": {
+								"type": "boolean",
+								"description": "Setup isn't complete and this user is the one to do it (a root\nowner): the app takes them to the wizard."
+							}
+						}
+					}
+				],
+				"description": "Setup's state, for the signed-in user."
+			},
 			"ShownCall": {
 				"type": "object",
 				"description": "A tool call as the user sees it.",
@@ -63759,6 +63969,10 @@
 		{
 			"name": "modules",
 			"description": "Feature modules that can be turned on or off"
+		},
+		{
+			"name": "setup",
+			"description": "First-run setup"
 		},
 		{
 			"name": "security",

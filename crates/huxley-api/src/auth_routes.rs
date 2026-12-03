@@ -609,11 +609,16 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         .filter(|m| m.active)
         .map(|m| m.module.key)
         .collect();
+    let setup = huxley_orgs::setup::state(&mut tx)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    let is_owner = authed.principal.is_owner();
     Ok(Json(MeView {
+        setup_required: is_owner && !setup.is_complete(),
         active_modules,
         granted_permissions: authed.principal.granted_anywhere(),
-        is_owner: authed.principal.is_owner(),
+        is_owner,
         mfa_setup_required: authed.mfa_setup_required(),
         user: authed.user.auth.user.into(),
     }))
@@ -636,6 +641,9 @@ pub struct MeView {
     /// one, every API call except profile and MFA setup returns
     /// `403 mfa-setup-required`.
     pub mfa_setup_required: bool,
+    /// First-run setup isn't complete and this user (a root owner) is the
+    /// one to do it: the app takes them to the setup wizard (ADR-119).
+    pub setup_required: bool,
 }
 
 /// The signed-in user's active sessions.

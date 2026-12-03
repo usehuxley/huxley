@@ -1565,6 +1565,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 - **Real-time** collaboration cues (presence, live updates) without page refreshes.
 - **Light/dark themes**, accessible (WCAG 2.2 AA), responsive layouts, localization-ready (i18n keys from day 1).
 - **Empty states that teach**: every module explains what to do next and offers templates.
+- **First-run setup** (ADR-119): a new instance's first owner goes through a wizard before anything else: their name and a new password replacing the generated one, the company name, modules, built-in packs, and packs from configured registries (integrations among them).
 - The design system lives in `packages/ui` and is shared by web and portal. The portal is themable.
 
 ---
@@ -1617,6 +1618,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 |---|---|---|
 | Skills, certifications and timesheets (2026-11-24) | Added as the `workforce` module. Skills, certifications and availability come in Phase 5, with dispatch. Timesheets come in Phase 6, with agreements. Dashboards are in Phase 7, and AI dispatch and skill gaps in Phase 8. | §8.15, plan Phases 5–8 |
 | Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux, after 1.0 (threat model and ADR before 1.0, inventory in 1.1, signed scripts in 1.2). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, plan "Huxley agent (after 1.0)" |
+| Integrations and first-run setup (2026-12-02) | Integrations aren't built into the binary: Huxley publishes them as packs in its registry, from `packs/` in the monorepo; registries stay opt-in. A setup wizard takes the first owner through a new password, the company name, modules, built-in packs and registry packs. | §7.3, §16, ADR-118, ADR-119 |
 | vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 
 ### 18.2 Still open

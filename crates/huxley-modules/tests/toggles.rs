@@ -5,7 +5,8 @@ use huxley_core::{RequestContext, Via};
 use huxley_db::testing::{ensure_root, isolated};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_modules::{
-    ModuleError, Preset, SetError, apply_preset, enabled_set, is_active, set_enabled, states,
+    ModuleError, Preset, SetError, apply_preset, enabled_set, is_active, set_enabled, set_exactly,
+    states,
 };
 
 #[tokio::test]
@@ -86,4 +87,34 @@ async fn toggles_respect_dependencies_and_are_audited() {
     );
 
     tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn exactly_these_modules_with_what_they_need() {
+    let Some(db) = isolated("set_exactly").await else {
+        return;
+    };
+    let pools = &db.pools;
+    ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    apply_preset(&mut tx, &ctx, Preset::FullPsa).await.unwrap();
+
+    // Billing brings what it requires; everything else goes, dependents
+    // before what they depend on.
+    set_exactly(&mut tx, &ctx, &["billing".to_owned()])
+        .await
+        .unwrap();
+    let on: Vec<&str> = enabled_set(&mut tx).await.unwrap().into_iter().collect();
+    assert_eq!(on, ["billing", "contracts", "crm"]);
+
+    // None: the automation engine only.
+    set_exactly(&mut tx, &ctx, &[]).await.unwrap();
+    assert!(enabled_set(&mut tx).await.unwrap().is_empty());
+
+    let unknown = set_exactly(&mut tx, &ctx, &["nope".to_owned()]).await;
+    assert!(
+        matches!(unknown, Err(SetError::Module(ModuleError::Unknown(_)))),
+        "{unknown:?}"
+    );
 }

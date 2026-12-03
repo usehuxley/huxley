@@ -26,7 +26,7 @@ pub fn org_routes() -> Router<AppState> {
         .route("/orgs/{id}/modules/{key}", put(set_for_org))
 }
 
-fn map_set(e: SetError) -> ApiError {
+pub(crate) fn map_set(e: SetError) -> ApiError {
     let sentence = |e: &dyn std::fmt::Display| {
         let text = e.to_string();
         format!("{}{}", text[..1].to_uppercase(), &text[1..])

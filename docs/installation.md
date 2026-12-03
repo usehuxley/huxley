@@ -34,7 +34,19 @@ docker compose run --rm huxley admin bootstrap \
   --preset service-desk
 ```
 
-`bootstrap` creates the root organization and the first user, who gets the Owner role, and prints a generated password once. Sign in at `https://<HUXLEY_DOMAIN>` and change it from your profile.
+`bootstrap` creates the root organization and the first user, who gets the Owner role, and prints a generated password once. `--org-name` and `--name` are optional: the setup wizard asks for both.
+
+### First-run setup
+
+Sign in at `https://<HUXLEY_DOMAIN>` with the generated password. Before anything else, the **setup wizard** takes the first owner through:
+
+1. **Your account:** your name, and a new password to replace the generated one. It must be different.
+2. **Company:** the name of the root organization, your MSP or the company that owns it.
+3. **Modules:** which feature modules to use. The preset's are ticked. Modules another one needs are turned on with it.
+4. **Built-in packs:** workflows and content that ship with Huxley, installed at your company. Their workflows arrive as drafts.
+5. **From a registry:** integrations and other packs from your configured [pack registries](packs.md#from-a-registry). With none configured, this step explains how to add one, or to upload a pack later.
+
+Until the wizard is finished, the first owner is sent back to it from every page. Other users aren't affected. Every choice can be changed later under **Settings**. For automated installs, `bootstrap --skip-setup` marks setup complete, so nobody sees the wizard. Instances set up before the wizard existed don't get it.
 
 The **preset** chooses which feature modules start on:
 

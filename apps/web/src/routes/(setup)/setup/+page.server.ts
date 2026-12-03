@@ -1,0 +1,194 @@
+import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
+import { isApiProblem } from '@usehuxley/api-client';
+import { formString } from '#lib/forms.ts';
+import { api } from '#lib/server/api.ts';
+import { problemMessage } from '#lib/server/problems.ts';
+import { SESSION_COOKIE } from '#lib/session.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+/** The wizard's steps, in order (ADR-119). */
+const STEPS = ['account', 'company', 'modules', 'packs', 'registry'] as const;
+type Step = (typeof STEPS)[number];
+
+function isStep(value: string | null): value is Step {
+	return (STEPS as readonly string[]).includes(value ?? '');
+}
+
+function next(step: Step): string {
+	const at = STEPS.indexOf(step);
+	return at === STEPS.length - 1 ? '?step=finish' : `?step=${STEPS[at + 1]}`;
+}
+
+/** The root organization (the owning company), for the steps that need it. */
+async function root(event: RequestEvent) {
+	const orgs = (await api(event).GET('/api/v1/orgs')).data ?? [];
+	const org = orgs.find((o) => !o.parentId) ?? orgs[0];
+	if (!org) error(503, 'The instance has no organization yet.');
+	return org;
+}
+
+export const load: PageServerLoad = async (event) => {
+	const client = api(event);
+	const me = await client.GET('/api/v1/auth/me');
+	if (me.response.status === 401) {
+		event.cookies.delete(SESSION_COOKIE, { path: '/' });
+		redirect(303, '/login?next=/setup');
+	}
+	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
+	if (!me.data.setupRequired) redirect(303, '/');
+	const setup = (await client.GET('/api/v1/setup')).data;
+	const accountDone = Boolean(setup?.accountDoneAt);
+
+	const asked = event.url.searchParams.get('step');
+	// Nothing else until the owner has their own password.
+	const step: Step | 'finish' = !accountDone
+		? 'account'
+		: asked === 'finish' || isStep(asked)
+			? asked === 'account'
+				? 'company'
+				: asked
+			: 'company';
+
+	const base = { step, steps: STEPS, user: me.data };
+	switch (step) {
+		case 'account':
+			return { ...base };
+		case 'company':
+			return { ...base, company: await root(event) };
+		case 'modules':
+			return { ...base, modules: (await client.GET('/api/v1/modules')).data ?? [] };
+		case 'packs': {
+			const org = await root(event);
+			const [builtin, installed] = await Promise.all([
+				client.GET('/api/v1/packs/builtin'),
+				client.GET('/api/v1/packs', { params: { query: { orgId: org.id } } })
+			]);
+			return {
+				...base,
+				builtin: builtin.data ?? [],
+				installed: (installed.data ?? []).map((p) => p.key)
+			};
+		}
+		case 'registry': {
+			const org = await root(event);
+			const registries =
+				(await client.GET('/api/v1/packs/registry', { params: { query: { orgId: org.id } } }))
+					.data ?? [];
+			return { ...base, registries };
+		}
+		case 'finish':
+			return { ...base };
+	}
+};
+
+/** Installs one pack from a review (`uploadId` and `version`) at the root. */
+async function install(event: RequestEvent, orgId: string, uploadId: string, version: string) {
+	const { error: problem } = await api(event).POST('/api/v1/packs/uploads/{id}/install', {
+		params: { path: { id: uploadId } },
+		body: { orgId, version }
+	});
+	return problem ? problemMessage(problem, 'it could not be installed') : null;
+}
+
+export const actions: Actions = {
+	account: async (event) => {
+		const form = await event.request.formData();
+		const displayName = formString(form, 'displayName').trim();
+		const currentPassword = formString(form, 'currentPassword');
+		const newPassword = formString(form, 'newPassword');
+		if (newPassword !== formString(form, 'confirmPassword')) {
+			return fail(400, {
+				displayName,
+				errors: { confirmPassword: 'The new passwords do not match.' }
+			});
+		}
+		const { response, error: problem } = await api(event).POST('/api/v1/setup/account', {
+			body: { displayName, currentPassword, newPassword }
+		});
+		if (response.status !== 204) {
+			const errors: Record<string, string> = {};
+			if (isApiProblem(problem)) {
+				for (const e of problem.errors ?? []) errors[e.pointer.replace(/^\//, '')] = e.message;
+			}
+			if (Object.keys(errors).length === 0) {
+				errors.form = problemMessage(problem, 'Could not save that. Try again.');
+			}
+			return fail(response.status, { displayName, errors });
+		}
+		redirect(303, next('account'));
+	},
+
+	company: async (event) => {
+		const form = await event.request.formData();
+		const name = formString(form, 'name').trim();
+		const org = await root(event);
+		if (name && name !== org.name) {
+			const { error: problem } = await api(event).PATCH('/api/v1/orgs/{id}', {
+				params: { path: { id: org.id } },
+				body: { name, version: org.version }
+			});
+			if (problem) {
+				return fail(422, { message: problemMessage(problem, 'Could not rename the company.') });
+			}
+		}
+		redirect(303, next('company'));
+	},
+
+	modules: async (event) => {
+		const form = await event.request.formData();
+		const enabled = form.getAll('module').map(String);
+		const { error: problem } = await api(event).PUT('/api/v1/setup/modules', {
+			body: { enabled }
+		});
+		if (problem) {
+			return fail(409, { message: problemMessage(problem, 'Could not set the modules.') });
+		}
+		redirect(303, next('modules'));
+	},
+
+	packs: async (event) => {
+		const form = await event.request.formData();
+		const org = await root(event);
+		const failed: string[] = [];
+		for (const key of form.getAll('pack').map(String)) {
+			const [owner = '', name = ''] = key.split('/');
+			const review = await api(event).POST('/api/v1/packs/builtin/{owner}/{name}', {
+				params: { path: { owner, name }, query: { orgId: org.id } }
+			});
+			const why = review.data
+				? await install(event, org.id, review.data.uploadId, review.data.version)
+				: problemMessage(review.error, 'it could not be read');
+			if (why) failed.push(`${key}: ${why}`);
+		}
+		if (failed.length) return fail(422, { failed });
+		redirect(303, next('packs'));
+	},
+
+	registry: async (event) => {
+		const form = await event.request.formData();
+		const org = await root(event);
+		const failed: string[] = [];
+		for (const choice of form.getAll('pack').map(String)) {
+			// `<registry>|<key>|<version>`
+			const [registry = '', key = '', version = ''] = choice.split('|');
+			const review = await api(event).POST('/api/v1/packs/registry/review', {
+				params: { query: { orgId: org.id } },
+				body: { registry: Number(registry), key, version }
+			});
+			const why = review.data
+				? await install(event, org.id, review.data.uploadId, review.data.version)
+				: problemMessage(review.error, 'it could not be downloaded');
+			if (why) failed.push(`${key}: ${why}`);
+		}
+		if (failed.length) return fail(422, { failed });
+		redirect(303, next('registry'));
+	},
+
+	finish: async (event) => {
+		const { error: problem } = await api(event).POST('/api/v1/setup/complete');
+		if (problem) {
+			return fail(409, { message: problemMessage(problem, 'Could not finish setup.') });
+		}
+		redirect(303, '/');
+	}
+};
