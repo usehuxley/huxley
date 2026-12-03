@@ -12,19 +12,24 @@
 //!
 //! Each organization's System folder of a kind holds its built-in items and
 //! stays as it is.
+//!
+//! `/folders/tags` lists and changes the (shared) tags on a kind's items,
+//! with the same permissions. Built-in items can be tagged too.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
-use huxley_db::begin_scoped;
 use huxley_db::folders::{self, Folder, FolderError, FolderInput, FolderKind};
-use serde::Deserialize;
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_entity::tags;
+use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::entity_routes::map_entity;
 use crate::workflow_routes::org_paths;
 use crate::{ApiError, ApiResult, AppState};
 
@@ -32,6 +37,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_folders).post(create_folder))
         .route("/move", post(move_items))
+        .route("/tags", get(list_item_tags).post(tag_items))
         .route("/{id}", patch(update_folder).delete(delete_folder))
 }
 
@@ -251,6 +257,109 @@ pub async fn move_items(
         folders::move_item(&mut tx, &authed.user.ctx, body.kind, *id, body.folder_id)
             .await
             .map_err(map_folder)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ItemTagsQuery {
+    /// Whose tags.
+    pub kind: FolderKind,
+}
+
+/// One tag on one item.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemTag {
+    pub item_id: Uuid,
+    pub tag_id: Uuid,
+}
+
+/// The tags on every item of a kind the caller can view. The tags
+/// themselves (names and colors) are at `/api/v1/tags`.
+#[utoipa::path(get, path = "/api/v1/folders/tags", operation_id = "list_item_tags",
+    tag = "folders", params(ItemTagsQuery), responses((status = 200, body = Vec<ItemTag>)))]
+pub async fn list_item_tags(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<ItemTagsQuery>,
+) -> ApiResult<Json<Vec<ItemTag>>> {
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let all = tags::applied(&mut tx, query.kind.as_str())
+        .await
+        .map_err(map_entity)?;
+    tx.commit().await.map_err(db_err)?;
+    let paths = org_paths(&state, all.iter().map(|a| a.org_id).collect()).await?;
+    let permission = read_permission(query.kind);
+    Ok(Json(
+        all.into_iter()
+            .filter(|a| {
+                paths
+                    .get(&a.org_id)
+                    .is_some_and(|p| authed.principal.can_at_path(permission, p))
+            })
+            .map(|a| ItemTag {
+                item_id: a.entity_id,
+                tag_id: a.tag_id,
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TagItemsRequest {
+    pub kind: FolderKind,
+    pub item_ids: Vec<Uuid>,
+    pub tag_id: Uuid,
+    /// True takes the tag off instead.
+    #[serde(default)]
+    pub remove: bool,
+}
+
+/// Puts a tag on items (or takes it off). Items that already have it (or
+/// don't) are left as they are.
+#[utoipa::path(post, path = "/api/v1/folders/tags", operation_id = "tag_folder_items",
+    tag = "folders", request_body = TagItemsRequest,
+    responses(
+        (status = 204),
+        (status = 404, description = "An item or the tag doesn't exist", body = ApiError, content_type = "application/problem+json"),
+        (status = 422, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn tag_items(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<TagItemsRequest>,
+) -> ApiResult<StatusCode> {
+    if body.item_ids.is_empty() || body.item_ids.len() > 500 {
+        return Err(ApiError::validation().with_field_error("itemIds", "1 to 500 items"));
+    }
+    let kind = body.kind.as_str();
+    let permission = write_permission(body.kind);
+    let scope = authed.scope(&state).await?;
+    // Each item must be one the caller can see, and change, at its org.
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    for id in &body.item_ids {
+        let item = folders::placement(&mut tx, body.kind, *id)
+            .await
+            .map_err(map_folder)?;
+        authed.require_at(&state, permission, item.org_id).await?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    for id in &body.item_ids {
+        if body.remove {
+            tags::remove(&mut tx, &authed.user.ctx, kind, *id, body.tag_id).await
+        } else {
+            tags::apply(&mut tx, &authed.user.ctx, kind, *id, body.tag_id).await
+        }
+        .map_err(map_entity)?;
     }
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)

@@ -314,3 +314,121 @@ async fn snippets_are_versioned_filed_and_checked() {
         "{status}"
     );
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
+async fn engine_items_take_shared_tags() {
+    let Some(s) = setup().await else { return };
+    let (status, made) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/snippets",
+            Some(json!({ "orgId": s.org, "snippet": {
+                "key": "tagged", "name": "Tagged", "format": "text", "content": "hi"
+            } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = made["id"].as_str().unwrap().to_owned();
+    let (status, tag) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/tags",
+            Some(json!({ "name": unique("Onboarding"), "color": "info" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{tag}");
+    let tag_id = tag["id"].as_str().unwrap().to_owned();
+    let mine = |list: &Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["itemId"] == json!(id))
+            .map(|t| t["tagId"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // Tagged in bulk (twice: no change), and listed for the kind.
+    let body = json!({ "kind": "snippet", "itemIds": [id], "tagId": tag_id });
+    for _ in 0..2 {
+        let (status, err) = s
+            .call(&s.owner, "POST", "/api/v1/folders/tags", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{err}");
+    }
+    let (_, list) = s
+        .call(&s.owner, "GET", "/api/v1/folders/tags?kind=snippet", None)
+        .await;
+    assert_eq!(mine(&list), vec![json!(tag_id)]);
+    let (_, list) = s
+        .call(&s.owner, "GET", "/api/v1/folders/tags?kind=script", None)
+        .await;
+    assert_eq!(mine(&list), Vec::<Value>::new());
+    // The record's own tags endpoint sees it too.
+    let (status, on) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/entities/snippet/{id}/tags"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(on[0]["id"], json!(tag_id));
+
+    // Someone without snippet access neither sees nor changes them.
+    let stranger = login(&s.app, &user(&s.pools, false).await).await;
+    let (_, list) = s
+        .call(&stranger, "GET", "/api/v1/folders/tags?kind=snippet", None)
+        .await;
+    assert_eq!(mine(&list), Vec::<Value>::new());
+    let (status, _) = s
+        .call(
+            &stranger,
+            "POST",
+            "/api/v1/folders/tags",
+            Some(body.clone()),
+        )
+        .await;
+    assert!(
+        matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
+        "{status}"
+    );
+
+    // An unknown tag is not found; taking the tag off leaves none.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/folders/tags",
+            Some(json!({ "kind": "snippet", "itemIds": [id], "tagId": Uuid::now_v7() })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/folders/tags",
+            Some(json!({ "kind": "snippet", "itemIds": [id], "tagId": tag_id, "remove": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = s
+        .call(&s.owner, "GET", "/api/v1/folders/tags?kind=snippet", None)
+        .await;
+    assert_eq!(mine(&list), Vec::<Value>::new());
+
+    // Custom fields stay off engine items.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/entities/snippet/{id}/fields"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

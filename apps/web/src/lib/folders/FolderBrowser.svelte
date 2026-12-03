@@ -6,13 +6,28 @@
 
 	A folder's count and list include what's in its subfolders.
 
+	With `tagging`, items show their (shared) tags, the tags in use are listed
+	under the folders to filter by, and people who may change items can tag
+	several at once.
+
 	Folders with subfolders start collapsed (so built-in packs' folders don't
 	fill the page); what's expanded is remembered per list in this browser.
 -->
 <script lang="ts" generics="T extends FolderItem">
 	import type { Snippet } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Button, Card, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast,
+		type BadgeTone
+	} from '@usehuxley/ui';
 	import {
 		ChevronDown,
 		ChevronRight,
@@ -27,6 +42,8 @@
 	import type { FolderItem } from './types.ts';
 
 	type Folder = components['schemas']['Folder'];
+	type Tag = components['schemas']['Tag'];
+	type ItemTag = components['schemas']['ItemTag'];
 
 	interface Props {
 		/** The items, e.g. "workflows" (in titles and messages). */
@@ -46,6 +63,10 @@
 		emptyIcon: Snippet;
 		/** What to say when there are no items at all. */
 		emptyDescription: string;
+		/** The shared tags, and which items carry which. */
+		tagging?: { tags: Tag[]; itemTags: ItemTag[] };
+		/** May make new tags (`tag:manage`). */
+		canManageTags?: boolean;
 	}
 
 	let {
@@ -59,7 +80,9 @@
 		toolbar,
 		row,
 		emptyIcon,
-		emptyDescription
+		emptyDescription,
+		tagging,
+		canManageTags = false
 	}: Props = $props();
 
 	const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -67,8 +90,33 @@
 
 	// The folder tree, and which part of it is shown.
 	let byId = $derived(new Map(folders.map((f) => [f.id, f])));
-	let selected: string = $state('all'); // 'all', 'unfiled', or a folder's id
+	let selected: string = $state('all'); // 'all', 'unfiled', a folder's id, or 'tag:' and a tag's id
 	let folder = $derived(byId.get(selected));
+
+	// Tags: each item's, and the ones in use here (with how many carry each).
+	let tags = $derived(tagging?.tags ?? []);
+	let tagsOf = $derived.by(() => {
+		const tagById = new Map(tags.map((t) => [t.id, t]));
+		const of: Record<string, Tag[]> = {};
+		for (const { itemId, tagId } of tagging?.itemTags ?? []) {
+			const tag = tagById.get(tagId);
+			if (tag) (of[itemId] ??= []).push(tag);
+		}
+		for (const list of Object.values(of)) list.sort((a, b) => a.name.localeCompare(b.name));
+		return of;
+	});
+	let usedTags = $derived(
+		tags
+			.map((tag) => ({
+				tag,
+				count: items.filter((i) => tagsOf[i.id]?.some((t) => t.id === tag.id)).length
+			}))
+			.filter((t) => t.count > 0)
+			.sort((a, b) => a.tag.name.localeCompare(b.tag.name))
+	);
+	let selectedTag = $derived(
+		selected.startsWith('tag:') ? tags.find((t) => `tag:${t.id}` === selected) : undefined
+	);
 	let treeOrgs = $derived([...new Set(folders.map((f) => f.orgId))]);
 	const children = (parent: string | null, org: string) =>
 		folders.filter((f) => (f.parentId ?? null) === parent && f.orgId === org);
@@ -143,13 +191,26 @@
 			if (searching) return matches(item);
 			if (selected === 'all') return true;
 			if (selected === 'unfiled') return !item.folderId;
+			if (selectedTag) return !!tagsOf[item.id]?.some((t) => t.id === selectedTag.id);
 			return !!item.folderId && !!within.get(selected)?.has(item.folderId);
 		})
 	);
 	let unfiled = $derived(items.filter((i) => !i.folderId).length);
 
-	// Moving: choose items, then a folder of their organization.
-	let choosing = $state(false);
+	// Moving or tagging: choose items, then a folder of their organization or
+	// a tag.
+	let mode: 'move' | 'tag' | null = $state(null);
+	let choosing = $derived(mode !== null);
+	function choose(next: 'move' | 'tag') {
+		mode = mode === next ? null : next;
+		chosen = [];
+	}
+	let tagChoice = $state('');
+	let tagOptions = $derived([
+		...tags.map((t) => ({ value: t.id, label: t.name })),
+		...(canManageTags ? [{ value: 'new', label: 'New tag…' }] : [])
+	]);
+	let canTag = $derived(!!tagging && (tags.length > 0 || canManageTags));
 	let chosen: string[] = $state([]);
 	let chosenOrgs = $derived(
 		new Set(items.filter((i) => chosen.includes(i.id)).map((i) => i.orgId))
@@ -309,6 +370,33 @@
 				{/if}
 			</div>
 		{/each}
+		{#if usedTags.length > 0}
+			<div>
+				<p class="px-1 pt-2 pb-1 text-xs font-medium tracking-wide text-fg-subtle uppercase">
+					Tags
+				</p>
+				<ul class="flex flex-col" aria-label="Tags">
+					{#each usedTags as { tag, count } (tag.id)}
+						<li>
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-sunken {selected ===
+								`tag:${tag.id}`
+									? 'bg-surface-sunken'
+									: ''}"
+								aria-current={selected === `tag:${tag.id}` ? 'true' : undefined}
+								onclick={() => (selected = `tag:${tag.id}`)}
+							>
+								<span class="min-w-0 flex-1 truncate">
+									<Badge tone={tag.color as BadgeTone}>{tag.name}</Badge>
+								</span>
+								<span class="text-xs text-fg-subtle">{count}</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 		{#if canWrite}
 			<div>
 				<Button size="sm" variant="secondary" onclick={() => newFolder()}>
@@ -326,7 +414,9 @@
 					? `All ${plural}`
 					: selected === 'unfiled'
 						? 'Unfiled'
-						: (folder?.name ?? 'Folder')}
+						: selectedTag
+							? `Tagged ${selectedTag.name}`
+							: (folder?.name ?? 'Folder')}
 			description={folder?.system && !searching
 				? folder.parentId
 					? `${capitalized(plural)} from Huxley’s built-in ${folder.name} pack. They stay here, and this folder can’t be changed.`
@@ -351,18 +441,72 @@
 				{#if canWrite && items.length > 0}
 					<Button
 						size="sm"
-						variant={choosing ? 'secondary' : 'ghost'}
-						onclick={() => {
-							choosing = !choosing;
-							chosen = [];
-						}}
+						variant={mode === 'move' ? 'secondary' : 'ghost'}
+						onclick={() => choose('move')}
 					>
-						{choosing ? 'Done moving' : `Move ${plural}`}
+						{mode === 'move' ? 'Done moving' : `Move ${plural}`}
 					</Button>
+					{#if canTag}
+						<Button
+							size="sm"
+							variant={mode === 'tag' ? 'secondary' : 'ghost'}
+							onclick={() => choose('tag')}
+						>
+							{mode === 'tag' ? 'Done tagging' : `Tag ${plural}`}
+						</Button>
+					{/if}
 				{/if}
 			{/snippet}
 			{#if toolbar}<div class="mb-3 flex flex-wrap items-end gap-3">{@render toolbar()}</div>{/if}
-			{#if choosing}
+			{#if mode === 'tag'}
+				<form
+					method="POST"
+					action="?/tag"
+					class="mb-3 flex flex-wrap items-end gap-3 rounded-md border border-border p-3"
+					use:enhance={done(() => {
+						if (tagChoice === 'new') tagChoice = '';
+					})}
+				>
+					{#each chosen as id (id)}<input type="hidden" name="itemId" value={id} />{/each}
+					<p class="text-sm text-fg-muted">{chosen.length} chosen</p>
+					<div class="w-56">
+						<Field label="Tag" for="folder-tag">
+							<Select
+								id="folder-tag"
+								name="tagId"
+								bind:value={tagChoice}
+								placeholder="Choose…"
+								options={tagOptions}
+							/>
+						</Field>
+					</div>
+					<!-- (Not named "remove": that would hide the form's own remove().) -->
+					{#if tagChoice === 'new'}
+						<div class="w-48">
+							<Field label="New tag name" for="folder-new-tag">
+								<Input id="folder-new-tag" name="newTag" required maxlength={50} />
+							</Field>
+						</div>
+					{/if}
+					<Button
+						type="submit"
+						name="untag"
+						value="false"
+						disabled={chosen.length === 0 || !tagChoice}
+					>
+						Add tag
+					</Button>
+					<Button
+						type="submit"
+						variant="ghost"
+						name="untag"
+						value="true"
+						disabled={chosen.length === 0 || !tagChoice || tagChoice === 'new'}
+					>
+						Remove tag
+					</Button>
+				</form>
+			{:else if mode === 'move'}
 				<form
 					method="POST"
 					action="?/move"
@@ -393,9 +537,11 @@
 						? emptyDescription
 						: searching
 							? `No ${plural.replace(/s$/, '')} matches.`
-							: folder && hasChildren(folder)
-								? `This folder and its subfolders have no ${plural}.`
-								: `This folder has no ${plural}.`}
+							: selectedTag
+								? `No ${plural} have this tag.`
+								: folder && hasChildren(folder)
+									? `This folder and its subfolders have no ${plural}.`
+									: `This folder has no ${plural}.`}
 				>
 					{#snippet icon()}{@render emptyIcon()}{/snippet}
 				</EmptyState>
@@ -408,8 +554,10 @@
 								<input
 									type="checkbox"
 									aria-label="Choose {item.name}"
-									disabled={item.system}
-									title={item.system ? `Built-in ${plural} stay in their System folder` : ''}
+									disabled={mode === 'move' && item.system}
+									title={mode === 'move' && item.system
+										? `Built-in ${plural} stay in their System folder`
+										: ''}
 									checked={chosen.includes(item.id)}
 									onchange={(e) => {
 										chosen = e.currentTarget.checked
@@ -426,6 +574,16 @@
 										: undefined
 								)}
 							</div>
+							{#if tagsOf[item.id]?.length}
+								<ul
+									class="flex shrink-0 flex-wrap justify-end gap-1"
+									aria-label="Tags of {item.name}"
+								>
+									{#each tagsOf[item.id] as tag (tag.id)}
+										<li><Badge tone={tag.color as BadgeTone}>{tag.name}</Badge></li>
+									{/each}
+								</ul>
+							{/if}
 						</li>
 					{/each}
 				</ul>

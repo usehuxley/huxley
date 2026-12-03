@@ -4590,6 +4590,30 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/folders/tags': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The tags on every item of a kind the caller can view. The tags
+		 *     themselves (names and colors) are at `/api/v1/tags`.
+		 */
+		get: operations['list_item_tags'];
+		put?: never;
+		/**
+		 * Puts a tag on items (or takes it off). Items that already have it (or
+		 *     don't) are left as they are.
+		 */
+		post: operations['tag_folder_items'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/folders/{id}': {
 		parameters: {
 			query?: never;
@@ -17954,6 +17978,13 @@ export interface components {
 			item: components['schemas']['InventoryItem'];
 			levels: components['schemas']['InventoryStockLevel'][];
 		};
+		/** @description One tag on one item. */
+		ItemTag: {
+			/** Format: uuid */
+			itemId: string;
+			/** Format: uuid */
+			tagId: string;
+		};
 		/** @description Something that happened to an article. */
 		KbActivity: {
 			actorName?: string | null;
@@ -23418,6 +23449,14 @@ export interface components {
 			color?: string;
 			description?: string;
 			name: string;
+		};
+		TagItemsRequest: {
+			itemIds: string[];
+			kind: components['schemas']['FolderKind'];
+			/** @description True takes the tag off instead. */
+			remove?: boolean;
+			/** Format: uuid */
+			tagId: string;
 		};
 		/** @description A priority's targets, in minutes of business time. */
 		Target: {
@@ -33583,6 +33622,66 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_item_tags: {
+		parameters: {
+			query: {
+				/** @description Whose tags. */
+				kind: components['schemas']['FolderKind'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemTag'][];
+				};
+			};
+		};
+	};
+	tag_folder_items: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TagItemsRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description An item or the tag doesn't exist */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -130,7 +130,10 @@
 		</form>
 	</Card>
 
-	<Card title="Tags" description="Labels you can put on organizations.">
+	<Card
+		title="Tags"
+		description="Labels you can put on organizations, and on workflows, forms, scripts, snippets and datasets."
+	>
 		{#if data.tags.length === 0}
 			<p class="text-sm text-fg-muted">No tags yet.</p>
 		{:else}
