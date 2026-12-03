@@ -3036,14 +3036,15 @@ dependencies = [
 name = "huxley-packs"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.23.1",
  "proptest",
- "ring",
  "serde",
  "serde-saphyr",
  "serde_json",
  "thiserror 2.0.21",
  "utoipa",
+ "zeroize",
  "zip",
 ]
 

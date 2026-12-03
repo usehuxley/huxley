@@ -118,8 +118,8 @@ See [Scripts and runners](runners.md).
 
 | Variable | Default | What it does |
 |---|---|---|
-| `HUXLEY_PACKS__REGISTRIES` | `[]` | Pack registries to browse, e.g. `[{url="https://packs.usehuxley.io/index.json", key="hxpk_…"}]`. See [Packs](packs.md#from-a-registry). |
-| `HUXLEY_PACKS__TRUSTED_KEYS` | `[]` | Publisher keys (`hxpk_…`) whose signed packs are trusted |
+| `HUXLEY_PACKS__REGISTRIES` | `[]` | Pack registries to browse, e.g. `[{url="https://packs.usehuxley.io/index.json", key="hxfp_…"}]`. See [Packs](packs.md#from-a-registry). |
+| `HUXLEY_PACKS__TRUSTED_KEYS` | `[]` | Fingerprints of publisher keys (`hxfp_…`) whose signed packs are trusted |
 | `HUXLEY_DATASETS__CONSOLE_URL` | (unset) | A connection URL for the datasets SQL console, as a login that's a member of `huxley_datasets_reader` and nothing else. Unset: no console. See [Datasets](datasets.md). |
 
 ## Telemetry

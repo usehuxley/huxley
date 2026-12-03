@@ -8,13 +8,11 @@
 
 use std::collections::BTreeMap;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Contents, Pack, PackError, PackResult, Signature, SigningKey, sha256_hex};
+use crate::keys::{self, Signed};
+use crate::{ALGORITHM, Contents, Pack, PackError, PackResult, Signature, SigningKey, sha256_hex};
 
 pub const INDEX_KIND: &str = "PackIndex";
 
@@ -24,7 +22,7 @@ pub const INDEX_KIND: &str = "PackIndex";
 pub struct RegistryConfig {
     /// The index, e.g. `https://packs.example.com/index.json`.
     pub url: String,
-    /// The registry's key (`hxpk_…`). When set, the index must carry its
+    /// The registry key's fingerprint (`hxfp_…`). When set, the index must carry its
     /// signature (`index.json.sig`): a tampered or swapped index is refused.
     #[serde(default)]
     pub key: Option<String>,
@@ -64,7 +62,7 @@ pub struct IndexedVersion {
     /// SHA-256 of the file (hex): a download that doesn't match is refused.
     pub sha256: String,
     pub size: u64,
-    /// The key (`hxpk_…`) that signed it, if any.
+    /// The fingerprint (`hxfp_…`) of the key that signed it, if any.
     #[serde(default)]
     pub signed_by: Option<String>,
     pub contents: Contents,
@@ -81,7 +79,7 @@ pub fn build_index(name: &str, base_url: &str, files: &[(String, Vec<u8>)]) -> P
             url: format!("{}/{file}", base_url.trim_end_matches('/')),
             sha256: sha256_hex(bytes),
             size: bytes.len() as u64,
-            signed_by: pack.signature.as_ref().map(|s| s.key.clone()),
+            signed_by: pack.signature.as_ref().map(Signature::fingerprint),
             contents: pack.manifest.contents.clone(),
         };
         by_key
@@ -151,28 +149,29 @@ pub fn read_index(bytes: &[u8]) -> PackResult<Index> {
 /// `index.json.sig`: the registry's signature over the index's exact bytes.
 pub fn sign_index(bytes: &[u8], key: &SigningKey, registry: &str) -> PackResult<Vec<u8>> {
     let signature = Signature {
-        algorithm: "ed25519".into(),
+        algorithm: ALGORITHM.into(),
         key: key.public(),
         publisher: registry.to_owned(),
-        signature: STANDARD.encode(key.pair().sign(bytes).as_ref()),
+        signature: key.sign(Signed::RegistryIndex, bytes)?,
     };
     serde_json::to_vec_pretty(&signature).map_err(|e| PackError::Index(e.to_string()))
 }
 
-/// Checks `index.json.sig` was made by `expected_key` over `bytes`.
-pub fn verify_index(bytes: &[u8], signature: &[u8], expected_key: &str) -> PackResult<()> {
+/// Checks `index.json.sig` was made over `bytes` by the key whose
+/// fingerprint is `expected` (`hxfp_…`).
+pub fn verify_index(bytes: &[u8], signature: &[u8], expected: &str) -> PackResult<()> {
     let signature: Signature =
         serde_json::from_slice(signature).map_err(|_| PackError::BadSignature)?;
-    if signature.algorithm != "ed25519" || signature.key.trim() != expected_key.trim() {
+    if signature.fingerprint() != expected.trim() {
         return Err(PackError::BadSignature);
     }
-    let public = crate::public_key_bytes(&signature.key)?;
-    let sig = STANDARD
-        .decode(&signature.signature)
-        .map_err(|_| PackError::BadSignature)?;
-    UnparsedPublicKey::new(&ED25519, public)
-        .verify(bytes, &sig)
-        .map_err(|_| PackError::BadSignature)
+    keys::verify(
+        Signed::RegistryIndex,
+        bytes,
+        &signature.algorithm,
+        &signature.key,
+        &signature.signature,
+    )
 }
 
 /// Checks a downloaded pack against its index entry.

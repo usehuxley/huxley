@@ -12,11 +12,17 @@ use huxley_packs::{Pack, SigningKey, Trust};
 
 #[derive(Debug, Subcommand)]
 pub enum PackCommand {
-    /// Make a signing key. Keep the file secret; share the public key it prints.
+    /// Make a signing key. Keep the file secret; share the fingerprint it prints.
     Keygen {
         /// Where to write the private key.
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Print a signing key's fingerprint (hxfp_…), what instances trust.
+    Fingerprint {
+        /// The private key file.
+        #[arg(long)]
+        key: PathBuf,
     },
     /// Build a pack from a folder: `pack.yaml` (the manifest, without
     /// `files`) and its content folders (integrations/, workflows/, forms/,
@@ -45,7 +51,7 @@ pub enum PackCommand {
     /// Show what a pack contains and who signed it.
     Inspect {
         file: PathBuf,
-        /// Public keys (hxpk_…) to treat as trusted.
+        /// Key fingerprints (hxfp_…) to treat as trusted.
         #[arg(long)]
         trust: Vec<String>,
     },
@@ -70,6 +76,14 @@ pub enum PackCommand {
 pub fn run(command: PackCommand) -> anyhow::Result<()> {
     match command {
         PackCommand::Keygen { out } => keygen(&out),
+        PackCommand::Fingerprint { key } => {
+            let key = SigningKey::from_text(
+                &std::fs::read_to_string(&key)
+                    .with_context(|| format!("failed to read {}", key.display()))?,
+            )?;
+            println!("{}", key.fingerprint());
+            Ok(())
+        }
         PackCommand::Build { dir, out, key } => build(&dir, &out, key.as_deref()),
         PackCommand::Sign {
             file,
@@ -124,7 +138,7 @@ fn index(dir: &Path, base_url: &str, name: &str, key: Option<&Path>) -> anyhow::
         )?;
         println!(
             "Signed it: instances that set this registry's key to {} accept it.",
-            key.public()
+            key.fingerprint()
         );
     }
     Ok(())
@@ -143,10 +157,11 @@ fn keygen(out: &Path) -> anyhow::Result<()> {
         std::fs::set_permissions(out, std::fs::Permissions::from_mode(0o600))?;
     }
     println!(
-        "Wrote {}. Public key (give it to instances that should trust you):",
+        "Wrote {}. Keep it secret, and keep a copy offline.\n\
+         Fingerprint (give it to instances that should trust you):",
         out.display()
     );
-    println!("{}", key.public());
+    println!("{}", key.fingerprint());
     Ok(())
 }
 
@@ -203,7 +218,7 @@ fn sign(
     println!(
         "Signed {} as {publisher} with {}.",
         out.display(),
-        key.public()
+        key.fingerprint()
     );
     Ok(())
 }

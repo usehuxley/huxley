@@ -1,21 +1,22 @@
 //! Packs (design doc §6.6, ADR-028): a `.hxpack` is a zip whose
 //! `manifest.json` lists every other file with its SHA-256 and names what
-//! the pack adds; `signature.json` (optional) is an Ed25519 signature over
-//! the manifest's exact bytes. Reading is strict: sizes are bounded, paths
+//! the pack adds; `signature.json` (optional) is a hybrid Ed25519 + ML-DSA-65
+//! signature over the manifest's exact bytes ([`keys`], ADR-120). Reading is strict: sizes are bounded, paths
 //! stay in known folders, and every file must match its hash.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read as _, Write as _};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use ring::digest::{SHA256, digest};
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair as _, UnparsedPublicKey};
+use aws_lc_rs::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub mod builtin;
+pub mod keys;
 pub mod registry;
+
+use keys::Signed;
+pub use keys::{ALGORITHM, FINGERPRINT_PREFIX, KEY_PREFIX, SigningKey, fingerprint};
 
 /// The largest pack, unpacked.
 pub const MAX_BYTES: usize = 20 * 1024 * 1024;
@@ -37,8 +38,6 @@ pub const FOLDERS: &[&str] = &[
     "standards/",
     "docs/",
 ];
-/// What a public key looks like as text.
-pub const KEY_PREFIX: &str = "hxpk_";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
@@ -138,8 +137,15 @@ pub struct Signature {
     /// The signing key, as `hxpk_…`.
     pub key: String,
     pub publisher: String,
-    /// Base64 Ed25519 signature over `manifest.json`'s bytes.
+    /// Base64: the Ed25519 signature, then the ML-DSA-65 one.
     pub signature: String,
+}
+
+impl Signature {
+    /// The key's `hxfp_…` fingerprint, what instances trust.
+    pub fn fingerprint(&self) -> String {
+        keys::fingerprint(&self.key).unwrap_or_default()
+    }
 }
 
 /// Who vouches for a pack.
@@ -388,7 +394,13 @@ impl Pack {
             builtin: false,
         };
         if let Some(signature) = &pack.signature {
-            verify(&pack.manifest_bytes, signature)?;
+            keys::verify(
+                Signed::PackManifest,
+                &pack.manifest_bytes,
+                &signature.algorithm,
+                &signature.key,
+                &signature.signature,
+            )?;
         }
         Ok(pack)
     }
@@ -414,7 +426,7 @@ impl Pack {
         build(self.manifest.clone(), &self.files, Some((key, publisher)))
     }
 
-    /// Whether `trusted` keys (`hxpk_…`) vouch for it.
+    /// Whether `trusted` keys (fingerprints, `hxfp_…`) vouch for it.
     pub fn trust(&self, trusted: &[String]) -> Trust {
         if self.builtin {
             return Trust::BuiltIn {
@@ -423,101 +435,21 @@ impl Pack {
         }
         match &self.signature {
             None => Trust::Unsigned,
-            Some(s) if trusted.iter().any(|k| k.trim() == s.key) => Trust::Trusted {
-                publisher: s.publisher.clone(),
-                key: s.key.clone(),
-            },
-            Some(s) => Trust::UnknownSigner {
-                publisher: s.publisher.clone(),
-                key: s.key.clone(),
-            },
+            Some(s) => {
+                let key = s.fingerprint();
+                if trusted.iter().any(|k| k.trim() == key) {
+                    Trust::Trusted {
+                        publisher: s.publisher.clone(),
+                        key,
+                    }
+                } else {
+                    Trust::UnknownSigner {
+                        publisher: s.publisher.clone(),
+                        key,
+                    }
+                }
+            }
         }
-    }
-}
-
-fn verify(manifest: &[u8], signature: &Signature) -> PackResult<()> {
-    if signature.algorithm != "ed25519" {
-        return Err(PackError::BadSignature);
-    }
-    let public = public_key_bytes(&signature.key)?;
-    let sig = STANDARD
-        .decode(&signature.signature)
-        .map_err(|_| PackError::BadSignature)?;
-    UnparsedPublicKey::new(&ED25519, public)
-        .verify(manifest, &sig)
-        .map_err(|_| PackError::BadSignature)
-}
-
-pub(crate) fn public_key_bytes(key: &str) -> PackResult<Vec<u8>> {
-    let raw = key
-        .trim()
-        .strip_prefix(KEY_PREFIX)
-        .ok_or_else(|| PackError::BadKey("public keys start with hxpk_".into()))?;
-    let bytes = URL_SAFE_NO_PAD
-        .decode(raw)
-        .map_err(|_| PackError::BadKey("not base64url".into()))?;
-    if bytes.len() == 32 {
-        Ok(bytes)
-    } else {
-        Err(PackError::BadKey(
-            "an Ed25519 public key is 32 bytes".into(),
-        ))
-    }
-}
-
-/// A signing key: its private half (PKCS#8, base64) and public key.
-#[derive(Clone)]
-pub struct SigningKey {
-    pkcs8: Vec<u8>,
-}
-
-impl std::fmt::Debug for SigningKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SigningKey")
-            .field("public", &self.public())
-            .finish_non_exhaustive()
-    }
-}
-
-const PRIVATE_HEADER: &str = "huxley-pack-signing-key v1";
-
-impl SigningKey {
-    pub fn generate() -> PackResult<Self> {
-        let rng = ring::rand::SystemRandom::new();
-        let pkcs8 =
-            Ed25519KeyPair::generate_pkcs8(&rng).map_err(|e| PackError::BadKey(e.to_string()))?;
-        Ok(Self {
-            pkcs8: pkcs8.as_ref().to_vec(),
-        })
-    }
-
-    /// The key file's text (keep it secret).
-    pub fn to_text(&self) -> String {
-        format!("{PRIVATE_HEADER}\n{}\n", STANDARD.encode(&self.pkcs8))
-    }
-
-    pub fn from_text(text: &str) -> PackResult<Self> {
-        let mut lines = text.lines();
-        if lines.next().map(str::trim) != Some(PRIVATE_HEADER) {
-            return Err(PackError::BadKey("not a Huxley pack signing key".into()));
-        }
-        let pkcs8 = STANDARD
-            .decode(lines.next().unwrap_or_default().trim())
-            .map_err(|_| PackError::BadKey("damaged key file".into()))?;
-        Ed25519KeyPair::from_pkcs8(&pkcs8).map_err(|e| PackError::BadKey(e.to_string()))?;
-        Ok(Self { pkcs8 })
-    }
-
-    pub(crate) fn pair(&self) -> Ed25519KeyPair {
-        Ed25519KeyPair::from_pkcs8(&self.pkcs8).expect("checked when loaded")
-    }
-
-    /// `hxpk_…`, to share with instances that should trust it.
-    pub fn public(&self) -> String {
-        format!(
-            "{KEY_PREFIX}{}",
-            URL_SAFE_NO_PAD.encode(self.pair().public_key().as_ref())
-        )
     }
 }
 
@@ -617,10 +549,10 @@ pub fn build(
         add(MANIFEST, &manifest_bytes)?;
         if let Some((key, publisher)) = key {
             let signature = Signature {
-                algorithm: "ed25519".into(),
+                algorithm: ALGORITHM.into(),
                 key: key.public(),
                 publisher: publisher.to_owned(),
-                signature: STANDARD.encode(key.pair().sign(&manifest_bytes).as_ref()),
+                signature: key.sign(Signed::PackManifest, &manifest_bytes)?,
             };
             add(
                 SIGNATURE,
@@ -718,15 +650,15 @@ mod tests {
             Some("apiVersion: usehuxley.io/v1\n")
         );
         assert_eq!(
-            pack.trust(&[key.public()]),
+            pack.trust(&[key.fingerprint()]),
             Trust::Trusted {
                 publisher: "Contoso".into(),
-                key: key.public()
+                key: key.fingerprint()
             }
         );
         assert!(matches!(pack.trust(&[]), Trust::UnknownSigner { .. }));
         let unsigned = Pack::read(&build(manifest(), &files(), None).unwrap()).unwrap();
-        assert_eq!(unsigned.trust(&[key.public()]), Trust::Unsigned);
+        assert_eq!(unsigned.trust(&[key.fingerprint()]), Trust::Unsigned);
         // The key file round-trips.
         let again = SigningKey::from_text(&key.to_text()).unwrap();
         assert_eq!(again.public(), key.public());
@@ -738,10 +670,10 @@ mod tests {
         let key = SigningKey::generate().unwrap();
         let signed = Pack::read(&unsigned.sign(&key, "Contoso").unwrap()).unwrap();
         assert_eq!(
-            signed.trust(&[key.public()]),
+            signed.trust(&[key.fingerprint()]),
             Trust::Trusted {
                 publisher: "Contoso".into(),
-                key: key.public()
+                key: key.fingerprint()
             }
         );
         assert_eq!(signed.files(), unsigned.files());

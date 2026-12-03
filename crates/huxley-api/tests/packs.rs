@@ -52,7 +52,7 @@ async fn setup() -> Option<Setup> {
     };
     let state = AppState::new(pools.app.clone(), auth, crypto(&pools), config);
     let state = AppState {
-        trusted_pack_keys: std::sync::Arc::new(vec![key.public()]),
+        trusted_pack_keys: std::sync::Arc::new(vec![key.fingerprint()]),
         ..state
     };
     let app = router(state);
