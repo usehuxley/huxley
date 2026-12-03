@@ -203,6 +203,71 @@ struct ScriptMeta {
     language: huxley_scripts::Language,
     #[serde(default)]
     parameters: Option<Json>,
+    /// Read by [`pack_tags`].
+    #[serde(default, rename = "tags")]
+    _tags: Vec<String>,
+}
+
+/// The tag names a pack gives an item: `tags` in its file (a workflow's
+/// `metadata.tags`). Installing adds them, making tags that don't exist.
+fn pack_tags(pack: &Pack, kind: &str, key: &str) -> Result<Vec<String>, InstallError> {
+    let (path, yaml) = match kind {
+        "forms" => (format!("forms/{key}.json"), false),
+        "scripts" => (format!("scripts/{key}.json"), false),
+        "datasets" => (format!("datasets/{key}.json"), false),
+        "snippets" => (format!("snippets/{key}.yaml"), true),
+        "workflows" => (format!("workflows/{key}.yaml"), true),
+        _ => return Ok(Vec::new()),
+    };
+    let text = pack.text(&path).unwrap_or_default();
+    let file: Json = if yaml {
+        serde_saphyr::from_str(text).map_err(|e| content_error(kind, key, e))?
+    } else {
+        serde_json::from_str(text).map_err(|e| content_error(kind, key, e))?
+    };
+    let tags = if kind == "workflows" {
+        &file["metadata"]["tags"]
+    } else {
+        &file["tags"]
+    };
+    match tags {
+        Json::Null => Ok(Vec::new()),
+        Json::Array(names) => names
+            .iter()
+            .map(|n| {
+                n.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| content_error(kind, key, "tags are names"))
+            })
+            .collect(),
+        _ => Err(content_error(kind, key, "tags are a list of names")),
+    }
+}
+
+/// The entity type of a pack's kind of item that takes tags.
+fn taggable(kind: &str) -> Option<&'static str> {
+    match kind {
+        "forms" => Some(huxley_entity::FORM),
+        "scripts" => Some(huxley_entity::SCRIPT),
+        "snippets" => Some(huxley_entity::SNIPPET),
+        "datasets" => Some(huxley_entity::DATASET),
+        "workflows" => Some(huxley_entity::WORKFLOW),
+        _ => None,
+    }
+}
+
+/// An item's tag names, for exporting it.
+async fn tag_names(
+    conn: &mut PgConnection,
+    entity_type: &str,
+    id: Uuid,
+) -> Result<Vec<String>, InstallError> {
+    Ok(huxley_entity::tags::of_entity(conn, entity_type, id)
+        .await
+        .map_err(|e| InstallError::Content(e.to_string()))?
+        .into_iter()
+        .map(|t| t.name)
+        .collect())
 }
 
 fn script_meta(pack: &Pack, key: &str) -> Result<(ScriptMeta, String), InstallError> {
@@ -399,6 +464,9 @@ impl Target<'_> {
             portal: bool,
             #[serde(default, rename = "portalCategory")]
             portal_category: Option<String>,
+            /// Read by `pack_tags`.
+            #[serde(default, rename = "tags")]
+            _tags: Vec<String>,
         }
         let file: FormFile =
             serde_json::from_str(pack.text(&format!("forms/{key}.json")).unwrap_or_default())
@@ -475,6 +543,7 @@ impl Target<'_> {
             return Err(bad(&"not a dataset definition"));
         };
         fields.insert("key".to_owned(), json!(key));
+        fields.remove("tags"); // read by `pack_tags`
         let input: huxley_datasets::DatasetInput =
             serde_json::from_value(file).map_err(|e| bad(&e))?;
         let dataset = match current {
@@ -532,6 +601,9 @@ impl Target<'_> {
             description: Option<String>,
             format: huxley_snippets::SnippetFormat,
             content: String,
+            /// Read by `pack_tags`.
+            #[serde(default, rename = "tags")]
+            _tags: Vec<String>,
         }
         let bad = |e: &dyn std::fmt::Display| content_error("snippets", key, e);
         let text = pack
@@ -647,6 +719,11 @@ impl Target<'_> {
             return Err(bad(&"not a workflow document"));
         }
         document["metadata"]["key"] = json!(key);
+        // Its tags are the workflow's shared tags (`pack_tags`), not part
+        // of its versions.
+        if let Some(metadata) = document["metadata"].as_object_mut() {
+            metadata.remove("tags");
+        }
         let workflow = match current {
             Some(id) => {
                 let summary = huxley_workflows::summary(&mut *self.conn, id)
@@ -812,6 +889,14 @@ pub async fn install(
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
             };
+            if let Some(entity_type) = taggable(kind) {
+                let names = pack_tags(pack, kind, key)?;
+                if !names.is_empty() {
+                    huxley_entity::tags::add_names(&mut *target.conn, ctx, entity_type, id, &names)
+                        .await
+                        .map_err(|e| content_error(kind, key, e))?;
+                }
+            }
             // Record where the new version (or the workflow's draft) came
             // from. An upgrade that changed nothing saves no version.
             if let Some(v) = versioned {
@@ -975,7 +1060,11 @@ pub async fn export(
         if form.org_id != request.org_id {
             return Err(elsewhere("form"));
         }
-        let file = json!({ "name": form.name, "description": form.description, "schema": form.schema, "ui": form.ui });
+        let mut file = json!({ "name": form.name, "description": form.description, "schema": form.schema, "ui": form.ui });
+        let tags = tag_names(&mut *conn, huxley_entity::FORM, *id).await?;
+        if !tags.is_empty() {
+            file["tags"] = json!(tags);
+        }
         files.insert(format!("forms/{}.json", form.key), json_bytes(&file));
         contents.forms.push(form.key);
     }
@@ -988,8 +1077,12 @@ pub async fn export(
             return Err(elsewhere("script"));
         }
         let ext = summary.language.extension();
-        let meta = json!({ "name": summary.name, "description": summary.description,
+        let mut meta = json!({ "name": summary.name, "description": summary.description,
                            "language": summary.language, "parameters": script.parameters });
+        let tags = tag_names(&mut *conn, huxley_entity::SCRIPT, *id).await?;
+        if !tags.is_empty() {
+            meta["tags"] = json!(tags);
+        }
         files.insert(format!("scripts/{}.json", summary.key), json_bytes(&meta));
         files.insert(
             format!("scripts/{}.{ext}", summary.key),
@@ -1006,8 +1099,12 @@ pub async fn export(
             return Err(elsewhere("snippet"));
         }
         // JSON is YAML too.
-        let file = json!({ "name": summary.name, "description": summary.description,
+        let mut file = json!({ "name": summary.name, "description": summary.description,
                            "format": summary.format, "content": snippet.content });
+        let tags = tag_names(&mut *conn, huxley_entity::SNIPPET, *id).await?;
+        if !tags.is_empty() {
+            file["tags"] = json!(tags);
+        }
         files.insert(format!("snippets/{}.yaml", summary.key), json_bytes(&file));
         contents.snippets.push(summary.key.clone());
     }
@@ -1035,7 +1132,16 @@ pub async fn export(
             return Err(elsewhere("workflow"));
         }
         let key = workflow.summary.key.clone();
-        files.insert(format!("workflows/{key}.yaml"), json_bytes(&workflow.draft));
+        let mut draft = workflow.draft.clone();
+        let tags = tag_names(&mut *conn, huxley_entity::WORKFLOW, *id).await?;
+        if let Some(metadata) = draft["metadata"].as_object_mut() {
+            if tags.is_empty() {
+                metadata.remove("tags");
+            } else {
+                metadata.insert("tags".to_owned(), json!(tags));
+            }
+        }
+        files.insert(format!("workflows/{key}.yaml"), json_bytes(&draft));
         contents.workflows.push(key);
     }
     let manifest = huxley_packs::Manifest {

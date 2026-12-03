@@ -992,6 +992,7 @@ use crate::workforce_routes;
         crate::folder_routes::move_items,
         crate::folder_routes::list_item_tags,
         crate::folder_routes::tag_items,
+        crate::folder_routes::set_item_tags,
         workflow_routes::create,
         workflow_routes::validate,
         workflow_routes::start_test_case,

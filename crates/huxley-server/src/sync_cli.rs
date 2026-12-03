@@ -15,7 +15,7 @@ use anyhow::{Context, bail};
 use clap::Subcommand;
 use serde_json::{Value as Json, json};
 
-use crate::workflow_cli::{Client, Connection, file_as};
+use crate::workflow_cli::{Client, Connection, file_as, show_tags, tag_names};
 
 #[derive(Debug, Subcommand)]
 pub enum SyncCommand {
@@ -450,6 +450,20 @@ async fn push(
         };
         saved_count += 1;
         if matches!(kind, "form" | "script" | "snippet") {
+            // Tags, by name, when the file's differ from the server's.
+            let here = item.main().and_then(|m| load(&m.file));
+            if let Ok(here) = here
+                && differs(&here, item.there(".yaml"), &["tags"])
+            {
+                let wanted = tag_names(&here["tags"]);
+                let id = saved["id"].as_str().unwrap_or_default();
+                let path = format!("/api/v1/folders/tags/{kind}/{id}");
+                let body = json!({ "names": wanted });
+                match client.send(reqwest::Method::PUT, &path, Some(&body)).await {
+                    Ok(_) => println!("tagged {kind} {key}: {}", show_tags(&wanted)),
+                    Err(e) => println!("  couldn't tag {kind} {key}: {e:#}"),
+                }
+            }
             if !folders.contains_key(kind) {
                 folders.insert(kind, client.folders_of(kind).await?);
             }
@@ -710,12 +724,13 @@ mod tests {
         std::fs::write(file, text).unwrap();
     }
 
-    /// One item of each kind, a form in a folder.
+    /// One item of each kind, a form in a folder; the workflow and the
+    /// snippet tagged.
     fn seed(here: &Path) {
         write(
             here,
             "workflows/hello.yaml",
-            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: hello, name: Hello }\nspec:\n  steps:\n    - { id: x, type: transform, output: hi }\n",
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: hello, name: Hello, tags: [Nightly] }\nspec:\n  steps:\n    - { id: x, type: transform, output: hi }\n",
         );
         write(
             here,
@@ -731,7 +746,7 @@ mod tests {
         write(
             here,
             "snippets/welcome.yaml",
-            "name: Welcome\nformat: markdown\ncontent: |\n  # Welcome\n",
+            "name: Welcome\ntags: [Onboarding, Nightly]\nformat: markdown\ncontent: |\n  # Welcome\n",
         );
         write(
             here,
@@ -747,6 +762,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::too_many_lines)] // one scenario, start to finish
     async fn items_round_trip_through_files() {
         let Some((_db, connection)) = crate::workflow_cli::folder_tests::server().await else {
             return;
@@ -775,6 +791,30 @@ mod tests {
         let folders = client.folders_of("form").await.unwrap();
         let intake = folders.iter().find(|f| f["name"] == "Intake").unwrap();
         assert_eq!(forms["new-starter"]["folderId"], intake["id"]);
+        // Tags by name, made as they're needed.
+        let snippets = listed(&client, "/api/v1/snippets").await.unwrap();
+        let welcome = snippets["welcome"]["id"].as_str().unwrap().to_owned();
+        let tags = client.tags_of("snippet").await.unwrap();
+        assert_eq!(tags[&welcome], ["Nightly", "Onboarding"]);
+        let hello = workflows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["key"] == "hello")
+            .unwrap();
+        let tags = client.tags_of("workflow").await.unwrap();
+        assert_eq!(tags[hello["id"].as_str().unwrap()], ["Nightly"]);
+        let draft = client
+            .get(&format!(
+                "/api/v1/workflows/{}",
+                hello["id"].as_str().unwrap()
+            ))
+            .await
+            .unwrap();
+        assert!(
+            draft["draft"]["metadata"].get("tags").is_none(),
+            "not in the document"
+        );
 
         // Pulled elsewhere, the files say what was pushed.
         let there = std::env::temp_dir().join(format!("huxley-sync-{}", uuid::Uuid::now_v7()));
@@ -795,13 +835,17 @@ mod tests {
             std::fs::read_to_string(there.join("scripts/make-mailbox.py")).unwrap(),
             "print('hello')\n"
         );
+        let pulled = load(&there.join("snippets/welcome.yaml")).unwrap();
+        assert_eq!(pulled["tags"], json!(["Nightly", "Onboarding"]));
+        let pulled = load(&there.join("workflows/hello.yaml")).unwrap();
+        assert_eq!(pulled["metadata"]["tags"], json!(["Nightly"]));
 
         // A change made in the files: seen, pushed as a new version, and
         // nothing else is saved again.
         write(
             &there,
             "snippets/welcome.yaml",
-            "name: Welcome\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+            "name: Welcome\ntags: [Nightly, Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
         );
         write(&there, "scripts/make-mailbox.py", "print('hello again')\n");
         assert_eq!(diff(&client, &there, false).await.unwrap(), 2);
@@ -817,6 +861,19 @@ mod tests {
             snippets["welcome"]["currentVersion"], 2,
             "unchanged files save nothing"
         );
+
+        // A tag taken off in the files comes off; nothing else changes.
+        write(
+            &there,
+            "snippets/welcome.yaml",
+            "name: Welcome\ntags: [Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+        );
+        push(&client, &there, false, None).await.unwrap();
+        let tags = client.tags_of("snippet").await.unwrap();
+        assert_eq!(tags[&welcome], ["Onboarding"]);
+        let snippets = listed(&client, "/api/v1/snippets").await.unwrap();
+        assert_eq!(snippets["welcome"]["currentVersion"], 2);
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
 
         // An item moved to another folder in the files moves.
         std::fs::create_dir_all(there.join("forms/Leavers")).unwrap();

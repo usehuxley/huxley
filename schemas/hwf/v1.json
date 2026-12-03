@@ -761,6 +761,7 @@
           "type": "string"
         },
         "tags": {
+          "description": "The workflow's shared tags, by name, as Git sync and `huxley\nworkflows pull` write them. Pushing the file sets the workflow's tags\nto these (new names become tags for callers who may manage tags);\nthey aren't kept in its versions.",
           "items": {
             "type": "string"
           },

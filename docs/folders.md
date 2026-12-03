@@ -25,6 +25,7 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 - Each row shows its tags. The tags used in a list appear under its folders, with how many items carry each: choose one to list just those.
 - **Tag workflows** (or forms, and so on) above the list: choose items, then a tag, and **Add tag** or **Remove tag**. With `tag:manage`, **New tag…** makes one as it's applied.
 - Seeing and changing an item's tags takes the same permissions as its folders (the table above).
+- In files, tags travel by name: [Git sync](git-sync.md#what-s-written) and `huxley sync pull` write them as `tags` (a workflow's as `metadata.tags`), and `huxley sync push` and `huxley workflows push` set them from the files.
 
 ## API
 
@@ -37,6 +38,7 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 | `POST /api/v1/folders/move` | `{ "kind": "form", "itemIds": [...], "folderId": ... }` (`null`: unfiled), 1 to 500 items |
 | `GET /api/v1/folders/tags?kind=form` | `[{ "itemId", "tagId" }]` for every item of the kind you can see (the tags themselves: `GET /api/v1/tags`) |
 | `POST /api/v1/folders/tags` | `{ "kind": "form", "itemIds": [...], "tagId": ..., "remove": false }`, 1 to 500 items |
+| `PUT /api/v1/folders/tags/{kind}/{id}` | `{ "names": [...] }`: the item's tags become exactly these, by name. New names become tags with `tag:manage`, and are refused (422) without it |
 
 One item's tags are also at `/api/v1/entities/{kind}/{id}/tags` (`GET`, and `PUT`/`DELETE` `.../tags/{tagId}`), as for organizations.
 
