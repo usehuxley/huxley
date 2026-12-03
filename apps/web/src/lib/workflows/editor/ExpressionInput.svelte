@@ -4,10 +4,14 @@
 	steps, loop items, run variables, filters and functions); problems the
 	server finds in it are underlined as you type. Edits are committed
 	shortly after typing stops, and when the field goes away.
+
+	The expand button opens the same text in a large editor in a dialog,
+	for longer templates; closing it commits.
 -->
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { CodeEditor, type CodeDiagnostic } from '@usehuxley/ui';
+	import { Maximize2 } from '@lucide/svelte';
+	import { Button, CodeEditor, Dialog, type CodeDiagnostic } from '@usehuxley/ui';
 	import { complete, type Suggestion } from './suggest.ts';
 	import type { PreviewResult } from './context.ts';
 	import PreviewButton from './PreviewButton.svelte';
@@ -66,6 +70,12 @@
 	}
 	onDestroy(commit);
 
+	let expanded = $state(false);
+	// Closing the large editor commits what was typed there.
+	$effect(() => {
+		if (!expanded) untrack(commit);
+	});
+
 	const completions = (doc: string, pos: number) => {
 		const found = complete(doc, pos, names);
 		if (!found) return null;
@@ -89,20 +99,72 @@
 	);
 </script>
 
-<div class="flex flex-col gap-1" {id}>
-	<CodeEditor
-		{label}
-		language="jinja"
-		compact
-		{lines}
-		{readonly}
-		complete={completions}
-		{lint}
-		onchange={edited}
-		onblur={commit}
-		bind:value={text}
-	/>
+<div class="expression flex flex-col gap-1" {id}>
+	<div class="relative">
+		<CodeEditor
+			{label}
+			language="jinja"
+			compact
+			{lines}
+			{readonly}
+			complete={completions}
+			{lint}
+			onchange={edited}
+			onblur={commit}
+			bind:value={text}
+		/>
+		<button
+			type="button"
+			class="absolute top-1 right-1 z-10 rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
+			aria-label="Expand {label}"
+			title="Open in a larger editor"
+			onclick={() => {
+				commit();
+				expanded = true;
+			}}
+		>
+			<Maximize2 size={14} />
+		</button>
+	</div>
 	{#if preview && text.includes('{{')}
 		<PreviewButton {preview} value={() => text} />
 	{/if}
 </div>
+
+<Dialog
+	bind:open={expanded}
+	size="wide"
+	title={label}
+	description={readonly
+		? 'Read-only.'
+		: 'Jinja: type inside {{ }} to complete inputs, steps, filters and functions.'}
+>
+	{#if expanded}
+		<div class="flex flex-col gap-1">
+			<CodeEditor
+				label="{label} (expanded)"
+				language="jinja"
+				lines={28}
+				{readonly}
+				autofocus
+				complete={completions}
+				{lint}
+				onchange={edited}
+				bind:value={text}
+			/>
+			{#if preview && text.includes('{{')}
+				<PreviewButton {preview} value={() => text} />
+			{/if}
+		</div>
+	{/if}
+	{#snippet footer()}
+		<Button variant="primary" onclick={() => (expanded = false)}>Done</Button>
+	{/snippet}
+</Dialog>
+
+<style>
+	/* Room for the expand button at the end of the first line. */
+	.expression :global(.code-editor[data-compact] .cm-content) {
+		padding-right: 1.75rem;
+	}
+</style>

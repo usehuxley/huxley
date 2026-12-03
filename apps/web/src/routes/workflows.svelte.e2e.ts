@@ -550,6 +550,20 @@ spec:
 		await page.getByRole('button', { name: 'Step greet, Transform' }).click();
 		await settings.getByRole('button', { name: 'Preview with the last run' }).click();
 		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada');
+
+		// A longer template can be edited in a large editor; closing it keeps
+		// what was typed there.
+		await settings.getByRole('button', { name: 'Expand Output' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Output' });
+		const large = dialog.getByRole('textbox', { name: 'Output (expanded)' });
+		await expect(large).toBeFocused();
+		await page.keyboard.press('ControlOrMeta+End');
+		await page.keyboard.type('!');
+		await dialog.getByRole('button', { name: 'Done' }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(settings.getByRole('textbox', { name: 'Output' })).toHaveText(/!$/);
+		await settings.getByRole('button', { name: 'Preview with the last run' }).click();
+		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada!');
 	});
 
 	test('a run can be run again from a step', async ({ browser }) => {

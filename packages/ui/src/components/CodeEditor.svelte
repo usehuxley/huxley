@@ -30,6 +30,8 @@
 		) => { from: number; to?: number; options: CodeCompletion[] } | null;
 		/** One or a few lines with no gutters, e.g. an expression field. */
 		compact?: boolean;
+		/** Takes focus once it has loaded (e.g. opened in a dialog). */
+		autofocus?: boolean;
 		/** Called when the person edits it (not when the page sets the value). */
 		onchange?: (value: string) => void;
 		/** Called when the editor loses focus. */
@@ -50,6 +52,7 @@
 		lint,
 		complete,
 		compact = false,
+		autofocus = false,
 		onchange,
 		onblur,
 		class: className = ''
@@ -100,6 +103,7 @@
 			made.setValue(untrack(() => value));
 			made.setReadonly(untrack(() => readonly));
 			editor = made;
+			if (untrack(() => autofocus)) made.focus();
 		});
 		// Submitting: the form gets the text as it is this instant, even typing
 		// the editor hasn't read yet (capture: before SvelteKit reads the form).

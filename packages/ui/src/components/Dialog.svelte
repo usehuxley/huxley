@@ -10,16 +10,28 @@
 		/** Footer content, usually action buttons. */
 		footer?: Snippet;
 		children?: Snippet;
+		/** `wide` for a roomy editor; `md` (the default) for forms. */
+		size?: 'md' | 'wide';
 	};
 
-	let { open = $bindable(false), title, description, footer, children }: Props = $props();
+	let {
+		open = $bindable(false),
+		title,
+		description,
+		footer,
+		children,
+		size = 'md'
+	}: Props = $props();
 </script>
 
 <Dialog.Root bind:open>
 	<Dialog.Portal>
 		<Dialog.Overlay class="fixed inset-0 z-40 bg-overlay" />
 		<Dialog.Content
-			class="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-card border border-border bg-surface-raised shadow-overlay"
+			class="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] {size ===
+			'wide'
+				? 'max-w-5xl'
+				: 'max-w-lg'} -translate-x-1/2 -translate-y-1/2 flex-col rounded-card border border-border bg-surface-raised shadow-overlay"
 		>
 			<div class="flex shrink-0 items-start justify-between gap-4 px-5 pt-5">
 				<div>
