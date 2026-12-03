@@ -97,7 +97,19 @@ impl SsoService {
     pub fn new(auth: AuthService, crypto: Crypto) -> SsoResult<Self> {
         // Never follow redirects from the provider (SSRF guidance in the
         // openidconnect docs); bound every call.
+        // TLS from aws-lc-rs, with post-quantum key exchange (ADR-120),
+        // whether or not the process installed a default provider.
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(provider_error)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
         let http = reqwest::ClientBuilder::new()
+            .use_preconfigured_tls(tls)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(StdDuration::from_secs(10))
             .build()
