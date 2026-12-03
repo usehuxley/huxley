@@ -139,6 +139,7 @@ The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`),
 ```sh
 huxley pack keygen --out contoso-packs.key     # keep this file secret
 # prints hxfp_…: the key's fingerprint, which instances trust
+huxley pack fingerprint --key contoso-packs.key   # prints it again later
 ```
 
 Signatures are hybrid: Ed25519 and ML-DSA-65, a post-quantum algorithm, and both must verify (ADR-120). A signature stays sound as long as either algorithm holds. The public key travels inside each signature; instances only need its fingerprint (`hxfp_…`, a SHA-256 of the public key).

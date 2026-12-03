@@ -12,11 +12,17 @@ use huxley_packs::{Pack, SigningKey, Trust};
 
 #[derive(Debug, Subcommand)]
 pub enum PackCommand {
-    /// Make a signing key. Keep the file secret; share the public key it prints.
+    /// Make a signing key. Keep the file secret; share the fingerprint it prints.
     Keygen {
         /// Where to write the private key.
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Print a signing key's fingerprint (hxfp_…), what instances trust.
+    Fingerprint {
+        /// The private key file.
+        #[arg(long)]
+        key: PathBuf,
     },
     /// Build a pack from a folder: `pack.yaml` (the manifest, without
     /// `files`) and its content folders (integrations/, workflows/, forms/,
@@ -70,6 +76,14 @@ pub enum PackCommand {
 pub fn run(command: PackCommand) -> anyhow::Result<()> {
     match command {
         PackCommand::Keygen { out } => keygen(&out),
+        PackCommand::Fingerprint { key } => {
+            let key = SigningKey::from_text(
+                &std::fs::read_to_string(&key)
+                    .with_context(|| format!("failed to read {}", key.display()))?,
+            )?;
+            println!("{}", key.fingerprint());
+            Ok(())
+        }
         PackCommand::Build { dir, out, key } => build(&dir, &out, key.as_deref()),
         PackCommand::Sign {
             file,
