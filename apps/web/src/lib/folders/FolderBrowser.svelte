@@ -4,6 +4,8 @@
 	make, rename, move and delete folders and move items between them. The
 	page's actions come from `folderActions` (#lib/server/folders.ts).
 
+	A folder's count and list include what's in its subfolders.
+
 	Folders with subfolders start collapsed (so built-in packs' folders don't
 	fill the page); what's expanded is remembered per list in this browser.
 -->
@@ -72,6 +74,19 @@
 		folders.filter((f) => (f.parentId ?? null) === parent && f.orgId === org);
 	const hasChildren = (f: Folder) => folders.some((c) => c.parentId === f.id);
 
+	// Each folder with every folder below it, and the items in all of them.
+	let within = $derived.by(() => {
+		const collect = (id: string, seen: string[]): string[] => {
+			if (seen.includes(id)) return seen; // a cycle can't happen, but never loop
+			seen.push(id);
+			for (const c of folders) if (c.parentId === id) collect(c.id, seen);
+			return seen;
+		};
+		return new Map(folders.map((f) => [f.id, new Set(collect(f.id, []))]));
+	});
+	const total = (f: Folder) =>
+		[...(within.get(f.id) ?? [f.id])].reduce((n, id) => n + (byId.get(id)?.items ?? 0), 0);
+
 	// Which folders (and organizations' groups) are open. Folders start
 	// collapsed; organizations' groups start open.
 	const storageKey = $derived(`huxley:folders:${plural}`);
@@ -128,7 +143,7 @@
 			if (searching) return matches(item);
 			if (selected === 'all') return true;
 			if (selected === 'unfiled') return !item.folderId;
-			return item.folderId === selected;
+			return !!item.folderId && !!within.get(selected)?.has(item.folderId);
 		})
 	);
 	let unfiled = $derived(items.filter((i) => !i.folderId).length);
@@ -240,7 +255,7 @@
 							aria-hidden="true"
 						/>{/if}
 					<span class="min-w-0 flex-1 truncate">{f.name}</span>
-					<span class="text-xs text-fg-subtle">{f.items}</span>
+					<span class="text-xs text-fg-subtle">{total(f)}</span>
 				</button>
 			</div>
 			{#if nested && open}
@@ -378,7 +393,9 @@
 						? emptyDescription
 						: searching
 							? `No ${plural.replace(/s$/, '')} matches.`
-							: `This folder has no ${plural}.`}
+							: folder && hasChildren(folder)
+								? `This folder and its subfolders have no ${plural}.`
+								: `This folder has no ${plural}.`}
 				>
 					{#snippet icon()}{@render emptyIcon()}{/snippet}
 				</EmptyState>
@@ -404,7 +421,9 @@
 							<div class="flex min-w-0 flex-1 items-center justify-between gap-4">
 								{@render row(
 									item,
-									inFolder && (selected === 'all' || searching) ? path(inFolder) : undefined
+									inFolder && (selected === 'all' || searching || inFolder.id !== selected)
+										? path(inFolder)
+										: undefined
 								)}
 							</div>
 						</li>

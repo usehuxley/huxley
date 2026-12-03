@@ -258,6 +258,22 @@ test.describe('workflows', () => {
 				})
 		).toBeVisible();
 
+		// What's in a subfolder counts toward, and is listed in, the folder above.
+		await folders.getByRole('button', { name: /^All workflows/ }).click();
+		await page.getByLabel(`Choose Folder test south ${stamp}`, { exact: true }).check();
+		const dailyId = await moveTo
+			.locator('option', { hasText: `Daily ${stamp}` })
+			.getAttribute('value');
+		await moveTo.selectOption(dailyId);
+		await page.getByRole('button', { name: 'Move', exact: true }).click();
+		await expect(page.getByText('Moved.', { exact: true }).last()).toBeVisible();
+		const opsFolder = folders.getByRole('button', { name: new RegExp(`^Ops ${stamp}`) });
+		await expect(opsFolder).toHaveText(new RegExp(`Ops ${stamp}\\s*2$`));
+		await expect(daily).toHaveText(new RegExp(`Daily ${stamp}\\s*1$`));
+		await opsFolder.click();
+		await expect(list.getByRole('link')).toHaveCount(2);
+		await expect(list.getByRole('link', { name: `Folder test south ${stamp}` })).toBeVisible();
+
 		// Deleting the folder moves what was in it back up.
 		await page.getByRole('button', { name: 'Delete folder' }).click();
 		await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
