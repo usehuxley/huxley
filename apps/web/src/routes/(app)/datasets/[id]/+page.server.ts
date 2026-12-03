@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const PAGE = 50;
@@ -30,16 +31,18 @@ export const load: PageServerLoad = async (event) => {
 					? value === 'true'
 					: value;
 	}
-	const [rows, sync, orgs] = await Promise.all([
+	const [rows, sync, orgs, tagging] = await Promise.all([
 		client.POST('/api/v1/datasets/{id}/rows/query', {
 			params: { path: { id } },
 			body: { filters, orgId, limit: PAGE, offset: page * PAGE }
 		}),
 		client.GET('/api/v1/datasets/{id}/sync', { params: { path: { id } } }),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		loadItemTags(event, 'dataset', id)
 	]);
 	return {
 		dataset,
+		tagging,
 		rows: rows.data ?? { rows: [], total: 0 },
 		rowsError: rows.data ? null : problemMessage(rows.error, 'Could not read the rows.'),
 		sync: sync.data ?? null,
@@ -59,6 +62,7 @@ function parseJson(text: string): { value: unknown } | { error: string } {
 }
 
 export const actions: Actions = {
+	tag: itemTagAction('dataset'),
 	addRows: async (event) => {
 		const form = await event.request.formData();
 		const parsed = parseJson(formString(form, 'rows'));

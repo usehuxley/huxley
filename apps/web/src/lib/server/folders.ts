@@ -3,6 +3,7 @@ import type { components } from '@usehuxley/api-client';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { chosenTag } from '#lib/server/tags.ts';
 
 export type FolderKind = components['schemas']['FolderKind'];
 
@@ -100,24 +101,9 @@ export function folderActions(kind: FolderKind, plural: string) {
 			const itemIds = form.getAll('itemId').filter((v): v is string => typeof v === 'string');
 			if (itemIds.length === 0) return fail(400, { message: `Choose ${plural} to tag.` });
 			const remove = formString(form, 'untag') === 'true';
-			let tagId = formString(form, 'tagId');
-			const newTag = formString(form, 'newTag').trim();
-			if (tagId === 'new' && !remove) {
-				if (!newTag) return fail(400, { message: 'Name the new tag.' });
-				const {
-					data,
-					error: problem,
-					response
-				} = await api(event).POST('/api/v1/tags', {
-					body: { name: newTag, color: 'neutral', description: '' }
-				});
-				if (!data) {
-					return fail(response.status, {
-						message: problemMessage(problem, 'Could not make the tag.')
-					});
-				}
-				tagId = data.id;
-			}
+			const chosen = remove ? { tagId: formString(form, 'tagId') } : await chosenTag(event, form);
+			if (!('tagId' in chosen)) return chosen;
+			const { tagId } = chosen;
 			if (!tagId || tagId === 'new') return fail(400, { message: 'Choose a tag.' });
 			const { error: problem, response } = await api(event).POST('/api/v1/folders/tags', {
 				body: { kind, itemIds, tagId, remove }

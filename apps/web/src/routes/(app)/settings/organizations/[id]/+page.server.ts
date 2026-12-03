@@ -4,6 +4,7 @@ import { readFieldValues } from '#lib/fields/values.ts';
 import { formString } from '#lib/forms.ts';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction } from '#lib/server/tags.ts';
 import { variableActions } from '#lib/server/variables.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -193,23 +194,5 @@ export const actions: Actions = {
 		return { message: 'Deleted.' };
 	},
 
-	tag: async (event) => {
-		const form = await event.request.formData();
-		const path = {
-			entity_type: 'organization',
-			id: event.params.id,
-			tag_id: formString(form, 'tagId')
-		};
-		const remove = formString(form, 'remove') === 'true';
-		const { response } = remove
-			? await api(event).DELETE('/api/v1/entities/{entity_type}/{id}/tags/{tag_id}', {
-					params: { path }
-				})
-			: await api(event).PUT('/api/v1/entities/{entity_type}/{id}/tags/{tag_id}', {
-					params: { path }
-				});
-		if (response.status !== 204)
-			return fail(response.status, { message: 'Could not change the tag.' });
-		return { message: remove ? 'Tag removed.' : 'Tag added.' };
-	}
+	tag: itemTagAction('organization')
 };

@@ -2,14 +2,16 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [script, versions] = await Promise.all([
+	const [script, versions, tagging] = await Promise.all([
 		client.GET('/api/v1/scripts/{id}', { params }),
-		client.GET('/api/v1/scripts/{id}/versions', { params })
+		client.GET('/api/v1/scripts/{id}/versions', { params }),
+		loadItemTags(event, 'script', event.params.id)
 	]);
 	if (script.response.status === 404) error(404, 'Script not found.');
 	if (!script.data) error(503, 'Could not load the script.');
@@ -23,10 +25,11 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
-	return { script: script.data, versions: versions.data ?? [], old: old ?? null };
+	return { script: script.data, versions: versions.data ?? [], old: old ?? null, tagging };
 };
 
 export const actions: Actions = {
+	tag: itemTagAction('script'),
 	save: async (event) => {
 		const form = await event.request.formData();
 		let parameters: Record<string, unknown>;

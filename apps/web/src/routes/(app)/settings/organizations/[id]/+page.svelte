@@ -3,11 +3,12 @@
 	import HealthModelCard from '#lib/orgs/HealthModelCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft, X } from '@lucide/svelte';
+	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
 	import FieldInput from '#lib/fields/FieldInput.svelte';
 	import OrgSettings from '#lib/orgs/OrgSettings.svelte';
 	import OrgVariables from '#lib/orgs/OrgVariables.svelte';
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -17,8 +18,6 @@
 	let fieldErrors = $derived(
 		(form && 'fieldErrors' in form ? form.fieldErrors : {}) as Record<string, string>
 	);
-	let untagged = $derived(data.allTags.filter((t) => !data.tags.some((on) => on.id === t.id)));
-	let tagToAdd = $state('');
 	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 	const formatSize = (bytes: number) =>
 		bytes < 1024
@@ -26,12 +25,10 @@
 			: bytes < 1024 * 1024
 				? `${(bytes / 1024).toFixed(1)} KB`
 				: `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-	type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
 
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
 			await update({ reset: false });
-			tagToAdd = '';
 			if (result.type === 'success' || result.type === 'failure') {
 				toast.push({
 					title: String(result.data?.message ?? 'Done'),
@@ -58,42 +55,12 @@
 		{#snippet actions()}
 			<Badge tone={data.org.kind === 'provider' ? 'accent' : 'neutral'}>{data.org.kind}</Badge>
 		{/snippet}
-		<div class="flex flex-wrap items-center gap-2">
-			{#each data.tags as tag (tag.id)}
-				<span class="inline-flex items-center gap-1">
-					<Badge tone={tag.color as Tone}>{tag.name}</Badge>
-					{#if canEdit}
-						<form method="POST" action="?/tag" use:enhance={notify}>
-							<input type="hidden" name="tagId" value={tag.id} />
-							<input type="hidden" name="remove" value="true" />
-							<button
-								type="submit"
-								class="text-fg-subtle hover:text-fg"
-								aria-label="Remove tag {tag.name}"
-							>
-								<X size={14} />
-							</button>
-						</form>
-					{/if}
-				</span>
-			{:else}
-				<p class="text-sm text-fg-muted">No tags.</p>
-			{/each}
-		</div>
-		{#if canEdit && untagged.length > 0}
-			<form method="POST" action="?/tag" class="mt-4 flex items-end gap-2" use:enhance={notify}>
-				<Field label="Add tag" for="tagId">
-					<Select
-						id="tagId"
-						name="tagId"
-						bind:value={tagToAdd}
-						placeholder="Choose…"
-						options={untagged.map((t) => ({ value: t.id, label: t.name }))}
-					/>
-				</Field>
-				<Button type="submit" disabled={!tagToAdd}>Add</Button>
-			</form>
-		{/if}
+		<ItemTags
+			tags={data.tags}
+			allTags={data.allTags}
+			{canEdit}
+			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+		/>
 	</Card>
 
 	<Card

@@ -24,6 +24,7 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 
 - Each row shows its tags. The tags used in a list appear under its folders, with how many items carry each: choose one to list just those.
 - **Tag workflows** (or forms, and so on) above the list: choose items, then a tag, and **Add tag** or **Remove tag**. With `tag:manage`, **New tag…** makes one as it's applied.
+- An item's own page (a form's **Edit** page) shows its tags under its name: **×** takes one off, and **Add a tag** puts one on (or, with `tag:manage`, a **New tag…**).
 - Seeing and changing an item's tags takes the same permissions as its folders (the table above).
 - In files, tags travel by name: [Git sync](git-sync.md#what-s-written) and `huxley sync pull` write them as `tags` (a workflow's as `metadata.tags`), and `huxley sync push` and `huxley workflows push` set them from the files.
 

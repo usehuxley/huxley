@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -68,6 +69,12 @@
 				</Badge>
 			{/each}
 		</p>
+		<ItemTags
+			tags={data.tagging.tags}
+			allTags={data.tagging.allTags}
+			canEdit={data.user.grantedPermissions.includes('dataset:manage')}
+			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+		/>
 	</header>
 	{#if form && 'message' in form && form.message}
 		<p class="text-sm text-fg" role="status">{form.message}</p>

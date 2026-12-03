@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -49,6 +50,12 @@
 					: 'Python 3'}
 			· version {script.currentVersion}
 		</p>
+		<ItemTags
+			tags={data.tagging.tags}
+			allTags={data.tagging.allTags}
+			canEdit={data.user.grantedPermissions.includes('script:manage')}
+			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+		/>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 
