@@ -7,33 +7,40 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [integrations, orgs, catalog] = await Promise.all([
+	const [integrations, orgs] = await Promise.all([
 		client.GET('/api/v1/integrations'),
-		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/integrations/catalog')
+		client.GET('/api/v1/orgs')
 	]);
 	if (!integrations.data) error(503, 'Could not load integrations.');
-	return { integrations: integrations.data, orgs: orgs.data ?? [], catalog: catalog.data ?? [] };
+	// Integrations come as packs: those in the configured registries whose
+	// newest version adds one (empty without pack:install).
+	const root = orgs.data?.[0]?.id;
+	const registries = root
+		? ((await client.GET('/api/v1/packs/registry', { params: { query: { orgId: root } } })).data ??
+			[])
+		: [];
+	const fromRegistries = registries.flatMap((registry) =>
+		registry.packs
+			.filter((pack) => (pack.versions[0]?.contents.integrations ?? []).length > 0)
+			.map((pack) => ({
+				registry: registry.registry,
+				registryName: registry.name,
+				key: pack.key,
+				name: pack.name,
+				description: pack.description,
+				version: pack.versions[0].version,
+				integrations: pack.versions[0].contents.integrations ?? []
+			}))
+	);
+	return {
+		integrations: integrations.data,
+		orgs: orgs.data ?? [],
+		fromRegistries,
+		registriesConfigured: registries.length > 0
+	};
 };
 
 export const actions: Actions = {
-	addBuiltIn: async (event) => {
-		const form = await event.request.formData();
-		const orgId = formString(form, 'orgId');
-		const key = formString(form, 'key');
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/integrations/catalog/{key}', {
-			params: { path: { key } },
-			body: { orgId }
-		});
-		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not add it.') });
-		}
-		redirect(303, `/integrations/${data.id}`);
-	},
 	import: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');

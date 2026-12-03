@@ -165,10 +165,10 @@ test.describe('packs', () => {
 	test('built-in packs are trusted by construction', async ({ browser }) => {
 		const page = await signIn(browser);
 		await page.goto('/settings/packs');
-		await page.getByRole('button', { name: 'Review Slack' }).click();
+		await page.getByRole('button', { name: 'Review Satisfaction surveys' }).click();
 		const review = page.getByTestId('pack-review');
+		await expect(review).toContainText('huxley/csat');
 		await expect(review.getByText('Built in', { exact: true })).toBeVisible();
-		await expect(page.getByRole('list', { name: 'Egress domains' })).toHaveText('slack.com');
 		await expect(review.getByText('Nobody vouches')).toHaveCount(0);
 	});
 

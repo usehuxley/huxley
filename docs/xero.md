@@ -1,11 +1,11 @@
 # Xero
 
-The **Xero** pack syncs approved invoices and credit memos to a Xero organisation (see [Invoicing](./billing.md#accounting-sync)).
+The **Xero** pack (`huxley/xero`), published by Huxley in the [pack registry](packs.md#integration-packs), syncs approved invoices and credit memos to a Xero organisation (see [Invoicing](./billing.md#accounting-sync)).
 
 ## Setting it up
 
 1. In the [Xero developer portal](https://developer.xero.com/app/manage), create a **Web app**. Add Huxley's OAuth redirect URL (shown when you add the connection) as its redirect URI.
-2. Install **Xero** from **Packs** at your MSP.
+2. Install **Xero** at your MSP, from **Integrations → From pack registries** or **Settings → Packs** (or upload its `.hxpack` there).
 3. Add a connection to the **Xero** integration with key `xero` and the app's client ID and secret, then sign in. Use a Xero user with the Standard or Adviser role.
 
    The integration asks for offline access, accounting transactions, contacts and settings. If your app was created with Xero's newer, narrower scopes, edit the connection's scopes to their equivalents for invoices, credit notes, contacts and settings.

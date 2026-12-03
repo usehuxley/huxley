@@ -21,40 +21,37 @@ use huxley_integrations::store;
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
-const SPEC: &str =
-    include_str!("../../huxley-packs/builtin/quickbooks/integrations/quickbooks.yaml");
-const SYNC: &str =
-    include_str!("../../huxley-packs/builtin/quickbooks/workflows/quickbooks-sync-invoice.yaml");
+const SPEC: &str = include_str!("../../../packs/quickbooks/integrations/quickbooks.yaml");
+const SYNC: &str = include_str!("../../../packs/quickbooks/workflows/quickbooks-sync-invoice.yaml");
 const EXPENSES: &str =
-    include_str!("../../huxley-packs/builtin/quickbooks/workflows/quickbooks-sync-expenses.yaml");
+    include_str!("../../../packs/quickbooks/workflows/quickbooks-sync-expenses.yaml");
 const STATUS: &str =
-    include_str!("../../huxley-packs/builtin/quickbooks/workflows/quickbooks-invoice-status.yaml");
-const FETCH: &str =
-    include_str!("../../huxley-packs/builtin/quickbooks/workflows/quickbooks-fetch-lists.yaml");
+    include_str!("../../../packs/quickbooks/workflows/quickbooks-invoice-status.yaml");
+const FETCH: &str = include_str!("../../../packs/quickbooks/workflows/quickbooks-fetch-lists.yaml");
 const DATASETS: [(&str, &str); 6] = [
     (
         "quickbooks-customers",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-customers.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-customers.json"),
     ),
     (
         "quickbooks-items",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-items.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-items.json"),
     ),
     (
         "quickbooks-tax-codes",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-tax-codes.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-tax-codes.json"),
     ),
     (
         "quickbooks-classes",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-classes.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-classes.json"),
     ),
     (
         "quickbooks-suppliers",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-suppliers.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-suppliers.json"),
     ),
     (
         "quickbooks-accounts",
-        include_str!("../../huxley-packs/builtin/quickbooks/datasets/quickbooks-accounts.json"),
+        include_str!("../../../packs/quickbooks/datasets/quickbooks-accounts.json"),
     ),
 ];
 

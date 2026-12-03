@@ -762,9 +762,9 @@ Recorded in ADR-117. Build order: plan "Huxley agent (after 1.0)".
 - **Health checks**: an optional "test" action per integration. Connection status shows on dashboards, and expiring credentials raise notifications.
 - **Multi-tenant partner patterns**: built-in support for the MSP pattern of one partner credential plus a per-client tenant ID, e.g., Microsoft GDAP/Partner Center, where a parent connection plus a child org variable equals the effective connection.
 
-### 7.3 Built-in integrations
+### 7.3 Integration packs
 
-These ship as packs, built on the same OpenAPI mechanism with overlays: **Microsoft Graph / M365** (users, groups, licenses, mail, Teams), **Microsoft Partner Center / GDAP**, **Entra ID** (also used for OIDC), **Azure Resource Manager**, **Google Workspace**, plus later the common MSP tools (RMMs such as NinjaOne, Datto, ConnectWise Automate, N-able; IT Glue/Hudu; distributors such as Pax8, Ingram, TD SYNNEX; Dell/Lenovo/HP warranty APIs; QuickBooks Online/Xero). The community can add more as packs.
+These are packs Huxley publishes to its community pack registry (packs.usehuxley.io), not built into the binary (ADR-118). Their source lives in the monorepo's `packs/` folder, next to the engine tests that exercise them, and the registry repository publishes them from a pinned commit. Instances install them from a configured registry, or by uploading the `.hxpack` when offline. They're built on the same OpenAPI mechanism with overlays: **Microsoft Graph / M365** (users, groups, licenses, mail, Teams), **Microsoft Partner Center / GDAP**, **Entra ID** (also used for OIDC), **Azure Resource Manager**, **Google Workspace**, plus later the common MSP tools (RMMs such as NinjaOne, Datto, ConnectWise Automate, N-able; IT Glue/Hudu; distributors such as Pax8, Ingram, TD SYNNEX; Dell/Lenovo/HP warranty APIs; QuickBooks Online/Xero). The community can add more as packs.
 
 **On-prem execution through integrations.** RMM packs include script and job execution actions (run a script on a device or group, get the job's status and output). Workflows can therefore act inside customer networks without a Huxley agent (§6.9). Intune remediations and Azure Arc Run Command cover cloud-managed devices.
 

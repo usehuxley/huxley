@@ -1,6 +1,6 @@
 # ImmyBot
 
-The built-in **ImmyBot** pack (`huxley/immybot`) connects Huxley to your ImmyBot instance. It brings:
+The **ImmyBot** pack (`huxley/immybot`), published by Huxley in the [pack registry](packs.md#integration-packs), connects Huxley to your ImmyBot instance. Install it from **Integrations → From pack registries**, or upload it under **Settings → Packs**. It brings:
 
 - **The `immybot` integration**, with these actions:
   - `listTenants`

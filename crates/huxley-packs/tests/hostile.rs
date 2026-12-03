@@ -49,13 +49,13 @@ proptest! {
     /// changed, and never panics.
     #[test]
     fn a_damaged_pack_is_refused(at in any::<prop::sample::Index>(), bit in 0u8..8) {
-        let mut bytes = huxley_packs::builtin::bytes("huxley/slack").unwrap().to_vec();
+        let mut bytes = huxley_packs::builtin::bytes("huxley/csat").unwrap().to_vec();
         let i = at.index(bytes.len());
         bytes[i] ^= 1 << bit;
         if let Ok(pack) = Pack::read(&bytes) {
             // Flips in zip padding or unused header fields can be harmless;
             // the content must then be exactly the original.
-            let original = Pack::read(huxley_packs::builtin::bytes("huxley/slack").unwrap()).unwrap();
+            let original = Pack::read(huxley_packs::builtin::bytes("huxley/csat").unwrap()).unwrap();
             prop_assert_eq!(pack.files(), original.files());
             prop_assert_eq!(pack.manifest, original.manifest);
         }

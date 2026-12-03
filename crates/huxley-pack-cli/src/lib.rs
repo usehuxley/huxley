@@ -4,12 +4,11 @@
 //! run these commands; the standalone one builds without the server, for
 //! pack authors and registry CI.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use clap::Subcommand;
-use huxley_packs::{Manifest, Pack, SigningKey, Trust};
+use huxley_packs::{Pack, SigningKey, Trust};
 
 #[derive(Debug, Subcommand)]
 pub enum PackCommand {
@@ -152,14 +151,10 @@ fn keygen(out: &Path) -> anyhow::Result<()> {
 }
 
 fn build(dir: &Path, out: &Path, key: Option<&Path>) -> anyhow::Result<()> {
-    let manifest_text = std::fs::read_to_string(dir.join("pack.yaml"))
-        .with_context(|| format!("no pack.yaml in {}", dir.display()))?;
-    let manifest: Manifest =
-        serde_saphyr::from_str(&manifest_text).context("pack.yaml isn't a valid manifest")?;
-    let mut files = BTreeMap::new();
-    for folder in huxley_packs::FOLDERS {
-        collect(dir, &dir.join(folder.trim_end_matches('/')), &mut files)?;
+    if !dir.join("pack.yaml").is_file() {
+        anyhow::bail!("no pack.yaml in {}", dir.display());
     }
+    let (manifest, files) = huxley_packs::read_folder(dir)?;
     let key = match key {
         Some(path) => Some(SigningKey::from_text(
             &std::fs::read_to_string(path)
@@ -245,32 +240,6 @@ fn inspect(file: &Path, trust: &[String]) -> anyhow::Result<()> {
     ] {
         if !keys.is_empty() {
             println!("{kind}: {}", keys.join(", "));
-        }
-    }
-    Ok(())
-}
-
-/// Adds the files under `folder` to `files`, by path relative to `root`.
-fn collect(
-    root: &Path,
-    folder: &Path,
-    files: &mut BTreeMap<String, Vec<u8>>,
-) -> anyhow::Result<()> {
-    if !folder.is_dir() {
-        return Ok(());
-    }
-    let mut entries: Vec<_> = std::fs::read_dir(folder)?.collect::<Result<_, _>>()?;
-    entries.sort_by_key(std::fs::DirEntry::path);
-    for entry in entries {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(root, &path, files)?;
-        } else {
-            let relative = path
-                .strip_prefix(root)?
-                .to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/");
-            files.insert(relative, std::fs::read(&path)?);
         }
     }
     Ok(())

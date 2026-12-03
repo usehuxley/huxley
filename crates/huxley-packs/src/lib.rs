@@ -521,6 +521,66 @@ impl SigningKey {
     }
 }
 
+/// A pack's source folder: `pack.yaml` (the manifest, without `files`)
+/// and the content folders. Anything else in it (a README) is left out.
+pub fn read_folder(dir: &std::path::Path) -> PackResult<(Manifest, BTreeMap<String, Vec<u8>>)> {
+    let io = |path: &std::path::Path, e: std::io::Error| {
+        PackError::Format(format!("{}: {e}", path.display()))
+    };
+    let manifest_path = dir.join("pack.yaml");
+    let text = std::fs::read_to_string(&manifest_path).map_err(|e| io(&manifest_path, e))?;
+    let manifest: Manifest = serde_saphyr::from_str(&text)
+        .map_err(|e| PackError::Format(format!("pack.yaml isn't a valid manifest: {e}")))?;
+    let mut files = BTreeMap::new();
+    for folder in FOLDERS {
+        collect(
+            dir,
+            &dir.join(folder.trim_end_matches('/')),
+            &mut files,
+            &io,
+        )?;
+    }
+    Ok((manifest, files))
+}
+
+/// Builds a `.hxpack` from a source folder ([`read_folder`]), signed with
+/// `key` under the manifest's publisher if given.
+pub fn build_folder(dir: &std::path::Path, key: Option<&SigningKey>) -> PackResult<Vec<u8>> {
+    let (manifest, files) = read_folder(dir)?;
+    let publisher = manifest.publisher.clone();
+    build(manifest, &files, key.map(|k| (k, publisher.as_str())))
+}
+
+fn collect(
+    root: &std::path::Path,
+    folder: &std::path::Path,
+    files: &mut BTreeMap<String, Vec<u8>>,
+    io: &dyn Fn(&std::path::Path, std::io::Error) -> PackError,
+) -> PackResult<()> {
+    if !folder.is_dir() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(folder)
+        .map_err(|e| io(folder, e))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| io(folder, e))?;
+    entries.sort_by_key(std::fs::DirEntry::path);
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(root, &path, files, io)?;
+        } else {
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|e| PackError::Format(e.to_string()))?
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            files.insert(relative, std::fs::read(&path).map_err(|e| io(&path, e))?);
+        }
+    }
+    Ok(())
+}
+
 /// Builds a `.hxpack` from `manifest` (its `files` are filled in) and the
 /// content `files` by path, signed with `key` if given.
 pub fn build(

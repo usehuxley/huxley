@@ -82,9 +82,21 @@ Serve the folder over HTTPS from anything that serves static files: object stora
 
 ## Built-in packs
 
-Huxley's built-in integrations (Microsoft Graph and Slack) are packs too: `huxley/msgraph` and `huxley/slack`. So are `huxley/servicedesk-email`, the service desk's *Poll mailboxes*, *Email to ticket* and *Email replies* workflows, `huxley/servicedesk-dispatch`, its *Dispatch tickets* workflow, `huxley/servicedesk-notifications`, which tells technicians about assignments, replies and SLAs, `huxley/servicedesk-chat`, which posts urgent tickets and missed SLAs to Slack or Teams, `huxley/servicedesk-search`, which embeds tickets for searching by meaning, and `huxley/knowledge-search`, which does the same for published articles, `huxley/cwautomate`, for running commands on ConnectWise Automate computers (see [ConnectWise Automate](cwautomate.md)), `huxley/immybot`, for ImmyBot maintenance and computers (see [ImmyBot](immybot.md)), and `huxley/timesheet-reminders` (see [Timesheets](workforce.md#timesheets)). They ship inside the binary, so they're trusted by construction, and the review labels them **Built in**.
+Some packs ship inside the Huxley binary: `huxley/servicedesk-email`, the service desk's *Poll mailboxes*, *Email to ticket* and *Email replies* workflows, `huxley/servicedesk-dispatch`, its *Dispatch tickets* workflow, `huxley/servicedesk-notifications`, which tells technicians about assignments, replies and SLAs, `huxley/servicedesk-chat`, which posts urgent tickets and missed SLAs to Slack or Teams, `huxley/servicedesk-search`, which embeds tickets for searching by meaning, and `huxley/knowledge-search`, which does the same for published articles, and `huxley/timesheet-reminders` (see [Timesheets](workforce.md#timesheets)). They ship inside the binary, so they're trusted by construction, and the review labels them **Built in**.
 
-You can add one from the Integrations catalog, or review it under **Settings → Packs → Built-in packs**. Either way it's recorded as an installed pack, so when a newer Huxley ships a newer version, it arrives as an upgrade you review.
+Review one under **Settings → Packs → Built-in packs**. It's recorded as an installed pack, so when a newer Huxley ships a newer version, it arrives as an upgrade you review.
+
+## Integration packs
+
+Integrations don't ship inside Huxley. Huxley publishes its own as packs in the community registry, [packs.usehuxley.io](https://packs.usehuxley.io), signed by its publisher key:
+
+- `huxley/msgraph`: Microsoft Graph, for Microsoft 365, Entra ID and Intune. Mailbox polling, calendar sync and the Microsoft 365 compliance tests use it.
+- `huxley/slack`: Slack.
+- `huxley/cwautomate`: ConnectWise Automate (see [ConnectWise Automate](cwautomate.md)).
+- `huxley/immybot`: ImmyBot (see [ImmyBot](immybot.md)).
+- `huxley/quickbooks` and `huxley/xero`: accounting sync (see [QuickBooks Online](quickbooks.md) and [Xero](xero.md)).
+
+With the registry configured ([From a registry](#from-a-registry)), they're listed under **Integrations → From pack registries** and in **Settings → Packs**. Without one, for example on an instance with no internet access, download the `.hxpack` from the registry's site and upload it under **Settings → Packs**: the review is the same, and it's trusted once the publisher key is in `packs.trusted_keys`. Their source lives in the Huxley repository under `packs/`.
 
 ## Exporting a pack
 

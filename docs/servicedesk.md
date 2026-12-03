@@ -288,7 +288,7 @@ A mailbox belongs to an organization, usually your MSP, and has an address. **Wh
 - **Read flags:** fetched messages are marked read.
 - **Errors:** if a mailbox can't be reached (a wrong password, say), its error is kept on the mailbox, and the other mailboxes are still fetched.
 
-**Microsoft 365.** For a `graph` mailbox, Huxley reads the mail through Microsoft Graph, using a Microsoft Graph connection (the built-in Microsoft Graph integration). The connection's app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.
+**Microsoft 365.** For a `graph` mailbox, Huxley reads the mail through Microsoft Graph, using a Microsoft Graph connection (Huxley's Microsoft Graph pack, `huxley/msgraph`, from the [pack registry](packs.md#integration-packs)). The connection's app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.
 
 - **Settings:**
   - **Connection:** its key, or empty for the one the organization uses.

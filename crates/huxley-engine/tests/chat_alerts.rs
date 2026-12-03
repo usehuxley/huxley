@@ -19,7 +19,7 @@ use huxley_variables::{VariableInput, VariableType};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-const SLACK: &str = include_str!("../../huxley-packs/builtin/slack/integrations/slack.yaml");
+const SLACK: &str = include_str!("../../../packs/slack/integrations/slack.yaml");
 const SLACK_ALERTS: &str =
     include_str!("../../huxley-packs/builtin/servicedesk-chat/workflows/slack-ticket-alerts.yaml");
 const TEAMS_ALERTS: &str =

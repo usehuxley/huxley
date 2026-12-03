@@ -45,7 +45,8 @@
 		},
 		{
 			title: 'Connect your tools',
-			description: 'Import an API, or add Microsoft 365, Slack and others from the catalog.',
+			description:
+				'Install Microsoft 365, Slack and others from a pack registry, or import an API.',
 			href: '/integrations',
 			action: 'Add an integration'
 		},
