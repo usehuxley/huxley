@@ -381,7 +381,7 @@ This is a long-term project. The plan follows four rules:
 - **Post-quantum cryptography (ADR-120)**, before the API freeze:
   - PQ1: TLS on aws-lc-rs with X25519MLKEM768 for every connection, the ALB's post-quantum policy, and a deployment checklist.
   - PQ2: hybrid Ed25519 + ML-DSA-65 pack and registry signatures, trusted by fingerprint, with the published registry re-signed.
-  - PQ3: rotation for the runner CA, and a CA lifetime cut from ten years to two. Post-quantum runner certificates once rustls and webpki can verify them.
+  - PQ3: rotation for the runner CA, and a CA lifetime cut from ten years to two. Done: the CA rotates yearly by itself (or `huxley admin rotate-runner-ca`), runners get the CA bundle when they renew, and the gateway refreshes its certificate and trust without a restart. Post-quantum runner certificates follow once rustls and webpki can verify them.
 - **Huxley agent groundwork (A0, design §6.10)**: STRIDE threat model, key hierarchy and task envelope spec, external review alongside the penetration test. No code. Before the API freeze, check that the RMM packs' script and job actions (run script, get job, get output) have exactly the shape the Huxley Agent integration will use.
 - **Observability**: production Grafana dashboards and alert rules in `deploy/observability/`, tail-sampling collector config, Azure Monitor wiring in Azure templates.
 - **Community**: public pack registry, pack authoring docs, contribution guidelines for integrations.

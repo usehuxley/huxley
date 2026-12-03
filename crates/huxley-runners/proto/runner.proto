@@ -38,6 +38,9 @@ message RenewRequest {
 message RenewResponse {
   string certificate_pem = 1;
   int64 expires_at = 2;
+  // The CAs to trust for the gateway from now on (PEM bundle). Replaces the
+  // runner's copy, so it learns a rotated CA before the gateway uses it.
+  string ca_pem = 3;
 }
 
 message NextRequest {

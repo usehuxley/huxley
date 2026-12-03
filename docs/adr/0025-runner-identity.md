@@ -25,4 +25,4 @@ Scripts run in runners, separate processes (often separate hosts) that pull work
 
 - An enrolment token is a credential with the same weight as an API token, shown once.
 - With a 7-day lifetime and a registry check on every connection, a leaked runner key is only useful until revocation or expiry.
-- The runner CA's key sits under the existing key rotation (`rewrap-keys`). Rotating the CA itself, by issuing a new one and re-enrolling runners, is a later operation.
+- The runner CA's key sits under the existing key rotation (`rewrap-keys`). Since ADR-120 the CA itself rotates yearly, with a year's overlap, and runners pick up new CAs when they renew; no re-enrolment is needed.
