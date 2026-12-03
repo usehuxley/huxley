@@ -83,7 +83,7 @@ pub struct DatasetsConfig {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct PacksConfig {
-    /// Public keys (`hxpk_…`) whose signed packs are shown as trusted.
+    /// Key fingerprints (`hxfp_…`) whose signed packs are shown as trusted.
     pub trusted_keys: Vec<String>,
     /// Pack registries to browse in Settings → Packs (ADR-093).
     pub registries: Vec<huxley_packs::registry::RegistryConfig>,
@@ -256,16 +256,16 @@ mod tests {
         figment::Jail::expect_with(|jail| {
             jail.set_env(
                 "HUXLEY_PACKS__REGISTRIES",
-                r#"[{url="https://packs.usehuxley.io/index.json", key="hxpk_r"}]"#,
+                r#"[{url="https://packs.usehuxley.io/index.json", key="hxfp_r"}]"#,
             );
-            jail.set_env("HUXLEY_PACKS__TRUSTED_KEYS", r#"["hxpk_p"]"#);
+            jail.set_env("HUXLEY_PACKS__TRUSTED_KEYS", r#"["hxfp_p"]"#);
             let config = Config::load(None).unwrap();
             assert_eq!(
                 config.packs.registries[0].url,
                 "https://packs.usehuxley.io/index.json"
             );
-            assert_eq!(config.packs.registries[0].key.as_deref(), Some("hxpk_r"));
-            assert_eq!(config.packs.trusted_keys, vec!["hxpk_p"]);
+            assert_eq!(config.packs.registries[0].key.as_deref(), Some("hxfp_r"));
+            assert_eq!(config.packs.trusted_keys, vec!["hxfp_p"]);
             Ok(())
         });
     }

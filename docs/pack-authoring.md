@@ -61,7 +61,7 @@ huxley pack keygen --out my-packs.key        # once; keep it secret and backed u
 huxley pack build ./my-pack --out my-pack-1.0.0.hxpack --key my-packs.key
 ```
 
-Publish the public key it prints (`hxpk_…`) where installers can check it: your website, your README. Instances that list it in `packs.trusted_keys` show your packs as **Signed, trusted**. Use one key per publisher, not per pack. If a key leaks, make a new one and tell installers to stop trusting the old one.
+Publish the fingerprint it prints (`hxfp_…`) where installers can check it: your website, your README. Instances that list it in `packs.trusted_keys` show your packs as **Signed, trusted**. Use one key per publisher, not per pack. If a key leaks, make a new one and tell installers to stop trusting the old one.
 
 ## Share it
 

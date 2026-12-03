@@ -122,6 +122,8 @@ sha2 = "0.11"
 getrandom = "0.4"
 subtle = "2.6"
 ring = "0.17"
+# Hybrid ML-DSA signatures and post-quantum TLS (ADR-120).
+aws-lc-rs = "1.19"
 zeroize = "1.8"
 # MPL-2.0: licence exception approved for these crates only (ADR-012, deny.toml).
 webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }

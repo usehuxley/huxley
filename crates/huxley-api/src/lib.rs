@@ -191,7 +191,7 @@ pub struct AppState {
     pub engine: huxley_engine::Engine,
     /// Where runners connect (`runners.public_url`), told to them at enrolment.
     pub runner_gateway_url: Option<String>,
-    /// Public keys (`packs.trusted_keys`) whose signed packs are trusted.
+    /// Key fingerprints (`packs.trusted_keys`) whose signed packs are trusted.
     pub trusted_pack_keys: Arc<Vec<String>>,
     /// Pack registries to browse (`packs.registries`, ADR-093).
     pub pack_registries: Arc<pack_registry::PackRegistries>,

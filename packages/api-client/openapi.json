@@ -45701,7 +45701,7 @@
 					},
 					"signedBy": {
 						"type": ["string", "null"],
-						"description": "The key (`hxpk_…`) that signed it, if any."
+						"description": "The fingerprint (`hxfp_…`) of the key that signed it, if any."
 					},
 					"size": {
 						"type": "integer",

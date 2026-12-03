@@ -10,7 +10,7 @@ The design plans a community pack registry backed by a public git repo and serve
 ## Decision
 
 - **A registry is static files:** `index.json`, listing every version of every pack with its download URL, SHA-256, size, signer and contents, next to the `.hxpack` files. Any static host can serve one: object storage, GitHub Pages, nginx. There's no server to run, and a git repo plus CI can publish one.
-- **`huxley pack index <dir> --base-url … [--key …]`** builds the index. It checks every pack as an install would, and fails on duplicate versions. With a key, it signs the index's exact bytes as a detached `index.json.sig`, an Ed25519 signature in the same format packs use.
+- **`huxley pack index <dir> --base-url … [--key …]`** builds the index. It checks every pack as an install would, and fails on duplicate versions. With a key, it signs the index's exact bytes as a detached `index.json.sig`, a signature in the same format packs use (hybrid Ed25519 + ML-DSA-65 since ADR-120). A registry's `key` setting is the key's fingerprint (`hxfp_…`).
 - **`packs.registries`** lists the indexes an instance browses, each with an optional `key`. With a key, an index that isn't signed by it is refused. That protects the list and its hashes from tampering in transit or on the host. Pack signatures still say who wrote each pack, and are separate from the registry key.
 - **Reviewing from a registry** goes through the same review as an upload, with the same trust labels, conflicts, egress and scripts, permissions and audit. On top of that:
   - the download must match the index's SHA-256;

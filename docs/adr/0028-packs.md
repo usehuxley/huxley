@@ -20,7 +20,7 @@ Packs (design doc §6.6) bundle integrations, workflows, forms, scripts and temp
   - `forms/<key>.json`
   - `scripts/<key>.json` (name, language, parameters) plus `scripts/<key>.ps1` or `.py`
   - `templates/<key>.yaml`
-- **Signature:** an optional `signature.json` holds an **Ed25519** signature over the **exact bytes** of `manifest.json`, with the publisher and key id. The manifest commits to every file's hash, so the signature covers the whole pack.
+- **Signature:** an optional `signature.json` holds an **Ed25519** signature (hybrid Ed25519 + ML-DSA-65 since ADR-120) over the **exact bytes** of `manifest.json`, with the publisher and key id. The manifest commits to every file's hash, so the signature covers the whole pack.
 - **Reading is strict:**
   - at most 20 MB and 500 files
   - every path relative, inside a known folder, with no `..`
@@ -31,7 +31,7 @@ Packs (design doc §6.6) bundle integrations, workflows, forms, scripts and temp
   - *unsigned*
   - a broken signature fails the read
 - **Installing:** every install shows the review: contents, egress domains, scripts. An admin approves it, and unsigned or unknown-signer packs say so prominently.
-- **Keys:** the CLI makes, builds and signs them (`huxley pack keygen | build | inspect`). Public keys look like `hxpk_<base64url>`.
+- **Keys:** the CLI makes, builds and signs them (`huxley pack keygen | build | inspect`). Public keys look like `hxpk_<base64url>`; instances trust a key by its fingerprint, `hxfp_<base64url SHA-256>`. Since ADR-120, keys and signatures are hybrid Ed25519 + ML-DSA-65.
 
 ## Consequences
 

@@ -45,7 +45,7 @@ pub enum PackCommand {
     /// Show what a pack contains and who signed it.
     Inspect {
         file: PathBuf,
-        /// Public keys (hxpk_…) to treat as trusted.
+        /// Key fingerprints (hxfp_…) to treat as trusted.
         #[arg(long)]
         trust: Vec<String>,
     },
@@ -124,7 +124,7 @@ fn index(dir: &Path, base_url: &str, name: &str, key: Option<&Path>) -> anyhow::
         )?;
         println!(
             "Signed it: instances that set this registry's key to {} accept it.",
-            key.public()
+            key.fingerprint()
         );
     }
     Ok(())
@@ -143,10 +143,11 @@ fn keygen(out: &Path) -> anyhow::Result<()> {
         std::fs::set_permissions(out, std::fs::Permissions::from_mode(0o600))?;
     }
     println!(
-        "Wrote {}. Public key (give it to instances that should trust you):",
+        "Wrote {}. Keep it secret, and keep a copy offline.\n\
+         Fingerprint (give it to instances that should trust you):",
         out.display()
     );
-    println!("{}", key.public());
+    println!("{}", key.fingerprint());
     Ok(())
 }
 
@@ -203,7 +204,7 @@ fn sign(
     println!(
         "Signed {} as {publisher} with {}.",
         out.display(),
-        key.public()
+        key.fingerprint()
     );
     Ok(())
 }

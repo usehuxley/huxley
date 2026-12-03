@@ -190,7 +190,7 @@ async fn packs_are_browsed_reviewed_and_installed_from_a_registry() {
             url: format!("{base}/index.json"),
             key: None,
         }],
-        vec![signer.public()],
+        vec![signer.fingerprint()],
     )
     .await;
 
@@ -294,11 +294,11 @@ async fn a_signed_index_must_carry_the_registry_key() {
         vec![
             RegistryConfig {
                 url: url.clone(),
-                key: Some(registry_key.public()),
+                key: Some(registry_key.fingerprint()),
             },
             RegistryConfig {
                 url,
-                key: Some(other.public()),
+                key: Some(other.fingerprint()),
             },
         ],
         vec![],

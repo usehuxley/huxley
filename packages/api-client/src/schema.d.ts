@@ -17355,7 +17355,7 @@ export interface components {
 			contents: components['schemas']['Contents'];
 			/** @description SHA-256 of the file (hex): a download that doesn't match is refused. */
 			sha256: string;
-			/** @description The key (`hxpk_…`) that signed it, if any. */
+			/** @description The fingerprint (`hxfp_…`) of the key that signed it, if any. */
 			signedBy?: string | null;
 			/** Format: int64 */
 			size: number;

@@ -9,7 +9,8 @@ publish = false
 
 [dependencies]
 base64.workspace = true
-ring.workspace = true
+aws-lc-rs.workspace = true
+zeroize.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true

@@ -31,10 +31,10 @@ To trust your own or a partner's signing key, list it in the server config:
 
 ```toml
 [packs]
-trusted_keys = ["hxpk_…"]
+trusted_keys = ["hxfp_…"]
 ```
 
-Or set `HUXLEY_PACKS__TRUSTED_KEYS='["hxpk_…"]'` in the environment.
+Or set `HUXLEY_PACKS__TRUSTED_KEYS='["hxfp_…"]'` in the environment.
 
 The API is `POST /api/v1/packs/uploads?orgId=` (the raw file; it returns the review), `POST /api/v1/packs/uploads/{id}/install`, and `GET /api/v1/packs?orgId=`.
 
@@ -45,10 +45,10 @@ A **pack registry** is a folder of packs on a web server, with an index listing 
 ```toml
 [[packs.registries]]
 url = "https://packs.contoso.example/index.json"
-key = "hxpk_…"   # optional: the registry's key; then its index must be signed by it
+key = "hxfp_…"   # optional: the registry key's fingerprint; then its index must be signed by it
 ```
 
-Or `HUXLEY_PACKS__REGISTRIES='[{url="https://packs.contoso.example/index.json", key="hxpk_…"}]'`. With Docker Compose, set `HUXLEY_PACK_REGISTRIES` and `HUXLEY_PACK_TRUSTED_KEYS` in `.env` instead.
+Or `HUXLEY_PACKS__REGISTRIES='[{url="https://packs.contoso.example/index.json", key="hxfp_…"}]'`. With Docker Compose, set `HUXLEY_PACK_REGISTRIES` and `HUXLEY_PACK_TRUSTED_KEYS` in `.env` instead.
 
 The community registry is at [packs.usehuxley.io](https://packs.usehuxley.io), which shows its registry key and the key its packs are signed with. While Huxley is pre-release, it's there for testing.
 
@@ -116,7 +116,7 @@ A `.hxpack` file is a zip:
 
 ```text
 manifest.json              what it is, what it adds, and every file's SHA-256
-signature.json             optional: an Ed25519 signature over manifest.json
+signature.json             optional: an Ed25519 + ML-DSA-65 signature over manifest.json
 integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
 workflows/<key>.yaml       an HWF workflow
 forms/<key>.json           a form: { name, schema, ui }
@@ -138,8 +138,10 @@ The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`),
 
 ```sh
 huxley pack keygen --out contoso-packs.key     # keep this file secret
-# prints hxpk_…: the public key instances can trust
+# prints hxfp_…: the key's fingerprint, which instances trust
 ```
+
+Signatures are hybrid: Ed25519 and ML-DSA-65, a post-quantum algorithm, and both must verify (ADR-120). A signature stays sound as long as either algorithm holds. The public key travels inside each signature; instances only need its fingerprint (`hxfp_…`, a SHA-256 of the public key).
 
 A pack is one of:
 
@@ -170,6 +172,6 @@ contents:
 
 ```sh
 huxley pack build ./hello --out hello.hxpack --key contoso-packs.key
-huxley pack inspect hello.hxpack --trust hxpk_…
+huxley pack inspect hello.hxpack --trust hxfp_…
 huxley pack sign hello.hxpack --key contoso-packs.key   # sign (or re-sign) an existing pack
 ```
