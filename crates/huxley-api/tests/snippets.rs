@@ -421,6 +421,57 @@ async fn engine_items_take_shared_tags() {
         .await;
     assert_eq!(mine(&list), Vec::<Value>::new());
 
+    // By name, as files carry them: exactly these, new ones made.
+    let fresh = unique("Brand new");
+    let by_name = format!("/api/v1/folders/tags/snippet/{id}");
+    let (status, err) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &by_name,
+            Some(json!({ "names": [tag["name"], fresh, fresh.to_uppercase()] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{err}");
+    let (_, on) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/entities/snippet/{id}/tags"),
+            None,
+        )
+        .await;
+    let mut names: Vec<&str> = on
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    let mut expected = vec![tag["name"].as_str().unwrap(), fresh.as_str()];
+    expected.sort_unstable();
+    assert_eq!(names, expected);
+    let (status, _) = s
+        .call(&s.owner, "PUT", &by_name, Some(json!({ "names": [] })))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, on) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/entities/snippet/{id}/tags"),
+            None,
+        )
+        .await;
+    assert_eq!(on, json!([]));
+    let (status, _) = s
+        .call(&stranger, "PUT", &by_name, Some(json!({ "names": [] })))
+        .await;
+    assert!(
+        matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
+        "{status}"
+    );
+
     // Custom fields stay off engine items.
     let (status, _) = s
         .call(

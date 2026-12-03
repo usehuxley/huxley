@@ -2,7 +2,7 @@
 //! files locally, and pull, diff, push and run them against a Huxley
 //! server with an API token.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -472,6 +472,67 @@ impl Client {
     }
 
     /// The organization's workflows, by key.
+    /// The tag names on each item of `kind` that has any, sorted, by the
+    /// item's id.
+    pub(crate) async fn tags_of(
+        &self,
+        kind: &str,
+    ) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+        let tags = self.get("/api/v1/tags").await?;
+        let names: BTreeMap<&str, &str> = tags
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some((t["id"].as_str()?, t["name"].as_str()?)))
+            .collect();
+        let on = self
+            .get(&format!("/api/v1/folders/tags?kind={kind}"))
+            .await?;
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for t in on.as_array().into_iter().flatten() {
+            let (Some(item), Some(name)) = (
+                t["itemId"].as_str(),
+                t["tagId"].as_str().and_then(|id| names.get(id)),
+            ) else {
+                continue;
+            };
+            out.entry(item.to_owned())
+                .or_default()
+                .push((*name).to_owned());
+        }
+        for list in out.values_mut() {
+            sort_tags(list);
+        }
+        Ok(out)
+    }
+
+    /// Sets an item's tags to `wanted` (by name) if they aren't those
+    /// already (`now`). Returns whether it changed them.
+    pub(crate) async fn set_tags(
+        &self,
+        kind: &str,
+        id: &str,
+        now: &[String],
+        wanted: &[String],
+    ) -> anyhow::Result<bool> {
+        let fold = |list: &[String]| -> BTreeSet<String> {
+            list.iter()
+                .map(|n| n.trim().to_lowercase())
+                .filter(|n| !n.is_empty())
+                .collect()
+        };
+        if fold(now) == fold(wanted) {
+            return Ok(false);
+        }
+        self.send(
+            reqwest::Method::PUT,
+            &format!("/api/v1/folders/tags/{kind}/{id}"),
+            Some(&json!({ "names": wanted })),
+        )
+        .await?;
+        Ok(true)
+    }
+
     async fn workflows(&self) -> anyhow::Result<BTreeMap<String, Json>> {
         let all = self.get("/api/v1/workflows").await?;
         Ok(all
@@ -482,6 +543,58 @@ impl Client {
             .map(|w| (w["key"].as_str().unwrap_or_default().to_owned(), w.clone()))
             .collect())
     }
+}
+
+/// Tags for a message: "none" when there are none.
+pub(crate) fn show_tags(names: &[String]) -> String {
+    if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// Tag names in the order files list them.
+pub(crate) fn sort_tags(names: &mut [String]) {
+    names.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
+}
+
+/// Tag names from a file's `tags` (or `metadata.tags`) value.
+pub(crate) fn tag_names(value: &Json) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A workflow document as files carry it: with the workflow's tags as
+/// `metadata.tags` (left out when it has none).
+fn with_tags(document: &Json, tags: Option<&Vec<String>>) -> Json {
+    let mut document = document.clone();
+    if let Some(metadata) = document.get_mut("metadata").and_then(Json::as_object_mut) {
+        match tags {
+            Some(tags) if !tags.is_empty() => {
+                metadata.insert("tags".to_owned(), json!(tags));
+            }
+            _ => {
+                metadata.remove("tags");
+            }
+        }
+    }
+    document
+}
+
+/// Takes `metadata.tags` out of a document: they're the workflow's shared
+/// tags, not part of its versions.
+fn take_tags(document: &mut Json) -> Vec<String> {
+    document
+        .get_mut("metadata")
+        .and_then(Json::as_object_mut)
+        .and_then(|m| m.remove("tags"))
+        .map(|t| tag_names(&t))
+        .unwrap_or_default()
 }
 
 /// The names from the top down to folder `id` (empty: unfiled), as
@@ -520,6 +633,7 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
     std::fs::create_dir_all(dir)?;
     let workflows = client.workflows().await?;
     let folders = client.folders().await?;
+    let tags = client.tags_of("workflow").await?;
     // Files already here: a workflow that moved folder leaves its old file.
     let before = files_by_key(&found(&[dir.to_path_buf()])?);
     for key in keys {
@@ -540,7 +654,7 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
         }
         std::fs::create_dir_all(&path)?;
         path.push(format!("{key}.yaml"));
-        let text = huxley_hwf::yaml::to_file(&detail["draft"])?;
+        let text = huxley_hwf::yaml::to_file(&with_tags(&detail["draft"], tags.get(id)))?;
         std::fs::write(&path, text)
             .with_context(|| format!("failed to write {}", path.display()))?;
         println!("pulled {}", path.display());
@@ -560,6 +674,7 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
 async fn diff(client: &Client, paths: &[PathBuf]) -> anyhow::Result<()> {
     let workflows = client.workflows().await?;
     let folders = client.folders().await?;
+    let tags = client.tags_of("workflow").await?;
     let mut differ = 0;
     for Found { path, folder } in found(paths)? {
         let document = load(&path)?;
@@ -583,7 +698,8 @@ async fn diff(client: &Client, paths: &[PathBuf]) -> anyhow::Result<()> {
             }
         }
         let id = summary["id"].as_str().unwrap_or_default();
-        let remote = to_yaml(&client.get(&format!("/api/v1/workflows/{id}")).await?["draft"])?;
+        let draft = &client.get(&format!("/api/v1/workflows/{id}")).await?["draft"];
+        let remote = to_yaml(&with_tags(draft, tags.get(id)))?;
         if remote == local {
             println!("same  {}", path.display());
         } else {
@@ -611,14 +727,16 @@ pub(crate) async fn push(
 ) -> anyhow::Result<()> {
     let workflows = client.workflows().await?;
     let mut folders = client.folders().await?;
+    let tags = client.tags_of("workflow").await?;
     let found = found(paths)?;
     if let Some((key, twice)) = files_by_key(&found).into_iter().find(|(_, p)| p.len() > 1) {
         let list: Vec<String> = twice.iter().map(|p| p.display().to_string()).collect();
         bail!("{key} is in more than one file: {}", list.join(", "));
     }
     for Found { path, folder } in found {
-        let document = load(&path)?;
+        let mut document = load(&path)?;
         let key = key_of(&document, &path)?;
+        let wanted = take_tags(&mut document);
         let saved = match workflows.get(&key) {
             Some(summary) => {
                 let id = summary["id"].as_str().unwrap_or_default();
@@ -658,6 +776,12 @@ pub(crate) async fn push(
         println!("saved {} as {key}'s draft", path.display());
         for p in &problems {
             println!("  problem: {p}");
+        }
+        let now = tags.get(&id).map_or(&[][..], Vec::as_slice);
+        match client.set_tags("workflow", &id, now, &wanted).await {
+            Ok(true) => println!("tagged {key}: {}", show_tags(&wanted)),
+            Ok(false) => {}
+            Err(e) => println!("  couldn't tag {key}: {e:#}"),
         }
         if let Some(folder) = &folder {
             file_in(client, &mut folders, &saved, &key, folder).await?;

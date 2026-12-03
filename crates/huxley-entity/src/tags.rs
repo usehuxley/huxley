@@ -278,3 +278,75 @@ pub async fn applied(conn: &mut PgConnection, entity_type: &str) -> EntityResult
     .fetch_all(conn)
     .await?)
 }
+
+/// Sets a record's tags to exactly these names (matched ignoring case;
+/// blanks and repeats are skipped). Names no tag has yet become new
+/// neutral tags with `create`, and are refused without it (before anything
+/// changes). Run after checking the record's update permission.
+pub async fn set_names(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    entity_type: &str,
+    entity_id: Uuid,
+    names: &[String],
+    create: bool,
+) -> EntityResult<()> {
+    taggable(entity_type)?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut wanted = Vec::new();
+    let mut missing = Vec::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() || !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM tags WHERE lower(name) = lower($1)")
+                .bind(name)
+                .fetch_optional(&mut *conn)
+                .await?;
+        match found {
+            Some(id) => wanted.push(Ok(id)),
+            None if create => wanted.push(Err(name.to_owned())),
+            None => missing.push(name.to_owned()),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(EntityError::invalid(
+            "names",
+            format!(
+                "No tag is named {}. Someone who may manage tags can make {}.",
+                missing.join(", "),
+                if missing.len() == 1 { "it" } else { "them" }
+            ),
+        ));
+    }
+    let mut ids = Vec::with_capacity(wanted.len());
+    for want in wanted {
+        ids.push(match want {
+            Ok(id) => id,
+            Err(name) => {
+                let input = TagInput {
+                    name,
+                    color: default_color(),
+                    description: String::new(),
+                };
+                self::create(conn, ctx, &input).await?.id
+            }
+        });
+    }
+    let current: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT tag_id FROM entity_tags WHERE entity_type = $1 AND entity_id = $2",
+    )
+    .bind(entity_type)
+    .bind(entity_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in current.iter().filter(|id| !ids.contains(id)) {
+        remove(conn, ctx, entity_type, entity_id, *id).await?;
+    }
+    for id in ids.iter().filter(|id| !current.contains(id)) {
+        apply(conn, ctx, entity_type, entity_id, *id).await?;
+    }
+    Ok(())
+}

@@ -18,7 +18,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::folders::{self, Folder, FolderError, FolderInput, FolderKind};
@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(list_folders).post(create_folder))
         .route("/move", post(move_items))
         .route("/tags", get(list_item_tags).post(tag_items))
+        .route("/tags/{kind}/{id}", put(set_item_tags))
         .route("/{id}", patch(update_folder).delete(delete_folder))
 }
 
@@ -361,6 +362,62 @@ pub async fn tag_items(
         }
         .map_err(map_entity)?;
     }
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetItemTagsRequest {
+    /// Tag names (matched ignoring case). Up to 50.
+    pub names: Vec<String>,
+}
+
+/// Sets an item's tags by name: the ones listed, and no others. As Git sync
+/// files carry them (`huxley sync push` uses it). Names no tag has yet
+/// become new tags for callers with `tag:manage`, and are refused (422)
+/// otherwise.
+#[utoipa::path(put, path = "/api/v1/folders/tags/{kind}/{id}", operation_id = "set_item_tags",
+    tag = "folders", params(("kind" = FolderKind, Path), ("id" = Uuid, Path)),
+    request_body = SetItemTagsRequest,
+    responses(
+        (status = 204),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 422, description = "No tag has a name, and the caller can't make tags", body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn set_item_tags(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((kind, id)): Path<(FolderKind, Uuid)>,
+    Json(body): Json<SetItemTagsRequest>,
+) -> ApiResult<StatusCode> {
+    if body.names.len() > 50 {
+        return Err(ApiError::validation().with_field_error("names", "Up to 50 tags."));
+    }
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let item = folders::placement(&mut tx, kind, id)
+        .await
+        .map_err(map_folder)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(&state, write_permission(kind), item.org_id)
+        .await?;
+    let create = authed.require_instance(permissions::TAG_MANAGE).is_ok();
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    tags::set_names(
+        &mut tx,
+        &authed.user.ctx,
+        kind.as_str(),
+        id,
+        &body.names,
+        create,
+    )
+    .await
+    .map_err(map_entity)?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
 }

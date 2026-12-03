@@ -688,6 +688,68 @@ async fn published_workflows_are_committed_to_github() {
 }
 
 #[tokio::test]
+async fn tag_changes_are_committed() {
+    let Some(db) = isolated("git_sync_tags").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let org = ensure_root(&pools).await;
+    let engine = engine(&pools);
+    let ctx = RequestContext::system(Via::System);
+    let repo = repo_with_readme();
+    let base = serve(github(repo.clone())).await;
+    let alpha = publish(&pools, org, "alpha", "one").await;
+    engine
+        .save_git_connection(&ctx, org, &github_input(&base))
+        .await
+        .unwrap();
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+
+    // Tags aren't versioned, but changing them commits the file again.
+    let tag = Uuid::now_v7();
+    {
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query("INSERT INTO tags (id, name) VALUES ($1, $2)")
+            .bind(tag)
+            .bind(format!("Nightly {tag}"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    exec(
+        &pools,
+        "INSERT INTO entity_tags (tag_id, entity_type, entity_id, org_id) \
+         SELECT $2, 'workflow', id, org_id FROM workflows WHERE id = $1",
+        alpha,
+        Some(tag),
+    )
+    .await;
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+    {
+        let repo = repo.lock().unwrap();
+        let text = &repo.files("main")["huxley/workflows/alpha.yaml"];
+        let parsed: serde_json::Value = serde_saphyr::from_str(text).unwrap();
+        assert_eq!(
+            parsed["metadata"]["tags"],
+            json!([format!("Nightly {tag}")])
+        );
+    }
+    exec(
+        &pools,
+        "DELETE FROM entity_tags WHERE entity_id = $1 AND tag_id = $2",
+        alpha,
+        Some(tag),
+    )
+    .await;
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+    assert_eq!(
+        repo.lock().unwrap().files("main")["huxley/workflows/alpha.yaml"],
+        file("alpha", "one")
+    );
+}
+
+#[tokio::test]
 async fn pull_request_mode_keeps_one_merge_request_open_on_gitlab() {
     let Some(db) = isolated("git_sync_gitlab").await else {
         return;

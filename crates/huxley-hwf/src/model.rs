@@ -42,6 +42,10 @@ pub struct Metadata {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The workflow's shared tags, by name, as Git sync and `huxley
+    /// workflows pull` write them. Pushing the file sets the workflow's tags
+    /// to these (new names become tags for callers who may manage tags);
+    /// they aren't kept in its versions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
 }

@@ -1177,6 +1177,7 @@ mod tests {
             paths: vec![path.into()],
             marker: format!("v{version}"),
             version: Some(version),
+            tags: Vec::new(),
         }
     }
 

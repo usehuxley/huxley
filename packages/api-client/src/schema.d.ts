@@ -4614,6 +4614,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/folders/tags/{kind}/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Sets an item's tags by name: the ones listed, and no others. As Git sync
+		 *     files carry them (`huxley sync push` uses it). Names no tag has yet
+		 *     become new tags for callers with `tag:manage`, and are refused (422)
+		 *     otherwise.
+		 */
+		put: operations['set_item_tags'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/folders/{id}': {
 		parameters: {
 			query?: never;
@@ -22648,6 +22670,10 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		SetItemTagsRequest: {
+			/** @description Tag names (matched ignoring case). Up to 50. */
+			names: string[];
+		};
 		SetModuleRequest: {
 			enabled: boolean;
 			/**
@@ -33681,6 +33707,47 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_item_tags: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				kind: components['schemas']['FolderKind'];
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetItemTagsRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description No tag has a name, and the caller can't make tags */
 			422: {
 				headers: {
 					[name: string]: unknown;

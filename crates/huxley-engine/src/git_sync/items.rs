@@ -5,6 +5,10 @@
 //! `snippets/`, `integrations/`, `kb-templates/`), with folders in Huxley
 //! as directories for the kinds that have them. Workflows are written
 //! exactly as `huxley workflows pull` writes them.
+//!
+//! Workflows, forms, scripts and snippets carry their shared tags by name
+//! (`metadata.tags` in a workflow, `tags` in the others). Tags aren't
+//! versioned, so a change to them is part of the item's marker.
 
 use std::collections::HashMap;
 
@@ -47,6 +51,8 @@ pub(super) struct Item {
     pub marker: String,
     /// The version shown in commit messages.
     pub version: Option<i32>,
+    /// Its tags' names, sorted.
+    pub tags: Vec<String>,
 }
 
 /// What the connection last wrote for an item.
@@ -123,6 +129,7 @@ fn versioned(
         key,
         marker: format!("v{version}"),
         version: Some(version),
+        tags: Vec::new(),
     }
 }
 
@@ -144,7 +151,38 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
     snippets(conn, c, &folders, &mut out).await?;
     integrations(conn, c, &folders, &mut out).await?;
     kb_templates(conn, c, &folders, &mut out).await?;
+    with_tags(conn, c, &mut out).await?;
     Ok(out)
+}
+
+/// Adds each item's tags, and a digest of them to its marker.
+async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> EngineResult<()> {
+    let rows: Vec<(String, Uuid, Vec<String>, String)> = sqlx::query_as(
+        "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 AND e.entity_type IN ('workflow', 'form', 'script', 'snippet')           GROUP BY e.entity_type, e.entity_id",
+    )
+    .bind(c.org_id)
+    .fetch_all(conn)
+    .await?;
+    let tagged: HashMap<(String, Uuid), (Vec<String>, String)> = rows
+        .into_iter()
+        .map(|(kind, id, names, digest)| ((kind, id), (names, digest)))
+        .collect();
+    for item in out {
+        if let Some((names, digest)) = tagged.get(&(item.kind.to_owned(), item.id)) {
+            item.tags.clone_from(names);
+            item.marker = format!("{}:tags:{}", item.marker, &digest[..12]);
+        }
+    }
+    Ok(())
+}
+
+/// Tags as a file field: left out when there are none.
+fn tags_field(item: &Item) -> Value {
+    if item.tags.is_empty() {
+        Value::Null
+    } else {
+        json!(item.tags)
+    }
 }
 
 async fn workflows(
@@ -193,6 +231,7 @@ async fn forms(
             key,
             marker: changed,
             version: None,
+            tags: Vec::new(),
         });
     }
     Ok(())
@@ -338,7 +377,7 @@ fn yaml(item: &Item, value: &Value, first: &[&str]) -> EngineResult<String> {
         .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
 }
 
-const DESCRIBED: &[&str] = &["name", "description"];
+const DESCRIBED: &[&str] = &["name", "description", "tags"];
 
 /// An item's files as they should be.
 pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
@@ -365,6 +404,15 @@ async fn render_workflow(conn: &mut PgConnection, item: &Item) -> EngineResult<F
     .bind(item.version)
     .fetch_one(conn)
     .await?;
+    let mut document = document;
+    // The workflow's tags now, whatever the version once said.
+    if let Some(metadata) = document.get_mut("metadata").and_then(Value::as_object_mut) {
+        if item.tags.is_empty() {
+            metadata.remove("tags");
+        } else {
+            metadata.insert("tags".to_owned(), json!(item.tags));
+        }
+    }
     let content = huxley_hwf::yaml::to_file(&document)
         .map_err(|e| EngineError::Document(format!("workflow {}: {e}", item.key)))?;
     Ok(File {
@@ -380,7 +428,8 @@ async fn render_form(conn: &mut PgConnection, item: &Item) -> EngineResult<File>
             .bind(item.id)
             .fetch_one(conn)
             .await?;
-    let file = json!({ "name": name, "description": description, "schema": schema, "ui": ui });
+    let file = json!({ "name": name, "description": description, "tags": tags_field(item),
+                       "schema": schema, "ui": ui });
     Ok(File {
         contents: vec![yaml(item, &file, DESCRIBED)?],
         notes: None,
@@ -407,10 +456,11 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
     .bind(item.version)
     .fetch_one(conn)
     .await?;
-    let meta = json!({ "name": name, "description": description, "language": language, "parameters": parameters });
+    let meta = json!({ "name": name, "description": description, "tags": tags_field(item),
+                       "language": language, "parameters": parameters });
     Ok(File {
         contents: vec![
-            yaml(item, &meta, &["name", "description", "language"])?,
+            yaml(item, &meta, &["name", "description", "tags", "language"])?,
             source,
         ],
         notes,
@@ -436,10 +486,14 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
     .bind(item.version)
     .fetch_one(conn)
     .await?;
-    let file =
-        json!({ "name": name, "description": description, "format": format, "content": content });
+    let file = json!({ "name": name, "description": description, "tags": tags_field(item),
+                       "format": format, "content": content });
     Ok(File {
-        contents: vec![yaml(item, &file, &["name", "description", "format"])?],
+        contents: vec![yaml(
+            item,
+            &file,
+            &["name", "description", "tags", "format"],
+        )?],
         notes,
         by,
     })

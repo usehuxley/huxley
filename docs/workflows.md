@@ -239,6 +239,7 @@ Things to know:
   - Given a directory, `push` files each workflow by where its file is, making folders as needed (top level: unfiled), and `diff` reports folders that differ. A file named on its own keeps its workflow where it is.
   - Built-in workflows stay in their System folder whatever their file's directory: `push` says so and carries on.
   - `validate`, `diff` and `push` look in subdirectories, but not hidden ones such as `.git`.
+- **Tags travel by name** as `metadata.tags`. `pull` writes the workflow's [tags](folders.md#tags), and `push` sets them to the file's (none if it has none). They aren't kept in the workflow's versions, so changing only tags needs no publish. New names become tags if the token has `tag:manage`; otherwise `push` reports them and carries on.
 - **Permissions:** `push` needs `workflow:write`, and `--publish` also needs `workflow:publish`. Use a token scoped to what CI needs.
 - **Inputs:** `-i name=value` parses the value as JSON when it can (`-i count=3`, `-i 'tags=["a"]'`), and `--inputs-file` takes a JSON object.
 

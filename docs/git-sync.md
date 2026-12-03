@@ -39,10 +39,10 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 
 | Kind | Files | Written when |
 |---|---|---|
-| Workflows | `workflows/<folder>/<key>.yaml`, as `huxley workflows pull` writes them | A version is published |
-| Forms | `forms/<folder>/<key>.yaml`: name, description, schema and field hints | The form is saved |
-| Scripts | `scripts/<folder>/<key>.yaml` (name, description, language, parameters) and the source, `<key>.ps1`, `.py` or `.js` | A version is saved |
-| Snippets | `snippets/<folder>/<key>.yaml`: name, description, format and text | A version is saved |
+| Workflows | `workflows/<folder>/<key>.yaml`, as `huxley workflows pull` writes them, with its tags as `metadata.tags` | A version is published, or its tags change |
+| Forms | `forms/<folder>/<key>.yaml`: name, description, tags, schema and field hints | The form is saved, or its tags change |
+| Scripts | `scripts/<folder>/<key>.yaml` (name, description, tags, language, parameters) and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
+| Snippets | `snippets/<folder>/<key>.yaml`: name, description, tags, format and text | A version is saved, or its tags change |
 | Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
 | Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
 
@@ -94,6 +94,7 @@ huxley sync push . --publish       # save what changed here back to Huxley
   - A changed script, snippet or integration spec gets a new version.
   - A changed form or knowledge template is saved.
   - A file moved to another folder moves its item there.
+  - [Tags](folders.md#tags) are set to the file's `tags` (a workflow's `metadata.tags`), by name: a file with none takes them all off. A name no tag has yet becomes a new tag if the token has `tag:manage`, and is reported otherwise. Tags aren't versioned, so changing only them saves no new version.
   - Workflows are saved as drafts, and published with `--publish` as `huxley workflows push` does. Other kinds take effect when they're saved.
   - `--notes` labels the new versions.
   - A script's name, description and language can only be changed in Huxley.
