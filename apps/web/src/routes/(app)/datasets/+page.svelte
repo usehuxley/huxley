@@ -42,6 +42,8 @@
 		plural="datasets"
 		items={data.datasets}
 		folders={data.folders}
+		tagging={data.tagging}
+		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		orgs={data.orgs}
 		canWrite={canManage}
 		emptyDescription="Create one below."

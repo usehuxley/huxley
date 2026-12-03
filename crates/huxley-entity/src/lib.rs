@@ -7,6 +7,9 @@
 //! must have `id` and a `custom_fields jsonb` column) and a way to find its
 //! owning org, which decides RLS and permissions. Organizations come first;
 //! modules add theirs.
+//!
+//! The workflow engine's items (workflows, forms, scripts, snippets and
+//! datasets) take tags only: they're listed in [`TAG_ONLY`], not [`TYPES`].
 
 pub mod attachments;
 pub mod custom_fields;
@@ -37,6 +40,17 @@ pub const TICKET: &str = "ticket";
 /// An asset (the `cmdb` module).
 pub const ASSET: &str = "asset";
 
+/// A workflow (tags only).
+pub const WORKFLOW: &str = "workflow";
+/// A form (tags only).
+pub const FORM: &str = "form";
+/// A script in the library (tags only).
+pub const SCRIPT: &str = "script";
+/// A snippet (tags only).
+pub const SNIPPET: &str = "snippet";
+/// A dataset (tags only).
+pub const DATASET: &str = "dataset";
+
 pub const TYPES: &[EntityType] = &[
     EntityType {
         key: ORGANIZATION,
@@ -65,6 +79,36 @@ pub const TYPES: &[EntityType] = &[
     },
 ];
 
+/// Record types that take tags but not custom fields or attachments: the
+/// workflow engine's items. Their tables have `id` and `org_id`.
+pub const TAG_ONLY: &[EntityType] = &[
+    EntityType {
+        key: WORKFLOW,
+        label: "Workflow",
+        table: "workflows",
+    },
+    EntityType {
+        key: FORM,
+        label: "Form",
+        table: "forms",
+    },
+    EntityType {
+        key: SCRIPT,
+        label: "Script",
+        table: "scripts",
+    },
+    EntityType {
+        key: SNIPPET,
+        label: "Snippet",
+        table: "snippets",
+    },
+    EntityType {
+        key: DATASET,
+        label: "Dataset",
+        table: "datasets",
+    },
+];
+
 /// The feature module an entity type belongs to (`None`: the core).
 pub fn module_of(entity_type: &str) -> Option<&'static str> {
     match entity_type {
@@ -78,6 +122,15 @@ pub fn module_of(entity_type: &str) -> Option<&'static str> {
 pub fn entity_type(key: &str) -> EntityResult<&'static EntityType> {
     TYPES
         .iter()
+        .find(|t| t.key == key)
+        .ok_or_else(|| EntityError::UnknownEntityType(key.to_owned()))
+}
+
+/// A record type that takes tags: one of [`TYPES`] or [`TAG_ONLY`].
+pub fn taggable(key: &str) -> EntityResult<&'static EntityType> {
+    TYPES
+        .iter()
+        .chain(TAG_ONLY)
         .find(|t| t.key == key)
         .ok_or_else(|| EntityError::UnknownEntityType(key.to_owned()))
 }
@@ -120,7 +173,7 @@ pub async fn owning_org(
     entity_type: &str,
     id: Uuid,
 ) -> EntityResult<(Uuid, String)> {
-    let ty = self::entity_type(entity_type)?;
+    let ty = taggable(entity_type)?;
     let row: Option<(Uuid, String)> = match ty.key {
         ORGANIZATION => {
             sqlx::query_as("SELECT id, path::text FROM organizations WHERE id = $1")
@@ -128,7 +181,7 @@ pub async fn owning_org(
                 .fetch_optional(conn)
                 .await?
         }
-        CONTACT | SITE | TICKET | ASSET => {
+        CONTACT | SITE | TICKET | ASSET | WORKFLOW | FORM | SCRIPT | SNIPPET | DATASET => {
             let table = ty.table;
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT o.id, o.path::text FROM {table} r JOIN organizations o ON o.id = r.org_id \

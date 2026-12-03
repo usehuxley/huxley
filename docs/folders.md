@@ -16,6 +16,15 @@ Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be orga
 - **Deleting a folder** moves what was in it up a level. It never deletes an item.
 - **The System folder** of each kind holds the items installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made the first time a built-in pack installs something of that kind in an organization. It and its pack folders can't be renamed, moved or deleted, and you can't add folders or other items to them. Built-in items stay where they are, but can still be edited as usual.
 - **Other packs:** what a pack installs goes into a top-level folder named after the pack, in each kind's tree. You can rename, move or delete it like any other folder.
+- **Counts and lists include subfolders:** a folder's number counts everything below it, and choosing it lists its subfolders' items too, labelled with their folder.
+
+## Tags
+
+Workflows, forms, scripts, datasets and snippets can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
+
+- Each row shows its tags. The tags used in a list appear under its folders, with how many items carry each: choose one to list just those.
+- **Tag workflows** (or forms, and so on) above the list: choose items, then a tag, and **Add tag** or **Remove tag**. With `tag:manage`, **New tag…** makes one as it's applied.
+- Seeing and changing an item's tags takes the same permissions as its folders (the table above).
 
 ## API
 
@@ -26,5 +35,9 @@ Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be orga
 | `PATCH /api/v1/folders/{id}` | `{ "name": ..., "parentId": ... }`: rename or move |
 | `DELETE /api/v1/folders/{id}` | Delete; what was in it moves up |
 | `POST /api/v1/folders/move` | `{ "kind": "form", "itemIds": [...], "folderId": ... }` (`null`: unfiled), 1 to 500 items |
+| `GET /api/v1/folders/tags?kind=form` | `[{ "itemId", "tagId" }]` for every item of the kind you can see (the tags themselves: `GET /api/v1/tags`) |
+| `POST /api/v1/folders/tags` | `{ "kind": "form", "itemIds": [...], "tagId": ..., "remove": false }`, 1 to 500 items |
+
+One item's tags are also at `/api/v1/entities/{kind}/{id}/tags` (`GET`, and `PUT`/`DELETE` `.../tags/{tagId}`), as for organizations.
 
 Each workflow, form, script, dataset and snippet has `folderId` and `system` (installed from a built-in pack).

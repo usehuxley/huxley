@@ -109,9 +109,35 @@ test.describe('folders', () => {
 			await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
 			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
 			const list = page.getByRole('list', {
-				name: kind.plural.replace(/^./, (c) => c.toUpperCase())
+				name: kind.plural.replace(/^./, (c) => c.toUpperCase()),
+				exact: true
 			});
 			await expect(list.getByRole('link', { name })).toBeVisible();
+
+			// Tag it with a new tag: the row shows it, and the tag filters the list.
+			const tagName = `Tag ${stamp}`;
+			await page.getByRole('button', { name: `Tag ${kind.plural}` }).click();
+			await page.getByLabel(`Choose ${name}`, { exact: true }).check();
+			const tagSelect = page.getByLabel('Tag', { exact: true });
+			await tagSelect.selectOption('new');
+			await page.getByLabel('New tag name').fill(tagName);
+			await page.getByRole('button', { name: 'Add tag' }).click();
+			await expect(page.getByText('Tagged.', { exact: true })).toBeVisible();
+			await expect(list.getByRole('list', { name: `Tags of ${name}` })).toHaveText(tagName);
+			await folders
+				.getByRole('list', { name: 'Tags' })
+				.getByRole('button', { name: new RegExp(`^${tagName}`) })
+				.click();
+			await expect(page.getByRole('heading', { name: `Tagged ${tagName}` })).toBeVisible();
+			await expect(list.locator(':scope > li')).toHaveCount(1);
+			await expect(list.getByRole('link', { name })).toBeVisible();
+			// Taking it off empties the filter.
+			await tagSelect.selectOption({ label: tagName });
+			await page.getByRole('button', { name: 'Remove tag' }).click();
+			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
+			await expect(page.getByText(`No ${kind.plural} have this tag.`)).toBeVisible();
+			await page.getByRole('button', { name: 'Done tagging' }).click();
+			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
 
 			// A subfolder, then deleting the folder moves things back up.
 			await page.getByRole('button', { name: 'New subfolder' }).click();

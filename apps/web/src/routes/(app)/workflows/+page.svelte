@@ -47,6 +47,8 @@
 		plural="workflows"
 		items={data.workflows}
 		folders={data.folders}
+		tagging={data.tagging}
+		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		orgs={data.orgs}
 		{canWrite}
 		{matches}

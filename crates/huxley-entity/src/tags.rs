@@ -8,7 +8,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{EntityError, EntityResult, entity_type, owning_org};
+use crate::{EntityError, EntityResult, owning_org, taggable};
 
 const COLORS: &[&str] = &["neutral", "accent", "success", "warning", "danger", "info"];
 
@@ -177,7 +177,7 @@ pub async fn of_entity(
     entity_type: &str,
     entity_id: Uuid,
 ) -> EntityResult<Vec<Tag>> {
-    self::entity_type(entity_type)?;
+    taggable(entity_type)?;
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT_TAGS} WHERE t.id IN (SELECT tag_id FROM entity_tags WHERE entity_type = $1 AND entity_id = $2) \
          ORDER BY lower(t.name)"
@@ -256,4 +256,25 @@ pub async fn remove(
         .map_err(db_err)?;
     }
     Ok(())
+}
+
+/// One tag on one record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::FromRow)]
+pub struct Applied {
+    pub entity_id: Uuid,
+    pub tag_id: Uuid,
+    /// The record's owning org, for permission checks.
+    pub org_id: Uuid,
+}
+
+/// Every tag on every record of a type (in the caller's RLS scope).
+pub async fn applied(conn: &mut PgConnection, entity_type: &str) -> EntityResult<Vec<Applied>> {
+    taggable(entity_type)?;
+    Ok(sqlx::query_as(
+        "SELECT entity_id, tag_id, org_id FROM entity_tags WHERE entity_type = $1 \
+         ORDER BY entity_id, tag_id",
+    )
+    .bind(entity_type)
+    .fetch_all(conn)
+    .await?)
 }

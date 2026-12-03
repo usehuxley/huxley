@@ -30,6 +30,8 @@
 		plural="forms"
 		items={data.forms}
 		folders={data.folders}
+		tagging={data.tagging}
+		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		orgs={data.orgs}
 		canWrite={canManage}
 		emptyDescription="Forms you can fill in show up here."

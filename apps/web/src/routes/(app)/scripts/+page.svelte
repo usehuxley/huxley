@@ -39,6 +39,8 @@
 		plural="scripts"
 		items={data.scripts}
 		folders={data.folders}
+		tagging={data.tagging}
+		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		orgs={data.orgs}
 		canWrite={canManage}
 		emptyDescription="Add one below."

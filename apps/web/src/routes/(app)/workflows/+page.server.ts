@@ -1,20 +1,21 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
-import { folderActions, loadFolders } from '#lib/server/folders.ts';
+import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName, starter } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [workflows, orgs, folders] = await Promise.all([
+	const [workflows, orgs, folders, tagging] = await Promise.all([
 		client.GET('/api/v1/workflows'),
 		client.GET('/api/v1/orgs'),
-		loadFolders(event, 'workflow')
+		loadFolders(event, 'workflow'),
+		loadTags(event, 'workflow')
 	]);
 	if (!workflows.data) error(503, 'Could not load workflows.');
-	return { workflows: workflows.data, orgs: orgs.data ?? [], folders };
+	return { workflows: workflows.data, orgs: orgs.data ?? [], folders, tagging };
 };
 
 export const actions: Actions = {

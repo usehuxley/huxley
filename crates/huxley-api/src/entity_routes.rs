@@ -65,6 +65,12 @@ fn guard(entity_type: &str) -> ApiResult<(&'static str, &'static str)> {
             Ok((permissions::CRM_READ, permissions::CRM_MANAGE))
         }
         huxley_entity::TICKET => Ok((permissions::TICKET_READ, permissions::TICKET_WRITE)),
+        // The workflow engine's items (tags only), as for their folders.
+        huxley_entity::WORKFLOW => Ok((permissions::WORKFLOW_READ, permissions::WORKFLOW_WRITE)),
+        huxley_entity::FORM => Ok((permissions::FORM_SUBMIT, permissions::FORM_MANAGE)),
+        huxley_entity::SCRIPT => Ok((permissions::SCRIPT_READ, permissions::SCRIPT_MANAGE)),
+        huxley_entity::SNIPPET => Ok((permissions::SNIPPET_READ, permissions::SNIPPET_MANAGE)),
+        huxley_entity::DATASET => Ok((permissions::DATASET_READ, permissions::DATASET_MANAGE)),
         _ => Err(ApiError::not_found()),
     }
 }

@@ -11855,6 +11855,75 @@
 				}
 			}
 		},
+		"/api/v1/folders/tags": {
+			"get": {
+				"tags": ["folders"],
+				"summary": "The tags on every item of a kind the caller can view. The tags\nthemselves (names and colors) are at `/api/v1/tags`.",
+				"operationId": "list_item_tags",
+				"parameters": [
+					{
+						"name": "kind",
+						"in": "query",
+						"description": "Whose tags.",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/FolderKind"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemTag"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["folders"],
+				"summary": "Puts a tag on items (or takes it off). Items that already have it (or\ndon't) are left as they are.",
+				"operationId": "tag_folder_items",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TagItemsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"description": "An item or the tag doesn't exist",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/folders/{id}": {
 			"delete": {
 				"tags": ["folders"],
@@ -47275,6 +47344,21 @@
 					}
 				}
 			},
+			"ItemTag": {
+				"type": "object",
+				"description": "One tag on one item.",
+				"required": ["itemId", "tagId"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"tagId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"KbActivity": {
 				"type": "object",
 				"description": "Something that happened to an article.",
@@ -60801,6 +60885,31 @@
 						"type": "string"
 					}
 				}
+			},
+			"TagItemsRequest": {
+				"type": "object",
+				"required": ["kind", "itemIds", "tagId"],
+				"properties": {
+					"itemIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"kind": {
+						"$ref": "#/components/schemas/FolderKind"
+					},
+					"remove": {
+						"type": "boolean",
+						"description": "True takes the tag off instead."
+					},
+					"tagId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
 			},
 			"Target": {
 				"type": "object",

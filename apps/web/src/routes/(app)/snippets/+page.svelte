@@ -39,6 +39,8 @@
 		plural="snippets"
 		items={data.snippets}
 		folders={data.folders}
+		tagging={data.tagging}
+		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		orgs={data.orgs}
 		canWrite={canManage}
 		searching={needle !== ''}

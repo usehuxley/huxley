@@ -990,6 +990,8 @@ use crate::workforce_routes;
         crate::folder_routes::update_folder,
         crate::folder_routes::delete_folder,
         crate::folder_routes::move_items,
+        crate::folder_routes::list_item_tags,
+        crate::folder_routes::tag_items,
         workflow_routes::create,
         workflow_routes::validate,
         workflow_routes::start_test_case,
