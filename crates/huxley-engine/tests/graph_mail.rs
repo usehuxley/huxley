@@ -20,7 +20,7 @@ use huxley_storage::Storage;
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
-const MSGRAPH: &str = include_str!("../../huxley-packs/builtin/msgraph/integrations/msgraph.yaml");
+const MSGRAPH: &str = include_str!("../../../packs/msgraph/integrations/msgraph.yaml");
 
 /// The mock mailbox: messages by id (raw MIME, read), and the bearer
 /// tokens it was called with.

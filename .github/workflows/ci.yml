@@ -285,8 +285,8 @@ jobs:
           psql -h localhost -U huxley -d huxley -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE huxley_console LOGIN PASSWORD 'console-e2e'" \
             -c "GRANT huxley_datasets_reader TO huxley_console"
-      # A pack registry for the registry e2e test (ADR-093): the fixture
-      # pack, built, signed and indexed with the CLI, its index signed with
+      # A pack registry for the registry e2e tests (ADR-093): the fixture
+      # pack and packs/msgraph, built, signed and indexed with the CLI, its index signed with
       # the same throwaway key, and served on 127.0.0.1.
       - name: Serve a pack registry
         run: |
@@ -296,6 +296,10 @@ jobs:
           ./target/debug/huxley pack keygen --out "$RUNNER_TEMP/registry.key"
           ./target/debug/huxley pack build apps/web/e2e-fixtures/registry-pack \
             --out "$registry/hello-1.0.0.hxpack" --key "$RUNNER_TEMP/registry.key"
+          # Huxley's Microsoft Graph pack, for installing an integration
+          # from a registry.
+          ./target/debug/huxley pack build packs/msgraph \
+            --out "$registry/msgraph.hxpack" --key "$RUNNER_TEMP/registry.key"
           ./target/debug/huxley pack index "$registry" --base-url http://127.0.0.1:8099 \
             --name "E2E packs" --key "$RUNNER_TEMP/registry.key"
           nohup python3 -m http.server 8099 --bind 127.0.0.1 --directory "$registry" > registry.log 2>&1 &

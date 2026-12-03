@@ -6166,40 +6166,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/integrations/catalog': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** The built-in integrations that can be added. */
-		get: operations['integration_catalog'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/integrations/catalog/{key}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Adds a built-in integration to an organization, under its catalog key. */
-		post: operations['add_built_in_integration'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/v1/integrations/{id}': {
 		parameters: {
 			query?: never;
@@ -12897,10 +12863,6 @@ export interface components {
 			/** @description `created`, `updated`, `status`, `assigned` or `note`. */
 			kind: string;
 		};
-		AddBuiltInRequest: {
-			/** Format: uuid */
-			orgId: string;
-		};
 		AddSample: components['schemas']['TriageSampleInput'] & {
 			/** Format: uuid */
 			orgId: string;
@@ -14725,16 +14687,6 @@ export interface components {
 			/** Format: uuid */
 			productId: string;
 			quantity: string;
-		};
-		/** @description A built-in integration as the catalog shows it. */
-		CatalogEntry: {
-			/** @description How many actions it has. */
-			actions: number;
-			category: string;
-			/** @description The key it's added under. */
-			key: string;
-			name: string;
-			summary: string;
 		};
 		/** @enum {string} */
 		CatalogKind: 'product' | 'service' | 'bundle';
@@ -36420,66 +36372,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ActionOption'][];
-				};
-			};
-		};
-	};
-	integration_catalog: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['CatalogEntry'][];
-				};
-			};
-		};
-	};
-	add_built_in_integration: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				key: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['AddBuiltInRequest'];
-			};
-		};
-		responses: {
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['IntegrationDetail'];
-				};
-			};
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

@@ -18,14 +18,10 @@ use huxley_integrations::store;
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
-const SPEC: &str =
-    include_str!("../../huxley-packs/builtin/cwautomate/integrations/cwautomate.yaml");
-const RUN: &str =
-    include_str!("../../huxley-packs/builtin/cwautomate/workflows/automate-run-command.yaml");
-const SYNC: &str =
-    include_str!("../../huxley-packs/builtin/cwautomate/workflows/automate-sync-computers.yaml");
-const DATASET: &str =
-    include_str!("../../huxley-packs/builtin/cwautomate/datasets/automate-computers.json");
+const SPEC: &str = include_str!("../../../packs/cwautomate/integrations/cwautomate.yaml");
+const RUN: &str = include_str!("../../../packs/cwautomate/workflows/automate-run-command.yaml");
+const SYNC: &str = include_str!("../../../packs/cwautomate/workflows/automate-sync-computers.yaml");
+const DATASET: &str = include_str!("../../../packs/cwautomate/datasets/automate-computers.json");
 
 #[derive(Default)]
 struct Mock {

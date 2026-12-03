@@ -121,3 +121,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [115](0115-knowledge-templates.md) | Knowledge templates are keyed starting points, shipped in packs and followed by AI drafts | Accepted |
 | [116](0116-git-sync.md) | Git sync commits what's published to a repository; Git stays the way in through CI | Accepted |
 | [117](0117-huxley-agent.md) | An optional Huxley agent after 1.0, which a server compromise alone can't use to run code | Accepted |
+| [118](0118-integrations-are-registry-packs.md) | Integrations are registry packs, not built into the binary | Accepted |

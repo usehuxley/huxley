@@ -19,13 +19,10 @@ use huxley_integrations::store;
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
-const SPEC: &str = include_str!("../../huxley-packs/builtin/immybot/integrations/immybot.yaml");
-const SYNC: &str =
-    include_str!("../../huxley-packs/builtin/immybot/workflows/immybot-sync-computers.yaml");
-const RUN: &str =
-    include_str!("../../huxley-packs/builtin/immybot/workflows/immybot-run-maintenance.yaml");
-const DATASET: &str =
-    include_str!("../../huxley-packs/builtin/immybot/datasets/immybot-computers.json");
+const SPEC: &str = include_str!("../../../packs/immybot/integrations/immybot.yaml");
+const SYNC: &str = include_str!("../../../packs/immybot/workflows/immybot-sync-computers.yaml");
+const RUN: &str = include_str!("../../../packs/immybot/workflows/immybot-run-maintenance.yaml");
+const DATASET: &str = include_str!("../../../packs/immybot/datasets/immybot-computers.json");
 
 #[derive(Default)]
 struct Mock {

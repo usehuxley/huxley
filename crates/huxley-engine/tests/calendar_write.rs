@@ -24,7 +24,7 @@ use serde_json::{Map, Value as Json, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-const MSGRAPH: &str = include_str!("../../huxley-packs/builtin/msgraph/integrations/msgraph.yaml");
+const MSGRAPH: &str = include_str!("../../../packs/msgraph/integrations/msgraph.yaml");
 
 /// The mock calendars: events by id (whose, and the body), and a log of
 /// the calls (`POST ada@…`, `PATCH ada@… evt-1`, `DELETE …`).

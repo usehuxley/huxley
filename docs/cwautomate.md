@@ -1,6 +1,6 @@
 # ConnectWise Automate
 
-The built-in **ConnectWise Automate** pack (`huxley/cwautomate`) connects Huxley to your Automate server. It brings:
+The **ConnectWise Automate** pack (`huxley/cwautomate`), published by Huxley in the [pack registry](packs.md#integration-packs), connects Huxley to your Automate server. Install it from **Integrations → From pack registries**, or upload it under **Settings → Packs**. It brings:
 
 - **The *Sync Automate computers* workflow and the *Automate computers* dataset.** Every hour, the workflow reads every computer into the dataset and runs your asset mappings on it, so Automate's computers become assets of the right clients (see [Computers as assets](#computers-as-assets)).
 

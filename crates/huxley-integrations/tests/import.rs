@@ -214,7 +214,7 @@ fn not_openapi() {
 
 #[test]
 fn token_exchange_schemes_are_imported_and_ask_for_their_fields() {
-    let spec = include_str!("../../huxley-packs/builtin/cwautomate/integrations/cwautomate.yaml");
+    let spec = include_str!("../../../packs/cwautomate/integrations/cwautomate.yaml");
     let imported = import(spec).unwrap();
     assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
     let scheme = &imported.definition.auth_schemes[0];
@@ -245,7 +245,7 @@ fn token_exchange_schemes_are_imported_and_ask_for_their_fields() {
 
 #[test]
 fn the_immybot_spec_imports_cleanly() {
-    let spec = include_str!("../../huxley-packs/builtin/immybot/integrations/immybot.yaml");
+    let spec = include_str!("../../../packs/immybot/integrations/immybot.yaml");
     let imported = import(spec).unwrap();
     assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
     let scheme = &imported.definition.auth_schemes[0];

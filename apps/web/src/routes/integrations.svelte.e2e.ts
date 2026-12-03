@@ -111,11 +111,24 @@ test.describe('integrations', () => {
 		await expect(actions).toContainText('post_devices_id_reboot');
 	});
 
-	test('a built-in integration is added in one click', async ({ browser }) => {
+	test('an integration pack is installed from a registry', async ({ browser }) => {
+		// CI serves packs/msgraph in its e2e registry (and sets E2E_PACK_REGISTRY).
+		test.skip(!process.env.E2E_PACK_REGISTRY, 'set E2E_PACK_REGISTRY with a registry serving it');
 		const page = await signIn(browser);
 		await page.goto('/integrations');
-		const builtIns = page.getByRole('list', { name: 'Built-in integrations' });
-		await builtIns.getByRole('button', { name: 'Add Microsoft Graph' }).click();
+		const fromRegistries = page.getByRole('list', { name: 'Integration packs' });
+		await fromRegistries.getByRole('button', { name: 'Review Microsoft Graph' }).click();
+		// The review is the Packs page's.
+		await expect(page).toHaveURL(/\/settings\/packs/);
+		await expect(page.getByTestId('pack-review')).toContainText('huxley/msgraph');
+		await page.getByRole('button', { name: 'Install' }).click();
+		await expect(page.getByText('Installed huxley/msgraph')).toBeVisible();
+		await page.goto('/integrations');
+		await page
+			.getByRole('list', { name: 'Integrations' })
+			.getByRole('link', { name: 'Microsoft Graph' })
+			.first()
+			.click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Microsoft Graph');
 		await expect(page.getByText('listUsers').first()).toBeVisible();
 
@@ -139,7 +152,7 @@ test.describe('integrations', () => {
 		await expect(page.getByText('At most 60 calls per 60s per connection.')).toBeVisible();
 		await page.goto('/integrations');
 		await expect(
-			page.getByRole('list', { name: 'Built-in integrations' }).getByText('Added').first()
+			page.getByRole('list', { name: 'Integration packs' }).getByText('Added').first()
 		).toBeVisible();
 	});
 });

@@ -360,172 +360,6 @@ const SOURCES: &[Source] = &[
             ),
         ],
     },
-    Source {
-        manifest: include_str!("../builtin/quickbooks/pack.yaml"),
-        files: &[
-            (
-                "integrations/quickbooks.yaml",
-                include_str!("../builtin/quickbooks/integrations/quickbooks.yaml"),
-            ),
-            (
-                "workflows/quickbooks-sync-invoice.yaml",
-                include_str!("../builtin/quickbooks/workflows/quickbooks-sync-invoice.yaml"),
-            ),
-            (
-                "workflows/quickbooks-fetch-lists.yaml",
-                include_str!("../builtin/quickbooks/workflows/quickbooks-fetch-lists.yaml"),
-            ),
-            (
-                "workflows/quickbooks-invoice-status.yaml",
-                include_str!("../builtin/quickbooks/workflows/quickbooks-invoice-status.yaml"),
-            ),
-            (
-                "workflows/quickbooks-sync-expenses.yaml",
-                include_str!("../builtin/quickbooks/workflows/quickbooks-sync-expenses.yaml"),
-            ),
-            (
-                "datasets/quickbooks-suppliers.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-suppliers.json"),
-            ),
-            (
-                "datasets/quickbooks-accounts.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-accounts.json"),
-            ),
-            (
-                "datasets/quickbooks-customers.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-customers.json"),
-            ),
-            (
-                "datasets/quickbooks-items.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-items.json"),
-            ),
-            (
-                "datasets/quickbooks-tax-codes.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-tax-codes.json"),
-            ),
-            (
-                "datasets/quickbooks-classes.json",
-                include_str!("../builtin/quickbooks/datasets/quickbooks-classes.json"),
-            ),
-        ],
-    },
-    Source {
-        manifest: include_str!("../builtin/xero/pack.yaml"),
-        files: &[
-            (
-                "integrations/xero.yaml",
-                include_str!("../builtin/xero/integrations/xero.yaml"),
-            ),
-            (
-                "workflows/xero-sync-invoice.yaml",
-                include_str!("../builtin/xero/workflows/xero-sync-invoice.yaml"),
-            ),
-            (
-                "workflows/xero-fetch-lists.yaml",
-                include_str!("../builtin/xero/workflows/xero-fetch-lists.yaml"),
-            ),
-            (
-                "workflows/xero-invoice-status.yaml",
-                include_str!("../builtin/xero/workflows/xero-invoice-status.yaml"),
-            ),
-            (
-                "workflows/xero-sync-expenses.yaml",
-                include_str!("../builtin/xero/workflows/xero-sync-expenses.yaml"),
-            ),
-            (
-                "datasets/xero-suppliers.json",
-                include_str!("../builtin/xero/datasets/xero-suppliers.json"),
-            ),
-            (
-                "datasets/xero-accounts.json",
-                include_str!("../builtin/xero/datasets/xero-accounts.json"),
-            ),
-            (
-                "datasets/xero-customers.json",
-                include_str!("../builtin/xero/datasets/xero-customers.json"),
-            ),
-            (
-                "datasets/xero-items.json",
-                include_str!("../builtin/xero/datasets/xero-items.json"),
-            ),
-            (
-                "datasets/xero-tax-codes.json",
-                include_str!("../builtin/xero/datasets/xero-tax-codes.json"),
-            ),
-            (
-                "datasets/xero-classes.json",
-                include_str!("../builtin/xero/datasets/xero-classes.json"),
-            ),
-        ],
-    },
-    Source {
-        manifest: include_str!("../builtin/immybot/pack.yaml"),
-        files: &[
-            (
-                "integrations/immybot.yaml",
-                include_str!("../builtin/immybot/integrations/immybot.yaml"),
-            ),
-            (
-                "workflows/immybot-run-maintenance.yaml",
-                include_str!("../builtin/immybot/workflows/immybot-run-maintenance.yaml"),
-            ),
-            (
-                "workflows/immybot-sync-computers.yaml",
-                include_str!("../builtin/immybot/workflows/immybot-sync-computers.yaml"),
-            ),
-            (
-                "datasets/immybot-computers.json",
-                include_str!("../builtin/immybot/datasets/immybot-computers.json"),
-            ),
-        ],
-    },
-    Source {
-        manifest: include_str!("../builtin/cwautomate/pack.yaml"),
-        files: &[
-            (
-                "integrations/cwautomate.yaml",
-                include_str!("../builtin/cwautomate/integrations/cwautomate.yaml"),
-            ),
-            (
-                "workflows/automate-run-command.yaml",
-                include_str!("../builtin/cwautomate/workflows/automate-run-command.yaml"),
-            ),
-            (
-                "workflows/automate-sync-computers.yaml",
-                include_str!("../builtin/cwautomate/workflows/automate-sync-computers.yaml"),
-            ),
-            (
-                "datasets/automate-computers.json",
-                include_str!("../builtin/cwautomate/datasets/automate-computers.json"),
-            ),
-        ],
-    },
-    Source {
-        manifest: include_str!("../builtin/msgraph/pack.yaml"),
-        files: &[
-            (
-                "integrations/msgraph.yaml",
-                include_str!("../builtin/msgraph/integrations/msgraph.yaml"),
-            ),
-            (
-                "integrations/msgraph.overlay.json",
-                include_str!("../builtin/msgraph/integrations/msgraph.overlay.json"),
-            ),
-        ],
-    },
-    Source {
-        manifest: include_str!("../builtin/slack/pack.yaml"),
-        files: &[
-            (
-                "integrations/slack.yaml",
-                include_str!("../builtin/slack/integrations/slack.yaml"),
-            ),
-            (
-                "integrations/slack.overlay.json",
-                include_str!("../builtin/slack/integrations/slack.overlay.json"),
-            ),
-        ],
-    },
 ];
 
 /// Each built-in pack, and its bytes.
@@ -556,19 +390,12 @@ pub fn list() -> Vec<Pack> {
     all().iter().map(|(pack, _)| pack.clone()).collect()
 }
 
-/// Built-in pack `key` (e.g. `huxley/msgraph`), as a `.hxpack`.
+/// Built-in pack `key` (e.g. `huxley/csat`), as a `.hxpack`.
 pub fn bytes(key: &str) -> Option<&'static [u8]> {
     all()
         .iter()
         .find(|(pack, _)| pack.manifest.key == key)
         .map(|(_, bytes)| bytes.as_slice())
-}
-
-/// The built-in pack that adds integration `key`.
-pub fn for_integration(key: &str) -> Option<Pack> {
-    list()
-        .into_iter()
-        .find(|p| p.manifest.contents.integrations.iter().any(|k| k == key))
 }
 
 /// Whether `pack` is exactly a built-in one.
@@ -586,7 +413,7 @@ mod tests {
     #[test]
     fn built_ins_are_recognised_wherever_they_come_from() {
         assert_eq!(list().len(), SOURCES.len());
-        let bytes = bytes("huxley/msgraph").unwrap();
+        let bytes = bytes("huxley/csat").unwrap();
         let pack = Pack::read(bytes).unwrap();
         assert_eq!(
             pack.trust(&[]),
@@ -594,14 +421,24 @@ mod tests {
                 publisher: "Huxley".into()
             }
         );
-        assert_eq!(
-            for_integration("slack").unwrap().manifest.key,
-            "huxley/slack"
-        );
         // A changed copy is just an unsigned pack.
         let mut files = pack.files().clone();
-        files.insert("integrations/msgraph.overlay.json".into(), b"{}".to_vec());
+        let (path, _) = files
+            .iter()
+            .next()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .unwrap();
+        files.insert(path, b"{}".to_vec());
         let changed = crate::build(pack.manifest.clone(), &files, None).unwrap();
         assert_eq!(Pack::read(&changed).unwrap().trust(&[]), Trust::Unsigned);
+    }
+
+    #[test]
+    fn integrations_come_from_registries() {
+        assert!(
+            list()
+                .iter()
+                .all(|p| p.manifest.contents.integrations.is_empty())
+        );
     }
 }

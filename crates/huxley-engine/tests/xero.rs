@@ -20,33 +20,33 @@ use huxley_integrations::store;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-const SPEC: &str = include_str!("../../huxley-packs/builtin/xero/integrations/xero.yaml");
-const SYNC: &str = include_str!("../../huxley-packs/builtin/xero/workflows/xero-sync-invoice.yaml");
-const FETCH: &str = include_str!("../../huxley-packs/builtin/xero/workflows/xero-fetch-lists.yaml");
+const SPEC: &str = include_str!("../../../packs/xero/integrations/xero.yaml");
+const SYNC: &str = include_str!("../../../packs/xero/workflows/xero-sync-invoice.yaml");
+const FETCH: &str = include_str!("../../../packs/xero/workflows/xero-fetch-lists.yaml");
 const DATASETS: [(&str, &str); 6] = [
     (
         "xero-customers",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-customers.json"),
+        include_str!("../../../packs/xero/datasets/xero-customers.json"),
     ),
     (
         "xero-items",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-items.json"),
+        include_str!("../../../packs/xero/datasets/xero-items.json"),
     ),
     (
         "xero-tax-codes",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-tax-codes.json"),
+        include_str!("../../../packs/xero/datasets/xero-tax-codes.json"),
     ),
     (
         "xero-classes",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-classes.json"),
+        include_str!("../../../packs/xero/datasets/xero-classes.json"),
     ),
     (
         "xero-suppliers",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-suppliers.json"),
+        include_str!("../../../packs/xero/datasets/xero-suppliers.json"),
     ),
     (
         "xero-accounts",
-        include_str!("../../huxley-packs/builtin/xero/datasets/xero-accounts.json"),
+        include_str!("../../../packs/xero/datasets/xero-accounts.json"),
     ),
 ];
 

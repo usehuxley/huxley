@@ -31,7 +31,10 @@
 
 	<Card title="All integrations">
 		{#if data.integrations.length === 0}
-			<EmptyState title="No integrations yet" description="Import an API's spec below.">
+			<EmptyState
+				title="No integrations yet"
+				description="Install one from a pack registry, or import an API's spec below."
+			>
 				{#snippet icon()}<Plug size={20} />{/snippet}
 			</EmptyState>
 		{:else}
@@ -56,34 +59,56 @@
 		{/if}
 	</Card>
 
-	{#if canManage && data.catalog.length}
+	{#if canManage}
 		<Card
-			title="Built-in integrations"
-			description="Curated for common MSP work. Added to the organization chosen below, then used like any other."
+			title="From pack registries"
+			description="Integrations come as packs. Reviewing one opens it in Packs, where you see what it adds before installing it in the organization chosen below."
 		>
-			<ul class="flex flex-col divide-y divide-border" aria-label="Built-in integrations">
-				{#each data.catalog as entry (entry.key)}
-					{@const added = data.integrations.some((i) => i.key === entry.key && i.orgId === orgId)}
-					<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-						<div class="min-w-0 text-sm">
-							<p class="font-medium text-fg">
-								{entry.name}
-								<Badge tone="neutral">{entry.category}</Badge>
-							</p>
-							<p class="text-xs text-fg-muted">{entry.summary} {entry.actions} actions.</p>
-						</div>
-						{#if added}
-							<span class="text-xs text-fg-muted">Added</span>
-						{:else}
-							<form method="POST" action="?/addBuiltIn" use:enhance>
-								<input type="hidden" name="key" value={entry.key} />
-								<input type="hidden" name="orgId" value={orgId} />
-								<Button type="submit" size="sm">Add {entry.name}</Button>
-							</form>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+			{#if !data.registriesConfigured}
+				<p class="text-sm text-fg-muted">
+					No pack registry is configured. Upload an integration's <code>.hxpack</code> under
+					<a href={resolve('/(app)/settings/packs')} class="text-accent hover:underline">Packs</a>,
+					import an API's spec below, or have an administrator add a registry such as
+					<a
+						href="https://docs.usehuxley.io/packs#registries"
+						class="text-accent hover:underline"
+						rel="external"
+					>
+						packs.usehuxley.io
+					</a>.
+				</p>
+			{:else if data.fromRegistries.length === 0}
+				<p class="text-sm text-fg-muted">The configured registries have no integration packs.</p>
+			{:else}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Integration packs">
+					{#each data.fromRegistries as pack (`${pack.registry}:${pack.key}`)}
+						{@const added = pack.integrations.every((key) =>
+							data.integrations.some((i) => i.key === key && i.orgId === orgId)
+						)}
+						<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+							<div class="min-w-0 text-sm">
+								<p class="font-medium text-fg">
+									{pack.name}
+									<Badge tone="neutral">{pack.registryName}</Badge>
+								</p>
+								<p class="text-xs text-fg-muted">{pack.description}</p>
+							</div>
+							{#if added}
+								<span class="text-xs text-fg-muted">Added</span>
+							{:else}
+								<!-- Posts to the Packs page, which shows the review. -->
+								<form method="POST" action="/settings/packs?org={orgId}&/reviewRegistry">
+									<input type="hidden" name="orgId" value={orgId} />
+									<input type="hidden" name="registry" value={pack.registry} />
+									<input type="hidden" name="key" value={pack.key} />
+									<input type="hidden" name="version" value={pack.version} />
+									<Button type="submit" size="sm" aria-label="Review {pack.name}">Review</Button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</Card>
 	{/if}
 

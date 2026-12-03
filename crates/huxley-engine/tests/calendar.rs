@@ -20,7 +20,7 @@ use huxley_workforce::calendar;
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
-const MSGRAPH: &str = include_str!("../../huxley-packs/builtin/msgraph/integrations/msgraph.yaml");
+const MSGRAPH: &str = include_str!("../../../packs/msgraph/integrations/msgraph.yaml");
 
 /// What the mock Graph was asked: each getSchedule body and Prefer header.
 #[derive(Default)]

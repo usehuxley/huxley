@@ -34,7 +34,7 @@ On an integration's page, **Edit** on an action changes how it's shown: its name
 - `{ "style": "link_header", "items": "data" }`: a `Link: <…>; rel="next"` header.
 - `{ "style": "offset", "param": "offset", "page_size": 100, "limit_param": "limit" }`: skip counts.
 
-An `integration.action` step with `all_pages: true` then follows the pages, up to `max_pages` (default 20, at most 100), and returns `{ items, pages, truncated }`. A next-page URL must be on the connection's own server, so its credentials never go anywhere else. The built-in integrations come with their list actions' pagination already set.
+An `integration.action` step with `all_pages: true` then follows the pages, up to `max_pages` (default 20, at most 100), and returns `{ items, pages, truncated }`. A next-page URL must be on the connection's own server, so its credentials never go anywhere else. Huxley's integration packs come with their list actions' pagination already set.
 
 **Rate limit.** The overlay's `rateLimit: { requests, perSeconds }`, under **Rate limit** on the integration's page, caps calls per connection in each window, shared by every worker.
 - **Action steps:** a step over the limit waits for the next window, without failing or using a retry attempt.
@@ -43,9 +43,9 @@ An `integration.action` step with `all_pages: true` then follows the pages, up t
 
 A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
 
-## Built-in integrations
+## Integration packs
 
-**Built-in integrations** on the Integrations page are curated specs shipped with Huxley. **Add** puts one in the chosen organization under its own key. From then on it's an ordinary integration: you can update it, pin it, and give it connections.
+Huxley publishes curated integrations as packs in the community registry (see [Integration packs](packs.md#integration-packs)); none ship inside Huxley. With a registry configured, **From pack registries** on the Integrations page lists the packs that add integrations. **Review** opens the pack's review in **Settings → Packs**, and installing puts its integration in the chosen organization under its own key. Without a registry, upload the pack's `.hxpack` under **Settings → Packs**. From then on it's an ordinary integration: you can update it, pin it, and give it connections. Huxley's include:
 
 - **Microsoft Graph** (`msgraph`), for Microsoft 365 and Entra ID:
   - users: list, get, create, update, delete, revoke sign-in sessions, list group memberships

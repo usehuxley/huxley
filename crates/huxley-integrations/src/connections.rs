@@ -918,7 +918,10 @@ mod auth_url_tests {
     use super::*;
 
     fn graph() -> Definition {
-        let spec = crate::parse(crate::catalog::spec("msgraph").unwrap()).unwrap();
+        let spec = crate::parse(include_str!(
+            "../../../packs/msgraph/integrations/msgraph.yaml"
+        ))
+        .unwrap();
         crate::import_value(spec).unwrap().definition
     }
 

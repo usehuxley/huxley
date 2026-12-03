@@ -657,64 +657,47 @@ async fn exported_packs_install_elsewhere() {
 }
 
 #[tokio::test]
-async fn built_in_integrations_are_packs() {
+async fn integrations_are_packs_from_outside_the_binary() {
     let Some(s) = setup().await else { return };
+    // None of the built-in packs adds an integration: they come from a
+    // registry, or an upload.
     let (_, builtins) = s.get("/api/v1/packs/builtin").await;
-    let keys: Vec<&str> = builtins
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["key"].as_str().unwrap())
-        .collect();
     assert!(
-        keys.contains(&"huxley/msgraph") && keys.contains(&"huxley/slack"),
+        builtins
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["contents"]["integrations"].is_null()),
         "{builtins}"
     );
+    let (status, _) = s.get("/api/v1/integrations/catalog").await;
+    assert!(status.is_client_error(), "{status}");
 
-    // Reviewing one: built in, nobody's signature needed.
-    let uri = format!("/api/v1/packs/builtin/huxley/slack?orgId={}", s.org);
-    let (status, review) = s
-        .send(&s.owner, "POST", &uri, "application/json", Vec::new())
-        .await;
+    // Huxley's own Microsoft Graph pack, uploaded: unsigned here (the
+    // registry signs it), with its default overlay.
+    let (status, review) = s.upload(&s.owner, published("msgraph")).await;
     assert_eq!(status, StatusCode::CREATED, "{review}");
-    assert_eq!(
-        review["trust"],
-        json!({ "status": "built_in", "publisher": "Huxley" })
-    );
-    assert_eq!(review["egress"], json!(["slack.com"]));
-
-    // Adding from the integrations catalog installs the pack, with its
-    // default overlay.
-    let body = json!({ "orgId": s.org }).to_string().into_bytes();
-    let (status, added) = s
-        .send(
-            &s.owner,
-            "POST",
-            "/api/v1/integrations/catalog/msgraph",
-            "application/json",
-            body.clone(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{added}");
-    assert_eq!(added["key"], "msgraph");
+    assert_eq!(review["trust"], json!({ "status": "unsigned" }));
+    let version = review["version"].as_str().unwrap().to_owned();
+    let (status, installed) = s.install(&s.owner, &review, &version).await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let id = installed["items"]["integrations"]["msgraph"]
+        .as_str()
+        .unwrap();
+    let (_, added) = s.get(&format!("/api/v1/integrations/{id}")).await;
     assert!(
         added["overlay"]["actions"]["listUsers"]["pagination"].is_object(),
         "{added}"
     );
-    let (_, list) = s.get(&format!("/api/v1/packs?orgId={}", s.org)).await;
-    assert_eq!(list[0]["key"], "huxley/msgraph");
-    assert_eq!(list[0]["trust"], "built_in");
-    // Adding it again is refused.
-    let (status, _) = s
-        .send(
-            &s.owner,
-            "POST",
-            "/api/v1/integrations/catalog/msgraph",
-            "application/json",
-            body,
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+/// One of the packs Huxley publishes (`packs/<name>` at the repository
+/// root), built unsigned.
+fn published(name: &str) -> Vec<u8> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packs")
+        .join(name);
+    huxley_packs::build_folder(&dir, None).unwrap()
 }
 
 impl Setup {
@@ -743,29 +726,20 @@ impl Setup {
     }
 }
 
-/// The built-in pack the folder test installs (`cwautomate`).
-const PACK_NAME: &str = "ConnectWise Automate";
+/// The built-in pack the folder test installs (`csat`).
+const PACK_NAME: &str = "Satisfaction surveys";
 
 #[tokio::test]
 async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     let Some(s) = setup().await else { return };
     // A built-in pack's workflows go to the System folder.
-    let uri = format!("/api/v1/packs/builtin/huxley/cwautomate?orgId={}", s.org);
+    let uri = format!("/api/v1/packs/builtin/huxley/csat?orgId={}", s.org);
     let (status, review) = s.call("POST", &uri, Value::Null).await;
     assert_eq!(status, StatusCode::CREATED, "{review}");
     let version = review["version"].as_str().unwrap().to_owned();
     let (status, installed) = s.install(&s.owner, &review, &version).await;
     assert_eq!(status, StatusCode::CREATED, "{installed}");
-    let run_command = installed["items"]["workflows"]["automate-run-command"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let dataset_id = installed["items"]["datasets"]
-        .as_object()
-        .unwrap()
-        .values()
-        .next()
-        .unwrap()
+    let run_command = installed["items"]["workflows"]["csat-survey"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -810,14 +784,15 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         (&json!(true), &json!(pack_folder_id))
     );
 
-    datasets_are_filed_too(&s, &dataset_id, &greet).await;
+    datasets_are_filed_too(&s, &greet).await;
 
     // Installing again keeps one folder per pack.
+    let before = s.folders().await;
     let (_, review) = s.call("POST", &uri, Value::Null).await;
     let (status, installed) = s.install(&s.owner, &review, &version).await;
     assert!(status.is_success(), "{installed}");
     let again = s.folders().await;
-    assert_eq!(again.len(), folders.len(), "{again:?}");
+    assert_eq!(again.len(), before.len(), "{again:?}");
 
     // System and its pack folders stay as they are, and hold only built-in
     // workflows.
@@ -859,32 +834,33 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
     folder_rules(&s, &greet).await;
 }
 
-/// A built-in pack's datasets are filed in the datasets' own System folder,
-/// and items only go into folders of their own kind.
-async fn datasets_are_filed_too(s: &Setup, dataset_id: &str, greet: &str) {
-    // The pack's datasets get the same, in the datasets' own tree.
+/// A pack's datasets are filed in a folder named after it, in the
+/// datasets' own tree, and items only go into folders of their own kind.
+async fn datasets_are_filed_too(s: &Setup, greet: &str) {
+    let (_, review) = s.upload(&s.owner, published("cwautomate")).await;
+    let version = review["version"].as_str().unwrap().to_owned();
+    let (status, installed) = s.install(&s.owner, &review, &version).await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let dataset_id = installed["items"]["datasets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
     let dataset_folders = s.folders_of("dataset").await;
-    let dataset_system = dataset_folders
-        .iter()
-        .find(|f| f["system"] == true && f["parentId"].is_null())
-        .unwrap();
     let dataset_pack = dataset_folders
         .iter()
-        .find(|f| f["parentId"] == dataset_system["id"])
+        .find(|f| f["name"] == "ConnectWise Automate")
         .unwrap();
     assert_eq!(
-        (
-            &dataset_pack["name"],
-            &dataset_pack["kind"],
-            &dataset_pack["system"]
-        ),
-        (&json!(PACK_NAME), &json!("dataset"), &json!(true))
+        (&dataset_pack["kind"], &dataset_pack["system"]),
+        (&json!("dataset"), &json!(false))
     );
     let (_, dataset) = s.get(&format!("/api/v1/datasets/{dataset_id}")).await;
-    assert_eq!(
-        (&dataset["system"], &dataset["folderId"]),
-        (&json!(true), &dataset_pack["id"])
-    );
+    assert_eq!(dataset["folderId"], dataset_pack["id"]);
     // A workflow can't go into a dataset folder.
     let (_, mine) = s
         .call(

@@ -27,8 +27,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/actions", get(actions))
-        .route("/catalog", get(catalog))
-        .route("/catalog/{key}", post(add_built_in))
         .route("/{id}", get(detail))
         .route("/{id}/spec", put(update))
         .route("/{id}/preview", post(preview))
@@ -157,69 +155,6 @@ pub async fn create(
     )
     .await
     .map_err(map_store)?;
-    tx.commit().await.map_err(db_err)?;
-    Ok((StatusCode::CREATED, Json(detail)))
-}
-
-/// The built-in integrations that can be added.
-#[utoipa::path(get, path = "/api/v1/integrations/catalog", operation_id = "integration_catalog", tag = "integrations",
-    responses((status = 200, body = Vec<huxley_integrations::catalog::CatalogEntry>)))]
-pub async fn catalog(_authed: Authed) -> Json<Vec<huxley_integrations::catalog::CatalogEntry>> {
-    Json(huxley_integrations::catalog::list())
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AddBuiltInRequest {
-    pub org_id: Uuid,
-}
-
-/// Adds a built-in integration to an organization, under its catalog key.
-#[utoipa::path(post, path = "/api/v1/integrations/catalog/{key}", operation_id = "add_built_in_integration", tag = "integrations",
-    params(("key" = String, Path)), request_body = AddBuiltInRequest,
-    responses((status = 201, body = IntegrationDetail),
-              (status = 404, body = ApiError, content_type = "application/problem+json"),
-              (status = 409, body = ApiError, content_type = "application/problem+json")))]
-pub async fn add_built_in(
-    State(state): State<AppState>,
-    authed: Authed,
-    Path(key): Path<String>,
-    Json(body): Json<AddBuiltInRequest>,
-) -> ApiResult<(StatusCode, Json<IntegrationDetail>)> {
-    authed
-        .require_at(&state, permissions::INTEGRATION_MANAGE, body.org_id)
-        .await?;
-    // Built-ins are installed as their pack, so later versions arrive as
-    // pack upgrades (with a review).
-    let pack = huxley_packs::builtin::for_integration(&key).ok_or_else(ApiError::not_found)?;
-    let mut tx = begin_scoped(&state.db, &huxley_db::OrgScope::System)
-        .await
-        .map_err(db_err)?;
-    if crate::packs::existing(&mut tx, body.org_id, "integrations", &key)
-        .await
-        .map_err(db_err)?
-        .is_some()
-    {
-        return Err(ApiError::conflict(format!(
-            "this organization already has an integration called {key:?}"
-        )));
-    }
-    let trust = pack.trust(&[]);
-    let items = crate::packs::install(
-        &mut tx,
-        &authed.user.ctx,
-        state.engine.expr(),
-        &pack,
-        body.org_id,
-        &trust,
-    )
-    .await
-    .map_err(|e| match e {
-        crate::packs::InstallError::Conflict { .. } => ApiError::conflict(e.to_string()),
-        other => ApiError::internal(&other),
-    })?;
-    let id = items["integrations"][&key];
-    let detail = store::get(&mut tx, id).await.map_err(map_store)?;
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(detail)))
 }
