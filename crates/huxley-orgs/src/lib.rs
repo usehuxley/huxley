@@ -11,6 +11,7 @@
 //! [`move_to`] must run in system scope after the caller is authorized.
 
 pub mod settings;
+pub mod setup;
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};

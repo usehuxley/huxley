@@ -26,6 +26,8 @@ export const load: LayoutServerLoad = async (event) => {
 	if (result.data.mfaSetupRequired && event.url.pathname !== '/profile') {
 		redirect(303, '/profile');
 	}
+	// A new instance's first owner sets it up first (ADR-119).
+	if (result.data.setupRequired) redirect(303, '/setup');
 	event.depends('app:notifications');
 	const unread = await api(event)
 		.GET('/api/v1/notifications/unread-count')

@@ -431,6 +431,40 @@ pub async fn set_enabled(
     Ok(changes)
 }
 
+/// Sets exactly which modules are on instance-wide: `wanted` and the
+/// modules they require, and no others. Returns the modules whose state
+/// changed. Run in system scope after checking the caller may.
+pub async fn set_exactly(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    wanted: &[String],
+) -> Result<Vec<&'static str>, SetError> {
+    let mut keep = BTreeSet::new();
+    for key in wanted {
+        let module = find(key).ok_or_else(|| ModuleError::Unknown(key.clone()))?;
+        keep.insert(module.key);
+        keep.extend(dependencies(module.key));
+    }
+    let mut changed = Vec::new();
+    for key in &keep {
+        changed.extend(set_enabled(conn, ctx, key, true, true).await?);
+    }
+    // Off, dependents before what they depend on.
+    loop {
+        let current = enabled_set(conn).await?;
+        let off: Vec<&'static str> = current.difference(&keep).copied().collect();
+        let Some(next) = off
+            .iter()
+            .find(|k| disable_check(k, &current).is_ok())
+            .copied()
+        else {
+            break;
+        };
+        changed.extend(set_enabled(conn, ctx, next, false, false).await?);
+    }
+    Ok(changed)
+}
+
 /// A module's state at one organization.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

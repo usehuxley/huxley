@@ -259,6 +259,9 @@ jobs:
       HUXLEY_UPLOADS__SCAN__CLAMAV__ADDRESS: tcp://127.0.0.1:13399
       HUXLEY_API_URL: http://127.0.0.1:8080
       E2E_EMAIL: e2e@example.com
+      # Bootstrap's password; the setup wizard e2e replaces it with
+      # E2E_PASSWORD, which the other tests sign in with.
+      E2E_BOOTSTRAP_PASSWORD: e2e bootstrap passphrase
       E2E_PASSWORD: e2e test passphrase
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,7 +277,7 @@ jobs:
       - run: cargo build --locked -p huxley-server
       - name: Bootstrap the instance
         run: |
-          echo "$E2E_PASSWORD" | ./target/debug/huxley admin bootstrap \
+          echo "$E2E_BOOTSTRAP_PASSWORD" | ./target/debug/huxley admin bootstrap \
             --org-name "E2E MSP" --email "$E2E_EMAIL" --name "E2E User" --password-stdin \
             --preset "${{ matrix.preset }}"
       # The datasets SQL console's login: a member of the reader role only.
@@ -324,6 +327,11 @@ jobs:
             echo "playwright install attempt $attempt failed or stalled; retrying"
           done
           exit 1
+      # First-run setup, before anything else signs in (ADR-119).
+      - name: Setup wizard
+        run: pnpm --filter @usehuxley/web exec playwright test src/routes/setup.svelte.e2e.ts
+        env:
+          E2E_SETUP: "1"
       # Playwright builds each app and serves it with `vite preview`.
       - run: pnpm test:e2e
         env:
