@@ -16,6 +16,7 @@ ADR-013 sends work inside customer networks through integrations (RMM script exe
   - scripts are approved with **passkeys** (WebAuthn assertions over the script's hash, schema and scopes), verified offline by agents; ad-hoc scripts need a passkey per run;
   - each run is a **task envelope** signed by the server's dispatch key, bound to device, org, nonce and expiry, with parameters as typed data;
   - each device has a **capability ceiling** (`inventory`, `scripts`, `scripts+adhoc`) set at install. It can be lowered remotely, but only raised locally or by root-signed policy. Unset means `inventory`.
+- **Hybrid post-quantum signatures from the start** (ADR-120): Ed25519 + SLH-DSA for the org root and TUF root, Ed25519 + ML-DSA-65 for the dispatch key and TUF online roles. Both halves must verify.
 - **A separate gateway service and CA**, with its own database role. Agents connect outbound only. Everything they send is hostile input, and identity comes from the cert.
 - **Binaries are never built per org.** Per-org config goes next to the signed release build. Implementors may re-sign releases with their own code-signing cert, off the server (`huxley agent sign`). Updates use TUF.
 - **Clients see and limit the agent** in the portal: devices, ceilings, root custody mode and fingerprint, run history, lowering ceilings, co-approval.

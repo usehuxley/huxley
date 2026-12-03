@@ -19,7 +19,6 @@ pub struct McpArgs {
 }
 
 pub async fn run(args: McpArgs) -> anyhow::Result<()> {
-    huxley_runners::install_crypto_provider();
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()?;

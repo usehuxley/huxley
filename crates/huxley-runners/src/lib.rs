@@ -14,8 +14,11 @@ pub mod proto {
     tonic::include_proto!("huxley.runner.v1");
 }
 
-/// Picks rustls's ring provider for this process (several are compiled
-/// in, so rustls can't choose by itself). Safe to call more than once.
+/// Makes aws-lc-rs rustls's provider for this process (ADR-120). It
+/// offers hybrid post-quantum key exchange (X25519MLKEM768) first, so TLS
+/// recorded today can't be decrypted by a future quantum computer. Libraries
+/// that build their own TLS (reqwest, lettre, tonic, kube) use it too.
+/// Safe to call more than once.
 pub fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }

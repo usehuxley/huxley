@@ -96,6 +96,8 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Before any TLS: every connection gets post-quantum key exchange.
+    huxley_runners::install_crypto_provider();
     let cli = Cli::parse();
 
     match cli.command {

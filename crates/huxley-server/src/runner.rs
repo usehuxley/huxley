@@ -219,7 +219,6 @@ fn kube_memory(memory: &str) -> String {
 
 impl SandboxArgs {
     async fn kubernetes(&self) -> anyhow::Result<huxley_runners::kubernetes::Kubernetes> {
-        huxley_runners::install_crypto_provider();
         let client = kube::Client::try_default()
             .await
             .context("couldn't connect to Kubernetes (in-cluster or kubeconfig)")?;

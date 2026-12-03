@@ -15,18 +15,18 @@ authors = ["Huxley contributors"]
 # Property tests: parsers fed random and mutated input (docs/security.md).
 proptest = { version = "1", default-features = false, features = ["std"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
-tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "tls-ring", "router"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "tls-aws-lc", "router"] }
 tonic-prost = "0.14"
 tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
 prost = "0.14"
 protox = "0.10"
 similar = { version = "3.2", default-features = false, features = ["std", "text"] }
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-kube = { version = "5.1", default-features = false, features = ["client", "rustls-tls", "ring"] }
+kube = { version = "5.1", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs"] }
 k8s-openapi = { version = "0.29", features = ["v1_33"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 tokio-stream = { version = "0.1", default-features = false, features = ["net"] }
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs", "pem", "x509-parser"] }
 x509-parser = "0.18"
 # Internal crates
 huxley-api = { path = "crates/huxley-api" }
@@ -90,7 +90,7 @@ http = "1.5"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
 
 # Data
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "migrate", "macros", "rust_decimal"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "time", "json", "migrate", "macros", "rust_decimal"] }
 # Money: numeric(18,4) in Postgres (design doc §8.11), as decimal strings in JSON.
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
@@ -130,10 +130,13 @@ object_store = { version = "0.14", default-features = false, features = ["fs", "
 bytes = "1"
 mail-parser = { version = "1.0", default-features = false }
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 webpki-roots = "1"
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "hostname", "tokio1-rustls-tls"] }
-openidconnect = { version = "4.1", default-features = false, features = ["reqwest", "rustls-tls", "accept-string-booleans"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "hostname", "tokio1-rustls", "webpki-roots", "aws-lc-rs"] }
+openidconnect = { version = "4.1", default-features = false, features = ["reqwest", "accept-string-booleans"] }
+# openidconnect's own reqwest (0.12), given TLS without ring: the process
+# provider (aws-lc-rs, post-quantum key exchange; ADR-120) is used instead.
+oidc-reqwest = { package = "reqwest", version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
 
 # Config / CLI / errors
 clap = { version = "4.6", features = ["derive", "env"] }
