@@ -88,6 +88,20 @@ pub enum AdminCommand {
         #[arg(long)]
         all: bool,
     },
+    /// List the script runners' CAs: when each was made, expires, and stops
+    /// being trusted. Prints the trusted ones as a PEM bundle with `--pem`.
+    RunnerCa {
+        #[arg(long)]
+        pem: bool,
+    },
+    /// Make a new runner CA now (it also rotates by itself every year). The
+    /// old one stays trusted for a year, so runners switch when they renew.
+    RotateRunnerCa {
+        /// Stop trusting the old CAs at once, e.g. if a CA key may have
+        /// leaked. Every Huxley-enrolled runner must then enrol again.
+        #[arg(long)]
+        retire_previous: bool,
+    },
 }
 
 pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
@@ -99,6 +113,10 @@ pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
     match command {
         AdminCommand::GenerateKek => unreachable!("handled above"),
         AdminCommand::RewrapKeys { all } => rewrap_keys(config, db_config, all).await,
+        AdminCommand::RunnerCa { pem } => runner_ca(config, db_config, false, false, pem).await,
+        AdminCommand::RotateRunnerCa { retire_previous } => {
+            runner_ca(config, db_config, true, retire_previous, false).await
+        }
         AdminCommand::PrepareRestore => crate::restore::prepare(db_config).await,
         AdminCommand::VerifyRestore { sample } => {
             crate::restore::verify(config, db_config, sample).await
@@ -181,6 +199,60 @@ async fn rewrap_keys(
             retired.join(", ")
         );
     }
+    Ok(())
+}
+
+async fn runner_ca(
+    config: &Config,
+    db_config: &huxley_db::DatabaseConfig,
+    rotate: bool,
+    retire_previous: bool,
+    pem: bool,
+) -> anyhow::Result<()> {
+    use huxley_runners::registry;
+    let db = huxley_db::connect(db_config)?;
+    let crypto = huxley_crypto::Crypto::new(db.clone(), config.crypto.key_ring()?);
+    let mut tx = begin_scoped(&db, &OrgScope::System).await?;
+    if rotate {
+        let ctx = RequestContext::system(Via::Cli);
+        registry::rotate(&mut tx, &ctx, &crypto, retire_previous).await?;
+    }
+    let cas = registry::cas(&mut tx, &crypto).await?;
+    let list = registry::list_cas(&mut tx).await?;
+    tx.commit().await?;
+    if pem {
+        print!("{}", cas.bundle_pem);
+        return Ok(());
+    }
+    if rotate {
+        println!(
+            "Made a new runner CA. {}",
+            if retire_previous {
+                "The old ones are no longer trusted: enrol Huxley's runners again."
+            } else {
+                "The old one stays trusted for a year; runners switch when they renew."
+            }
+        );
+    }
+    let now = time::OffsetDateTime::now_utc();
+    for (i, ca) in list.iter().enumerate() {
+        let until = ca.retire_at.map_or(ca.not_after, |r| r.min(ca.not_after));
+        let state = if until <= now {
+            "no longer trusted"
+        } else if i == 0 {
+            "issuing"
+        } else {
+            "trusted"
+        };
+        println!(
+            "{}  made {}  expires {}  trusted until {}  {state}",
+            ca.id,
+            ca.created_at.date(),
+            ca.not_after.date(),
+            until.date()
+        );
+    }
+    println!("Restart the API (or wait up to an hour) for the runner gateway to pick up a change.");
     Ok(())
 }
 

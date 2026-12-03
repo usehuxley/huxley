@@ -610,6 +610,11 @@ async fn serve(
                     let renewed = client.renew(RenewRequest { csr_pem }).await?.into_inner();
                     write_secret(&state.join("key.pem"), &key_pem)?;
                     write_secret(&state.join("cert.pem"), &renewed.certificate_pem)?;
+                    // The CAs to trust from now on: a rotated CA arrives
+                    // here long before the gateway's certificate uses it.
+                    if !renewed.ca_pem.is_empty() {
+                        write_secret(&state.join("ca.pem"), &renewed.ca_pem)?;
+                    }
                     tracing::info!("renewed the runner certificate");
                 }
             }

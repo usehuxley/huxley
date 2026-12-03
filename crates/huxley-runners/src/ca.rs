@@ -10,6 +10,10 @@ use time::{Duration, OffsetDateTime};
 
 /// How long a runner's certificate is valid.
 pub const RUNNER_CERT_DAYS: i64 = 7;
+/// How long the gateway's server certificate is valid.
+pub const SERVER_CERT_DAYS: i64 = 90;
+/// How long a CA is valid. The registry rotates it halfway (ADR-120).
+pub const CA_DAYS: i64 = 730;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaError {
@@ -23,6 +27,7 @@ pub enum CaError {
 pub struct NewCa {
     pub cert_pem: String,
     pub key_pem: String,
+    pub not_after: OffsetDateTime,
 }
 
 // Never print the key.
@@ -34,22 +39,28 @@ impl std::fmt::Debug for NewCa {
     }
 }
 
-/// Makes a self-signed CA for runners (ECDSA P-256, ten years).
+/// Makes a self-signed CA for runners (ECDSA P-256, [`CA_DAYS`]). Its name
+/// carries the date, so CAs in a bundle can be told apart.
 pub fn create() -> Result<NewCa, CaError> {
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::default();
     let mut name = DistinguishedName::new();
-    name.push(DnType::CommonName, "Huxley runner CA");
+    let now = OffsetDateTime::now_utc();
+    name.push(
+        DnType::CommonName,
+        format!("Huxley runner CA {}", now.date()),
+    );
     params.distinguished_name = name;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let now = OffsetDateTime::now_utc();
     params.not_before = now - Duration::hours(1);
-    params.not_after = now + Duration::days(3650);
+    params.not_after = now + Duration::days(CA_DAYS);
+    let not_after = params.not_after;
     let cert = params.self_signed(&key)?;
     Ok(NewCa {
         cert_pem: cert.pem(),
         key_pem: key.serialize_pem(),
+        not_after,
     })
 }
 
@@ -72,6 +83,22 @@ impl std::fmt::Debug for Ca {
 pub struct Issued {
     pub cert_pem: String,
     pub expires_at: OffsetDateTime,
+}
+
+/// The gateway's server certificate and its key, as PEM.
+pub struct ServerCert {
+    pub cert_pem: String,
+    pub key_pem: String,
+    pub expires_at: OffsetDateTime,
+}
+
+// Never print the key.
+impl std::fmt::Debug for ServerCert {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerCert")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Ca {
@@ -112,7 +139,7 @@ impl Ca {
     }
 
     /// The gateway's server certificate and key for `hosts` (names or IPs).
-    pub fn issue_server(&self, hosts: &[String]) -> Result<(String, String), CaError> {
+    pub fn issue_server(&self, hosts: &[String]) -> Result<ServerCert, CaError> {
         let key = KeyPair::generate()?;
         let mut params = CertificateParams::new(hosts.to_vec())?;
         let mut name = DistinguishedName::new();
@@ -121,9 +148,14 @@ impl Ca {
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         let now = OffsetDateTime::now_utc();
         params.not_before = now - Duration::minutes(5);
-        params.not_after = now + Duration::days(90);
+        params.not_after = now + Duration::days(SERVER_CERT_DAYS);
+        let expires_at = params.not_after;
         let cert = params.signed_by(&key, &self.issuer)?;
-        Ok((cert.pem(), key.serialize_pem()))
+        Ok(ServerCert {
+            cert_pem: cert.pem(),
+            key_pem: key.serialize_pem(),
+            expires_at,
+        })
     }
 }
 
@@ -148,8 +180,11 @@ mod tests {
         assert!(issued.cert_pem.starts_with("-----BEGIN CERTIFICATE-----"));
         let days = (issued.expires_at - OffsetDateTime::now_utc()).whole_days();
         assert!((6..=7).contains(&days));
-        let (server, key) = ca.issue_server(&["localhost".into()]).unwrap();
-        assert!(server.contains("BEGIN CERTIFICATE") && key.contains("PRIVATE KEY"));
+        let server = ca.issue_server(&["localhost".into()]).unwrap();
+        assert!(server.cert_pem.contains("BEGIN CERTIFICATE"));
+        assert!(server.key_pem.contains("PRIVATE KEY"));
+        let ca_days = (new.not_after - OffsetDateTime::now_utc()).whole_days();
+        assert!((CA_DAYS - 1..=CA_DAYS).contains(&ca_days));
         assert!(ca.issue_runner("not a csr", "x").is_err());
     }
 }

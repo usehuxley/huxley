@@ -3110,6 +3110,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "tracing",
  "utoipa",
  "uuid",
  "x509-parser",

@@ -116,6 +116,25 @@ A step's `env` and `connections` arrive as environment variables. Connection tok
 - Huxley scrubs them again when it records the report, whatever the runner sent.
 - They're stored encrypted until the task is claimed.
 
+## Certificates and CA rotation
+
+Huxley's runner CA lasts two years and rotates by itself after one (ADR-120). Nothing needs doing:
+
+- A new CA issues runner certificates from then on. The old one stays trusted for another year.
+- Runners renew their 7-day certificates as they go, and each renewal brings the current bundle of trusted CAs, saved as `ca.pem` in the runner's state folder.
+- The gateway keeps its own certificate from the old CA until 120 days before the old one stops being trusted, then switches. It checks hourly and switches without a restart.
+
+A runner that's been offline for most of a year, and so missed the new CA, can't verify the gateway after the switch: enrol it again.
+
+```sh
+huxley admin runner-ca                     # the CAs, and until when each is trusted
+huxley admin runner-ca --pem               # the trusted CAs as a PEM bundle
+huxley admin rotate-runner-ca              # rotate now (the old CA stays trusted a year)
+huxley admin rotate-runner-ca --retire-previous   # stop trusting the old CAs at once
+```
+
+Use `--retire-previous` if a CA key may have leaked. Every runner Huxley enrolled must then enrol again. Runners with your own CA's certificates trust the gateway through a copy of Huxley's CA bundle, so refresh that copy from `huxley admin runner-ca --pem` after a rotation.
+
 ## Use your own CA
 
 Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script runners → Use your own CA**, register each runner under its certificate's common name. Your CA issues and renews those certificates. Huxley only checks that the name is registered and not revoked.

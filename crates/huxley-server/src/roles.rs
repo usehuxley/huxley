@@ -476,15 +476,31 @@ async fn spawn_runner_gateway(
             return Ok(());
         };
         tracing::info!(addr = %bind, "runner gateway listening");
-        huxley_runners::gateway::serve(gateway, listener, &tls, token)
-            .await
-            .context("runner gateway failed")
+        let source = huxley_runners::gateway::TlsSource {
+            db,
+            crypto,
+            hosts,
+            extra_ca_pem: extra,
+        };
+        huxley_runners::gateway::serve_refreshing(
+            gateway,
+            listener,
+            tls,
+            source,
+            GATEWAY_REFRESH,
+            token,
+        )
+        .await
+        .context("runner gateway failed")
     });
     Ok(())
 }
 
 /// How often the runner gateway checks whether the instance is set up yet.
 const GATEWAY_RETRY: Duration = Duration::from_secs(5);
+/// How often the runner gateway checks its certificate and the trusted CAs
+/// (rotating the CA when due, ADR-120).
+const GATEWAY_REFRESH: Duration = Duration::from_secs(3600);
 
 /// The gateway's certificate. Its authority is kept under the root
 /// organization's key, so before `huxley admin bootstrap` there's none yet:

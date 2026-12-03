@@ -5,6 +5,8 @@
 //! runner takes effect on its next call.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
 
 use huxley_crypto::Crypto;
 use huxley_db::{OrgScope, begin_scoped};
@@ -26,6 +28,24 @@ pub struct GatewayTls {
     pub server_key_pem: String,
     /// The CAs runners' certificates may come from.
     pub client_ca_pem: String,
+    /// The CA that issued the server certificate.
+    pub server_ca_pem: String,
+    pub server_expires_at: time::OffsetDateTime,
+}
+
+/// Replace the server certificate when it has less than this left.
+const SERVER_RENEW_DAYS: i64 = 30;
+
+impl GatewayTls {
+    /// Whether the gateway should switch to `fresh`: the CAs it trusts or
+    /// the CA its certificate comes from changed, or its certificate is
+    /// close to expiring.
+    pub fn stale(&self, fresh: &Self) -> bool {
+        self.client_ca_pem != fresh.client_ca_pem
+            || self.server_ca_pem != fresh.server_ca_pem
+            || self.server_expires_at - time::OffsetDateTime::now_utc()
+                < time::Duration::days(SERVER_RENEW_DAYS)
+    }
 }
 
 impl std::fmt::Debug for GatewayTls {
@@ -35,8 +55,9 @@ impl std::fmt::Debug for GatewayTls {
 }
 
 /// Issues the gateway a fresh server certificate for `hosts` from the
-/// instance CA, and trusts that CA plus `extra_ca_pem` (the operator's own
-/// CA bundle, if any) for runners.
+/// instance's CAs, and trusts every CA still trusted plus `extra_ca_pem`
+/// (the operator's own CA bundle, if any) for runners. Rotates the CA when
+/// it's due.
 pub async fn tls(
     db: &PgPool,
     crypto: &Crypto,
@@ -46,18 +67,20 @@ pub async fn tls(
     let mut tx = begin_scoped(db, &OrgScope::System)
         .await
         .map_err(|e| RegistryError::Invalid(e.to_string()))?;
-    let ca = registry::ca(&mut tx, crypto).await?;
+    let cas = registry::cas(&mut tx, crypto).await?;
     tx.commit().await?;
-    let (server_cert_pem, server_key_pem) = ca.issue_server(hosts)?;
-    let mut client_ca_pem = ca.cert_pem.clone();
+    let server = cas.server.issue_server(hosts)?;
+    let mut client_ca_pem = cas.bundle_pem;
     if let Some(extra) = extra_ca_pem {
         client_ca_pem.push('\n');
         client_ca_pem.push_str(extra);
     }
     Ok(GatewayTls {
-        server_cert_pem,
-        server_key_pem,
+        server_cert_pem: server.cert_pem,
+        server_key_pem: server.key_pem,
         client_ca_pem,
+        server_ca_pem: cas.server.cert_pem,
+        server_expires_at: server.expires_at,
     })
 }
 
@@ -135,7 +158,7 @@ impl Runner for Gateway {
         let mut tx = begin_scoped(&self.db, &OrgScope::System)
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
-        let issued = registry::renew(&mut tx, &self.crypto, runner.id, &csr)
+        let (issued, ca_pem) = registry::renew(&mut tx, &self.crypto, runner.id, &csr)
             .await
             .map_err(|e| Status::invalid_argument(e.to_string()))?;
         tx.commit()
@@ -144,6 +167,7 @@ impl Runner for Gateway {
         Ok(Response::new(RenewResponse {
             certificate_pem: issued.cert_pem,
             expires_at: issued.expires_at.unix_timestamp(),
+            ca_pem,
         }))
     }
 
@@ -240,18 +264,106 @@ pub async fn serve(
     tls: &GatewayTls,
     shutdown: CancellationToken,
 ) -> Result<(), tonic::transport::Error> {
-    crate::install_crypto_provider();
-    let config = ServerTlsConfig::new()
+    serve_on(gateway, Arc::new(listener), server_config(tls), shutdown).await
+}
+
+/// Where [`serve_refreshing`] gets fresh TLS material.
+#[derive(Debug, Clone)]
+pub struct TlsSource {
+    pub db: PgPool,
+    pub crypto: Crypto,
+    pub hosts: Vec<String>,
+    pub extra_ca_pem: Option<String>,
+}
+
+/// How long a replaced server gets to finish its calls.
+const DRAIN: Duration = Duration::from_secs(60);
+
+/// Serves the gateway on `listener` until `shutdown`, starting with `tls`.
+/// Every `check`, it asks `source` for fresh TLS material (which also
+/// rotates the CA when due) and, if the old is stale, starts a server with
+/// the new one on the same listener. The old one stops accepting and gets
+/// [`DRAIN`] to finish; runners reconnect on their own.
+pub async fn serve_refreshing(
+    gateway: Gateway,
+    listener: tokio::net::TcpListener,
+    mut tls: GatewayTls,
+    source: TlsSource,
+    check: Duration,
+    shutdown: CancellationToken,
+) -> Result<(), tonic::transport::Error> {
+    let listener = Arc::new(listener);
+    loop {
+        let stop = shutdown.child_token();
+        let mut server = tokio::spawn(serve_on(
+            gateway.clone(),
+            listener.clone(),
+            server_config(&tls),
+            stop.clone(),
+        ));
+        let fresh = loop {
+            tokio::select! {
+                () = shutdown.cancelled() => {
+                    return server.await.unwrap_or(Ok(()));
+                }
+                done = &mut server => {
+                    return done.unwrap_or(Ok(()));
+                }
+                () = tokio::time::sleep(check) => {}
+            }
+            match tls_from(&source).await {
+                Ok(fresh) if tls.stale(&fresh) => break fresh,
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "couldn't refresh the runner gateway's certificate");
+                }
+            }
+        };
+        tracing::info!("runner gateway: new certificate or trusted CAs; switching");
+        stop.cancel();
+        tokio::spawn(async move {
+            if tokio::time::timeout(DRAIN, &mut server).await.is_err() {
+                server.abort();
+            }
+        });
+        tls = fresh;
+    }
+}
+
+async fn tls_from(source: &TlsSource) -> Result<GatewayTls, RegistryError> {
+    tls(
+        &source.db,
+        &source.crypto,
+        &source.hosts,
+        source.extra_ca_pem.as_deref(),
+    )
+    .await
+}
+
+fn server_config(tls: &GatewayTls) -> ServerTlsConfig {
+    ServerTlsConfig::new()
         .identity(Identity::from_pem(
             &tls.server_cert_pem,
             &tls.server_key_pem,
         ))
-        .client_ca_root(Certificate::from_pem(&tls.client_ca_pem));
+        .client_ca_root(Certificate::from_pem(&tls.client_ca_pem))
+}
+
+async fn serve_on(
+    gateway: Gateway,
+    listener: Arc<tokio::net::TcpListener>,
+    config: ServerTlsConfig,
+    shutdown: CancellationToken,
+) -> Result<(), tonic::transport::Error> {
+    crate::install_crypto_provider();
     Server::builder()
         .tls_config(config)?
         .add_service(RunnerServer::new(gateway))
         .serve_with_incoming_shutdown(
-            tokio_stream::wrappers::TcpListenerStream::new(listener),
+            futures_util::stream::unfold(listener, |listener| async move {
+                let accepted = listener.accept().await.map(|(stream, _)| stream);
+                Some((accepted, listener))
+            }),
             shutdown.cancelled_owned(),
         )
         .await

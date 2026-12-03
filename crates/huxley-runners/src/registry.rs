@@ -96,22 +96,150 @@ fn hash(token: &str) -> Vec<u8> {
 
 const CA_PURPOSE: &str = "runner_ca_key";
 
-/// The instance's runner CA, made on first use.
-pub async fn ca(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<Ca> {
-    let existing: Option<(String, Vec<u8>, Uuid)> =
-        sqlx::query_as("SELECT cert_pem, key_sealed, org_id FROM runner_ca")
-            .fetch_optional(&mut *conn)
-            .await?;
-    if let Some((cert_pem, sealed, org_id)) = existing {
+/// A CA is replaced once it's this old, or has this little time left.
+pub const ROTATE_AFTER_DAYS: i64 = 365;
+/// How long a replaced CA stays trusted (at most until it expires), so
+/// runners learn its successor when they renew.
+pub const OVERLAP_DAYS: i64 = 365;
+/// The gateway's certificate comes from the oldest trusted CA with at
+/// least this much trust left. Runners have long since learned its
+/// successor by the time the gateway switches.
+pub const SERVER_MARGIN_DAYS: i64 = 120;
+
+/// The instance's runner CAs (ADR-025, rotated per ADR-120).
+#[derive(Debug)]
+pub struct Cas {
+    /// Issues runners' certificates: the newest CA.
+    pub issuer: Ca,
+    /// Issues the gateway's certificate.
+    pub server: Ca,
+    /// Every CA still trusted, newest first, as one PEM bundle: what the
+    /// gateway trusts for runners, and runners trust for the gateway.
+    pub bundle_pem: String,
+}
+
+/// A CA as `huxley admin runner-ca` shows it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct CaInfo {
+    pub id: Uuid,
+    pub created_at: OffsetDateTime,
+    pub not_after: OffsetDateTime,
+    pub retire_at: Option<OffsetDateTime>,
+}
+
+#[derive(sqlx::FromRow)]
+struct CaRow {
+    org_id: Uuid,
+    cert_pem: String,
+    key_sealed: Vec<u8>,
+    not_after: OffsetDateTime,
+    retire_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
+}
+
+impl CaRow {
+    fn trusted_until(&self) -> OffsetDateTime {
+        self.retire_at
+            .map_or(self.not_after, |r| r.min(self.not_after))
+    }
+
+    fn due(&self, now: OffsetDateTime) -> bool {
+        let year = Duration::days(ROTATE_AFTER_DAYS);
+        now - self.created_at >= year || self.not_after - now <= year
+    }
+
+    async fn load(&self, crypto: &Crypto) -> RegistryResult<Ca> {
         let binding = Binding {
             purpose: CA_PURPOSE,
-            record: org_id,
+            record: self.org_id,
         };
-        let key = Zeroizing::new(crypto.decrypt(binding, &sealed).await?);
+        let key = Zeroizing::new(crypto.decrypt(binding, &self.key_sealed).await?);
         let key = std::str::from_utf8(&key)
             .map_err(|_| RegistryError::Invalid("the CA key isn't text".into()))?;
-        return Ok(Ca::load(&cert_pem, key)?);
+        Ok(Ca::load(&self.cert_pem, key)?)
     }
+}
+
+/// Trusted CAs, newest first.
+async fn trusted(conn: &mut PgConnection) -> RegistryResult<Vec<CaRow>> {
+    Ok(sqlx::query_as(
+        "SELECT org_id, cert_pem, key_sealed, not_after, retire_at, created_at \
+           FROM runner_ca WHERE LEAST(COALESCE(retire_at, not_after), not_after) > now() \
+          ORDER BY created_at DESC",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One process at a time makes CAs (until the transaction ends).
+async fn lock(conn: &mut PgConnection) -> RegistryResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley.runner_ca'))")
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// The instance's runner CAs. Makes the first one, and rotates when the
+/// newest is due. Call inside a transaction.
+pub async fn cas(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<Cas> {
+    let now = OffsetDateTime::now_utc();
+    let mut rows = trusted(&mut *conn).await?;
+    if rows.first().is_none_or(|r| r.due(now)) {
+        lock(&mut *conn).await?;
+        rows = trusted(&mut *conn).await?;
+        if rows.first().is_none_or(|r| r.due(now)) {
+            make(
+                &mut *conn,
+                &RequestContext::system(huxley_core::Via::System),
+                crypto,
+                false,
+            )
+            .await?;
+            rows = trusted(&mut *conn).await?;
+        }
+    }
+    let newest = rows.first().ok_or(RegistryError::NoRoot)?;
+    let margin = now + Duration::days(SERVER_MARGIN_DAYS);
+    let server = rows
+        .iter()
+        .rev()
+        .find(|r| r.trusted_until() > margin)
+        .unwrap_or(newest);
+    let issuer = newest.load(crypto).await?;
+    let server = server.load(crypto).await?;
+    let bundle_pem = rows
+        .iter()
+        .map(|r| r.cert_pem.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    Ok(Cas {
+        issuer,
+        server,
+        bundle_pem,
+    })
+}
+
+/// Makes a new CA, which issues runners' certificates from now on. The
+/// CAs it replaces stay trusted for [`OVERLAP_DAYS`] (or until they
+/// expire); with `retire_previous`, they stop being trusted at once, and
+/// runners enrolled under them must enrol again. Call inside a transaction.
+pub async fn rotate(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    crypto: &Crypto,
+    retire_previous: bool,
+) -> RegistryResult<Uuid> {
+    lock(&mut *conn).await?;
+    make(conn, ctx, crypto, retire_previous).await
+}
+
+async fn make(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    crypto: &Crypto,
+    retire_previous: bool,
+) -> RegistryResult<Uuid> {
     let root: Uuid = sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
         .fetch_optional(&mut *conn)
         .await?
@@ -128,17 +256,60 @@ pub async fn ca(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<Ca> 
             Zeroizing::new(new.key_pem.clone()).as_bytes(),
         )
         .await?;
-    // Two processes may race to make it: the first one wins, both use it.
+    let replaced = if retire_previous {
+        sqlx::query(
+            "UPDATE runner_ca SET retire_at = now() \
+              WHERE retire_at IS NULL OR retire_at > now()",
+        )
+        .execute(&mut *conn)
+        .await?
+    } else {
+        sqlx::query(
+            "UPDATE runner_ca SET retire_at = LEAST(not_after, now() + make_interval(days => $1)) \
+              WHERE retire_at IS NULL",
+        )
+        .bind(i32::try_from(OVERLAP_DAYS).expect("fits"))
+        .execute(&mut *conn)
+        .await?
+    }
+    .rows_affected();
+    let id = huxley_core::new_id();
     sqlx::query(
-        "INSERT INTO runner_ca (org_id, cert_pem, key_sealed) VALUES ($1, $2, $3) \
-         ON CONFLICT (singleton) DO NOTHING",
+        "INSERT INTO runner_ca (id, org_id, cert_pem, key_sealed, not_after) \
+         VALUES ($1, $2, $3, $4, $5)",
     )
+    .bind(id)
     .bind(root)
     .bind(&new.cert_pem)
     .bind(&sealed)
+    .bind(new.not_after)
     .execute(&mut *conn)
     .await?;
-    Box::pin(ca(conn, crypto)).await
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new(if replaced == 0 {
+            "runner.ca_created"
+        } else {
+            "runner.ca_rotated"
+        })
+        .target("runner_ca", id)
+        .details(
+            json!({ "notAfter": new.not_after.to_string(), "retirePrevious": retire_previous }),
+        ),
+    )
+    .await
+    .map_err(db)?;
+    Ok(id)
+}
+
+/// Every CA, newest first, including ones no longer trusted.
+pub async fn list_cas(conn: &mut PgConnection) -> RegistryResult<Vec<CaInfo>> {
+    Ok(sqlx::query_as(
+        "SELECT id, created_at, not_after, retire_at FROM runner_ca ORDER BY created_at DESC",
+    )
+    .fetch_all(conn)
+    .await?)
 }
 
 /// A single-use enrolment token for a runner to be called `name`. The
@@ -196,6 +367,7 @@ pub async fn create_enrollment(
 pub struct Enrolled {
     pub runner: RunnerView,
     pub certificate_pem: String,
+    /// The CAs to trust for the gateway.
     pub ca_pem: String,
 }
 
@@ -228,9 +400,9 @@ pub async fn enroll(
     .fetch_optional(&mut *conn)
     .await?;
     let (enrollment, name) = found.ok_or(RegistryError::BadToken)?;
-    let ca = ca(&mut *conn, crypto).await?;
+    let cas = cas(&mut *conn, crypto).await?;
     let id = huxley_core::new_id();
-    let issued = ca.issue_runner(csr_pem, &id.to_string())?;
+    let issued = cas.issuer.issue_runner(csr_pem, &id.to_string())?;
     let inserted = sqlx::query(
         "INSERT INTO runners (id, name, source, cert_serial, cert_expires_at) \
          VALUES ($1, $2, 'huxley', $3, $4) ON CONFLICT (name) DO NOTHING",
@@ -261,33 +433,33 @@ pub async fn enroll(
     Ok(Enrolled {
         runner: get(conn, id).await?,
         certificate_pem: issued.cert_pem,
-        ca_pem: ca.cert_pem,
+        ca_pem: cas.bundle_pem,
     })
 }
 
-/// A new certificate for a Huxley-enrolled runner's new key. Older
-/// certificates stop working.
+/// A new certificate for a Huxley-enrolled runner's new key, and the CA
+/// bundle it should trust now. Older certificates stop working.
 pub async fn renew(
     conn: &mut PgConnection,
     crypto: &Crypto,
     runner_id: Uuid,
     csr_pem: &str,
-) -> RegistryResult<ca::Issued> {
+) -> RegistryResult<(ca::Issued, String)> {
     let runner = get(&mut *conn, runner_id).await?;
     if runner.source != RunnerSource::Huxley || runner.revoked_at.is_some() {
         return Err(RegistryError::Invalid(
             "only active runners Huxley enrolled renew here".into(),
         ));
     }
-    let ca = ca(&mut *conn, crypto).await?;
-    let issued = ca.issue_runner(csr_pem, &runner_id.to_string())?;
+    let cas = cas(&mut *conn, crypto).await?;
+    let issued = cas.issuer.issue_runner(csr_pem, &runner_id.to_string())?;
     sqlx::query("UPDATE runners SET cert_serial = $2, cert_expires_at = $3 WHERE id = $1")
         .bind(runner_id)
         .bind(serial_of(&issued.cert_pem)?)
         .bind(issued.expires_at)
         .execute(conn)
         .await?;
-    Ok(issued)
+    Ok((issued, cas.bundle_pem))
 }
 
 /// Registers a runner that uses a certificate from the operator's CA: its
