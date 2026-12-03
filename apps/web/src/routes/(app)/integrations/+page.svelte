@@ -135,7 +135,7 @@
 						<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
 					</Field>
 					<Field label="Key" for="key" hint="Optional; made from the API's title">
-						<Input id="key" name="key" pattern="[a-z][a-z0-9-]*" maxlength={64} />
+						<Input id="key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
 					</Field>
 					<Field label="Spec file" for="file">
 						<input

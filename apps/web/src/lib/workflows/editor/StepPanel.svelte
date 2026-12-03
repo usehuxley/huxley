@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Button } from '@usehuxley/ui';
 	import {
-		COMMON_FIELDS,
 		getAt,
 		getField,
 		isStep,
+		panelFields,
 		pathKey,
 		setField,
 		stepSpec,
@@ -210,7 +210,7 @@
 			</p>
 		</div>
 
-		{#each [...(spec?.fields ?? []), ...COMMON_FIELDS] as field (field.path)}
+		{#each panelFields(spec) as field (field.path)}
 			{@const value = getField(step, field.path)}
 			<div class="flex flex-col gap-1">
 				{#if field.kind === 'boolean'}

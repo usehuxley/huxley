@@ -42,7 +42,7 @@
 				<Input id="name" name="name" required maxlength={200} value={data.template.name} />
 			</Field>
 			<Field label="Key" for="key" hint="Optional; made from the name">
-				<Input id="key" name="key" pattern="[a-z][a-z0-9-]*" maxlength={64} />
+				<Input id="key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
 			</Field>
 			<Field label="Organization" for="orgId">
 				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />

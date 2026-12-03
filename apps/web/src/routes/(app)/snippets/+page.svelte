@@ -82,7 +82,7 @@
 					<Input id="name" name="name" required maxlength={200} />
 				</Field>
 				<Field label="Key" for="key" hint="Optional: made from the name">
-					<Input id="key" name="key" maxlength={64} pattern="[a-z][a-z0-9-]*" />
+					<Input id="key" name="key" maxlength={64} pattern="[a-z][a-z0-9\-]*" />
 				</Field>
 				<Field label="Format" for="format">
 					<Select id="format" name="format" options={FORMAT_OPTIONS} value="text" />

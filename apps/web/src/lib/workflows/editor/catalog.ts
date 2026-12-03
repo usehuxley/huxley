@@ -1434,6 +1434,15 @@ export const COMMON_FIELDS: FieldSpec[] = [
 	{ path: 'continue_on_error', label: 'Continue if it fails', kind: 'boolean' }
 ];
 
+/**
+ * The fields a step's settings show: its own, then the common ones it doesn't
+ * define itself (a script's timeout, say, has its own hint).
+ */
+export function panelFields(spec: StepSpec | undefined): FieldSpec[] {
+	const own = spec?.fields ?? [];
+	return [...own, ...COMMON_FIELDS.filter((c) => !own.some((f) => f.path === c.path))];
+}
+
 export function stepSpec(type: unknown): StepSpec | undefined {
 	return STEPS.find((s) => s.type === type);
 }
