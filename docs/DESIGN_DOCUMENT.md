@@ -74,7 +74,7 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
 | API docs / client gen | `utoipa` → OpenAPI → generated TS client | |
 | AuthN | `argon2` (passwords), `openidconnect`, `webauthn-rs`, `totp-rs` | |
 | AuthZ | **Cedar** (`cedar-policy`) behind an internal `Authorizer` trait | Rust-native, Apache-2.0, supports fine-grained ABAC |
-| Crypto | `aws-lc-rs` / `ring`, `rustls` | AES-256-GCM envelope encryption |
+| Crypto | `aws-lc-rs` (TLS, post-quantum), `ring` (primitives), `rustls` | AES-256-GCM envelope encryption; hybrid post-quantum TLS and signatures (ADR-120) |
 | Object storage | `object_store` crate | S3, DO Spaces, Azure Blob, MinIO, local FS |
 | Email | Microsoft Graph (REST), `async-imap`, `lettre` (SMTP), `mail-parser` | |
 | Observability | **OpenTelemetry** (traces, metrics, logs via OTLP): `opentelemetry`, `opentelemetry-otlp`, `tracing-opentelemetry` | The single instrumentation standard. Optional Prometheus scrape endpoint. See §13.3. |
@@ -460,12 +460,14 @@ A STRIDE threat model per component (agent, gateway, signing flows, update chann
 | **Agent CA** | Huxley, sealed like the runner CA (ADR-025) but a separate CA | Agent client certs, gateway server cert | Impersonating the gateway to agents still can't produce valid task envelopes |
 | **Release keys** (TUF root/targets, OS code signing) | Huxley project, or the implementor (§6.10.7) | Agent binaries and update metadata | See §6.10.6 |
 
+**Algorithms (ADR-120).** Every key Huxley defines is hybrid, and a signature is valid only if both halves verify. The org root key and the TUF root are **Ed25519 + SLH-DSA**. SLH-DSA is hash-based, so it doesn't depend on the lattice problems recent research weakened, and it signs rarely enough that its size and speed don't matter. The dispatch key and TUF online roles are **Ed25519 + ML-DSA-65**. Agent and gateway TLS uses X25519MLKEM768. Agent and gateway certificates stay ECDSA until rustls can verify post-quantum certificates; envelopes, not certificates, decide what runs. Passkey approvals are ES256 or Ed25519, as authenticators allow; moving approvers to a post-quantum algorithm needs only a new root-signed policy. The agent records each signature's algorithm, and policy can require newer ones.
+
 ##### 6.10.3.2 Root key custody: implementor's choice
 
 As with malware scanning, the implementor picks a mode at setup. The setting and its trade-off are shown in **Settings → Agents** and in the client portal (§6.10.8).
 
-- **Offline / hardware (recommended).** The root key lives on a hardware security key (FIDO2/PIV, e.g. a YubiKey) or an offline machine. It's never on the server. Signing happens through a guided ceremony: the browser (WebAuthn/PIV), or the `huxley` CLI on an offline machine. A server compromise can never forge a root signature. The cost is friction when approvers or policies change. Recovery from a lost root key is covered in §6.10.3.7.
-- **KMS-held.** The root key is held in an external KMS (Azure Key Vault, HashiCorp Vault, DO-compatible KMS, the same providers as the KEK), under a separate identity from the one Huxley's server uses for the KEK. Huxley asks the KMS to sign, and the KMS policy should require a separate approval or role. It's easier to run. It's weaker: someone who controls both the server and its KMS access can sign policies. Env/file KMS is **not** allowed for the root key in this mode.
+- **Offline / hardware (recommended).** The root key lives on a hardware security key (FIDO2/PIV, e.g. a YubiKey) or an offline machine. It's never on the server. Signing happens through a guided ceremony: the browser (WebAuthn/PIV), or the `huxley` CLI on an offline machine. Hardware keys can't hold SLH-DSA yet, so its private half is stored encrypted under a key that only the hardware key can release (the FIDO2 PRF/`hmac-secret` extension), and the ceremony decrypts it in the browser or CLI for the signature. A server compromise can never forge a root signature. The cost is friction when approvers or policies change. Recovery from a lost root key is covered in §6.10.3.7.
+- **KMS-held.** The root key is held in an external KMS (Azure Key Vault, HashiCorp Vault, DO-compatible KMS, the same providers as the KEK), under a separate identity from the one Huxley's server uses for the KEK. Where the KMS can't sign with SLH-DSA, that half is stored wrapped by a KMS key under the same separate identity. Huxley asks the KMS to sign, and the KMS policy should require a separate approval or role. It's easier to run. It's weaker: someone who controls both the server and its KMS access can sign policies. Env/file KMS is **not** allowed for the root key in this mode.
 
 Both modes produce the same signatures, so agents don't care which one is used. Switching modes is a root rotation (§6.10.3.5).
 
@@ -1313,7 +1315,7 @@ Decisions are cached per request.
 |---|---|
 | **Secrets at rest** | Envelope encryption: each secret (connection credential, secret variable, vault item) is encrypted with AES-256-GCM using a per-provider-org data key (DEK), so each MSP brand under a common owner has separate keys. DEKs are encrypted by a key-encryption key (KEK) from a KMS provider: env/file (default), **Azure Key Vault**, HashiCorp Vault, or DO-compatible KMS. Supports key rotation and re-wrap. |
 | **Secrets in use** | Decrypted only in the worker or API process at use time. Never returned by the API (write-only fields). Revealing requires `secret:reveal` and is audited. Redacted from logs, run history, AI prompts, and errors. |
-| **Transport** | TLS everywhere (reverse proxy or native rustls). HSTS. mTLS between workers and runners. |
+| **Transport** | TLS everywhere (reverse proxy or native rustls). HSTS. mTLS between workers and runners. Hybrid post-quantum key exchange (X25519MLKEM768) on every connection Huxley makes or takes, and in the shipped deployment templates (ADR-120). |
 | **Web app** | Strict CSP with nonces, CSRF protection (double-submit token + SameSite), output encoding (Svelte default), sanitized rich text (ammonia on the server), clickjacking protection, secure headers. |
 | **SSRF / egress** | The HTTP node, integrations, and runners go through an **egress policy**: block private/link-local/metadata IP ranges by default (admin can allowlist), DNS rebinding protection (resolve-then-pin), protocol allowlist, size and time limits. |
 | **Webhooks** | Unguessable IDs, signature verification, replay protection, per-endpoint rate limits, payload size limits. |
@@ -1322,6 +1324,7 @@ Decisions are cached per request.
 | **Input validation** | Strongly typed request DTOs (serde + validator). JSON Schema validation for dynamic inputs. Max sizes everywhere. |
 | **Supply chain** | `cargo-deny` (licenses: MIT-compatible only; advisories), `cargo-audit`, `pnpm audit`, Grype image scanning, GitHub Actions pinned to commit SHAs, pnpm minimum release age and blocked install scripts, Renovate, reproducible builds, SBOM (CycloneDX), cosign-signed images, signed packs. |
 | **Endpoint agent** | After 1.0 (§6.10): a server compromise alone can't run code on endpoints. Root-signed policy, passkey-approved scripts, per-run signed task envelopes, install-time capability ceilings, a separate gateway and CA, TUF updates. |
+| **Post-quantum** | ADR-120. Public-key cryptography is hybrid (classical + post-quantum, both required): X25519MLKEM768 for TLS; Ed25519 + ML-DSA-65 for pack and registry signatures; Ed25519 + SLH-DSA for long-lived roots (agent org root, TUF root). Signatures name their algorithm. Symmetric cryptography (AES-256-GCM, HMAC-SHA-256, SHA-256, Argon2id) is unchanged. |
 | **Pack trust** | Packs are signed. Importing an unsigned or third-party pack shows a full manifest of what it adds (integrations, egress domains, scripts) and requires admin approval. |
 | **Data protection** | Per-org data retention policies, export and erase tooling for contacts (GDPR), encrypted backups guidance. |
 | **Security process** | `SECURITY.md` with a private disclosure policy, threat model kept in repo (STRIDE per component), periodic external review once mature. Target: **OWASP ASVS Level 2**. |
@@ -1618,6 +1621,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 |---|---|---|
 | Skills, certifications and timesheets (2026-11-24) | Added as the `workforce` module. Skills, certifications and availability come in Phase 5, with dispatch. Timesheets come in Phase 6, with agreements. Dashboards are in Phase 7, and AI dispatch and skill gaps in Phase 8. | §8.15, plan Phases 5–8 |
 | Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux, after 1.0 (threat model and ADR before 1.0, inventory in 1.1, signed scripts in 1.2). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, plan "Huxley agent (after 1.0)" |
+| Post-quantum cryptography (2026-12-03) | After the NSA's December 2026 guidance: hybrid post-quantum everywhere Huxley chooses the algorithm. TLS moves to aws-lc-rs with X25519MLKEM768; pack and registry signatures to Ed25519 + ML-DSA-65; long-lived roots (agent, TUF) to Ed25519 + SLH-DSA. Symmetric cryptography stays. | §3, §6.10.3, §12, ADR-120 |
 | Integrations and first-run setup (2026-12-02) | Integrations aren't built into the binary: Huxley publishes them as packs in its registry, from `packs/` in the monorepo; registries stay opt-in. A setup wizard takes the first owner through a new password, the company name, modules, built-in packs and registry packs. | §7.3, §16, ADR-118, ADR-119 |
 | vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 

@@ -355,7 +355,6 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) async fn new(server: &Connection) -> anyhow::Result<Self> {
-        huxley_runners::install_crypto_provider();
         let mut client = Self {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(60))

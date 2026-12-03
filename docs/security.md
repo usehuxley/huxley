@@ -73,10 +73,10 @@ Against OWASP ASVS 4.0.3, chapter by chapter. **Met** means the chapter's Level 
 | V3 Session management | Met | Random hashed tokens; `HttpOnly`, `Secure`, `SameSite`; idle and absolute timeouts; sign-out revokes the session; disabling revokes all of a user's sessions; a device list. |
 | V4 Access control | Met | Deny by default; checks on every endpoint; row-level security in the database; field-level permissions; tests for denial and inheritance. |
 | V5 Validation and encoding | Met | Typed request bodies, rejecting unknown fields; parameterized SQL, with dynamic lists built by `QueryBuilder` and bound values; output encoding; sanitized rich text; the parser limits and tests above. |
-| V6 Cryptography | Met | Vetted libraries (RustCrypto, ring, aws-lc); AEAD for data at rest; key rotation (`rewrap-keys`); KEKs in key services. |
+| V6 Cryptography | Met | Vetted libraries (RustCrypto, ring, aws-lc); AEAD for data at rest; key rotation (`rewrap-keys`); KEKs in key services; hybrid post-quantum key exchange and signatures (ADR-120). |
 | V7 Errors and logging | Met | RFC 9457 errors without internals; structured logs with request ids; a tamper-evident audit log; SIEM streaming. |
 | V8 Data protection | Met | Secrets encrypted and never returned; `no-store` on downloads; retention (ADR-085); redaction in run records. |
-| V9 Communications | Met | TLS at the edge (Caddy, ingress, cloud load balancers); mutual TLS for runners; TLS to the database where configured (`sslmode`). |
+| V9 Communications | Met | TLS at the edge (Caddy, ingress, cloud load balancers); mutual TLS for runners; TLS to the database where configured (`sslmode`); X25519MLKEM768 key exchange wherever the other side supports it. |
 | V10 Malicious code | Met | Signed packs with review; dependencies checked by `cargo deny`; pnpm minimum release age; Actions pinned to SHAs. |
 | V11 Business logic | Met | Rate limits; optimistic concurrency on updates; approvals for sensitive workflow steps. |
 | V12 Files and resources | Met | Size limits, served as attachments, the SSRF egress policy, and malware scanning of uploads with ClamAV or MetaDefender (ADR-094, when configured). |
@@ -96,6 +96,31 @@ Against OWASP ASVS 4.0.3, chapter by chapter. **Met** means the chapter's Level 
   - **What limited it:** the Content Security Policy (`script-src 'self'` with nonces) blocked script execution, including inline handlers. But injected elements, links and forms could still appear: in the portal, in front of clients' contacts.
   - **The fix:** snippets now mark matches with private-use characters, escape everything as HTML, then turn only those marks into `<b>`. That applies to the staff search, the portal search, and ticket suggestions.
   - **The test:** an e2e test publishes an article with such markup and checks it shows as text. It fails on the old code.
+
+## Post-quantum cryptography
+
+Huxley follows ADR-120: wherever it picks the algorithm, public-key cryptography is **hybrid**. It pairs a classical algorithm with a post-quantum one and requires both, so it stays at least as strong as today even if one of them falls.
+
+- **TLS.** Every connection Huxley makes or accepts offers X25519MLKEM768 first, including the runner gateway, integrations, AI providers, key services, SMTP, IMAP and PostgreSQL. Traffic recorded today can't be decrypted by a future quantum computer. Peers without ML-KEM still connect, using X25519.
+- **Signatures.** Pack and registry signatures are moving to Ed25519 + ML-DSA-65. Long-lived roots (the agent's org root and its update root) will use Ed25519 + SLH-DSA, a hash-based scheme.
+- **Unchanged.** Secrets at rest (AES-256-GCM), signed links and webhooks (HMAC-SHA-256), hashes and the audit chain (SHA-256), and passwords (Argon2id) are already safe against quantum attacks.
+- **Outside Huxley.** Passkeys, identity provider tokens and other vendors' webhook signatures use whatever those ecosystems support.
+
+### What to check in your deployment
+
+Browsers reach Huxley through your reverse proxy, which picks the key exchange on that hop:
+
+| Front end | Post-quantum key exchange |
+|---|---|
+| Caddy (Compose and marketplace images) | On by default since Caddy 2.10 |
+| AWS Application Load Balancer (Terraform) | On: the template uses `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` |
+| Traefik, or anything else built with Go 1.24+ | On by default |
+| nginx (including ingress-nginx), HAProxy, Apache | Need OpenSSL 3.5 or later, which offers X25519MLKEM768 by default. On older builds, upgrade or set the groups explicitly (`ssl_ecdh_curve X25519MLKEM768:X25519;` in nginx) |
+| Cloud load balancers and CDNs you configure yourself | Pick the provider's post-quantum TLS policy where it has one |
+
+For **PostgreSQL**, Huxley offers X25519MLKEM768 when `sslmode` is set. The server accepts it if it's built with OpenSSL 3.5 or later. Most managed databases are moving there, so check your provider's notes.
+
+To check a front end, open the site in Chrome. Under DevTools → Security, the connection should show `X25519MLKEM768`.
 
 ## Hostile input
 

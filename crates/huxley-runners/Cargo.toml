@@ -40,6 +40,9 @@ tonic.workspace = true
 tonic-prost.workspace = true
 
 [dev-dependencies]
+oidc-reqwest.workspace = true
+reqwest.workspace = true
+tokio-rustls.workspace = true
 serde-saphyr.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }

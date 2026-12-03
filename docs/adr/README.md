@@ -123,3 +123,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [117](0117-huxley-agent.md) | An optional Huxley agent after 1.0, which a server compromise alone can't use to run code | Accepted |
 | [118](0118-integrations-are-registry-packs.md) | Integrations are registry packs, not built into the binary | Accepted |
 | [119](0119-first-run-setup-wizard.md) | A first-run setup wizard for the first owner | Accepted |
+| [120](0120-post-quantum-cryptography.md) | Post-quantum cryptography | Accepted |
