@@ -291,6 +291,30 @@ pub async fn set_names(
     names: &[String],
     create: bool,
 ) -> EntityResult<()> {
+    put_names(conn, ctx, entity_type, entity_id, names, create, true).await
+}
+
+/// Adds tags to a record by name, making new (neutral) tags for names no
+/// tag has yet. Its other tags stay. For installing packs.
+pub async fn add_names(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    entity_type: &str,
+    entity_id: Uuid,
+    names: &[String],
+) -> EntityResult<()> {
+    put_names(conn, ctx, entity_type, entity_id, names, true, false).await
+}
+
+async fn put_names(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    entity_type: &str,
+    entity_id: Uuid,
+    names: &[String],
+    create: bool,
+    replace: bool,
+) -> EntityResult<()> {
     taggable(entity_type)?;
     let mut seen = std::collections::BTreeSet::new();
     let mut wanted = Vec::new();
@@ -342,8 +366,10 @@ pub async fn set_names(
     .bind(entity_id)
     .fetch_all(&mut *conn)
     .await?;
-    for id in current.iter().filter(|id| !ids.contains(id)) {
-        remove(conn, ctx, entity_type, entity_id, *id).await?;
+    if replace {
+        for id in current.iter().filter(|id| !ids.contains(id)) {
+            remove(conn, ctx, entity_type, entity_id, *id).await?;
+        }
     }
     for id in ids.iter().filter(|id| !current.contains(id)) {
         apply(conn, ctx, entity_type, entity_id, *id).await?;

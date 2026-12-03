@@ -235,7 +235,7 @@ impl Setup {
         let workflow = json!({
             "apiVersion": "usehuxley.io/v1",
             "kind": "Workflow",
-            "metadata": { "key": "greet", "name": "Greet" },
+            "metadata": { "key": "greet", "name": "Greet", "tags": ["Widgets"] },
             "spec": { "steps": [
                 { "id": "greet", "type": "transform", "output": greeting },
                 { "id": "ping", "type": "http.request",
@@ -268,7 +268,8 @@ impl Setup {
             ("workflows/greet.yaml", workflow.to_string().into_bytes()),
             (
                 "forms/greet.json",
-                json!({ "name": "Greet", "schema": { "type": "object", "properties": {} } })
+                json!({ "name": "Greet", "tags": ["Widgets", "Intake"],
+                        "schema": { "type": "object", "properties": {} } })
                     .to_string()
                     .into_bytes(),
             ),
@@ -286,7 +287,7 @@ impl Setup {
             (
                 "snippets/greeting.yaml",
                 format!(
-                    "name: Greeting\nformat: markdown\ncontent: |\n  # {greeting}\n  Hi {{{{ inputs.name }}}}\n"
+                    "name: Greeting\ntags: [Widgets]\nformat: markdown\ncontent: |\n  # {greeting}\n  Hi {{{{ inputs.name }}}}\n"
                 )
                 .into_bytes(),
             ),
@@ -586,12 +587,51 @@ async fn installing_needs_the_permissions_for_what_it_adds() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
 async fn exported_packs_install_elsewhere() {
     let Some(s) = setup().await else { return };
     let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
     let (_, installed) = s.install(&s.owner, &review, "1.0.0").await;
     let items = &installed["items"];
     let ids = |kind: &str| json!([items[kind].as_object().unwrap().values().next().unwrap()]);
+    let first = |kind: &str| {
+        items[kind]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    // The pack's tags are added (made as needed); a workflow's aren't kept
+    // in its document.
+    let names = |tags: &Value| {
+        let mut names: Vec<String> = tags
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let (_, on) = s
+        .get(&format!("/api/v1/entities/form/{}/tags", first("forms")))
+        .await;
+    assert_eq!(names(&on), ["Intake", "Widgets"]);
+    let workflow = first("workflows");
+    let (_, on) = s
+        .get(&format!("/api/v1/entities/workflow/{workflow}/tags"))
+        .await;
+    assert_eq!(names(&on), ["Widgets"]);
+    let (_, detail) = s.get(&format!("/api/v1/workflows/{workflow}")).await;
+    assert!(
+        detail["draft"]["metadata"].get("tags").is_none(),
+        "{detail}"
+    );
     let request = json!({
         "orgId": s.org, "key": "contoso/exported", "name": "Exported", "version": "2.0.0",
         "publisher": "Contoso", "integrations": ids("integrations"), "workflows": ids("workflows"),
@@ -616,6 +656,14 @@ async fn exported_packs_install_elsewhere() {
             .unwrap()
             .contains("# hello")
     );
+
+    let form: Value = serde_json::from_str(pack.text("forms/greet.json").unwrap()).unwrap();
+    assert_eq!(form["tags"], json!(["Intake", "Widgets"]));
+    let exported: Value =
+        serde_saphyr::from_str(pack.text("workflows/greet.yaml").unwrap()).unwrap();
+    assert_eq!(exported["metadata"]["tags"], json!(["Widgets"]));
+    let script: Value = serde_json::from_str(pack.text("scripts/hello.json").unwrap()).unwrap();
+    assert!(script.get("tags").is_none(), "untagged: none written");
 
     assert_eq!(pack.manifest.contents.kb_templates, ["widget-fix"]);
     let template = pack.text("kb-templates/widget-fix.yaml").unwrap();
@@ -648,6 +696,19 @@ async fn exported_packs_install_elsewhere() {
         .send(&s.owner, "POST", &uri, "application/json", body)
         .await;
     assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let there = installed["items"]["snippets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    let (_, on) = s
+        .get(&format!(
+            "/api/v1/entities/snippet/{}/tags",
+            there.as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(names(&on), ["Widgets"]);
 
     // Only this organization's items can be exported from it.
     let foreign = json!({ "orgId": other, "key": "contoso/x", "name": "X", "version": "1.0.0",

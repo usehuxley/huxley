@@ -81,9 +81,9 @@ pub struct Contents {
     pub scripts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<String>,
-    /// Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and
-    /// `content`). Installing adds them, or saves a new version of the
-    /// pack's own.
+    /// Snippets (`snippets/<key>.yaml`: `name`, `description`, `tags`,
+    /// `format` and `content`). Installing adds them, or saves a new version
+    /// of the pack's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snippets: Vec<String>,
     /// Knowledge templates (`kb-templates/<key>.yaml`: `name`,

@@ -119,16 +119,18 @@ manifest.json              what it is, what it adds, and every file's SHA-256
 signature.json             optional: an Ed25519 + ML-DSA-65 signature over manifest.json
 integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
 workflows/<key>.yaml       an HWF workflow
-forms/<key>.json           a form: { name, schema, ui }
-scripts/<key>.json         a script's name, language and parameters, with scripts/<key>.ps1, .py or .js
-snippets/<key>.yaml        a snippet: { name, description, format, content } (see Snippets)
+forms/<key>.json           a form: { name, tags, schema, ui }
+scripts/<key>.json         a script's name, tags, language and parameters, with scripts/<key>.ps1, .py or .js
+snippets/<key>.yaml        a snippet: { name, description, tags, format, content } (see Snippets)
 kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
 templates/<key>.yaml       a template, in the built-in templates' format
-datasets/<key>.json        a dataset its workflows write to: { name, description, columns, primaryKey }
+datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }
 frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)
 standards/<key>.json       advisory standards: {"standards": [...]} (see Advisory)
 docs/…                     anything you'd like to include for readers
 ```
+
+`tags` (and a workflow's `metadata.tags`) are optional [tag](folders.md#tags) names. Installing adds them to the item, making any tag the instance doesn't have yet, and leaves tags people added there alone. Exporting writes each item's tags.
 
 The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`), and its `version` is semver. Because the manifest lists every file's hash and the signature covers the manifest's exact bytes, any change to any file is caught.
 
