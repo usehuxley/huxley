@@ -41626,7 +41626,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and\n`content`). Installing adds them, or saves a new version of the\npack's own."
+						"description": "Snippets (`snippets/<key>.yaml`: `name`, `description`, `tags`,\n`format` and `content`). Installing adds them, or saves a new version\nof the pack's own."
 					},
 					"standards": {
 						"type": "array",

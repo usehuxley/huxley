@@ -15629,9 +15629,9 @@ export interface components {
 			kb_templates?: string[];
 			scripts?: string[];
 			/**
-			 * @description Snippets (`snippets/<key>.yaml`: `name`, `description`, `format` and
-			 *     `content`). Installing adds them, or saves a new version of the
-			 *     pack's own.
+			 * @description Snippets (`snippets/<key>.yaml`: `name`, `description`, `tags`,
+			 *     `format` and `content`). Installing adds them, or saves a new version
+			 *     of the pack's own.
 			 */
 			snippets?: string[];
 			/**
