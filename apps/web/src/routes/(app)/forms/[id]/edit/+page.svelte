@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -81,6 +82,12 @@
 			Key <span class="font-mono">{data.form.key}</span>: workflows listen for it with
 			<span class="font-mono">{`{ type: form, form: ${data.form.key} }`}</span>.
 		</p>
+		<ItemTags
+			tags={data.tagging.tags}
+			allTags={data.tagging.allTags}
+			canEdit={data.user.grantedPermissions.includes('form:manage')}
+			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+		/>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 	<div class="grid gap-6 md:grid-cols-2">

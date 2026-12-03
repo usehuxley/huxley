@@ -40,7 +40,8 @@ test.describe('custom fields and tags', () => {
 		await page.getByLabel(fieldLabel).selectOption('Gold');
 		await page.getByRole('button', { name: 'Save fields' }).click();
 		await expect(page.getByText('Saved.')).toBeVisible();
-		await page.getByLabel('Add tag').selectOption({ label: tagName });
+		await page.getByRole('button', { name: 'Add a tag' }).click();
+		await page.getByLabel('Tag to add').selectOption({ label: tagName });
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(page.getByRole('button', { name: `Remove tag ${tagName}` })).toBeVisible();
 

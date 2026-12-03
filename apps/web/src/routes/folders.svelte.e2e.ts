@@ -22,6 +22,7 @@ const kinds = [
 	{
 		page: '/forms',
 		plural: 'forms',
+		detail: (id: string) => `/forms/${id}/edit`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/forms',
 			{ orgId, form: { key, name, schema: { type: 'object', properties: {} }, ui: {} } }
@@ -30,6 +31,7 @@ const kinds = [
 	{
 		page: '/scripts',
 		plural: 'scripts',
+		detail: (id: string) => `/scripts/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/scripts',
 			{
@@ -47,6 +49,7 @@ const kinds = [
 	{
 		page: '/snippets',
 		plural: 'snippets',
+		detail: (id: string) => `/snippets/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/snippets',
 			{ orgId, snippet: { key, name, format: 'text', content: 'Hello' } }
@@ -55,6 +58,7 @@ const kinds = [
 	{
 		page: '/datasets',
 		plural: 'datasets',
+		detail: (id: string) => `/datasets/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/datasets',
 			{ orgId, dataset: { key, name, columns: [{ name: 'id', type: 'text' }], primaryKey: ['id'] } }
@@ -84,6 +88,7 @@ test.describe('folders', () => {
 			const [uri, body] = kind.create(orgId, `fold-${stamp}`, name);
 			const made = await api.post(uri, { data: body });
 			expect(made.status(), await made.text()).toBe(201);
+			const { id } = (await made.json()) as { id: string };
 			await api.dispose();
 
 			const page = await signIn(browser);
@@ -162,6 +167,18 @@ test.describe('folders', () => {
 			).toBeVisible();
 			await folders.getByRole('button', { name: /^Unfiled/ }).click();
 			await expect(list.getByRole('link', { name })).toBeVisible();
+
+			// On the item's own page: the tag made above goes on and comes off.
+			await page.goto(kind.detail(id));
+			await page.getByRole('button', { name: 'Add a tag' }).click();
+			await page.getByLabel('Tag to add').selectOption({ label: tagName });
+			await page.getByRole('button', { name: 'Add', exact: true }).click();
+			await expect(page.getByText('Tag added.', { exact: true })).toBeVisible();
+			const tags = page.getByRole('list', { name: 'Tags', exact: true });
+			await expect(tags).toHaveText(tagName);
+			await page.getByRole('button', { name: `Remove tag ${tagName}` }).click();
+			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
+			await expect(tags.getByRole('listitem')).toHaveCount(0);
 		});
 	}
 });

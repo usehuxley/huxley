@@ -15,6 +15,7 @@
 		tray
 	} from '@usehuxley/ui';
 	import { fromPack } from '#lib/packs/origin.ts';
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import InterfaceChanges from '#lib/workflows/InterfaceChanges.svelte';
 	import { lintJson, lintWorkflowYaml } from '#lib/workflows/yaml-lint.ts';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
@@ -131,6 +132,12 @@
 			{#if workflow.description}<p class="mt-2 text-sm text-fg-muted">
 					{workflow.description}
 				</p>{/if}
+			<ItemTags
+				tags={data.tagging.tags}
+				allTags={data.tagging.allTags}
+				canEdit={canWrite}
+				canManageTags={granted.includes('tag:manage')}
+			/>
 		</div>
 		<div class="flex items-center gap-2">
 			{#if archived}

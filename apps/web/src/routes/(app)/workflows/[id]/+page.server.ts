@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import { fromYaml, toYaml } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -9,12 +10,13 @@ export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
 	const params = { path: { id } };
-	const [workflow, versions, triggers, runs, impact] = await Promise.all([
+	const [workflow, versions, triggers, runs, impact, tagging] = await Promise.all([
 		client.GET('/api/v1/workflows/{id}', { params }),
 		client.GET('/api/v1/workflows/{id}/versions', { params }),
 		client.GET('/api/v1/workflows/{id}/triggers', { params }),
 		client.GET('/api/v1/runs', { params: { query: { workflowId: id, limit: 10 } } }),
-		client.GET('/api/v1/workflows/{id}/impact', { params })
+		client.GET('/api/v1/workflows/{id}/impact', { params }),
+		loadItemTags(event, 'workflow', id)
 	]);
 	if (workflow.response.status === 404) error(404, 'Workflow not found.');
 	if (!workflow.data) error(503, 'Could not load the workflow.');
@@ -37,6 +39,7 @@ export const load: PageServerLoad = async (event) => {
 		impact: impact.data ?? null,
 		triggers: triggers.data ?? [],
 		runs: runs.data ?? [],
+		tagging,
 		// Webhooks are served on the same host (the proxy sends /hooks to the API).
 		publicUrl: event.url.origin
 	};
@@ -56,6 +59,7 @@ function inputsFrom(form: FormData): { inputs: Record<string, unknown> } | { mes
 }
 
 export const actions: Actions = {
+	tag: itemTagAction('workflow'),
 	save: async (event) => {
 		const form = await event.request.formData();
 		const yaml = formString(form, 'yaml');

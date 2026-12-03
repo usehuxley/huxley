@@ -2,15 +2,17 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [found, submissions, links] = await Promise.all([
+	const [found, submissions, links, tagging] = await Promise.all([
 		client.GET('/api/v1/forms/{id}', { params }),
 		client.GET('/api/v1/forms/{id}/submissions', { params }),
-		client.GET('/api/v1/forms/{id}/links', { params })
+		client.GET('/api/v1/forms/{id}/links', { params }),
+		loadItemTags(event, 'form', event.params.id)
 	]);
 	if (found.response.status === 404) error(404, 'Form not found.');
 	if (!found.data) error(503, 'Could not load the form.');
@@ -18,6 +20,7 @@ export const load: PageServerLoad = async (event) => {
 		form: found.data,
 		submissions: submissions.data ?? [],
 		links: links.data ?? [],
+		tagging,
 		origin: event.url.origin
 	};
 };
@@ -27,6 +30,7 @@ function parse(text: string): unknown {
 }
 
 export const actions: Actions = {
+	tag: itemTagAction('form'),
 	save: async (event) => {
 		const form = await event.request.formData();
 		let schema: unknown;

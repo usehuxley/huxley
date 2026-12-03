@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -41,6 +42,12 @@
 			<span class="font-mono">{snippet.key}</span> · {format.label} · version {snippet.currentVersion}
 		</p>
 		{#if snippet.description}<p class="mt-1 text-sm text-fg-muted">{snippet.description}</p>{/if}
+		<ItemTags
+			tags={data.tagging.tags}
+			allTags={data.tagging.allTags}
+			canEdit={data.user.grantedPermissions.includes('snippet:manage')}
+			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+		/>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 

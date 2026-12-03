@@ -281,6 +281,23 @@ test.describe('workflows', () => {
 		await expect(daily).toBeVisible();
 		await folders.getByRole('button', { name: /^Unfiled/ }).click();
 		await expect(list.getByRole('link', { name: `Folder test north ${stamp}` })).toBeVisible();
+
+		// Tags are also changed on the workflow's own page, with a new tag.
+		await list.getByRole('link', { name: `Folder test north ${stamp}` }).click();
+		await expect(page.getByRole('heading', { name: `Folder test north ${stamp}` })).toBeVisible();
+		await page.getByRole('button', { name: 'Add a tag' }).click();
+		await page.getByLabel('Tag to add').selectOption('new');
+		await page.getByLabel('New tag name').fill(`Flow ${stamp}`);
+		await page.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(page.getByText('Tag added.', { exact: true })).toBeVisible();
+		const tags = page.getByRole('list', { name: 'Tags', exact: true });
+		await expect(tags).toHaveText(`Flow ${stamp}`);
+		await page.reload();
+		await expect(tags).toHaveText(`Flow ${stamp}`);
+		await page.getByRole('button', { name: `Remove tag Flow ${stamp}` }).click();
+		await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Add a tag' })).toBeVisible();
+		await expect(tags.getByRole('listitem')).toHaveCount(0);
 	});
 
 	test('workflows read organization variables', async ({ browser }) => {
