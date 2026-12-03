@@ -382,6 +382,24 @@ test.describe('workflows', () => {
 		await expect(page.getByRole('list', { name: 'Runs' })).toContainText(`Greeter ${key}`);
 	});
 
+	test('a script step opens on the canvas', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `script-step-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await page.getByLabel('Name').fill(`Script step ${key}`);
+		await page.getByLabel('Key').fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Script step ${key}`);
+
+		// Its own Timeout (runner wait included) stands in for the common one.
+		await page.getByRole('button', { name: 'Add a step after greet' }).click();
+		await page.getByRole('menuitem', { name: /^Run script/ }).click();
+		const settings = page.getByLabel('Step settings');
+		await expect(settings).toContainText('Run a library script');
+		await expect(settings.getByLabel('Timeout')).toHaveCount(1);
+		await expect(settings).toContainText('Waiting for a runner included');
+	});
+
 	test('build steps with the visual editor', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `visual-${Date.now().toString(36)}`;

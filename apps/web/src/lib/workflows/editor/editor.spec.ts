@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { getField, newStep, pathKey, setField, stepIds, summary } from './catalog.ts';
+import {
+	getField,
+	newStep,
+	panelFields,
+	pathKey,
+	setField,
+	STEPS,
+	stepIds,
+	stepSpec,
+	summary
+} from './catalog.ts';
 import { ownerOf } from './problems.ts';
 
 describe('visual editor helpers', () => {
+	it("shows each field once, a step's own before the common one", () => {
+		for (const spec of STEPS) {
+			const paths = panelFields(spec).map((f) => f.path);
+			expect(new Set(paths).size, spec.type).toBe(paths.length);
+		}
+		const timeout = panelFields(stepSpec('script')).find((f) => f.path === 'timeout');
+		expect(timeout?.hint).toContain('runner');
+	});
+
 	it('finds the step a diagnostic belongs to', () => {
 		expect(ownerOf('spec.steps[0].id')).toBe('spec.steps[0]');
 		expect(ownerOf('spec.steps[2].cases[0].steps[1].output')).toBe(

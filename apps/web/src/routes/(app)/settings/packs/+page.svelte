@@ -345,7 +345,12 @@
 				<input type="hidden" name="orgId" value={data.orgId} />
 				<div class="grid gap-3 sm:grid-cols-2">
 					<Field label="Pack key" for="export-key" hint="owner/name, lowercase">
-						<Input id="export-key" name="key" required pattern="[a-z][a-z0-9-]*/[a-z][a-z0-9-]*" />
+						<Input
+							id="export-key"
+							name="key"
+							required
+							pattern="[a-z][a-z0-9\-]*/[a-z][a-z0-9\-]*"
+						/>
 					</Field>
 					<Field label="Pack name" for="export-name">
 						<Input id="export-name" name="name" required maxlength={200} />
