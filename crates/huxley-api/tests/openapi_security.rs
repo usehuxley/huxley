@@ -68,7 +68,11 @@ async fn operations_needing_credentials_answer_401_without_them() {
                     "{} {path} ({}): {status}, documented {}",
                     method.to_uppercase(),
                     op["operationId"].as_str().unwrap_or("?"),
-                    if public { "public" } else { "as needing credentials" }
+                    if public {
+                        "public"
+                    } else {
+                        "as needing credentials"
+                    }
                 ));
             }
         }
