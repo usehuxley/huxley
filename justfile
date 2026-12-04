@@ -28,13 +28,15 @@ server *args:
     HUXLEY_HTTP__TRUST_FORWARDED_FOR=true \
     HUXLEY_HTTP__COOKIE_SECURE=false \
     HUXLEY_AUTH__PUBLIC_URL=http://localhost:5173 \
-    HUXLEY_EMAIL__SMTP_URL=smtp://127.0.0.1:1025 \
-    HUXLEY_EMAIL__FROM="Huxley <huxley@localhost>" \
     cargo run -p huxley-server -- serve {{args}}
 
 # Create the root organization and first user in the dev database (prints a generated password)
 bootstrap org="Dev MSP" email="admin@example.com" name="Dev Admin":
     HUXLEY_DATABASE__URL={{dev_db}} cargo run -p huxley-server -- admin bootstrap --org-name "{{org}}" --email "{{email}}" --name "{{name}}"
+
+# Send the dev instance's email to the dev Mailpit (the setup wizard asks for this too)
+dev-email:
+    HUXLEY_DATABASE__URL={{dev_db}} HUXLEY_CRYPTO__KEK={{dev_kek}} cargo run -p huxley-server -- admin email smtp --host 127.0.0.1 --port 1025 --security none --from "Huxley <huxley@localhost>"
 
 # Apply database migrations to the dev database
 migrate:

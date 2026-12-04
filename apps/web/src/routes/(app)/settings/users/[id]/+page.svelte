@@ -84,7 +84,40 @@
 						<Button type="submit" size="sm">Reset two-factor authentication</Button>
 					</form>
 				{/if}
+				{#if data.person.kind === 'human' && data.person.status === 'active'}
+					<form
+						method="POST"
+						action="?/sendPasswordReset"
+						use:enhance={(event) => {
+							if (
+								!confirm(
+									`Email ${data.person.displayName} a link to choose a new password? Their current password keeps working until they use it.`
+								)
+							) {
+								event.cancel();
+								return;
+							}
+							return notify(event);
+						}}
+					>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={!data.emailEnabled}
+							title={data.emailEnabled
+								? undefined
+								: 'Set up email under Settings → Email to send password resets.'}
+						>
+							Send password reset
+						</Button>
+					</form>
+				{/if}
 			</div>
+			{#if !data.emailEnabled && data.person.kind === 'human'}
+				<p class="mt-2 text-xs text-fg-muted">
+					Password resets need email: set it up under Settings → Email.
+				</p>
+			{/if}
 		{:else}
 			<p class="text-sm text-fg-muted">
 				{isSelf ? 'This is your account.' : 'You can view this user but not change them.'}

@@ -196,9 +196,14 @@ async fn queued_emails_are_sent_and_retried() {
 
     // A mailer that can't send: the email stays queued for a retry.
     let broken = Mailer::from_config(&huxley_email::EmailConfig {
-        smtp_url: Some(secrecy::SecretString::from("smtp://127.0.0.1:1")),
-        from: Some("Huxley <h@example.com>".into()),
-        ..huxley_email::EmailConfig::default()
+        transport: huxley_email::EmailTransport::Smtp(huxley_email::SmtpServer {
+            host: "127.0.0.1".into(),
+            port: 1,
+            security: huxley_email::SmtpSecurity::None,
+            username: String::new(),
+            password: String::new(),
+        }),
+        from: "Huxley <h@example.com>".into(),
     })
     .unwrap();
     huxley_notify::send_batch(&pools.app, &broken, None)

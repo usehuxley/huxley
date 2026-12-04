@@ -59,6 +59,11 @@ pub enum AdminCommand {
         #[arg(long)]
         owner: bool,
     },
+    /// How the instance sends its own email (ADR-121): show it, set SMTP or
+    /// Microsoft Graph, or send a test message. The first-run wizard and
+    /// Settings → Email do the same; this is for automated installs.
+    #[command(subcommand)]
+    Email(EmailCommand),
     /// Recompute the audit log hash chain and report whether it is intact.
     /// Exits non-zero if any record was altered or removed.
     VerifyAudit,
@@ -104,6 +109,178 @@ pub enum AdminCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub enum EmailCommand {
+    /// Print the saved settings (never the password or secret).
+    Show,
+    /// Send through an SMTP server.
+    Smtp {
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value_t = 587)]
+        port: u16,
+        /// `starttls` (usually port 587), `tls` (usually 465), or `none`
+        /// (only for a relay on your own network).
+        #[arg(long, default_value = "starttls")]
+        security: String,
+        /// Leave out for a server that takes mail without a login.
+        #[arg(long)]
+        username: Option<String>,
+        /// Read the password from the first line of stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// The From address, e.g. `Huxley <huxley@example.com>`.
+        #[arg(long)]
+        from: String,
+    },
+    /// Send through Microsoft Graph with an Entra app registration that has
+    /// the Mail.Send application permission.
+    Graph {
+        #[arg(long)]
+        tenant_id: String,
+        #[arg(long)]
+        client_id: String,
+        /// Read the client secret from the first line of stdin (required).
+        #[arg(long)]
+        client_secret_stdin: bool,
+        /// The mailbox to send as, e.g. `Huxley <huxley@example.com>`.
+        #[arg(long)]
+        from: String,
+        /// Another Microsoft cloud's Graph URL.
+        #[arg(long)]
+        graph_url: Option<String>,
+        /// Another Microsoft cloud's sign-in URL.
+        #[arg(long)]
+        login_url: Option<String>,
+    },
+    /// Send a test message with the saved settings.
+    Test {
+        #[arg(long)]
+        to: String,
+    },
+}
+
+fn stdin_line(what: &str) -> anyhow::Result<String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .with_context(|| format!("failed to read the {what} from stdin"))?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+fn show_email(saved: Option<&huxley_auth::system_email::Stored>) {
+    use huxley_auth::system_email::Settings;
+    let Some(s) = saved else {
+        println!("Email isn't set up.");
+        return;
+    };
+    println!("From:      {}", s.from);
+    match &s.settings {
+        Settings::Smtp(m) => {
+            println!("Transport: SMTP {}:{} ({:?})", m.host, m.port, m.security);
+            if !m.username.is_empty() {
+                println!("Username:  {}", m.username);
+            }
+        }
+        Settings::Graph(g) => {
+            println!("Transport: Microsoft Graph");
+            println!("Tenant:    {}", g.tenant_id);
+            println!("Client ID: {}", g.client_id);
+        }
+    }
+    println!("Secret:    {}", if s.has_secret { "saved" } else { "none" });
+    println!("Updated:   {}", s.updated_at);
+}
+
+async fn email(
+    config: &Config,
+    db_config: &huxley_db::DatabaseConfig,
+    command: EmailCommand,
+) -> anyhow::Result<()> {
+    use huxley_auth::system_email::{Change, GraphSettings, Settings, SmtpSettings};
+    let db = huxley_db::connect(db_config)?;
+    let crypto = huxley_crypto::Crypto::new(db.clone(), config.crypto.key_ring()?);
+    let auth = huxley_auth::AuthService::new(db, config.auth.clone(), crypto);
+    let change = match command {
+        EmailCommand::Show => {
+            show_email(auth.email_settings().await?.as_ref());
+            return Ok(());
+        }
+        EmailCommand::Test { to } => {
+            let Some(s) = auth.email_settings().await? else {
+                bail!("email isn't set up");
+            };
+            auth.test_email_settings(
+                Change {
+                    from: s.from,
+                    settings: s.settings,
+                    secret: None,
+                },
+                &to,
+            )
+            .await?;
+            println!("Sent a test message to {to}.");
+            return Ok(());
+        }
+        EmailCommand::Smtp {
+            host,
+            port,
+            security,
+            username,
+            password_stdin,
+            from,
+        } => {
+            let security = match security.to_ascii_lowercase().as_str() {
+                "starttls" => huxley_email::SmtpSecurity::StartTls,
+                "tls" => huxley_email::SmtpSecurity::Tls,
+                "none" => huxley_email::SmtpSecurity::None,
+                other => bail!("--security {other}: use starttls, tls or none"),
+            };
+            Change {
+                from,
+                settings: Settings::Smtp(SmtpSettings {
+                    host,
+                    port,
+                    security,
+                    username: username.unwrap_or_default(),
+                }),
+                secret: Some(if password_stdin {
+                    stdin_line("password")?
+                } else {
+                    String::new()
+                }),
+            }
+        }
+        EmailCommand::Graph {
+            tenant_id,
+            client_id,
+            client_secret_stdin,
+            from,
+            graph_url,
+            login_url,
+        } => {
+            if !client_secret_stdin {
+                bail!("pass the client secret on stdin with --client-secret-stdin");
+            }
+            Change {
+                from,
+                settings: Settings::Graph(GraphSettings {
+                    tenant_id,
+                    client_id,
+                    url: graph_url,
+                    login_url,
+                }),
+                secret: Some(stdin_line("client secret")?),
+            }
+        }
+    };
+    let ctx = RequestContext::system(Via::Cli).with_actor(Actor::System);
+    auth.save_email_settings(&ctx, None, change).await?;
+    println!("Saved. Running servers pick up the change within 15 seconds.");
+    Ok(())
+}
+
 pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
     if let AdminCommand::GenerateKek = command {
         println!("{}", huxley_crypto::generate_key_base64());
@@ -117,6 +294,7 @@ pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
         AdminCommand::RotateRunnerCa { retire_previous } => {
             runner_ca(config, db_config, true, retire_previous, false).await
         }
+        AdminCommand::Email(command) => email(config, db_config, command).await,
         AdminCommand::PrepareRestore => crate::restore::prepare(db_config).await,
         AdminCommand::VerifyRestore { sample } => {
             crate::restore::verify(config, db_config, sample).await

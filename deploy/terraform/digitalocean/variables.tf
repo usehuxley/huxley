@@ -84,17 +84,6 @@ variable "worker_pools" {
   }
 }
 
-variable "smtp_url" {
-  type      = string
-  default   = ""
-  sensitive = true
-}
-
-variable "email_from" {
-  type    = string
-  default = "Huxley <huxley@example.com>"
-}
-
 variable "droplet" {
   description = "For shape = droplet: size, the repository and ref to build from, SSH keys, and who may SSH in."
   type = object({

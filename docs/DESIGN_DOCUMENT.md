@@ -865,6 +865,7 @@ The registry is the single place that decides whether any of these are active.
   - Spam and auto-reply detection, plus loop protection (rate and header checks).
   - Strips quoted replies and signatures (configurable) and creates a ticket or adds a note.
 - Outbound mail goes through Graph `sendMail` or SMTP, with per-queue "from" addresses and DKIM-friendly configuration guidance.
+- The instance's own email (sign-in links, invitations, password resets, notifications, `core.email`) goes through one SMTP server or Microsoft Graph app registration, set up in the database: in the first-run wizard, under Settings → Email, or with `huxley admin email`. Its password or client secret is sealed like connection secrets (ADR-121).
 
 ### 8.5 Assets, configuration and knowledge management
 
@@ -1280,7 +1281,7 @@ A chat panel in `web` (and optionally `portal`, with portal-scoped tools). It us
 
 ### 11.2 Authentication
 
-- **Local accounts**: Argon2id hashing, breached-password check (k-anonymity, optional), lockout and backoff, email verification, password reset with single-use tokens.
+- **Local accounts**: Argon2id hashing, breached-password check (k-anonymity, optional), lockout and backoff, email verification, password reset with single-use tokens (requested by the user, or sent by an administrator with `user:update`; only owners can send one to an owner).
 - **MFA**: TOTP and WebAuthn/passkeys, enforceable per role or org. Passkey-only login supported.
 - **OIDC SSO**: any OIDC provider, with first-class presets for **Microsoft Entra ID** (multi-tenant or single-tenant, group/app-role claim mapping to Huxley roles), Google, Okta, Authentik, and Keycloak. JIT provisioning with claim → role/team mapping. **SCIM 2.0** provisioning comes later.
 - **Sessions**: server-side sessions stored in Postgres and cached in Valkey. `HttpOnly`, `Secure`, `SameSite=Lax` cookies, rotation on privilege change, idle and absolute timeouts, a device/session list with revoke.
@@ -1399,7 +1400,7 @@ Decisions are cached per request.
 | **Azure** | Azure Container Apps (recommended) or AKS + Azure Database for PostgreSQL Flexible Server + Blob Storage + Key Vault (KEK) + Entra (OIDC). Terraform template. |
 | **AWS** | ECS Fargate (recommended) or EKS + RDS for PostgreSQL + S3 + KMS (KEK) + Secrets Manager + ALB, optionally CloudFront. Terraform template. |
 
-Configuration uses 12-factor environment variables plus an optional `huxley.toml`. All secrets accept `*_FILE` variants for Docker and k8s secrets.
+Configuration uses 12-factor environment variables plus an optional `huxley.toml`. All secrets accept `*_FILE` variants for Docker and k8s secrets. The instance's own email is the exception: it's set up in the database, not the environment (ADR-121).
 
 ---
 
@@ -1623,6 +1624,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux, after 1.0 (threat model and ADR before 1.0, inventory in 1.1, signed scripts in 1.2). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, plan "Huxley agent (after 1.0)" |
 | Post-quantum cryptography (2026-12-03) | After the NSA's December 2026 guidance: hybrid post-quantum everywhere Huxley chooses the algorithm. TLS moves to aws-lc-rs with X25519MLKEM768; pack and registry signatures to Ed25519 + ML-DSA-65; long-lived roots (agent, TUF) to Ed25519 + SLH-DSA. Symmetric cryptography stays. | §3, §6.10.3, §12, ADR-120 |
 | Integrations and first-run setup (2026-12-02) | Integrations aren't built into the binary: Huxley publishes them as packs in its registry, from `packs/` in the monorepo; registries stay opt-in. A setup wizard takes the first owner through a new password, the company name, modules, built-in packs and registry packs. | §7.3, §16, ADR-118, ADR-119 |
+| System email in the database (2026-12-04) | The instance's own email (SMTP or Microsoft Graph) is set up in the database, not environment variables: a required Email step in the setup wizard, Settings → Email (`platform:email:manage`), or `huxley admin email` for automated installs, with a test send before saving. The password or client secret is sealed with the root org's data key. Administrators can send users a password reset email. The `HUXLEY_EMAIL__*` variables are gone. | §8.4, §11.2, §13.4, ADR-121 |
 | vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 
 ### 18.2 Still open

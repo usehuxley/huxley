@@ -198,7 +198,7 @@ impl Engine {
                     .ok_or_else(|| {
                         error(
                             "email",
-                            "email isn't set up for this instance (email.smtp_url or email.graph)",
+                            "email isn't set up for this instance (Settings → Email)",
                         )
                     })?,
             ),

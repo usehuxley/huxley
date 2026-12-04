@@ -103,18 +103,6 @@ variable "frontend" {
   default     = { count = 2, cpu = 256, memory = 512 }
 }
 
-variable "smtp_url_secret_arn" {
-  description = "Optional: a Secrets Manager secret holding the SMTP URL (smtp://user:pass@host:587)."
-  type        = string
-  default     = ""
-}
-
-variable "email_from" {
-  description = "The From address on Huxley's email."
-  type        = string
-  default     = "Huxley <huxley@example.com>"
-}
-
 variable "cloudfront" {
   description = "Put CloudFront in front of the load balancer. The load balancer then only accepts requests carrying CloudFront's secret header (origin lock)."
   type = object({

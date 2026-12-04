@@ -190,6 +190,69 @@ impl AuthService {
         Ok(())
     }
 
+    /// Emails a person a link to choose a new password, at an
+    /// administrator's request (`admin` names them in the message). Unlike
+    /// [`Self::request_password_reset`], says why when it can't: the account
+    /// isn't an active person's, has no password (single sign-on, or an
+    /// invitation not yet accepted), or was sent one a moment ago.
+    pub async fn send_password_reset(
+        &self,
+        ctx: &RequestContext,
+        user_id: Uuid,
+        admin: &str,
+    ) -> AuthResult<()> {
+        if !self.email_enabled() {
+            return Err(AuthError::EmailNotConfigured);
+        }
+        let mut tx = self.db.begin().await?;
+        let user = find_user(&mut tx, user_id)
+            .await?
+            .filter(|u| u.kind == UserKind::Human)
+            .ok_or(AuthError::UserNotFound)?;
+        if user.status != UserStatus::Active {
+            return Err(AuthError::UserNotFound);
+        }
+        let (has_password,): (bool,) = sqlx::query_as(has_password_sql())
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !has_password {
+            return Err(AuthError::NoPassword);
+        }
+        let (recent,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM user_tokens WHERE user_id = $1 \
+               AND purpose = 'password_reset' AND created_at > $2)",
+        )
+        .bind(user.id)
+        .bind(OffsetDateTime::now_utc() - RESET_THROTTLE)
+        .fetch_one(&mut *tx)
+        .await?;
+        if recent {
+            return Err(AuthError::ResetThrottled);
+        }
+        let secret = issue(&mut tx, &user, Purpose::PasswordReset, RESET_TTL).await?;
+        let link = self.link("/reset-password", &secret)?;
+        audit::record(
+            &mut tx,
+            ctx,
+            AuditRecord::new("user.password_reset_sent").target("user", user.id),
+        )
+        .await?;
+        tx.commit().await?;
+        self.mailer
+            .send(action_email(
+                &user.email,
+                "Reset your Huxley password",
+                &format!("Hi {},", user.display_name),
+                &format!("{admin} sent you a link to choose a new Huxley password. It works once, for 30 minutes. Your current password keeps working until you change it."),
+                "Choose a new password",
+                &link,
+                "If you weren't expecting this, ask your administrator about it.",
+            ))
+            .await
+            .map_err(|e| AuthError::SendFailed(e.to_string()))
+    }
+
     /// Sets a new password with a reset or invitation link. Signs out every
     /// session and verifies the address the link was sent to.
     pub async fn reset_password(

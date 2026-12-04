@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}", get(get_user).patch(update_user))
         .route("/users/{id}/assignments", get(list_assignments))
         .route("/users/{id}/mfa", delete(reset_mfa))
+        .route("/users/{id}/password-reset", post(send_password_reset))
         .route("/role-assignments", post(create_assignment))
         .route("/role-assignments/{id}", delete(delete_assignment))
         .route("/roles", get(list_roles).post(create_role))
@@ -160,7 +161,7 @@ pub async fn create_user(
     authed.require_instance(permissions::USER_CREATE)?;
     if body.invite && !state.auth.email_enabled() {
         return Err(ApiError::unavailable(
-            "Invitations need email: set email.smtp_url or email.graph, email.from, and auth.public_url.",
+            "Invitations need email: set it up under Settings → Email (and auth.public_url must be set).",
         ));
     }
     let (password, generated) = match body.password {
@@ -306,6 +307,54 @@ pub async fn reset_mfa(
         .map_err(map_auth)?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Emails a person a link to choose a new password. Their current password
+/// keeps working until they use it. Only an owner can send one to an owner.
+#[utoipa::path(post, path = "/api/v1/users/{id}/password-reset", tag = "users",
+    params(("id" = Uuid, Path, description = "User id")),
+    responses(
+        (status = 202, description = "The email was sent"),
+        (status = 403, body = ApiError, content_type = "application/problem+json"),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json"),
+        (status = 429, body = ApiError, content_type = "application/problem+json"),
+        (status = 502, body = ApiError, content_type = "application/problem+json"),
+        (status = 503, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn send_password_reset(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    authed.require_instance(permissions::USER_UPDATE)?;
+    if id == authed.principal.user_id {
+        return Err(ApiError::conflict(
+            "Change your own password from your profile instead.",
+        ));
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_auth::find_user(&mut tx, id)
+        .await
+        .map_err(map_auth)?
+        .ok_or_else(ApiError::not_found)?;
+    let target = huxley_authz::load_principal(&mut tx, id)
+        .await
+        .map_err(map_authz)?;
+    tx.commit().await.map_err(db_err)?;
+    if target.is_owner() && !authed.principal.is_owner() {
+        return Err(
+            ApiError::forbidden().with_detail("Only an owner can send an owner a password reset.")
+        );
+    }
+    state
+        .auth
+        .send_password_reset(&authed.user.ctx, id, &authed.user.auth.user.display_name)
+        .await
+        .map_err(map_auth)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// A user's role assignments that the caller can see.

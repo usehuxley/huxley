@@ -2,51 +2,46 @@
 //!
 //! [`Mailer`] sends plain-text + HTML messages over SMTP or through
 //! Microsoft Graph, records them in memory (tests), or is disabled when
-//! neither is configured: callers check [`Mailer::enabled`] to hide features
+//! email isn't set up: callers check [`Mailer::enabled`] to hide features
 //! that need email.
 //!
-//! Configuration, one of:
-//! - `email.smtp_url` (`HUXLEY_EMAIL__SMTP_URL[_FILE]`), e.g.
-//!   `smtps://user:pass@smtp.example.com` (implicit TLS, port 465),
-//!   `smtp://user:pass@smtp.example.com?tls=required` (STARTTLS, port 587), or
-//!   `smtp://localhost:1025` (plain, local relays such as Mailpit);
-//! - `email.graph` (`HUXLEY_EMAIL__GRAPH__TENANT_ID`, `__CLIENT_ID`,
-//!   `__CLIENT_SECRET[_FILE]`): an Entra app registration with the Mail.Send
-//!   application permission, sending as the From address's mailbox;
-//!
-//! and `email.from`, e.g. `Huxley <huxley@example.com>`.
+//! The instance's own email is set up in the first-run wizard or Settings
+//! and kept in the database (ADR-121), not in the server's configuration:
+//! [`Mailer::live`] gives a mailer whose settings can be swapped while it
+//! runs, shared by every part of the server that sends email.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use lettre::message::{Mailbox, MultiPart, header::ContentType};
 use lettre::{AsyncSmtpTransport, AsyncTransport as _, Message, Tokio1Executor};
 use secrecy::{ExposeSecret as _, SecretString};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-/// Email settings (`[email]` in `huxley.toml`, or `HUXLEY_EMAIL__*`).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+/// How the instance sends its email, and as whom.
+#[derive(Debug, Clone)]
 pub struct EmailConfig {
-    /// SMTP server URL. Unset: email is off, and features that need it
-    /// (password reset, invites, verification) are hidden.
-    pub smtp_url: Option<SecretString>,
-    /// Send through Microsoft Graph instead of SMTP.
-    pub graph: GraphConfig,
+    pub transport: EmailTransport,
     /// The From address, e.g. `Huxley <huxley@example.com>`.
-    pub from: Option<String>,
+    pub from: String,
 }
 
-/// Sending through Microsoft Graph (`[email.graph]`): an Entra app
-/// registration with the Mail.Send application permission. Mail goes out as
-/// the From address's mailbox (or a reply's mailbox).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+/// SMTP, or Microsoft Graph.
+#[derive(Debug, Clone)]
+pub enum EmailTransport {
+    Smtp(SmtpServer),
+    Graph(GraphConfig),
+}
+
+/// Sending through Microsoft Graph: an Entra app registration with the
+/// Mail.Send application permission. Mail goes out as the From address's
+/// mailbox (or a reply's mailbox).
+#[derive(Debug, Clone, Default)]
 pub struct GraphConfig {
-    /// The Entra tenant's ID (or domain). Unset: Graph isn't used.
-    pub tenant_id: Option<String>,
+    /// The Entra tenant's ID (or domain).
+    pub tenant_id: String,
     /// The app registration's application (client) ID.
-    pub client_id: Option<String>,
-    pub client_secret: Option<SecretString>,
+    pub client_id: String,
+    pub client_secret: SecretString,
     /// Microsoft Graph's base URL; another cloud's (e.g.
     /// `https://graph.microsoft.us/v1.0`), or a test server.
     pub url: Option<String>,
@@ -60,7 +55,8 @@ fn set(value: Option<&str>) -> Option<&str> {
 }
 
 /// How to reach an SMTP server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SmtpSecurity {
     /// TLS from the start (usually port 465).
     Tls,
@@ -70,7 +66,8 @@ pub enum SmtpSecurity {
     None,
 }
 
-/// An SMTP server and the login to send with.
+/// An SMTP server and the login to send with (no login when the username
+/// is empty).
 #[derive(Clone)]
 pub struct SmtpServer {
     pub host: String,
@@ -93,14 +90,12 @@ impl std::fmt::Debug for SmtpServer {
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmailError {
-    #[error("invalid email.smtp_url: {0}")]
+    #[error("invalid SMTP server: {0}")]
     InvalidUrl(String),
-    #[error("email.from is required when email is set up, as `Name <address>`")]
+    #[error("the From address must be an email address, optionally as `Name <address>`")]
     InvalidFrom,
-    #[error("invalid email.graph: {0}")]
+    #[error("invalid Microsoft Graph settings: {0}")]
     InvalidGraph(String),
-    #[error("set either email.smtp_url or email.graph, not both")]
-    BothTransports,
     #[error("invalid recipient address")]
     InvalidRecipient,
     #[error("email is not configured")]
@@ -148,6 +143,8 @@ enum Transport {
     Smtp(AsyncSmtpTransport<Tokio1Executor>),
     Graph(Arc<GraphSender>),
     Memory(Arc<Mutex<Vec<Email>>>),
+    /// Whatever mailer was last set on its [`LiveMailer`].
+    Live(Arc<RwLock<Mailer>>),
     Disabled,
 }
 
@@ -164,6 +161,7 @@ impl std::fmt::Debug for Mailer {
             Transport::Smtp(_) => "smtp",
             Transport::Graph(_) => "graph",
             Transport::Memory(_) => "memory",
+            Transport::Live(_) => "live",
             Transport::Disabled => "disabled",
         };
         f.debug_struct("Mailer")
@@ -173,81 +171,78 @@ impl std::fmt::Debug for Mailer {
     }
 }
 
+/// Changes what a [`Mailer::live`] mailer (and every clone of it) sends
+/// with. Cheap to clone.
+#[derive(Clone)]
+pub struct LiveMailer(Arc<RwLock<Mailer>>);
+
+impl std::fmt::Debug for LiveMailer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LiveMailer").field(&self.current()).finish()
+    }
+}
+
+impl LiveMailer {
+    /// From now on, send with `mailer`.
+    pub fn set(&self, mailer: Mailer) {
+        // A live mailer inside a live mailer would never resolve.
+        let mailer = match mailer.transport {
+            Transport::Live(_) => Mailer::disabled(),
+            _ => mailer,
+        };
+        *self
+            .0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = mailer;
+    }
+
+    fn current(&self) -> Mailer {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// The From address: `Name <address>` or a bare address.
+pub fn parse_from(from: &str) -> Result<Mailbox, EmailError> {
+    from.trim().parse().map_err(|_| EmailError::InvalidFrom)
+}
+
 impl Mailer {
     pub fn from_config(config: &EmailConfig) -> Result<Self, EmailError> {
-        // Empty counts as unset, so deployments can leave the variable blank.
-        let smtp = config
-            .smtp_url
-            .as_ref()
-            .filter(|u| !u.expose_secret().trim().is_empty());
-        let graph = set(config.graph.tenant_id.as_deref());
-        let from = || -> Result<Mailbox, EmailError> {
-            config
-                .from
-                .as_deref()
-                .ok_or(EmailError::InvalidFrom)?
-                .parse()
-                .map_err(|_| EmailError::InvalidFrom)
+        let from = parse_from(&config.from)?;
+        let transport = match &config.transport {
+            EmailTransport::Graph(graph) => Transport::Graph(Arc::new(GraphSender::new(graph)?)),
+            EmailTransport::Smtp(server) => Transport::Smtp(smtp_transport(server)?),
         };
-        let url = match (smtp, graph) {
-            (Some(_), Some(_)) => return Err(EmailError::BothTransports),
-            (None, None) => return Ok(Self::disabled()),
-            (None, Some(tenant)) => {
-                return Ok(Self {
-                    transport: Transport::Graph(Arc::new(GraphSender::new(&config.graph, tenant)?)),
-                    from: from()?,
-                });
-            }
-            (Some(url), None) => url,
+        Ok(Self { transport, from })
+    }
+
+    /// A mailer whose settings can be changed while it runs, through the
+    /// returned handle; it starts disabled.
+    pub fn live() -> (Self, LiveMailer) {
+        let shared = Arc::new(RwLock::new(Self::disabled()));
+        let mailer = Self {
+            transport: Transport::Live(shared.clone()),
+            from: unused_from(),
         };
-        let from = from()?;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(url.expose_secret())
-            .map_err(|e| EmailError::InvalidUrl(e.to_string()))?
-            .timeout(Some(std::time::Duration::from_secs(15)))
-            .build();
-        Ok(Self {
-            transport: Transport::Smtp(transport),
-            from,
-        })
+        (mailer, LiveMailer(shared))
     }
 
     /// A mailer for one SMTP server with its own login (a mailbox's), in
     /// place of the instance's. Messages need a `reply` (its From).
     pub fn server(server: &SmtpServer) -> Result<Self, EmailError> {
-        let builder = match server.security {
-            SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host),
-            SmtpSecurity::StartTls => {
-                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&server.host)
-            }
-            SmtpSecurity::None => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
-                &server.host,
-            )),
-        }
-        .map_err(|e| EmailError::InvalidUrl(e.to_string()))?;
-        let mut builder = builder
-            .port(server.port)
-            .timeout(Some(std::time::Duration::from_secs(15)));
-        if !server.username.is_empty() {
-            builder =
-                builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
-                    server.username.clone(),
-                    server.password.clone(),
-                ));
-        }
         Ok(Self {
-            transport: Transport::Smtp(builder.build()),
-            from: "Huxley <huxley@localhost.invalid>"
-                .parse()
-                .expect("valid mailbox"),
+            transport: Transport::Smtp(smtp_transport(server)?),
+            from: unused_from(),
         })
     }
 
     pub fn disabled() -> Self {
         Self {
             transport: Transport::Disabled,
-            from: "Huxley <huxley@localhost.invalid>"
-                .parse()
-                .expect("valid mailbox"),
+            from: unused_from(),
         }
     }
 
@@ -264,12 +259,41 @@ impl Mailer {
     }
 
     pub fn enabled(&self) -> bool {
-        !matches!(self.transport, Transport::Disabled)
+        match &self.transport {
+            Transport::Disabled => false,
+            Transport::Live(shared) => LiveMailer(shared.clone()).current().enabled(),
+            _ => true,
+        }
+    }
+
+    /// Checks that the server accepts a connection and the login (SMTP),
+    /// or that Microsoft signs the app in (Graph), without sending.
+    pub async fn check(&self) -> Result<(), EmailError> {
+        match &self.transport {
+            Transport::Disabled => Err(EmailError::Disabled),
+            Transport::Memory(_) => Ok(()),
+            Transport::Live(shared) => {
+                let current = LiveMailer(shared.clone()).current();
+                Box::pin(current.check()).await
+            }
+            Transport::Graph(graph) => graph.token().await.map(|_| ()),
+            Transport::Smtp(smtp) => match smtp.test_connection().await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(EmailError::Send(
+                    "the server didn't answer as an SMTP server".into(),
+                )),
+                Err(e) => Err(EmailError::Send(smtp_error(&e))),
+            },
+        }
     }
 
     pub async fn send(&self, email: Email) -> Result<(), EmailError> {
         match &self.transport {
             Transport::Disabled => Err(EmailError::Disabled),
+            Transport::Live(shared) => {
+                let current = LiveMailer(shared.clone()).current();
+                Box::pin(current.send(email)).await
+            }
             Transport::Memory(store) => {
                 store.lock().expect("store lock").push(email);
                 Ok(())
@@ -288,7 +312,7 @@ impl Mailer {
                 smtp.send(message)
                     .await
                     .map(|_| ())
-                    .map_err(|e| EmailError::Send(e.to_string()))
+                    .map_err(|e| EmailError::Send(smtp_error(&e)))
             }
         }
     }
@@ -306,6 +330,59 @@ impl Mailer {
     }
 }
 
+/// The From of mailers whose messages bring their own (replies).
+fn unused_from() -> Mailbox {
+    "Huxley <huxley@localhost.invalid>"
+        .parse()
+        .expect("valid mailbox")
+}
+
+fn smtp_transport(server: &SmtpServer) -> Result<AsyncSmtpTransport<Tokio1Executor>, EmailError> {
+    let host = server.host.trim();
+    if host.is_empty() || host.contains(['/', '?', '#', '@']) || host.contains(char::is_whitespace)
+    {
+        return Err(EmailError::InvalidUrl(
+            "the host is a server name or address".into(),
+        ));
+    }
+    if server.port == 0 {
+        return Err(EmailError::InvalidUrl("the port is 1–65535".into()));
+    }
+    let builder = match server.security {
+        SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
+        SmtpSecurity::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+        SmtpSecurity::None => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
+            host,
+        )),
+    }
+    .map_err(|e| EmailError::InvalidUrl(e.to_string()))?;
+    let mut builder = builder
+        .port(server.port)
+        .timeout(Some(std::time::Duration::from_secs(15)));
+    if !server.username.is_empty() {
+        builder = builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
+            server.username.clone(),
+            server.password.clone(),
+        ));
+    }
+    Ok(builder.build())
+}
+
+/// An SMTP error with its causes (lettre's own message is often just
+/// "Connection error").
+fn smtp_error(e: &lettre::transport::smtp::Error) -> String {
+    let mut message = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(s) = source {
+        let text = s.to_string();
+        if !message.contains(&text) {
+            message = format!("{message}: {text}");
+        }
+        source = s.source();
+    }
+    message
+}
+
 /// Sends whole messages through Microsoft Graph (`sendMail` with MIME),
 /// with an app's client-credentials token, kept until shortly before it
 /// expires.
@@ -320,17 +397,17 @@ struct GraphSender {
 }
 
 impl GraphSender {
-    fn new(config: &GraphConfig, tenant: &str) -> Result<Self, EmailError> {
+    fn new(config: &GraphConfig) -> Result<Self, EmailError> {
         let invalid = |m: &str| EmailError::InvalidGraph(m.to_owned());
-        let client_id = set(config.client_id.as_deref())
-            .ok_or_else(|| invalid("client_id is required with tenant_id"))?;
-        let client_secret = config
-            .client_secret
-            .clone()
+        let tenant =
+            set(Some(&config.tenant_id)).ok_or_else(|| invalid("the tenant ID is required"))?;
+        let client_id =
+            set(Some(&config.client_id)).ok_or_else(|| invalid("the client ID is required"))?;
+        let client_secret = Some(config.client_secret.clone())
             .filter(|s| !s.expose_secret().trim().is_empty())
-            .ok_or_else(|| invalid("client_secret is required with tenant_id"))?;
+            .ok_or_else(|| invalid("the client secret is required"))?;
         if tenant.contains(['/', '?', '#']) || tenant.contains(char::is_whitespace) {
-            return Err(invalid("tenant_id is a tenant's ID or domain"));
+            return Err(invalid("the tenant ID is a tenant's ID or domain"));
         }
         let graph_url = set(config.url.as_deref())
             .unwrap_or("https://graph.microsoft.com/v1.0")
@@ -339,10 +416,11 @@ impl GraphSender {
         let login_url = set(config.login_url.as_deref())
             .unwrap_or("https://login.microsoftonline.com")
             .trim_end_matches('/');
-        let parsed = url::Url::parse(&graph_url).map_err(|_| invalid("url isn't a URL"))?;
-        url::Url::parse(login_url).map_err(|_| invalid("login_url isn't a URL"))?;
+        let parsed =
+            url::Url::parse(&graph_url).map_err(|_| invalid("the Graph URL isn't a URL"))?;
+        url::Url::parse(login_url).map_err(|_| invalid("the sign-in URL isn't a URL"))?;
         if !matches!(parsed.scheme(), "https" | "http") {
-            return Err(invalid("url must be http(s)"));
+            return Err(invalid("the Graph URL must be http(s)"));
         }
         // The token is for Graph's own host: .default asks for the
         // permissions granted to the app.
@@ -413,7 +491,7 @@ impl GraphSender {
         let mut url =
             url::Url::parse(&self.graph_url).map_err(|e| EmailError::Send(e.to_string()))?;
         url.path_segments_mut()
-            .map_err(|()| EmailError::Send("email.graph.url can't have a path".into()))?
+            .map_err(|()| EmailError::Send("the Graph URL can't be used as a base".into()))?
             .extend(["users", sender, "sendMail"]);
         let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, mime);
         let response = self
@@ -611,66 +689,87 @@ mod tests {
         assert!(e.text.contains("https://x/?a=1&b=2"));
     }
 
-    #[test]
-    fn config_validation() {
-        assert!(
-            !Mailer::from_config(&EmailConfig::default())
-                .unwrap()
-                .enabled()
-        );
-        let no_from = EmailConfig {
-            smtp_url: Some(SecretString::from("smtp://localhost:1025")),
-            ..EmailConfig::default()
+    // lettre's connection pool needs a runtime to drop in.
+    #[tokio::test]
+    async fn config_validation() {
+        let smtp = |host: &str, port: u16, from: &str| EmailConfig {
+            transport: EmailTransport::Smtp(SmtpServer {
+                host: host.into(),
+                port,
+                security: SmtpSecurity::None,
+                username: String::new(),
+                password: String::new(),
+            }),
+            from: from.into(),
         };
+        assert!(Mailer::from_config(&smtp("localhost", 1025, "Huxley <h@example.com>")).is_ok());
+        assert!(Mailer::from_config(&smtp("localhost", 1025, "h@example.com")).is_ok());
         assert!(matches!(
-            Mailer::from_config(&no_from),
+            Mailer::from_config(&smtp("localhost", 1025, "not an address")),
             Err(EmailError::InvalidFrom)
         ));
-        let bad_url = EmailConfig {
-            smtp_url: Some(SecretString::from("nope://x")),
-            from: Some("Huxley <h@example.com>".into()),
-            ..EmailConfig::default()
-        };
         assert!(matches!(
-            Mailer::from_config(&bad_url),
+            Mailer::from_config(&smtp("smtp://x", 25, "h@example.com")),
             Err(EmailError::InvalidUrl(_))
         ));
-        // Graph: needs the app's ID and secret, and isn't combined with SMTP.
+        assert!(matches!(
+            Mailer::from_config(&smtp("localhost", 0, "h@example.com")),
+            Err(EmailError::InvalidUrl(_))
+        ));
+        // Graph: needs the app's ID and secret.
         let graph = GraphConfig {
-            tenant_id: Some("contoso.onmicrosoft.com".into()),
-            client_id: Some("app".into()),
-            client_secret: Some(SecretString::from("s3cret")),
+            tenant_id: "contoso.onmicrosoft.com".into(),
+            client_id: "app".into(),
+            client_secret: SecretString::from("s3cret"),
             ..GraphConfig::default()
         };
-        let with = |graph: GraphConfig, smtp: Option<&str>| EmailConfig {
-            smtp_url: smtp.map(SecretString::from),
-            graph,
-            from: Some("Huxley <h@example.com>".into()),
+        let with = |graph: GraphConfig| EmailConfig {
+            transport: EmailTransport::Graph(graph),
+            from: "Huxley <h@example.com>".into(),
         };
-        let mailer = Mailer::from_config(&with(graph.clone(), None)).unwrap();
+        let mailer = Mailer::from_config(&with(graph.clone())).unwrap();
         assert!(mailer.enabled());
         assert!(format!("{mailer:?}").contains("graph"));
         assert!(!format!("{mailer:?}").contains("s3cret"));
-        assert!(matches!(
-            Mailer::from_config(&with(graph.clone(), Some("smtp://localhost:1025"))),
-            Err(EmailError::BothTransports)
-        ));
         let no_secret = GraphConfig {
-            client_secret: Some(SecretString::from(" ")),
+            client_secret: SecretString::from(" "),
             ..graph.clone()
         };
         assert!(matches!(
-            Mailer::from_config(&with(no_secret, None)),
+            Mailer::from_config(&with(no_secret)),
             Err(EmailError::InvalidGraph(_))
         ));
         let bad_tenant = GraphConfig {
-            tenant_id: Some("a/b".into()),
+            tenant_id: "a/b".into(),
             ..graph
         };
         assert!(matches!(
-            Mailer::from_config(&with(bad_tenant, None)),
+            Mailer::from_config(&with(bad_tenant)),
             Err(EmailError::InvalidGraph(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_live_mailer_follows_its_settings() {
+        let (live, handle) = Mailer::live();
+        let copy = live.clone();
+        assert!(!copy.enabled());
+        let email = || action_email("a@example.com", "S", "G", "B", "Go", "https://x", "F");
+        assert!(matches!(
+            copy.send(email()).await,
+            Err(EmailError::Disabled)
+        ));
+        let (memory, store) = Mailer::memory();
+        handle.set(memory);
+        assert!(copy.enabled());
+        copy.send(email()).await.unwrap();
+        copy.check().await.unwrap();
+        assert_eq!(store.lock().unwrap().len(), 1);
+        // Setting a live mailer inside itself turns it off rather than looping.
+        handle.set(live.clone());
+        assert!(!copy.enabled());
+        handle.set(Mailer::disabled());
+        assert!(!live.enabled());
     }
 
     #[tokio::test]

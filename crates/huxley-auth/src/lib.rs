@@ -11,6 +11,7 @@ pub mod mfa;
 pub mod oauth;
 pub mod passkey;
 pub mod password;
+pub mod system_email;
 pub mod token;
 pub mod totp;
 
@@ -224,8 +225,16 @@ pub enum AuthError {
     PasskeyNotFound,
     #[error("the link is invalid or has expired")]
     InvalidEmailToken,
-    #[error("email is not configured (email.smtp_url or email.graph, and auth.public_url)")]
+    #[error("email is not set up (Settings → Email), or auth.public_url isn't set")]
     EmailNotConfigured,
+    #[error("this person has no password to reset")]
+    NoPassword,
+    #[error("a password reset was sent a moment ago")]
+    ResetThrottled,
+    #[error("invalid email settings: {0}")]
+    InvalidEmailSettings(String),
+    #[error("the email couldn't be sent: {0}")]
+    SendFailed(String),
     #[error("invalid token name")]
     InvalidTokenName,
     #[error("invalid token expiry: {0}")]
@@ -467,6 +476,8 @@ pub struct AuthService {
     webauthn: Option<std::sync::Arc<webauthn_rs::Webauthn>>,
     /// Sends password reset, invitation, and verification emails.
     mailer: huxley_email::Mailer,
+    /// Where new email settings go once saved (ADR-121).
+    live: Option<huxley_email::LiveMailer>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -492,6 +503,7 @@ impl AuthService {
             crypto,
             webauthn,
             mailer: huxley_email::Mailer::disabled(),
+            live: None,
         }
     }
 

@@ -7,7 +7,7 @@ Contacts can sign in, see their tickets, raise new ones and reply, in your brand
 ## Setting it up
 
 1. Turn on **Client portal** under **Settings → Modules**. The service desk preset has it on.
-2. Make sure **email** works (`HUXLEY_EMAIL__SMTP_URL`), since sign-in links go by email.
+2. Make sure **email** works (**Settings → Email**; see [Email](operations.md#email)), since sign-in links go by email.
 3. Tell the API where the portal is with `HUXLEY_HTTP__PORTAL_PUBLIC_URL`, for example `https://support.example.com`. The compose stack sets it from `HUXLEY_PORTAL_DOMAIN`. Without it, links aren't emailed.
 
 ## Branding and domains

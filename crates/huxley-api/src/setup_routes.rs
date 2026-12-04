@@ -1,7 +1,7 @@
 //! `/api/v1/setup`: first-run setup (ADR-119). The wizard's own steps are
 //! here: the account step (the owner's name and a new password), exact
-//! module choices, and finishing. The company name and packs use their
-//! ordinary APIs. Everything but reading the state is for root owners, and
+//! module choices, and finishing. The company name, email (ADR-121) and
+//! packs use their ordinary APIs. Everything but reading the state is for root owners, and
 //! only until setup is complete.
 
 use axum::extract::State;
@@ -173,7 +173,7 @@ pub async fn modules(
     Ok(Json(modules))
 }
 
-/// Finishes setup. Needs the account step done first.
+/// Finishes setup. Needs the account step done and email set up first.
 #[utoipa::path(post, path = "/api/v1/setup/complete", operation_id = "complete_setup", tag = "setup",
     responses((status = 200, body = SetupStatus),
               (status = 409, body = ApiError, content_type = "application/problem+json")))]
@@ -190,6 +190,14 @@ pub async fn complete(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
+    if !huxley_auth::system_email::configured(&mut tx)
+        .await
+        .map_err(map_auth_error)?
+    {
+        return Err(ApiError::conflict(
+            "Set up email first: Huxley needs it for password resets, invitations and notifications.",
+        ));
+    }
     setup::complete(&mut tx, &authed.user.ctx, Some(authed.user.auth.user.id))
         .await
         .map_err(map_org)?;

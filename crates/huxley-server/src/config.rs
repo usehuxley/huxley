@@ -18,7 +18,6 @@ use huxley_api::ApiConfig;
 use huxley_auth::AuthConfig;
 use huxley_crypto::CryptoConfig;
 use huxley_db::DatabaseConfig;
-use huxley_email::EmailConfig;
 use huxley_engine::EngineConfig;
 use huxley_storage::StorageConfig;
 use huxley_telemetry::TelemetryConfig;
@@ -39,8 +38,6 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default)]
     pub crypto: CryptoConfig,
-    #[serde(default)]
-    pub email: EmailConfig,
     #[serde(default)]
     pub storage: StorageConfig,
     #[serde(default)]
@@ -308,33 +305,6 @@ mod tests {
                 "md-secret"
             );
             assert!(!format!("{scan:?}").contains("md-secret"));
-            Ok(())
-        });
-    }
-
-    #[test]
-    fn graph_email_comes_from_env_and_files() {
-        figment::Jail::expect_with(|jail| {
-            jail.create_file("graph-secret", "g-secret\n")?;
-            let path = jail.directory().join("graph-secret");
-            jail.set_env("HUXLEY_EMAIL__GRAPH__TENANT_ID", "contoso.onmicrosoft.com");
-            jail.set_env("HUXLEY_EMAIL__GRAPH__CLIENT_ID", "huxley-app");
-            jail.set_env("HUXLEY_EMAIL__FROM", "Huxley <huxley@contoso.example>");
-            let env = [(
-                "HUXLEY_EMAIL__GRAPH__CLIENT_SECRET_FILE".to_owned(),
-                path.display().to_string(),
-            )];
-            let config = Config::from_figment(&figment(None, env.into_iter()).unwrap()).unwrap();
-            let graph = &config.email.graph;
-            assert_eq!(graph.tenant_id.as_deref(), Some("contoso.onmicrosoft.com"));
-            assert_eq!(graph.client_id.as_deref(), Some("huxley-app"));
-            assert_eq!(
-                graph.client_secret.as_ref().unwrap().expose_secret(),
-                "g-secret"
-            );
-            assert!(!format!("{graph:?}").contains("g-secret"));
-            let mailer = huxley_email::Mailer::from_config(&config.email).unwrap();
-            assert!(mailer.enabled());
             Ok(())
         });
     }

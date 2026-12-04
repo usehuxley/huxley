@@ -8,7 +8,7 @@ export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
 	const orgParam = event.url.searchParams.get('org');
-	const [person, assignments, roles, orgs, teams, effective] = await Promise.all([
+	const [person, assignments, roles, orgs, teams, effective, methods] = await Promise.all([
 		client.GET('/api/v1/users/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/users/{id}/assignments', { params: { path: { id } } }),
 		client.GET('/api/v1/roles'),
@@ -16,7 +16,8 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/teams/of-user/{user_id}', { params: { path: { user_id: id } } }),
 		client.GET('/api/v1/users/{id}/effective-permissions', {
 			params: { path: { id }, query: { orgId: orgParam ?? undefined } }
-		})
+		}),
+		client.GET('/api/v1/auth/methods')
 	]);
 	if (person.response.status === 404) error(404, 'User not found.');
 	if (!person.data || !assignments.data) error(503, 'Could not load this user.');
@@ -28,7 +29,8 @@ export const load: PageServerLoad = async (event) => {
 		orgs: (orgs.data ?? []).filter((o) => o.status === 'active'),
 		teams: teams.data ?? [],
 		effective: effective.data ?? null,
-		effectiveOrg: orgParam
+		effectiveOrg: orgParam,
+		emailEnabled: methods.data?.passwordReset ?? false
 	};
 };
 
@@ -54,6 +56,17 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not reset two-factor authentication.')
 			});
 		return { message: 'Two-factor authentication removed. The user was signed out.' };
+	},
+
+	sendPasswordReset: async (event) => {
+		const { error: problem } = await api(event).POST('/api/v1/users/{id}/password-reset', {
+			params: { path: { id: event.params.id } }
+		});
+		if (problem)
+			return fail(400, {
+				message: problemMessage(problem, 'Could not send the password reset.')
+			});
+		return { message: 'Password reset email sent.' };
 	},
 
 	assign: async (event) => {

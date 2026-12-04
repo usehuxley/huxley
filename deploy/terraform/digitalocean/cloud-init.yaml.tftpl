@@ -13,8 +13,6 @@ write_files:
       HUXLEY_VERSION=latest
       HUXLEY_ENVIRONMENT=production
       HUXLEY_OTLP_ENDPOINT=
-      HUXLEY_SMTP_URL=${smtp_url}
-      HUXLEY_EMAIL_FROM=${email_from}
       HUXLEY_CLIENT_IP_HEADER=
 runcmd:
   - systemctl enable --now docker

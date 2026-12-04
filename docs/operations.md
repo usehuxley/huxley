@@ -6,28 +6,59 @@ To back up an instance and restore it, see [Backup and restore](backup.md).
 
 ## Email
 
-Huxley sends its own email (sign-in and portal links, invitations, password resets, notifications, and the `core.email` step) through one of these. Set one; with neither, email is off and the features that need it are hidden.
+Huxley sends its own email (sign-in and portal links, invitations, password resets, notifications, and the `core.email` step) through an SMTP server or through Microsoft 365. Until it's set up, email is off and the features that need it are hidden.
 
-**An SMTP server:** `HUXLEY_EMAIL__SMTP_URL` (or `_FILE`), e.g. `smtps://user:pass@smtp.example.com` (TLS, port 465) or `smtp://user:pass@smtp.example.com?tls=required` (STARTTLS, port 587).
+Set it up in any of these places:
+
+- **The setup wizard.** Its **Email** step comes after **Company**, and setup can't be finished without it.
+- **Settings → Email**, later (`platform:email:manage`).
+- **The command line**, for automated installs (see below).
+
+The wizard and **Settings → Email** both have **Send a test email**, which tries the settings without saving them. Saved changes take effect at once in the server that saved them, and within 15 seconds in the others.
+
+The password or client secret is encrypted in the database, like integration secrets (see [Protecting secrets](#protecting-secrets)). It's never shown again: leave it blank to keep the saved one.
+
+Emails with links also need `HUXLEY_AUTH__PUBLIC_URL` (see [Configuration](configuration.md#web-addresses-proxies-and-sessions)).
+
+**An SMTP server:** the host, port and security:
+
+| Security | Usual port | |
+|---|---|---|
+| STARTTLS | 587 | The default |
+| TLS | 465 | |
+| None | 25 | Only for a relay on your own network |
+
+Add a username and password if the server needs a login.
 
 **Microsoft 365, through Microsoft Graph:** for tenants where SMTP sending (SMTP AUTH) is turned off.
 
 1. In Entra ID, register an app, add a client secret, and grant it the **Mail.Send** application permission, with admin consent.
-2. Set:
-
-   | Variable | |
-   |---|---|
-   | `HUXLEY_EMAIL__GRAPH__TENANT_ID` | The tenant's ID or domain, e.g. `contoso.onmicrosoft.com` |
-   | `HUXLEY_EMAIL__GRAPH__CLIENT_ID` | The app's application (client) ID |
-   | `HUXLEY_EMAIL__GRAPH__CLIENT_SECRET` (or `_FILE`) | Its client secret |
-
-3. Mail goes out as the mailbox of `HUXLEY_EMAIL__FROM`'s address, which must exist in the tenant (a shared mailbox works), and is kept in its Sent Items.
+2. Enter the tenant ID (or a domain, e.g. `contoso.onmicrosoft.com`), the app's application (client) ID and the client secret's value.
+3. Mail goes out as the mailbox of the From address, which must exist in the tenant (a shared mailbox works), and is kept in its Sent Items.
 
 `Mail.Send` lets the app send as **any** mailbox in the tenant. To allow only Huxley's, limit the app with an Exchange Online [RBAC for Applications](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac) management scope (or the older application access policy).
 
-For another Microsoft cloud, also set `HUXLEY_EMAIL__GRAPH__URL` (e.g. `https://graph.microsoft.us/v1.0`) and `HUXLEY_EMAIL__GRAPH__LOGIN_URL` (e.g. `https://login.microsoftonline.us`).
+For another Microsoft cloud, open **Another Microsoft cloud** and give its Graph URL (e.g. `https://graph.microsoft.us/v1.0`) and sign-in URL (e.g. `https://login.microsoftonline.us`).
 
-**The From address:** `HUXLEY_EMAIL__FROM`, e.g. `Huxley <huxley@example.com>`, is required with either. Service desk replies are sent from their mailbox's address instead: see [Service desk](servicedesk.md). A Microsoft 365 mailbox can send its replies through its own Graph connection, without either of these.
+**The From address:** e.g. `Huxley <huxley@example.com>`, required with either. Service desk replies are sent from their mailbox's address instead: see [Service desk](servicedesk.md). A Microsoft 365 mailbox can send its replies through its own Graph connection, without either of these.
+
+**From the command line:** `huxley admin email` does the same, for scripted installs. Passwords and secrets are read from stdin, so they stay out of shell history and process lists. `smtp` and `graph` replace the saved settings: without `--password-stdin`, no password is kept.
+
+```sh
+# SMTP (--port defaults to 587, --security to starttls; or tls, none)
+printf '%s\n' "$SMTP_PASSWORD" | huxley admin email smtp --host smtp.example.com \
+  --username huxley@example.com --password-stdin --from 'Huxley <huxley@example.com>'
+
+# Microsoft 365 (add --graph-url and --login-url for another cloud)
+printf '%s\n' "$CLIENT_SECRET" | huxley admin email graph --tenant-id contoso.onmicrosoft.com \
+  --client-id 00000000-0000-0000-0000-000000000000 --client-secret-stdin \
+  --from 'Huxley <huxley@example.com>'
+
+huxley admin email show             # the saved settings, without the secret
+huxley admin email test --to you@example.com
+```
+
+Email used to be set with `HUXLEY_EMAIL__*` environment variables. They're no longer read (ADR-121), and the server logs a warning if any are still set. An instance that used them must set email up once under **Settings → Email**.
 
 ## Data retention
 
@@ -120,7 +151,7 @@ Sign-in attempts (`HUXLEY_HTTP__LOGIN_ATTEMPTS_PER_MINUTE`, 20 by default), publ
 
 ## Protecting secrets
 
-Secrets Huxley stores (connection credentials, MFA secrets, vault entries, AI keys, SSO client secrets) are encrypted with per-organization data keys. The data keys are encrypted ("wrapped") by a **key-encryption key** (KEK) (ADR-018). The KEK can be one of:
+Secrets Huxley stores (connection credentials, MFA secrets, vault entries, AI keys, SSO client secrets, the email password or client secret) are encrypted with per-organization data keys. The data keys are encrypted ("wrapped") by a **key-encryption key** (KEK) (ADR-018). The KEK can be one of:
 
 | Where | Settings | Notes |
 |---|---|---|

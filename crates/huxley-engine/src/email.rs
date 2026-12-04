@@ -1,6 +1,6 @@
 //! The `core.email` step: sends an email to any address through the
-//! instance's mail server (`email.smtp_url` or `email.graph`). Each recipient gets their own
-//! copy, so they don't see each other.
+//! instance's email (SMTP or Microsoft Graph, set up under Settings →
+//! Email). Each recipient gets their own copy, so they don't see each other.
 
 use serde_json::{Value as Json, json};
 
@@ -57,7 +57,7 @@ impl Engine {
         let Some(mailer) = self.mailer.as_ref().filter(|m| m.enabled()) else {
             return Err(error(
                 "email",
-                "email isn't set up on this instance (email.smtp_url or email.graph)",
+                "email isn't set up on this instance (Settings → Email)",
             ));
         };
         let to = recipients(&input["to"])?;

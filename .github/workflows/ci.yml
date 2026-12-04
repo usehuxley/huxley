@@ -246,9 +246,8 @@ jobs:
       # The suite queues many workflow runs at once (approvals, reviews,
       # syncs): more workers keep their steps from waiting behind each other.
       HUXLEY_ENGINE__CONCURRENCY: "32"
-      # Real SMTP to Mailpit; the email e2e tests read it through its API.
-      HUXLEY_EMAIL__SMTP_URL: smtp://127.0.0.1:1025
-      HUXLEY_EMAIL__FROM: Huxley <huxley@example.com>
+      # Real SMTP to Mailpit (127.0.0.1:1025), set up by the setup wizard
+      # e2e; the email e2e tests read it through its API.
       MAILPIT_URL: http://127.0.0.1:8025
       # Portal sign-in links point at the portal's preview server.
       HUXLEY_HTTP__PORTAL_PUBLIC_URL: http://localhost:4174

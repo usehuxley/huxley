@@ -82,18 +82,6 @@ variable "frontend" {
   default = { min = 1, max = 6, cpu = 0.25, memory = "0.5Gi" }
 }
 
-variable "smtp_url" {
-  description = "Optional: smtp://user:pass@host:587 for Huxley's email."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "email_from" {
-  type    = string
-  default = "Huxley <huxley@example.com>"
-}
-
 variable "otlp_endpoint" {
   description = "Optional: an OpenTelemetry Collector's OTLP gRPC endpoint."
   type        = string
