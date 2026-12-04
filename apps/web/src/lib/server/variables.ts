@@ -32,6 +32,8 @@ export function variableActions(orgOf: (event: RequestEvent, form: FormData) => 
 				}
 			}
 			if (kind === 'bool') value = ['true', 'yes', '1', 'on'].includes(raw.trim().toLowerCase());
+			// A blank secret keeps the one already set.
+			if (kind === 'secret' && raw === '') value = null;
 			if (kind === 'json') {
 				try {
 					value = JSON.parse(raw);

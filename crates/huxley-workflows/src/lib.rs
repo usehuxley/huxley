@@ -10,6 +10,7 @@ pub mod integration_usage;
 pub mod interface;
 pub mod overview;
 pub mod triggers;
+pub mod variable_usage;
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};

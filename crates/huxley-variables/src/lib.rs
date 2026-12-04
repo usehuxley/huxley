@@ -14,6 +14,7 @@ use huxley_db::audit::{self, AuditRecord};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -73,6 +74,23 @@ pub struct ResolvedVariable {
     pub set_here: bool,
     /// Whether this org locks the key for those below.
     pub locked_here: bool,
+    /// When this org's own value wins over one set above: the nearest org
+    /// above that sets it too.
+    pub overrides: Option<OrgRef>,
+    /// When the effective value was last set, and by whom.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    pub updated_by: Option<String>,
+}
+
+/// An organization and the variables in effect at it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OrgVariables {
+    pub org_id: Uuid,
+    pub org_name: String,
+    pub parent_id: Option<Uuid>,
+    pub variables: Vec<ResolvedVariable>,
 }
 
 /// What a run's expressions see: plain values and decrypted secrets.
@@ -98,6 +116,8 @@ pub struct VariableInput {
     #[serde(rename = "type")]
     pub kind: VariableType,
     /// A string for `string` and `secret`, a number, a boolean, or any JSON.
+    /// For a secret the organization already has, `null` keeps it (to change
+    /// only the description or lock).
     #[schema(value_type = serde_json::Value)]
     pub value: Json,
     #[serde(default)]
@@ -119,6 +139,26 @@ struct Candidate {
     locked: bool,
     org_id: Uuid,
     org_name: String,
+    org_path: String,
+    depth: i32,
+    updated_at: OffsetDateTime,
+    updated_by: Option<String>,
+}
+
+/// A query for candidates: their columns, from the variables joined to their
+/// organizations and who last set them, then `$rest` (sqlx needs static SQL).
+macro_rules! candidates_sql {
+    ($rest:literal) => {
+        concat!(
+            "SELECT v.id, v.key, v.type, v.value, v.secret_sealed, v.description, v.locked, \
+                    v.org_id, o.name AS org_name, o.path::text AS org_path, \
+                    nlevel(o.path) AS depth, v.updated_at, u.display_name AS updated_by \
+               FROM org_variables v \
+               JOIN organizations o ON o.id = v.org_id \
+               LEFT JOIN users u ON u.id = v.updated_by ",
+            $rest
+        )
+    };
 }
 
 fn valid_key(key: &str) -> bool {
@@ -138,25 +178,19 @@ async fn candidates(conn: &mut PgConnection, org_id: Uuid) -> VariableResult<Vec
     if exists.is_none() {
         return Err(VariableError::OrgNotFound);
     }
-    Ok(sqlx::query_as(
-        "SELECT v.id, v.key, v.type, v.value, v.secret_sealed, v.description, v.locked, \
-                v.org_id, o.name AS org_name \
-           FROM org_variables v \
-           JOIN organizations o ON o.id = v.org_id \
-          WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
-          ORDER BY nlevel(o.path) DESC, v.key",
-    )
+    Ok(sqlx::query_as(candidates_sql!(
+        "WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
+         ORDER BY nlevel(o.path) DESC, v.key"
+    ))
     .bind(org_id)
     .fetch_all(conn)
     .await?)
 }
 
-/// For each key: the winner (shallowest lock, else nearest), the lock from
-/// above (if any), and this org's own row.
-fn winners(
-    candidates: &[Candidate],
-    org_id: Uuid,
-) -> Vec<(&Candidate, Option<&Candidate>, Option<&Candidate>)> {
+/// For each key, from candidates nearest first: the winner (shallowest
+/// lock, else nearest), the lock from above (if any), this org's own row,
+/// and (when that row wins) the nearest row above it.
+fn winners(candidates: &[Candidate], org_id: Uuid) -> Vec<Winner<'_>> {
     let mut keys: Vec<&str> = candidates.iter().map(|c| c.key.as_str()).collect();
     keys.sort_unstable();
     keys.dedup();
@@ -171,7 +205,49 @@ fn winners(
                 .find(|c| c.locked && c.org_id != org_id)
                 .copied();
             let local = chain.iter().find(|c| c.org_id == org_id).copied();
-            Some((winner, locked_by, local))
+            let overrides = local
+                .filter(|l| l.id == winner.id)
+                .and_then(|_| chain.iter().find(|c| c.org_id != org_id).copied());
+            Some(Winner {
+                effective: winner,
+                locked_by,
+                local,
+                overrides,
+            })
+        })
+        .collect()
+}
+
+struct Winner<'a> {
+    /// The row whose value is in effect.
+    effective: &'a Candidate,
+    locked_by: Option<&'a Candidate>,
+    local: Option<&'a Candidate>,
+    overrides: Option<&'a Candidate>,
+}
+
+fn org_ref(c: &Candidate) -> OrgRef {
+    OrgRef {
+        id: c.org_id,
+        name: c.org_name.clone(),
+    }
+}
+
+fn resolved(candidates: &[Candidate], org_id: Uuid) -> Vec<ResolvedVariable> {
+    winners(candidates, org_id)
+        .into_iter()
+        .map(|w| ResolvedVariable {
+            key: w.effective.key.clone(),
+            kind: w.effective.kind,
+            value: w.effective.value.clone(),
+            description: w.effective.description.clone(),
+            source: org_ref(w.effective),
+            locked_by: w.locked_by.map(org_ref),
+            set_here: w.local.is_some(),
+            locked_here: w.local.is_some_and(|c| c.locked),
+            overrides: w.overrides.map(org_ref),
+            updated_at: w.effective.updated_at,
+            updated_by: w.effective.updated_by.clone(),
         })
         .collect()
 }
@@ -182,25 +258,77 @@ pub async fn resolve(
     org_id: Uuid,
 ) -> VariableResult<Vec<ResolvedVariable>> {
     let candidates = candidates(conn, org_id).await?;
-    Ok(winners(&candidates, org_id)
+    Ok(resolved(&candidates, org_id))
+}
+
+/// The variables in effect at `org_id` and at each organization below it
+/// that the caller can see, `org_id` first, then in tree order.
+pub async fn resolve_below(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+) -> VariableResult<Vec<OrgVariables>> {
+    let orgs: Vec<(Uuid, String, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT id, name, parent_id, path::text FROM organizations \
+          WHERE path <@ (SELECT path FROM organizations WHERE id = $1) ORDER BY path",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !orgs.iter().any(|o| o.0 == org_id) {
+        return Err(VariableError::OrgNotFound);
+    }
+    let all: Vec<Candidate> = sqlx::query_as(candidates_sql!(
+        "WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
+            OR o.path <@ (SELECT path FROM organizations WHERE id = $1) \
+         ORDER BY nlevel(o.path) DESC, v.key"
+    ))
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out: Vec<OrgVariables> = orgs
         .into_iter()
-        .map(|(winner, locked_by, local)| ResolvedVariable {
-            key: winner.key.clone(),
-            kind: winner.kind,
-            value: winner.value.clone(),
-            description: winner.description.clone(),
-            source: OrgRef {
-                id: winner.org_id,
-                name: winner.org_name.clone(),
-            },
-            locked_by: locked_by.map(|c| OrgRef {
-                id: c.org_id,
-                name: c.org_name.clone(),
-            }),
-            set_here: local.is_some(),
-            locked_here: local.is_some_and(|c| c.locked),
+        .map(|(id, name, parent_id, path)| {
+            // Rows at this org or above it, nearest first (`all` is sorted so).
+            let above = |p: &str| p == path || path.starts_with(&format!("{p}."));
+            let chain: Vec<Candidate> = all
+                .iter()
+                .filter(|c| above(&c.org_path))
+                .map(Candidate::clone_row)
+                .collect();
+            OrgVariables {
+                variables: resolved(&chain, id),
+                org_id: id,
+                org_name: name,
+                parent_id,
+            }
         })
-        .collect())
+        .collect();
+    // The org asked about first.
+    if let Some(at) = out.iter().position(|o| o.org_id == org_id) {
+        let first = out.remove(at);
+        out.insert(0, first);
+    }
+    Ok(out)
+}
+
+impl Candidate {
+    fn clone_row(&self) -> Self {
+        Self {
+            id: self.id,
+            key: self.key.clone(),
+            kind: self.kind,
+            value: self.value.clone(),
+            secret_sealed: None,
+            description: self.description.clone(),
+            locked: self.locked,
+            org_id: self.org_id,
+            org_name: self.org_name.clone(),
+            org_path: self.org_path.clone(),
+            depth: self.depth,
+            updated_at: self.updated_at,
+            updated_by: self.updated_by.clone(),
+        }
+    }
 }
 
 fn purpose(key: &str) -> String {
@@ -215,7 +343,10 @@ pub async fn for_run(
 ) -> VariableResult<RunVariables> {
     let candidates = candidates(conn, org_id).await?;
     let mut resolved = RunVariables::default();
-    for (winner, _, _) in winners(&candidates, org_id) {
+    for Winner {
+        effective: winner, ..
+    } in winners(&candidates, org_id)
+    {
         match (&winner.kind, &winner.secret_sealed, &winner.value) {
             (VariableType::Secret, Some(sealed), _) => {
                 let binding = Binding {
@@ -303,7 +434,10 @@ pub async fn set(
     if !valid_key(key) {
         return Err(VariableError::InvalidKey);
     }
-    check_value(input.kind, &input.value)?;
+    let keep_secret = input.kind == VariableType::Secret && input.value.is_null();
+    if !keep_secret {
+        check_value(input.kind, &input.value)?;
+    }
     candidates(&mut *conn, org_id).await?;
     if let Some(name) = ancestor_lock(&mut *conn, org_id, key).await? {
         return Err(VariableError::Locked(name));
@@ -313,14 +447,22 @@ pub async fn set(
         .as_deref()
         .map(str::trim)
         .filter(|d| !d.is_empty());
-    let existing: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM org_variables WHERE org_id = $1 AND key = $2")
-            .bind(org_id)
-            .bind(key)
-            .fetch_optional(&mut *conn)
-            .await?;
-    let id = existing.map_or_else(huxley_core::new_id, |(id,)| id);
-    let (value, sealed) = if input.kind == VariableType::Secret {
+    let existing: Option<(Uuid, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT id, secret_sealed FROM org_variables WHERE org_id = $1 AND key = $2",
+    )
+    .bind(org_id)
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let id = existing
+        .as_ref()
+        .map_or_else(huxley_core::new_id, |(id, _)| *id);
+    let (value, sealed) = if keep_secret {
+        let kept = existing
+            .and_then(|(_, sealed)| sealed)
+            .ok_or_else(|| VariableError::InvalidValue("a secret can't be empty".into()))?;
+        (None, Some(kept))
+    } else if input.kind == VariableType::Secret {
         let plain = input.value.as_str().unwrap_or_default();
         let binding = Binding {
             purpose: &purpose(key),
