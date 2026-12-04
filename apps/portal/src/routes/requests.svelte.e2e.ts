@@ -52,6 +52,7 @@ async function setUp(stamp: string) {
 	const form = await api.post('/api/v1/forms', {
 		data: {
 			orgId: root,
+			publish: true,
 			form: {
 				key: `new-starter-${stamp}`,
 				name: `New starter ${stamp}`,

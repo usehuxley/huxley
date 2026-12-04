@@ -155,7 +155,7 @@ pub async fn revoke_link(
 }
 
 /// The form and link a token opens, if it works: not revoked, not
-/// expired, the form not archived and still without lookups. Runs as the
+/// expired, the form published, not archived and still without lookups. Runs as the
 /// system: the token is the credential.
 pub async fn open(conn: &mut PgConnection, token: &str) -> FormResult<(Form, LinkView)> {
     if !token.starts_with(TOKEN_PREFIX) {
@@ -170,7 +170,7 @@ pub async fn open(conn: &mut PgConnection, token: &str) -> FormResult<(Form, Lin
     .await?
     .ok_or(FormError::NotFound)?;
     let form = get(&mut *conn, link.form_id).await?;
-    if form.archived || refuse_lookups(&form).is_err() {
+    if form.archived || form.current_version.is_none() || refuse_lookups(&form).is_err() {
         return Err(FormError::NotFound);
     }
     Ok((form, link))

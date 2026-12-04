@@ -8,11 +8,12 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [found, submissions, links, tagging] = await Promise.all([
+	const [found, submissions, links, tagging, versions] = await Promise.all([
 		client.GET('/api/v1/forms/{id}', { params }),
 		client.GET('/api/v1/forms/{id}/submissions', { params }),
 		client.GET('/api/v1/forms/{id}/links', { params }),
-		loadItemTags(event, 'form', event.params.id)
+		loadItemTags(event, 'form', event.params.id),
+		client.GET('/api/v1/forms/{id}/versions', { params })
 	]);
 	if (found.response.status === 404) error(404, 'Form not found.');
 	if (!found.data) error(503, 'Could not load the form.');
@@ -20,6 +21,7 @@ export const load: PageServerLoad = async (event) => {
 		form: found.data,
 		submissions: submissions.data ?? [],
 		links: links.data ?? [],
+		versions: versions.data ?? [],
 		tagging,
 		origin: event.url.origin
 	};
@@ -45,23 +47,52 @@ export const actions: Actions = {
 			data,
 			error: problem,
 			response
-		} = await api(event).PUT('/api/v1/forms/{id}', {
+		} = await api(event).PUT('/api/v1/forms/{id}/draft', {
 			params: { path: { id: event.params.id } },
 			body: {
-				key: formString(form, 'key'),
-				name: formString(form, 'name'),
-				description: formString(form, 'description') || null,
-				actionFor: formString(form, 'actionFor') || null,
-				portal: form.get('portal') === 'on',
-				portalCategory: formString(form, 'portalCategory') || null,
+				revision: Number(formString(form, 'revision')),
 				schema: schema as Record<string, unknown>,
 				ui: ui as Record<string, unknown>
 			}
 		});
 		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the draft.')
+			});
+		}
+		return { message: 'Draft saved.' };
+	},
+	publish: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/forms/{id}/publish', {
+			params: { path: { id: event.params.id } },
+			body: { notes: formString(form, 'notes') || null }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not publish it.') });
+		}
+		return { message: `Published version ${data.currentVersion}.` };
+	},
+	details: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).PUT('/api/v1/forms/{id}', {
+			params: { path: { id: event.params.id } },
+			body: {
+				name: formString(form, 'name'),
+				description: formString(form, 'description') || null,
+				actionFor: formString(form, 'actionFor') || null,
+				portal: form.get('portal') === 'on',
+				portalCategory: formString(form, 'portalCategory') || null
+			}
+		});
+		if (!response.ok) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
 		}
-		return { message: 'Saved.' };
+		return { message: 'Details saved.' };
 	},
 	archive: async (event) => {
 		await api(event).POST('/api/v1/forms/{id}/archive', {

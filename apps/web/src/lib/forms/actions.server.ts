@@ -22,6 +22,6 @@ export async function actionsFor(
 	for (let at: string | null = orgId; at && !above.has(at); at = parents.get(at) ?? null)
 		above.add(at);
 	return (forms.data ?? [])
-		.filter((f) => f.actionFor === kind && !f.archived && above.has(f.orgId))
+		.filter((f) => f.actionFor === kind && !f.archived && !!f.currentVersion && above.has(f.orgId))
 		.map((f) => ({ id: f.id, name: f.name, description: f.description ?? null }));
 }

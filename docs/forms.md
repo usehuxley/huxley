@@ -16,6 +16,17 @@ Reorder the fields with the arrows. Each field has a **name in workflows**, whic
 
 **JSON** shows the definition behind the fields, for anything the builder doesn't cover, such as `minLength`, `pattern` or `minimum`. The builder keeps those settings when you switch back.
 
+### Drafts and versions
+
+The fields are a **draft** until they're published, like a workflow ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)):
+
+- **Save draft** keeps the fields without changing what people fill in.
+- **Publish** makes the saved fields the next version, with optional release notes. That version is what's filled in: on the Forms page, as an Action, in the client portal and through public links. Each submission records the version it answered.
+- A new form can't be filled in, or offered as an Action or in the portal, until it's published.
+- Its name, description, and where it's offered (**Details**) change at once, without a version.
+
+The API is `PUT /api/v1/forms/{id}/draft` (with the `revision` you loaded), `POST /api/v1/forms/{id}/publish`, `GET /api/v1/forms/{id}/versions`, and `PUT /api/v1/forms/{id}` for the details. Creating with `"publish": true` publishes version 1 at once.
+
 ## Definition
 
 A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
@@ -93,7 +104,7 @@ Under **Public links** on a form's edit page, make a link that anyone can use to
 - **Who the runs act as:** each workflow's **run-as service account** (or no one), as webhooks do, never a person. A workflow whose run-as account is disabled doesn't start.
 - **What submitters see:** only that their answers were sent, nothing about the runs. Submissions record the link they came through.
 - **Rate limit:** 30 requests a minute per client address.
-- **No looked-up choices:** forms that look choices up through an integration can't have public links, because the lookup would show integration data to anyone with the link. While a form has active links, it can't be changed to look choices up.
+- **No looked-up choices:** forms that look choices up through an integration can't have public links, because the lookup would show integration data to anyone with the link. While a form has active links, a version that looks choices up can't be published.
 
 Making and turning off links needs `form:manage`.
 
@@ -120,7 +131,7 @@ When someone submits the form:
 | Permission | Allows |
 |---|---|
 | `form:submit` | Filling in forms (technicians have it) |
-| `form:manage` | Creating, editing, archiving and restoring forms |
+| `form:manage` | Creating, editing, publishing, archiving and restoring forms |
 
 Not yet: the drag-and-drop builder, options loaded from integrations, conditional fields, password fields, and public or client-portal links.
 

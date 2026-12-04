@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DraftBar from '#lib/library/DraftBar.svelte';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
@@ -13,8 +14,11 @@
 	let canManage = $derived(
 		data.user.grantedPermissions.includes('snippet:manage') && !snippet.archived
 	);
-	// What's being edited: starts as the current version (again after a save).
-	let content = $derived(snippet.content);
+	// What's being edited: the draft (again after a save; kept if a save fails).
+	let content = $derived(
+		form && 'content' in form && typeof form.content === 'string' ? form.content : snippet.draft
+	);
+	let unsaved = $derived(content !== snippet.draft);
 	let format = $derived(FORMATS[snippet.format]);
 	let usage = $derived(`{{ snippet('${snippet.key}') }}`);
 	let rendered = $derived(`{{ snippet('${snippet.key}', render=true) }}`);
@@ -39,7 +43,7 @@
 			{#if snippet.system}<Badge tone="neutral">Built in</Badge>{/if}
 		</h1>
 		<p class="mt-1 text-sm text-fg-muted">
-			<span class="font-mono">{snippet.key}</span> · {format.label} · version {snippet.currentVersion}
+			<span class="font-mono">{snippet.key}</span> · {format.label}
 		</p>
 		{#if snippet.description}<p class="mt-1 text-sm text-fg-muted">{snippet.description}</p>{/if}
 		<ItemTags
@@ -48,6 +52,17 @@
 			canEdit={data.user.grantedPermissions.includes('snippet:manage')}
 			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		/>
+		<div class="mt-3">
+			<DraftBar
+				currentVersion={snippet.currentVersion}
+				draftChanged={snippet.draftChanged}
+				{unsaved}
+				canEdit={canManage}
+				draftForm="draft-form"
+				what="Workflows read version {(snippet.currentVersion ?? 0) +
+					1} from then on; a run keeps the version it first read."
+			/>
+		</div>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 
@@ -63,16 +78,27 @@
 				href={resolve('/(app)/snippets/[id]', { id: snippet.id })}
 				class="mt-2 inline-block text-sm text-accent hover:underline"
 			>
-				Back to the current version
+				Back to the draft
 			</a>
 		</Card>
 	{/if}
 
 	<div class="grid gap-6 lg:grid-cols-3">
 		<div class="lg:col-span-2">
-			<Card title="Content">
-				<form method="POST" action="?/save" use:enhance class="flex flex-col gap-3">
-					<input type="hidden" name="baseVersion" value={snippet.currentVersion} />
+			<Card
+				title="Draft"
+				description="Saving keeps it as a draft; publishing makes it the version workflows read."
+			>
+				<form
+					method="POST"
+					action="?/save"
+					id="draft-form"
+					use:enhance={() =>
+						({ update }) =>
+							update({ reset: false })}
+					class="flex flex-col gap-3"
+				>
+					<input type="hidden" name="revision" value={snippet.revision} />
 					<CodeEditor
 						name="content"
 						label="Snippet content"
@@ -81,16 +107,6 @@
 						readonly={!canManage}
 						bind:value={content}
 					/>
-					{#if canManage}
-						<Field label="What changed" for="notes">
-							<Input id="notes" name="notes" maxlength={2000} />
-						</Field>
-						<div>
-							<Button type="submit" disabled={content === snippet.content}>
-								Save as version {snippet.currentVersion + 1}
-							</Button>
-						</div>
-					{/if}
 				</form>
 			</Card>
 		</div>
@@ -162,6 +178,9 @@
 				</Card>
 			{/if}
 			<Card title="Versions">
+				{#if data.versions.length === 0}
+					<p class="text-sm text-fg-muted">Not published yet.</p>
+				{/if}
 				<ul class="flex flex-col gap-2 text-sm" aria-label="Versions">
 					{#each data.versions as v (v.version)}
 						<li>
@@ -171,6 +190,7 @@
 							>
 								Version {v.version}
 							</a>
+							{#if v.version === snippet.currentVersion}<Badge tone="success">Live</Badge>{/if}
 							<span class="text-fg-muted">· {when(v.createdAt)}</span>
 							{#if v.pack}<p class="text-xs text-fg-muted">{fromPack(v.pack)}</p>{/if}
 							{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}

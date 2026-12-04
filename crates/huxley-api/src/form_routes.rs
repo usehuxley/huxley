@@ -2,11 +2,13 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_forms::{Choice, Form, FormError, FormInput, LinkView, Submitted};
+use huxley_forms::{
+    Choice, Form, FormDetails, FormDraft, FormError, FormInput, FormVersion, LinkView, Submitted,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use time::OffsetDateTime;
@@ -14,12 +16,17 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::workflow_routes::PublishRequest;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(detail).put(update))
+        .route("/{id}/draft", put(save_draft))
+        .route("/{id}/publish", post(publish))
+        .route("/{id}/versions", get(versions))
+        .route("/{id}/versions/{version}", get(version))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/submissions", get(submissions).post(submit))
@@ -35,7 +42,16 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 pub(crate) fn map_err(e: FormError) -> ApiError {
     match e {
         FormError::NotFound => ApiError::not_found(),
-        FormError::KeyTaken(_) | FormError::Archived => ApiError::conflict(e.to_string()),
+        FormError::KeyTaken(_)
+        | FormError::Archived
+        | FormError::NotPublished
+        | FormError::Unchanged(_) => ApiError::conflict(e.to_string()),
+        FormError::RevisionConflict(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "revision-conflict",
+            "The draft changed",
+        )
+        .with_detail(e.to_string()),
         FormError::InvalidDefinition(at, message) => {
             ApiError::validation().with_field_error(at, message)
         }
@@ -141,6 +157,9 @@ pub async fn list(State(state): State<AppState>, authed: Authed) -> ApiResult<Js
 pub struct CreateFormRequest {
     pub org_id: Uuid,
     pub form: FormInput,
+    /// Publish it as version 1 at once (default: it starts as a draft).
+    #[serde(default)]
+    pub publish: bool,
 }
 
 #[utoipa::path(post, path = "/api/v1/forms", operation_id = "create_form", tag = "forms",
@@ -158,9 +177,14 @@ pub async fn create(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let form = huxley_forms::create(&mut tx, &authed.user.ctx, body.org_id, &body.form)
+    let mut form = huxley_forms::create(&mut tx, &authed.user.ctx, body.org_id, &body.form)
         .await
         .map_err(map_err)?;
+    if body.publish {
+        form = huxley_forms::publish(&mut tx, &authed.user.ctx, form.id, None)
+            .await
+            .map_err(map_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(form)))
 }
@@ -186,15 +210,16 @@ pub async fn detail(
     Ok(Json(form))
 }
 
-/// Replaces a form's definition (its key stays).
+/// Changes a form's name, description and where it's offered: at once, not
+/// with the next version.
 #[utoipa::path(put, path = "/api/v1/forms/{id}", operation_id = "update_form", tag = "forms",
-    params(("id" = Uuid, Path)), request_body = FormInput,
+    params(("id" = Uuid, Path)), request_body = FormDetails,
     responses((status = 200, body = Form), (status = 422, body = ApiError, content_type = "application/problem+json")))]
 pub async fn update(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-    Json(body): Json<FormInput>,
+    Json(body): Json<FormDetails>,
 ) -> ApiResult<Json<Form>> {
     let form = load(&state, &authed, id).await?;
     authed
@@ -203,11 +228,120 @@ pub async fn update(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let form = huxley_forms::update(&mut tx, &authed.user.ctx, id, &body)
+    let form = huxley_forms::update_details(&mut tx, &authed.user.ctx, id, &body)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(form))
+}
+
+/// Saves the draft fields (nothing is published). A draft saved meanwhile
+/// (another `revision`) is a 409.
+#[utoipa::path(put, path = "/api/v1/forms/{id}/draft", operation_id = "save_form_draft", tag = "forms",
+    params(("id" = Uuid, Path)), request_body = FormDraft,
+    responses((status = 200, body = Form), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn save_draft(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<FormDraft>,
+) -> ApiResult<Json<Form>> {
+    let form = load(&state, &authed, id).await?;
+    authed
+        .require_at(&state, permissions::FORM_MANAGE, form.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let form = huxley_forms::save_draft(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(form))
+}
+
+/// Publishes the draft fields as the next version: what's filled in from
+/// then on. A draft that is the published version is a 409.
+#[utoipa::path(post, path = "/api/v1/forms/{id}/publish", operation_id = "publish_form", tag = "forms",
+    params(("id" = Uuid, Path)), request_body = PublishRequest,
+    responses((status = 200, body = Form), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn publish(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PublishRequest>,
+) -> ApiResult<Json<Form>> {
+    let form = load(&state, &authed, id).await?;
+    authed
+        .require_at(&state, permissions::FORM_MANAGE, form.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let form = huxley_forms::publish(&mut tx, &authed.user.ctx, id, body.notes.as_deref())
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(form))
+}
+
+/// Every published version, newest first.
+#[utoipa::path(get, path = "/api/v1/forms/{id}/versions", operation_id = "list_form_versions", tag = "forms",
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<FormVersion>)))]
+pub async fn versions(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<FormVersion>>> {
+    let form = load(&state, &authed, id).await?;
+    authed
+        .require_at(&state, permissions::FORM_MANAGE, form.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let versions = huxley_forms::versions(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(versions))
+}
+
+/// One published version's fields.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FormVersionFields {
+    pub version: i32,
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub schema: JsonValue,
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub ui: JsonValue,
+}
+
+/// One published version's schema and UI hints.
+#[utoipa::path(get, path = "/api/v1/forms/{id}/versions/{version}", operation_id = "get_form_version", tag = "forms",
+    params(("id" = Uuid, Path), ("version" = i32, Path)),
+    responses((status = 200, body = FormVersionFields), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn version(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> ApiResult<Json<FormVersionFields>> {
+    let form = load(&state, &authed, id).await?;
+    authed
+        .require_at(&state, permissions::FORM_MANAGE, form.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let (schema, ui) = huxley_forms::version_fields(&mut tx, id, version)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(FormVersionFields {
+        version,
+        schema,
+        ui,
+    }))
 }
 
 async fn set_archived(

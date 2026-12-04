@@ -37,6 +37,7 @@ async function setUp(stamp: string): Promise<[string, string, string]> {
 	const form = await api.post('/api/v1/forms', {
 		data: {
 			orgId: root,
+			publish: true,
 			form: {
 				key,
 				name,

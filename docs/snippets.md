@@ -1,6 +1,6 @@
 # Snippets
 
-A **snippet** is reusable text that workflows read: an email's HTML, a Teams card's JSON, a Markdown message, an AI prompt, a block of default settings. Write it once, keep it versioned, and use it from any workflow with `{{ snippet('<key>') }}`.
+A **snippet** is reusable text that workflows read: an email's HTML, a Teams card's JSON, a Markdown message, an AI prompt, a block of default settings. Write it once, publish versions of it, and use it from any workflow with `{{ snippet('<key>') }}`.
 
 Snippets are under **Engine → Snippets**.
 
@@ -41,12 +41,19 @@ A snippet the workflow names but that doesn't exist (or is archived) fails the s
 ### Which snippet, which version
 
 - **Shared down the tree.** A run uses the snippet with that key in its own organization, or else the nearest organization above it. A client can override an MSP-wide snippet by adding one with the same key.
-- **A run keeps what it read.** The first time a run reads a snippet, the version it got is recorded with the run. Its later steps and resumes see the same text, even if someone saves a new version mid-run. New runs get the new version.
+- **A run keeps what it read.** The first time a run reads a snippet, the version it got is recorded with the run. Its later steps and resumes see the same text, even if someone publishes a new version mid-run. New runs get the new version.
 - `snippet()` works while a workflow runs. In the editor's **Preview with the last run** it answers only with what that run recorded.
 
-## Versions
+## Drafts and versions
 
-Every save is a new, immutable **version**, with an optional note on what changed. Open any earlier version from the **Versions** list to read it. Saving with no change doesn't make a version. If someone else saved meanwhile, you're asked to reload rather than overwrite their work. Renaming a snippet or changing its description or format doesn't make a version.
+Like a workflow, a snippet has a **draft** and published **versions** ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)):
+
+- **Save draft** keeps your changes without affecting any workflow. If someone else saved the draft meanwhile, you're asked to reload rather than overwrite their work.
+- **Publish** makes the saved draft the next immutable version, with optional release notes. Workflows read the published version: a new snippet isn't found by `snippet()` until it's published.
+- Open any earlier version from the **Versions** list to read it. The list of snippets shows which have an unpublished draft.
+- Renaming a snippet or changing its description or format applies at once, without a version.
+
+The API is `PUT /api/v1/snippets/{id}/draft` (with the `revision` you loaded) and `POST /api/v1/snippets/{id}/publish`. Creating with `"publish": true` publishes version 1 at once.
 
 **Archiving** a snippet keeps it and its history, but workflows can no longer read it (until it's restored).
 
@@ -69,7 +76,7 @@ content: |
 
 Built-in AI packs keep their prompts as snippets this way; see [their prompts](ai.md#their-prompts-are-snippets).
 
-Installing adds them. Upgrading saves a new version of the pack's own snippets (noted "From pack …"), and updates their name, description and format. **Settings → Packs → Export a pack** includes the snippets you pick.
+Installing adds them. Their snippets arrive published. Upgrading publishes a new version of the pack's own snippets (noted "From pack …"), and updates their name, description and format. **Settings → Packs → Export a pack** includes the snippets you pick.
 
 ## Permissions
 
@@ -85,10 +92,11 @@ Workflows read snippets as the run, whoever started it.
 | | |
 |---|---|
 | `GET /api/v1/snippets` | Snippets you can see |
-| `POST /api/v1/snippets` | `{ "orgId": …, "snippet": { "key", "name", "description"?, "format", "content" } }` |
-| `GET /api/v1/snippets/{id}` | One, with its current content |
+| `POST /api/v1/snippets` | `{ "orgId": …, "snippet": { "key", "name", "description"?, "format", "content" }, "publish"? }`: a draft, or version 1 with `"publish": true` |
+| `GET /api/v1/snippets/{id}` | One, with its published `content` and its `draft` |
 | `PATCH /api/v1/snippets/{id}` | `{ "name", "description"?, "format" }` |
-| `POST /api/v1/snippets/{id}/versions` | `{ "content", "notes"?, "baseVersion"? }`: the next version (409 if `baseVersion` is stale) |
+| `PUT /api/v1/snippets/{id}/draft` | `{ "content", "revision" }`: saves the draft (409 if `revision` is stale) |
+| `POST /api/v1/snippets/{id}/publish` | `{ "notes"? }`: publishes the draft as the next version (409 if it's unchanged) |
 | `GET /api/v1/snippets/{id}/versions` | Every version, newest first |
 | `GET /api/v1/snippets/{id}/versions/{version}` | One version's content |
 | `POST /api/v1/snippets/{id}/archive`, `/restore` | Archive or restore |

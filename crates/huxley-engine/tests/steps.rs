@@ -957,6 +957,9 @@ async fn add_snippet(h: &Harness, org: Uuid, key: &str, format: &str, content: &
     let snippet = huxley_snippets::create(&mut tx, &ctx, org, &input)
         .await
         .unwrap();
+    huxley_snippets::publish(&mut tx, &ctx, snippet.summary.id, None)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     snippet.summary.id
 }
@@ -1003,14 +1006,31 @@ async fn snippets_reach_runs_and_a_run_keeps_the_version_it_read() {
     assert_eq!(recorded["version"], json!(1));
     let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
     let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
-    huxley_snippets::save_version(
+    // A saved draft changes nothing until it's published.
+    let revision = huxley_snippets::get(&mut tx, defaults)
+        .await
+        .unwrap()
+        .summary
+        .revision;
+    huxley_snippets::save_draft(
         &mut tx,
         &ctx,
         defaults,
-        &serde_json::from_value(json!({ "content": r#"{"seats": 9}"# })).unwrap(),
+        &serde_json::from_value(json!({ "content": r#"{"seats": 9}"#, "revision": revision }))
+            .unwrap(),
     )
     .await
     .unwrap();
+    tx.commit().await.unwrap();
+    let (_, _, outputs, _) = h.run_with(spec, json!({ "name": "Ada" })).await;
+    assert_eq!(
+        outputs.unwrap()["prompt"],
+        json!("<p>Thanks, Ada</p> (5 seats)")
+    );
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    huxley_snippets::publish(&mut tx, &ctx, defaults, None)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let (_, _, outputs, _) = h.run_with(spec, json!({ "name": "Ada" })).await;
     assert_eq!(

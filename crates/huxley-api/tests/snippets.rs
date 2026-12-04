@@ -140,7 +140,9 @@ async fn snippets_are_versioned_filed_and_checked() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
-    assert_eq!(made["currentVersion"], 1);
+    // A new snippet is a draft: nothing is published yet.
+    assert!(made["currentVersion"].is_null());
+    assert_eq!(made["draftChanged"], true);
     let id = made["id"].as_str().unwrap().to_owned();
     let (status, _) = s
         .call(
@@ -171,36 +173,68 @@ async fn snippets_are_versioned_filed_and_checked() {
         .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    // Versions: each save is kept; a stale base is refused; no change saves nothing.
-    let uri = format!("/api/v1/snippets/{id}/versions");
+    // Drafts and versions: publishing makes the draft the next version; a
+    // stale draft is refused; a draft that is the published version isn't
+    // published again.
+    let draft = format!("/api/v1/snippets/{id}/draft");
+    let publish = format!("/api/v1/snippets/{id}/publish");
+    let (status, first) = s.call(&s.owner, "POST", &publish, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(
+        (&first["currentVersion"], &first["draftChanged"]),
+        (&json!(1), &json!(false))
+    );
     let (status, saved) = s
         .call(
             &s.owner,
-            "POST",
-            &uri,
-            Some(json!({ "content": "<p>Hello {{ inputs.name }}</p>", "notes": "Warmer", "baseVersion": 1 })),
+            "PUT",
+            &draft,
+            Some(json!({ "content": "<p>Hello {{ inputs.name }}</p>", "revision": first["revision"] })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    assert_eq!(saved["currentVersion"], 2);
-    let (status, _) = s
+    assert_eq!(
+        (
+            &saved["currentVersion"],
+            &saved["draftChanged"],
+            &saved["content"]
+        ),
+        (
+            &json!(1),
+            &json!(true),
+            &json!("<p>Hi {{ inputs.name }}</p>")
+        )
+    );
+    let (status, stale) = s
         .call(
             &s.owner,
-            "POST",
-            &uri,
-            Some(json!({ "content": "<p>Stale</p>", "baseVersion": 1 })),
+            "PUT",
+            &draft,
+            Some(json!({ "content": "<p>Stale</p>", "revision": first["revision"] })),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let (_, same) = s
+    assert!(
+        stale["type"]
+            .as_str()
+            .unwrap()
+            .ends_with("/revision-conflict"),
+        "{stale}"
+    );
+    let (status, published) = s
         .call(
             &s.owner,
             "POST",
-            &uri,
-            Some(json!({ "content": "<p>Hello {{ inputs.name }}</p>" })),
+            &publish,
+            Some(json!({ "notes": "Warmer" })),
         )
         .await;
-    assert_eq!(same["currentVersion"], 2);
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["currentVersion"], 2);
+    assert_eq!(published["content"], "<p>Hello {{ inputs.name }}</p>");
+    let (status, _) = s.call(&s.owner, "POST", &publish, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let uri = format!("/api/v1/snippets/{id}/versions");
     let (_, versions) = s.call(&s.owner, "GET", &uri, None).await;
     assert_eq!(versions[0]["version"], 2);
     assert_eq!(versions[0]["notes"], "Warmer");
@@ -284,7 +318,12 @@ async fn snippets_are_versioned_filed_and_checked() {
         (StatusCode::OK, &json!(true))
     );
     let (status, _) = s
-        .call(&s.owner, "POST", &uri, Some(json!({ "content": "x" })))
+        .call(
+            &s.owner,
+            "PUT",
+            &draft,
+            Some(json!({ "content": "x", "revision": published["revision"] })),
+        )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, _) = s

@@ -486,22 +486,44 @@ async fn push_form(
     } else {
         v["ui"].clone()
     };
+    // Files hold published versions (ADR-122): the fields are published
+    // when they differ; the name and description apply at once.
+    let publish = |id: String| async move {
+        client
+            .post(
+                &format!("/api/v1/forms/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await
+    };
     if let Some(form) = existing {
         let id = form["id"].as_str().unwrap_or_default();
         let current = client.get(&format!("/api/v1/forms/{id}")).await?;
-        let body = json!({
-            "key": item.key, "name": v["name"], "description": v["description"],
-            "schema": v["schema"], "ui": ui, "actionFor": current["actionFor"],
+        let details = json!({
+            "name": v["name"], "description": v["description"], "actionFor": current["actionFor"],
             "portal": current["portal"], "portalCategory": current["portalCategory"],
         });
-        let saved = client
+        let mut saved = client
             .send(
                 reqwest::Method::PUT,
                 &format!("/api/v1/forms/{id}"),
-                Some(&body),
+                Some(&details),
             )
             .await?;
-        println!("saved form {}", item.key);
+        if current["schema"] != v["schema"] || current["ui"] != ui {
+            let draft = json!({ "schema": v["schema"], "ui": ui, "revision": current["revision"] });
+            client
+                .send(
+                    reqwest::Method::PUT,
+                    &format!("/api/v1/forms/{id}/draft"),
+                    Some(&draft),
+                )
+                .await?;
+            saved = publish(id.to_owned()).await?;
+            println!("published form {} as a new version", item.key);
+        } else {
+            println!("saved form {}", item.key);
+        }
         Ok(saved)
     } else {
         let body = json!({ "orgId": client.org_id, "form": {
@@ -509,8 +531,9 @@ async fn push_form(
             "schema": v["schema"], "ui": ui,
         }});
         let saved = client.post("/api/v1/forms", &body).await?;
+        let published = publish(saved["id"].as_str().unwrap_or_default().to_owned()).await?;
         println!("created form {}", item.key);
-        Ok(saved)
+        Ok(published)
     }
 }
 
@@ -541,8 +564,16 @@ async fn push_script(
             "language": language, "parameters": meta["parameters"], "source": source,
         }});
         let saved = client.post("/api/v1/scripts", &body).await?;
+        // Files hold published versions: publish it (ADR-122).
+        let id = saved["id"].as_str().unwrap_or_default();
+        let published = client
+            .post(
+                &format!("/api/v1/scripts/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await?;
         println!("created script {}", item.key);
-        return Ok(saved);
+        return Ok(published);
     };
     let id = script["id"].as_str().unwrap_or_default();
     if script["language"] != language {
@@ -557,11 +588,21 @@ async fn push_script(
     let source_changed = item.there(&format!(".{ext}")) != Some(source.as_str());
     if source_changed || differs(&meta, item.there(".yaml"), &["parameters"]) {
         let body = json!({ "source": source, "parameters": meta["parameters"],
-                           "notes": item.notes, "baseVersion": script["currentVersion"] });
+                           "revision": script["revision"] });
         client
-            .post(&format!("/api/v1/scripts/{id}/versions"), &body)
+            .send(
+                reqwest::Method::PUT,
+                &format!("/api/v1/scripts/{id}/draft"),
+                Some(&body),
+            )
             .await?;
-        println!("saved script {} as a new version", item.key);
+        client
+            .post(
+                &format!("/api/v1/scripts/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await?;
+        println!("published script {} as a new version", item.key);
     }
     Ok(script.clone())
 }
@@ -578,8 +619,16 @@ async fn push_snippet(
             "format": v["format"], "content": v["content"],
         }});
         let saved = client.post("/api/v1/snippets", &body).await?;
+        // Files hold published versions: publish it (ADR-122).
+        let id = saved["id"].as_str().unwrap_or_default();
+        let published = client
+            .post(
+                &format!("/api/v1/snippets/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await?;
         println!("created snippet {}", item.key);
-        return Ok(saved);
+        return Ok(published);
     };
     let id = snippet["id"].as_str().unwrap_or_default();
     let there = item.there(".yaml");
@@ -596,12 +645,21 @@ async fn push_snippet(
         println!("saved snippet {}'s details", item.key);
     }
     if differs(&v, there, &["content"]) {
-        let body = json!({ "content": v["content"], "notes": item.notes,
-                           "baseVersion": snippet["currentVersion"] });
+        let body = json!({ "content": v["content"], "revision": snippet["revision"] });
         client
-            .post(&format!("/api/v1/snippets/{id}/versions"), &body)
+            .send(
+                reqwest::Method::PUT,
+                &format!("/api/v1/snippets/{id}/draft"),
+                Some(&body),
+            )
             .await?;
-        println!("saved snippet {} as a new version", item.key);
+        client
+            .post(
+                &format!("/api/v1/snippets/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await?;
+        println!("published snippet {} as a new version", item.key);
     }
     Ok(snippet.clone())
 }

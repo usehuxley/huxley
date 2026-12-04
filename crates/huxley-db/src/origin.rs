@@ -22,6 +22,7 @@ pub struct PackOrigin {
 /// The kinds of versioned things a pack installs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Versioned {
+    Form,
     Script,
     Snippet,
     Integration,
@@ -30,6 +31,7 @@ pub enum Versioned {
 impl Versioned {
     fn tables(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::Form => ("forms", "form_versions", "form_id"),
             Self::Script => ("scripts", "script_versions", "script_id"),
             Self::Snippet => ("snippets", "snippet_versions", "snippet_id"),
             Self::Integration => ("integrations", "integration_versions", "integration_id"),
@@ -39,12 +41,14 @@ impl Versioned {
     /// The item's current version.
     pub async fn current(self, conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<i32>> {
         let (items, _, _) = self.tables();
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        // None also when nothing is published yet.
+        let found: Option<Option<i32>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT current_version FROM {items} WHERE id = $1"
         )))
         .bind(id)
         .fetch_optional(conn)
-        .await
+        .await?;
+        Ok(found.flatten())
     }
 
     /// Records that the item's current version came from `origin`.

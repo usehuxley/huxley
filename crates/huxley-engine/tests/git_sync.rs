@@ -915,16 +915,20 @@ async fn run(pools: &huxley_db::testing::TestPools, org: Uuid, sql: &'static str
 /// A form, a script in a folder, a snippet, a knowledge template, an
 /// integration and a built-in one.
 const SEED: &str = "INSERT INTO folders (id, org_id, kind, name) VALUES ('00000000-0000-7000-8000-00000000f001', $ORG, 'script', 'Onboarding');
-         INSERT INTO forms (id, org_id, key, name, description, schema) VALUES
+         INSERT INTO forms (id, org_id, key, name, description, draft_schema, current_version) VALUES
            ('00000000-0000-7000-8000-000000000001', $ORG, 'new-starter', 'New starter', 'Who is joining',
+            '{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}}}', 1);
+         INSERT INTO form_versions (form_id, version, org_id, schema) VALUES
+           ('00000000-0000-7000-8000-000000000001', 1, $ORG,
             '{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}}}');
-         INSERT INTO scripts (id, org_id, key, name, language, current_version, folder_id) VALUES
+         INSERT INTO scripts (id, org_id, key, name, language, current_version, folder_id, draft_source, draft_parameters) VALUES
            ('00000000-0000-7000-8000-000000000002', $ORG, 'make-mailbox', 'Make a mailbox', 'python', 1,
-            '00000000-0000-7000-8000-00000000f001');
+            '00000000-0000-7000-8000-00000000f001', E'print(\"hello\")\\n', '{\"type\": \"object\"}');
          INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES
            ('00000000-0000-7000-8000-000000000002', 1, $ORG, E'print(\"hello\")\\n', '{\"type\": \"object\"}');
-         INSERT INTO snippets (id, org_id, key, name, format, current_version) VALUES
-           ('00000000-0000-7000-8000-000000000003', $ORG, 'welcome', 'Welcome', 'markdown', 1);
+         INSERT INTO snippets (id, org_id, key, name, format, current_version, draft) VALUES
+           ('00000000-0000-7000-8000-000000000003', $ORG, 'welcome', 'Welcome', 'markdown', 1,
+            E'# Welcome\\n\\nGlad you''re here.\\n');
          INSERT INTO snippet_versions (snippet_id, version, org_id, content) VALUES
            ('00000000-0000-7000-8000-000000000003', 1, $ORG, E'# Welcome\\n\\nGlad you''re here.\\n');
          INSERT INTO kb_templates (id, org_id, key, name, title, body, tags) VALUES

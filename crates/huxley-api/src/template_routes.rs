@@ -208,6 +208,10 @@ pub async fn use_template(
             let created = huxley_forms::create(&mut tx, &authed.user.ctx, body.org_id, &input)
                 .await
                 .map_err(crate::form_routes::map_err)?;
+            // A template's form is finished: published, ready for its trigger.
+            huxley_forms::publish(&mut tx, &authed.user.ctx, created.id, None)
+                .await
+                .map_err(crate::form_routes::map_err)?;
             Some(created.id)
         }
         _ => None,

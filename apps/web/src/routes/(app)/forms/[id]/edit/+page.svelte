@@ -1,10 +1,20 @@
 <script lang="ts">
+	import DraftBar from '#lib/library/DraftBar.svelte';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
-	import { Button, Card, CodeEditor, Field, FormRenderer, Input, Select } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CodeEditor,
+		Field,
+		FormRenderer,
+		Input,
+		Select
+	} from '@usehuxley/ui';
 	import FormBuilder from '#lib/form-renderer/FormBuilder.svelte';
 	import {
 		builderFieldsOf,
@@ -20,12 +30,23 @@
 	let schemaText = $state('');
 	let uiText = $state('');
 	let switchProblem = $state('');
-	// Start from what's saved (again after each save).
+	let canManage = $derived(data.user.grantedPermissions.includes('form:manage'));
+	let canEdit = $derived(canManage && !data.form.archived);
+	// Start from the saved draft (again after each save).
 	$effect(() => {
-		fields = builderFieldsOf(data.form.schema, data.form.ui);
-		schemaText = JSON.stringify(data.form.schema, null, 2);
-		uiText = JSON.stringify(data.form.ui, null, 2);
+		fields = builderFieldsOf(data.form.draftSchema, data.form.draftUi);
+		schemaText = JSON.stringify(data.form.draftSchema, null, 2);
+		uiText = JSON.stringify(data.form.draftUi, null, 2);
 	});
+	/** JSON with its keys sorted, to compare definitions. */
+	const canonical = (value: unknown): string =>
+		JSON.stringify(value, (_, v: unknown) =>
+			v && typeof v === 'object' && !Array.isArray(v)
+				? Object.fromEntries(
+						Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+					)
+				: v
+		);
 	const tryParse = (text: string): unknown => {
 		try {
 			return JSON.parse(text);
@@ -33,11 +54,23 @@
 			return undefined;
 		}
 	};
-	let built = $derived(definitionOf(fields, data.form.ui));
+	let built = $derived(definitionOf(fields, data.form.draftUi));
 	let problems = $derived(problemsOf(fields));
 	// What gets saved and previewed: the builder's, or the JSON text.
 	let schema = $derived(mode === 'builder' ? built.schema : tryParse(schemaText));
 	let ui = $derived(mode === 'builder' ? built.ui : (tryParse(uiText) ?? {}));
+	// The saved draft as the builder would write it (it tidies definitions).
+	let savedBuilt = $derived(
+		definitionOf(builderFieldsOf(data.form.draftSchema, data.form.draftUi), data.form.draftUi)
+	);
+	let unsaved = $derived(
+		mode === 'builder'
+			? canonical(built.schema) !== canonical(savedBuilt.schema) ||
+					canonical(built.ui) !== canonical(savedBuilt.ui)
+			: schema === undefined ||
+					canonical(schema) !== canonical(data.form.draftSchema) ||
+					canonical(ui) !== canonical(data.form.draftUi)
+	);
 	let preview = $state<Record<string, unknown>>({});
 	const when = (v: string) => new Date(v).toLocaleString();
 	// The preview looks choices up with the saved definition.
@@ -85,68 +118,43 @@
 		<ItemTags
 			tags={data.tagging.tags}
 			allTags={data.tagging.allTags}
-			canEdit={data.user.grantedPermissions.includes('form:manage')}
+			canEdit={canManage}
 			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		/>
+		<div class="mt-3">
+			<DraftBar
+				currentVersion={data.form.currentVersion}
+				draftChanged={data.form.draftChanged}
+				{unsaved}
+				{canEdit}
+				draftForm="fields-form"
+				what="It's filled in as version {(data.form.currentVersion ?? 0) +
+					1} from then on: here, in the portal and through its links."
+				blocked={mode === 'builder' && problems.size > 0
+					? 'Fix the fields first'
+					: schema === undefined
+						? 'Fix the JSON first'
+						: undefined}
+			/>
+		</div>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 	<div class="grid gap-6 md:grid-cols-2">
 		<Card
-			title="Definition"
-			description="The questions, or the JSON Schema of the answers and UI hints behind them."
+			title="Fields"
+			description="The draft: saving keeps it as a draft; publishing makes it what's filled in."
 		>
 			<!-- Not reset after saving: the builder's inputs follow form resets. -->
 			<form
 				method="POST"
 				action="?/save"
+				id="fields-form"
 				use:enhance={() =>
 					({ update }) =>
 						update({ reset: false })}
 				class="flex flex-col gap-3"
 			>
-				<input type="hidden" name="key" value={data.form.key} />
-				<Field label="Name" for="name">
-					<Input id="name" name="name" value={data.form.name} required maxlength={200} />
-				</Field>
-				<Field label="Description" for="description">
-					<Input id="description" name="description" value={data.form.description ?? ''} />
-				</Field>
-				<Field
-					label="Offered as an Action on"
-					for="actionFor"
-					hint="Run from that record's page, with the record passed to the workflow as trigger.context."
-				>
-					<Select
-						id="actionFor"
-						name="actionFor"
-						value={data.form.actionFor ?? ''}
-						options={[
-							{ value: '', label: 'Nothing (fill it in from Forms)' },
-							{ value: 'client', label: 'Clients' },
-							{ value: 'contact', label: 'Contacts' },
-							{ value: 'ticket', label: 'Tickets' }
-						]}
-					/>
-				</Field>
-				<div class="flex flex-wrap items-end gap-4">
-					<label class="flex items-center gap-2 text-sm text-fg">
-						<input type="checkbox" name="portal" checked={data.form.portal} />
-						Offer in the client portal
-					</label>
-					<Field
-						label="Portal category"
-						for="portalCategory"
-						hint="Groups forms in the portal, e.g. Accounts"
-					>
-						<Input
-							id="portalCategory"
-							name="portalCategory"
-							value={data.form.portalCategory ?? ''}
-							maxlength={60}
-							class="w-56"
-						/>
-					</Field>
-				</div>
+				<input type="hidden" name="revision" value={data.form.revision} />
 				<div class="flex items-center gap-2 text-sm" role="group" aria-label="Editor">
 					<Button
 						type="button"
@@ -197,17 +205,6 @@
 						e.g. {`{ "order": ["name"], "notes": { "widget": "textarea", "help": "…" } }`}
 					</p>
 				{/if}
-				<div>
-					<Button type="submit" disabled={mode === 'builder' && problems.size > 0}>Save</Button>
-				</div>
-			</form>
-			<form
-				method="POST"
-				action={data.form.archived ? '?/restore' : '?/archive'}
-				use:enhance
-				class="mt-3"
-			>
-				<Button type="submit" variant="ghost">{data.form.archived ? 'Restore' : 'Archive'}</Button>
 			</form>
 		</Card>
 		<Card title="Preview">
@@ -222,6 +219,78 @@
 					optionsUrl={previewOptions}
 				/>
 			{/if}
+		</Card>
+		<Card title="Details" description="These change at once, not with the next version.">
+			<form method="POST" action="?/details" use:enhance class="flex flex-col gap-3">
+				<Field label="Name" for="name">
+					<Input id="name" name="name" value={data.form.name} required maxlength={200} />
+				</Field>
+				<Field label="Description" for="description">
+					<Input id="description" name="description" value={data.form.description ?? ''} />
+				</Field>
+				<Field
+					label="Offered as an Action on"
+					for="actionFor"
+					hint="Run from that record's page, with the record passed to the workflow as trigger.context."
+				>
+					<Select
+						id="actionFor"
+						name="actionFor"
+						value={data.form.actionFor ?? ''}
+						options={[
+							{ value: '', label: 'Nothing (fill it in from Forms)' },
+							{ value: 'client', label: 'Clients' },
+							{ value: 'contact', label: 'Contacts' },
+							{ value: 'ticket', label: 'Tickets' }
+						]}
+					/>
+				</Field>
+				<div class="flex flex-wrap items-end gap-4">
+					<label class="flex items-center gap-2 text-sm text-fg">
+						<input type="checkbox" name="portal" checked={data.form.portal} />
+						Offer in the client portal
+					</label>
+					<Field
+						label="Portal category"
+						for="portalCategory"
+						hint="Groups forms in the portal, e.g. Accounts"
+					>
+						<Input
+							id="portalCategory"
+							name="portalCategory"
+							value={data.form.portalCategory ?? ''}
+							maxlength={60}
+							class="w-56"
+						/>
+					</Field>
+				</div>
+				{#if canEdit}
+					<div><Button type="submit" variant="secondary">Save details</Button></div>
+				{/if}
+			</form>
+			<form
+				method="POST"
+				action={data.form.archived ? '?/restore' : '?/archive'}
+				use:enhance
+				class="mt-3"
+			>
+				<Button type="submit" variant="ghost">{data.form.archived ? 'Restore' : 'Archive'}</Button>
+			</form>
+		</Card>
+		<Card title="Versions">
+			{#if data.versions.length === 0}
+				<p class="text-sm text-fg-muted">Not published yet: it can't be filled in.</p>
+			{/if}
+			<ul class="flex flex-col gap-2 text-sm" aria-label="Versions">
+				{#each data.versions as v (v.version)}
+					<li>
+						<span class="font-medium text-fg">Version {v.version}</span>
+						{#if v.version === data.form.currentVersion}<Badge tone="success">Live</Badge>{/if}
+						<span class="text-fg-muted">· {when(v.createdAt)}</span>
+						{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}
+					</li>
+				{/each}
+			</ul>
 		</Card>
 	</div>
 	<Card

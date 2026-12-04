@@ -26,8 +26,10 @@ pub struct CatalogForm {
     pub ui: Json,
 }
 
-const SELECT: &str = "SELECT f.id, f.name, f.description, f.portal_category AS category, f.schema, f.ui \
+// The published version: a form never published isn't offered.
+const SELECT: &str = "SELECT f.id, f.name, f.description, f.portal_category AS category, v.schema, v.ui \
     FROM forms f JOIN organizations o ON o.id = f.org_id \
+    JOIN form_versions v ON v.form_id = f.id AND v.version = f.current_version \
     WHERE f.portal AND NOT f.archived AND (SELECT path FROM organizations WHERE id = $1) <@ o.path";
 
 /// The forms offered to a company's contacts: its own and those of the

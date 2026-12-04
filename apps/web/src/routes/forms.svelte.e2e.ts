@@ -46,8 +46,11 @@ test.describe('forms', () => {
 			})
 		);
 		await expect(page.getByLabel('How many?')).toBeVisible();
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		// Published, it's what people fill in.
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// A workflow that listens for it.
 		await page.goto('/workflows');
@@ -115,15 +118,18 @@ spec:
 		await second.getByLabel('Type').selectOption('select');
 		// No choices yet: it can't be saved.
 		await expect(second.getByRole('alert')).toHaveText('Add at least one choice.');
-		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
 		await second.getByLabel('Choices, one per line').fill('Sales\nSupport');
 		// Department first.
 		await second.getByRole('button', { name: 'Move up' }).click();
 		await expect(page.getByRole('group', { name: 'Field 1' }).getByLabel('Label')).toHaveValue(
 			'Department'
 		);
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		// Published, it's what people fill in.
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// The JSON behind it.
 		await page.getByRole('button', { name: 'JSON', exact: true }).click();
@@ -171,8 +177,11 @@ spec:
 		await expect(page.locator('#preview-laptop_model')).toBeHidden();
 		await page.locator('#preview-needs_a_laptop').check();
 		await expect(page.locator('#preview-laptop_model')).toBeVisible();
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		// Published, it's what people fill in.
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// Filling it in: hidden, then asked, and not required while hidden.
 		await page.goto('/forms');
@@ -192,6 +201,7 @@ spec:
 		await page.getByLabel('Name').fill(`Visitor ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
+		await publishVersion(page, 1);
 		await page.getByLabel('Link name').fill('Website');
 		await page.getByRole('button', { name: 'Make a link' }).click();
 		const url = (await page.getByTestId('form-link').textContent())!.trim();

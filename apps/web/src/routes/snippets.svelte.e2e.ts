@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { openNew } from '#lib/testing/lists.ts';
+import { publishVersion } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and a bootstrapped owner.
@@ -35,14 +36,21 @@ test.describe('snippets', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(`Welcome ${stamp}`);
 		await expect(page.getByText(`{{ snippet('welcome-${stamp}') }}`)).toBeVisible();
 
-		// A new version, with what changed.
+		// A new snippet is a draft until it's published.
+		await expect(page.getByText('Not published', { exact: true })).toBeVisible();
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
+
+		// A saved draft changes nothing until it's published, with what changed.
 		const editor = page.getByRole('textbox', { name: 'Snippet content' });
 		await editor.click();
 		await page.keyboard.press('ControlOrMeta+a');
 		await page.keyboard.type('<p>Hi {{ inputs.name }}, welcome aboard.</p>');
-		await page.locator('#notes').fill('Friendlier');
-		await page.getByRole('button', { name: 'Save as version 2' }).click();
-		await expect(page.getByText('Saved as version 2.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await expect(page.getByText('Draft not published')).toBeVisible();
+		await publishVersion(page, 2, 'Friendlier');
+		await expect(page.getByText('Published version 2.')).toBeVisible();
 		const versions = page.getByRole('list', { name: 'Versions' });
 		await expect(versions.getByRole('link')).toHaveText(['Version 2', 'Version 1']);
 		await expect(versions).toContainText('Friendlier');

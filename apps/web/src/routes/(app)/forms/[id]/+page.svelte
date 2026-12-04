@@ -92,6 +92,20 @@
 				{/if}
 			</div>
 		</Card>
+	{:else if !data.form.currentVersion}
+		<Card>
+			<p class="text-sm text-fg-muted" role="status">
+				This form isn't published yet, so it can't be filled in.
+				{#if data.user.grantedPermissions.includes('form:manage')}
+					<a
+						href={resolve('/(app)/forms/[id]/edit', { id: data.form.id })}
+						class="text-accent hover:underline"
+					>
+						Edit and publish it
+					</a>.
+				{/if}
+			</p>
+		</Card>
 	{:else}
 		<Card>
 			<form

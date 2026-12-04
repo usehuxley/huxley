@@ -13,7 +13,7 @@
 	import { CircleDot, Code, FileCode, Plus } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
-	import VersionTag from '#lib/lists/VersionTag.svelte';
+	import VersionCell from '#lib/lists/VersionCell.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -116,7 +116,9 @@
 
 	{#snippet cells(s: Item)}
 		<td class="px-2.5 whitespace-nowrap"><Chip>{languageLabel(s.language)}</Chip></td>
-		<td class="px-2.5 whitespace-nowrap"><VersionTag version={s.currentVersion} /></td>
+		<td class="px-2.5 whitespace-nowrap">
+			<VersionCell currentVersion={s.currentVersion} draftChanged={s.draftChanged} />
+		</td>
 		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">{ago(s.updatedAt)}</td>
 	{/snippet}
 

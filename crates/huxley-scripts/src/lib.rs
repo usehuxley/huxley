@@ -1,5 +1,7 @@
 //! The script library (design doc §6.9): PowerShell, Python and JavaScript scripts,
-//! each version immutable, with a JSON Schema of its parameters. Runners
+//! each with a JSON Schema of its parameters. Like a workflow, a script has
+//! a draft; publishing makes it the next immutable version, which is what
+//! script steps run (ADR-122). Runners
 //! execute them in sandboxes; nothing here runs code. A library at an
 //! organization is shared with the organizations below it (`find`).
 
@@ -28,6 +30,12 @@ pub enum ScriptError {
     Invalid(String, String),
     #[error("the script is archived")]
     Archived,
+    /// The draft changed since it was loaded: the revision it's at now.
+    #[error("the draft changed meanwhile (it's at revision {0}): reload it and try again")]
+    RevisionConflict(i32),
+    /// The draft is the published version: there's nothing to publish.
+    #[error("nothing to publish: the draft is version {0}")]
+    Unchanged(i32),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -77,7 +85,12 @@ pub struct ScriptSummary {
     pub name: String,
     pub description: Option<String>,
     pub language: Language,
-    pub current_version: i32,
+    /// The published version, which runs (none: never published).
+    pub current_version: Option<i32>,
+    /// The draft's revision, for saving it (it changes with each save).
+    pub revision: i32,
+    /// The draft differs from the published version (or nothing is).
+    pub draft_changed: bool,
     pub archived: bool,
     /// Its folder (none: unfiled).
     pub folder_id: Option<Uuid>,
@@ -87,12 +100,24 @@ pub struct ScriptSummary {
     pub updated_at: OffsetDateTime,
 }
 
-/// A script with its current version.
+/// A script with its published version and its draft.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Script {
     #[serde(flatten)]
     pub summary: ScriptSummary,
+    /// The published version's source (none: never published).
+    pub source: Option<String>,
+    /// The published version's parameters.
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    pub parameters: Option<Json>,
+    pub draft: ScriptDraftContent,
+}
+
+/// What a script's draft holds.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptDraftContent {
     pub source: String,
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub parameters: Json,
@@ -127,20 +152,18 @@ pub struct NewScript {
     pub parameters: Option<Json>,
 }
 
-/// The next version of a script.
+/// A script's draft.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NewVersion {
+pub struct ScriptDraft {
+    /// The revision the edit started from: if the draft has been saved
+    /// since, nothing is saved (409).
+    pub revision: i32,
     pub source: String,
+    /// JSON Schema (an object) of its parameters; default: none.
     #[serde(default)]
     #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     pub parameters: Option<Json>,
-    #[serde(default)]
-    pub notes: Option<String>,
-    /// The version this edit started from: if the script has moved on
-    /// since, nothing is saved (409).
-    #[serde(default)]
-    pub base_version: Option<i32>,
 }
 
 fn valid_key(key: &str) -> bool {
@@ -181,7 +204,12 @@ fn source(text: &str) -> ScriptResult<()> {
     Ok(())
 }
 
-const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, archived, folder_id, system, updated_at";
+const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, revision, \
+     (current_version IS NULL OR NOT EXISTS (SELECT 1 FROM script_versions v \
+       WHERE v.script_id = scripts.id AND v.version = scripts.current_version \
+         AND v.source = scripts.draft_source AND v.parameters = scripts.draft_parameters)) \
+       AS draft_changed, \
+     archived, folder_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,
@@ -202,8 +230,9 @@ pub async fn create(
     let params = parameters(input.parameters.as_ref())?;
     let id = huxley_core::new_id();
     let inserted = sqlx::query(
-        "INSERT INTO scripts (id, org_id, key, name, description, language, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id, key) DO NOTHING",
+        "INSERT INTO scripts (id, org_id, key, name, description, language, draft_source, \
+                draft_parameters, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (org_id, key) DO NOTHING",
     )
     .bind(id)
     .bind(org_id)
@@ -211,13 +240,14 @@ pub async fn create(
     .bind(input.name.trim())
     .bind(&input.description)
     .bind(input.language)
+    .bind(&input.source)
+    .bind(&params)
     .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
     if inserted.rows_affected() == 0 {
         return Err(ScriptError::KeyTaken(input.key.clone()));
     }
-    insert_version(conn, ctx, id, 1, org_id, &input.source, &params, None).await?;
     audit::record(
         &mut *conn,
         ctx,
@@ -231,17 +261,74 @@ pub async fn create(
     get(conn, id).await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn insert_version(
+/// Saves the draft, if it's still at `revision`. Nothing is published.
+pub async fn save_draft(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
-    version: i32,
-    org_id: Uuid,
-    source: &str,
-    parameters: &Json,
+    input: &ScriptDraft,
+) -> ScriptResult<Script> {
+    source(&input.source)?;
+    let params = parameters(input.parameters.as_ref())?;
+    let script = summary(&mut *conn, id).await?;
+    if script.archived {
+        return Err(ScriptError::Archived);
+    }
+    let saved = sqlx::query(
+        "UPDATE scripts SET draft_source = $3, draft_parameters = $4, revision = revision + 1, \
+                updated_at = now() \
+          WHERE id = $1 AND revision = $2",
+    )
+    .bind(id)
+    .bind(input.revision)
+    .bind(&input.source)
+    .bind(&params)
+    .execute(&mut *conn)
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(ScriptError::RevisionConflict(script.revision));
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("script.draft_saved")
+            .org(script.org_id)
+            .target("script", id)
+            .details(json!({ "revision": input.revision + 1 })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
+}
+
+/// Publishes the draft as the next version, which script steps run from
+/// then on. A draft that is the published version is refused.
+pub async fn publish(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
     notes: Option<&str>,
-) -> ScriptResult<()> {
+) -> ScriptResult<Script> {
+    let row: Option<(Uuid, Option<i32>, bool, String, Json)> = sqlx::query_as(
+        "SELECT org_id, current_version, archived, draft_source, draft_parameters FROM scripts \
+          WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (org_id, current, archived, draft_source, draft_parameters) =
+        row.ok_or(ScriptError::NotFound)?;
+    if archived {
+        return Err(ScriptError::Archived);
+    }
+    source(&draft_source)?;
+    if let Some(current) = current
+        && version_source(&mut *conn, id, current).await?
+            == (draft_source.clone(), draft_parameters.clone())
+    {
+        return Err(ScriptError::Unchanged(current));
+    }
+    let version = current.unwrap_or(0) + 1;
     sqlx::query(
         "INSERT INTO script_versions (script_id, version, org_id, source, parameters, notes, \
                 created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -249,51 +336,11 @@ async fn insert_version(
     .bind(id)
     .bind(version)
     .bind(org_id)
-    .bind(source)
-    .bind(parameters)
+    .bind(&draft_source)
+    .bind(&draft_parameters)
     .bind(notes.map(str::trim).filter(|n| !n.is_empty()))
     .bind(ctx.actor.id())
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// Saves the next version and makes it current.
-pub async fn save_version(
-    conn: &mut PgConnection,
-    ctx: &RequestContext,
-    id: Uuid,
-    input: &NewVersion,
-) -> ScriptResult<Script> {
-    source(&input.source)?;
-    let params = parameters(input.parameters.as_ref())?;
-    let row: Option<(Uuid, i32, bool)> = sqlx::query_as(
-        "SELECT org_id, current_version, archived FROM scripts WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    let (org_id, current, archived) = row.ok_or(ScriptError::NotFound)?;
-    if archived {
-        return Err(ScriptError::Archived);
-    }
-    if input.base_version.is_some_and(|base| base != current) {
-        return Err(invalid(
-            "baseVersion",
-            format!("the script is now at version {current}: reload it and try again"),
-        ));
-    }
-    let version = current + 1;
-    insert_version(
-        conn,
-        ctx,
-        id,
-        version,
-        org_id,
-        &input.source,
-        &params,
-        input.notes.as_deref(),
-    )
+    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE scripts SET current_version = $2, updated_at = now() WHERE id = $1")
         .bind(id)
@@ -303,7 +350,7 @@ pub async fn save_version(
     audit::record(
         &mut *conn,
         ctx,
-        AuditRecord::new("script.version_saved")
+        AuditRecord::new("script.published")
             .org(org_id)
             .target("script", id)
             .details(json!({ "version": version })),
@@ -311,6 +358,31 @@ pub async fn save_version(
     .await
     .map_err(db)?;
     get(conn, id).await
+}
+
+/// Makes `source` and `parameters` the draft and publishes them, unless
+/// they're the published version already (packs and file sync, which carry
+/// published scripts).
+pub async fn publish_content(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    source: &str,
+    params: Option<&Json>,
+    notes: Option<&str>,
+) -> ScriptResult<Script> {
+    let script = get(&mut *conn, id).await?;
+    let wanted = parameters(params)?;
+    if script.source.as_deref() == Some(source) && script.parameters.as_ref() == Some(&wanted) {
+        return Ok(script);
+    }
+    let draft = ScriptDraft {
+        revision: script.summary.revision,
+        source: source.to_owned(),
+        parameters: Some(wanted),
+    };
+    save_draft(&mut *conn, ctx, id, &draft).await?;
+    publish(conn, ctx, id, notes).await
 }
 
 pub async fn set_archived(
@@ -351,14 +423,28 @@ pub async fn summary(conn: &mut PgConnection, id: Uuid) -> ScriptResult<ScriptSu
     .ok_or(ScriptError::NotFound)
 }
 
-/// A script with its current version's source and parameters.
+/// A script with its published version's source and parameters, and its
+/// draft.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> ScriptResult<Script> {
     let summary = summary(&mut *conn, id).await?;
-    let (source, parameters) = version_source(conn, id, summary.current_version).await?;
+    let draft: ScriptDraftContent = sqlx::query_as(
+        "SELECT draft_source AS source, draft_parameters AS parameters FROM scripts WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let (source, parameters) = match summary.current_version {
+        Some(version) => {
+            let (source, parameters) = version_source(conn, id, version).await?;
+            (Some(source), Some(parameters))
+        }
+        None => (None, None),
+    };
     Ok(Script {
         summary,
         source,
         parameters,
+        draft,
     })
 }
 
@@ -399,20 +485,19 @@ pub async fn list(conn: &mut PgConnection) -> ScriptResult<Vec<ScriptSummary>> {
 }
 
 /// The script `key` refers to from `org_id`: its own or the nearest
-/// organization above it that has one (not archived).
+/// organization above it that has one (published, not archived).
 pub async fn find(
     conn: &mut PgConnection,
     org_id: Uuid,
     key: &str,
 ) -> ScriptResult<Option<ScriptSummary>> {
-    Ok(sqlx::query_as(
-        "SELECT s.id, s.org_id, s.key, s.name, s.description, s.language, s.current_version, \
-                s.archived, s.folder_id, s.system, s.updated_at \
-           FROM scripts s JOIN organizations o ON o.id = s.org_id \
-          WHERE s.key = $1 AND NOT s.archived \
-            AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
-          ORDER BY nlevel(o.path) DESC LIMIT 1",
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {SUMMARY} FROM scripts WHERE id = ( \
+           SELECT s.id FROM scripts s JOIN organizations o ON o.id = s.org_id \
+            WHERE s.key = $1 AND NOT s.archived AND s.current_version IS NOT NULL \
+              AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
+            ORDER BY nlevel(o.path) DESC LIMIT 1)"
+    )))
     .bind(key)
     .bind(org_id)
     .fetch_optional(conn)

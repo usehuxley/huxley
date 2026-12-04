@@ -3,29 +3,28 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_snippets::{
-    NewSnippet, NewSnippetVersion, Snippet, SnippetDetails, SnippetError, SnippetSummary,
-    SnippetVersion,
+    NewSnippet, Snippet, SnippetDetails, SnippetDraft, SnippetError, SnippetSummary, SnippetVersion,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::workflow_routes::PublishRequest;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_snippets).post(create_snippet))
         .route("/{id}", get(get_snippet).patch(update_snippet))
-        .route(
-            "/{id}/versions",
-            get(list_snippet_versions).post(save_snippet_version),
-        )
+        .route("/{id}/draft", put(save_snippet_draft))
+        .route("/{id}/publish", post(publish_snippet))
+        .route("/{id}/versions", get(list_snippet_versions))
         .route("/{id}/versions/{version}", get(get_snippet_version))
         .route("/{id}/archive", post(archive_snippet))
         .route("/{id}/restore", post(restore_snippet))
@@ -38,10 +37,15 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 fn map_err(e: SnippetError) -> ApiError {
     match e {
         SnippetError::NotFound | SnippetError::VersionNotFound => ApiError::not_found(),
-        SnippetError::KeyTaken(_) | SnippetError::Archived => ApiError::conflict(e.to_string()),
-        SnippetError::Invalid(field, message) if field == "baseVersion" => {
-            ApiError::conflict(message)
+        SnippetError::KeyTaken(_) | SnippetError::Archived | SnippetError::Unchanged(_) => {
+            ApiError::conflict(e.to_string())
         }
+        SnippetError::RevisionConflict(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "revision-conflict",
+            "The draft changed",
+        )
+        .with_detail(e.to_string()),
         SnippetError::Invalid(field, message) => {
             ApiError::validation().with_field_error(field, message)
         }
@@ -102,6 +106,9 @@ pub async fn list_snippets(
 pub struct CreateSnippetRequest {
     pub org_id: Uuid,
     pub snippet: NewSnippet,
+    /// Publish it as version 1 at once (default: it starts as a draft).
+    #[serde(default)]
+    pub publish: bool,
 }
 
 #[utoipa::path(post, path = "/api/v1/snippets", operation_id = "create_snippet", tag = "snippets",
@@ -119,14 +126,20 @@ pub async fn create_snippet(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let snippet = huxley_snippets::create(&mut tx, &authed.user.ctx, body.org_id, &body.snippet)
-        .await
-        .map_err(map_err)?;
+    let mut snippet =
+        huxley_snippets::create(&mut tx, &authed.user.ctx, body.org_id, &body.snippet)
+            .await
+            .map_err(map_err)?;
+    if body.publish {
+        snippet = huxley_snippets::publish(&mut tx, &authed.user.ctx, snippet.summary.id, None)
+            .await
+            .map_err(map_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(snippet)))
 }
 
-/// A snippet with its current version.
+/// A snippet with its published content and its draft.
 #[utoipa::path(get, path = "/api/v1/snippets/{id}", operation_id = "get_snippet", tag = "snippets",
     params(("id" = Uuid, Path)),
     responses((status = 200, body = Snippet), (status = 404, body = ApiError, content_type = "application/problem+json")))]
@@ -166,23 +179,46 @@ pub async fn update_snippet(
     Ok(Json(snippet))
 }
 
-/// Saves the next version and makes it current. With `baseVersion`, a
-/// snippet changed meanwhile is a 409. Unchanged content saves nothing.
-#[utoipa::path(post, path = "/api/v1/snippets/{id}/versions", operation_id = "save_snippet_version", tag = "snippets",
-    params(("id" = Uuid, Path)), request_body = NewSnippetVersion,
+/// Saves the draft (nothing is published). A draft saved meanwhile (another
+/// `revision`) is a 409.
+#[utoipa::path(put, path = "/api/v1/snippets/{id}/draft", operation_id = "save_snippet_draft", tag = "snippets",
+    params(("id" = Uuid, Path)), request_body = SnippetDraft,
     responses((status = 200, body = Snippet), (status = 409, body = ApiError, content_type = "application/problem+json"),
               (status = 422, body = ApiError, content_type = "application/problem+json")))]
-pub async fn save_snippet_version(
+pub async fn save_snippet_draft(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-    Json(body): Json<NewSnippetVersion>,
+    Json(body): Json<SnippetDraft>,
 ) -> ApiResult<Json<Snippet>> {
     authorize(&state, &authed, permissions::SNIPPET_MANAGE, id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let snippet = huxley_snippets::save_version(&mut tx, &authed.user.ctx, id, &body)
+    let snippet = huxley_snippets::save_draft(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(snippet))
+}
+
+/// Publishes the draft as the next version: `snippet()` reads it from then
+/// on. A draft that is the published version is a 409.
+#[utoipa::path(post, path = "/api/v1/snippets/{id}/publish", operation_id = "publish_snippet", tag = "snippets",
+    params(("id" = Uuid, Path)), request_body = PublishRequest,
+    responses((status = 200, body = Snippet), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn publish_snippet(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PublishRequest>,
+) -> ApiResult<Json<Snippet>> {
+    authorize(&state, &authed, permissions::SNIPPET_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let snippet = huxley_snippets::publish(&mut tx, &authed.user.ctx, id, body.notes.as_deref())
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;

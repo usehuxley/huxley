@@ -70,6 +70,15 @@ pub enum FormError {
     InvalidAnswers(Vec<(String, String)>),
     #[error("the form is archived")]
     Archived,
+    /// Nothing is published yet, so it can't be filled in.
+    #[error("the form isn't published yet")]
+    NotPublished,
+    /// The draft changed since it was loaded: the revision it's at now.
+    #[error("the draft changed meanwhile (it's at revision {0}): reload it and try again")]
+    RevisionConflict(i32),
+    /// The draft is the published version: there's nothing to publish.
+    #[error("nothing to publish: the draft is version {0}")]
+    Unchanged(i32),
     /// Looking up a field's choices failed.
     #[error("couldn't look up the choices: {0}")]
     Lookup(String),
@@ -88,6 +97,8 @@ fn db(e: huxley_db::DbError) -> FormError {
     }
 }
 
+// Flags the API shows as they are (portal, archived, system, draft_changed).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Form {
@@ -96,12 +107,25 @@ pub struct Form {
     pub key: String,
     pub name: String,
     pub description: Option<String>,
-    /// JSON Schema of the answers.
+    /// The published version's JSON Schema of the answers: what's filled
+    /// in (null: never published).
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub schema: Json,
-    /// UI hints: `order`, and per field `widget`, `help`, `placeholder`.
+    /// The published version's UI hints: `order`, and per field `widget`,
+    /// `help`, `placeholder`.
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub ui: Json,
+    /// The published version (none: never published).
+    pub current_version: Option<i32>,
+    /// The draft's revision, for saving it (it changes with each save).
+    pub revision: i32,
+    /// The draft differs from the published version (or nothing is).
+    pub draft_changed: bool,
+    /// The draft's schema and UI hints (ADR-122).
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub draft_schema: Json,
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub draft_ui: Json,
     /// Offered as an Action on a `client`, `contact` or `ticket`: run from
     /// that record, its workflows get it as `trigger.context`.
     pub action_for: Option<String>,
@@ -121,9 +145,62 @@ pub struct Form {
     pub updated_at: OffsetDateTime,
 }
 
-const COLUMNS: &str = "id, org_id, key, name, description, schema, ui, action_for, portal, portal_category, archived, folder_id, system, created_at, updated_at";
+const COLUMNS: &str = "f.id, f.org_id, f.key, f.name, f.description, \
+     COALESCE(v.schema, 'null'::jsonb) AS schema, COALESCE(v.ui, '{}'::jsonb) AS ui, \
+     f.current_version, f.revision, \
+     (v.form_id IS NULL OR v.schema IS DISTINCT FROM f.draft_schema \
+       OR v.ui IS DISTINCT FROM f.draft_ui) AS draft_changed, \
+     f.draft_schema, f.draft_ui, f.action_for, f.portal, f.portal_category, f.archived, \
+     f.folder_id, f.system, f.created_at, f.updated_at";
+/// Forms with their published version.
+const FROM: &str =
+    "forms f LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.current_version";
 
-/// A form's definition, to create or replace it.
+/// A published version.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct FormVersion {
+    pub version: i32,
+    pub notes: Option<String>,
+    pub created_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// The pack this version came from, if it did.
+    #[sqlx(json(nullable))]
+    pub pack: Option<huxley_db::origin::PackOrigin>,
+}
+
+/// A form's name, description and where it's offered: these change at
+/// once, not with the next version.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormDetails {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub action_for: Option<String>,
+    #[serde(default)]
+    pub portal: bool,
+    #[serde(default)]
+    pub portal_category: Option<String>,
+}
+
+/// A form's draft: its fields.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormDraft {
+    /// The revision the edit started from: if the draft has been saved
+    /// since, nothing is saved (409).
+    pub revision: i32,
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub schema: Json,
+    #[serde(default)]
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    pub ui: Json,
+}
+
+/// A new form: its details and its first draft.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormInput {
@@ -278,8 +355,8 @@ pub async fn create(
     let category = portal_of(input)?;
     let id = huxley_core::new_id();
     let inserted = sqlx::query(
-        "INSERT INTO forms (id, org_id, key, name, description, schema, ui, created_by, action_for, portal, \
-            portal_category) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (org_id, key) DO NOTHING",
+        "INSERT INTO forms (id, org_id, key, name, description, draft_schema, draft_ui, created_by, \
+            action_for, portal, portal_category) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (org_id, key) DO NOTHING",
     )
     .bind(id)
     .bind(org_id)
@@ -310,52 +387,61 @@ pub async fn create(
     get(conn, id).await
 }
 
-/// Replaces a form's definition. Its key can't change (workflows name it).
-pub async fn update(
+/// A form's details with a schema and UI hints, to check them together.
+fn combined(form: &Form, details: Option<&FormDetails>, schema: &Json, ui: &Json) -> FormInput {
+    FormInput {
+        key: form.key.clone(),
+        name: details.map_or_else(|| form.name.clone(), |d| d.name.clone()),
+        description: details.map_or_else(|| form.description.clone(), |d| d.description.clone()),
+        schema: schema.clone(),
+        ui: ui.clone(),
+        action_for: details.map_or_else(|| form.action_for.clone(), |d| d.action_for.clone()),
+        portal: details.map_or(form.portal, |d| d.portal),
+        portal_category: details.map_or_else(
+            || form.portal_category.clone(),
+            |d| d.portal_category.clone(),
+        ),
+    }
+}
+
+/// Changes a form's name, description and where it's offered, at once.
+/// Offering it in the portal must suit its draft and its published fields.
+pub async fn update_details(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
-    input: &FormInput,
+    details: &FormDetails,
 ) -> FormResult<Form> {
     let current = get(&mut *conn, id).await?;
-    if input.key != current.key {
-        return Err(invalid("key", "a form's key can't change"));
+    let draft = combined(
+        &current,
+        Some(details),
+        &current.draft_schema,
+        &current.draft_ui,
+    );
+    if draft.name.trim().is_empty() || draft.name.chars().count() > 200 {
+        return Err(invalid("name", "1 to 200 characters"));
     }
-    check(input)?;
-    let action = action_for(input)?;
-    let category = portal_of(input)?;
-    let public: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM form_links WHERE form_id = $1 AND revoked_at IS NULL \
-                          AND (expires_at IS NULL OR expires_at > now()))",
-    )
-    .bind(id)
-    .fetch_one(&mut *conn)
-    .await?;
-    if public {
-        let proposed = Form {
-            schema: input.schema.clone(),
-            ui: ui(input),
-            ..current.clone()
-        };
-        links::refuse_lookups(&proposed).map_err(|_| {
-            invalid(
-                "ui",
-                "this form has public links, so it can't look choices up through an integration (revoke them first)",
-            )
-        })?;
+    let action = action_for(&draft)?.map(str::to_owned);
+    let category = portal_of(&draft)?;
+    if current.current_version.is_some() {
+        portal_of(&combined(
+            &current,
+            Some(details),
+            &current.schema,
+            &current.ui,
+        ))?;
     }
     sqlx::query(
-        "UPDATE forms SET name = $2, description = $3, schema = $4, ui = $5, action_for = $6, \
-                portal = $7, portal_category = $8, updated_at = now() \
+        "UPDATE forms SET name = $2, description = $3, action_for = $4, portal = $5, \
+                portal_category = $6, updated_at = now() \
           WHERE id = $1",
     )
     .bind(id)
-    .bind(input.name.trim())
-    .bind(&input.description)
-    .bind(&input.schema)
-    .bind(ui(input))
+    .bind(details.name.trim())
+    .bind(&details.description)
     .bind(action)
-    .bind(input.portal)
+    .bind(details.portal)
     .bind(&category)
     .execute(&mut *conn)
     .await?;
@@ -369,6 +455,181 @@ pub async fn update(
     .await
     .map_err(db)?;
     get(conn, id).await
+}
+
+/// Saves the draft fields, if the draft is still at `revision`. Nothing is
+/// published; what's filled in stays the published version.
+pub async fn save_draft(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    draft: &FormDraft,
+) -> FormResult<Form> {
+    let current = get(&mut *conn, id).await?;
+    if current.archived {
+        return Err(FormError::Archived);
+    }
+    let ui = if draft.ui.is_null() {
+        json!({})
+    } else {
+        draft.ui.clone()
+    };
+    let input = combined(&current, None, &draft.schema, &ui);
+    check(&input)?;
+    portal_of(&input)?;
+    let saved = sqlx::query(
+        "UPDATE forms SET draft_schema = $3, draft_ui = $4, revision = revision + 1, \
+                updated_at = now() \
+          WHERE id = $1 AND revision = $2",
+    )
+    .bind(id)
+    .bind(draft.revision)
+    .bind(&draft.schema)
+    .bind(&ui)
+    .execute(&mut *conn)
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(FormError::RevisionConflict(current.revision));
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("form.draft_saved")
+            .org(current.org_id)
+            .target("form", id)
+            .details(json!({ "revision": draft.revision + 1 })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
+}
+
+/// Publishes the draft fields as the next version: what's filled in (in
+/// the app, the portal and through public links) from then on.
+pub async fn publish(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    notes: Option<&str>,
+) -> FormResult<Form> {
+    sqlx::query("SELECT 1 FROM forms WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(FormError::NotFound)?;
+    let current = get(&mut *conn, id).await?;
+    if current.archived {
+        return Err(FormError::Archived);
+    }
+    if let Some(version) = current.current_version
+        && !current.draft_changed
+    {
+        return Err(FormError::Unchanged(version));
+    }
+    let input = combined(&current, None, &current.draft_schema, &current.draft_ui);
+    check(&input)?;
+    portal_of(&input)?;
+    let public: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM form_links WHERE form_id = $1 AND revoked_at IS NULL \
+                          AND (expires_at IS NULL OR expires_at > now()))",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if public {
+        let proposed = Form {
+            schema: current.draft_schema.clone(),
+            ui: current.draft_ui.clone(),
+            ..current.clone()
+        };
+        links::refuse_lookups(&proposed).map_err(|_| {
+            invalid(
+                "ui",
+                "this form has public links, so it can't look choices up through an integration (revoke them first)",
+            )
+        })?;
+    }
+    let version = current.current_version.unwrap_or(0) + 1;
+    sqlx::query(
+        "INSERT INTO form_versions (form_id, version, org_id, schema, ui, notes, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(version)
+    .bind(current.org_id)
+    .bind(&current.draft_schema)
+    .bind(&current.draft_ui)
+    .bind(notes.map(str::trim).filter(|n| !n.is_empty()))
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE forms SET current_version = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(version)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("form.published")
+            .org(current.org_id)
+            .target("form", id)
+            .details(json!({ "version": version })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
+}
+
+/// Makes `schema` and `ui` the draft and publishes them, unless they're the
+/// published version already (packs, templates and file sync, which carry
+/// finished forms).
+pub async fn publish_content(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    schema: &Json,
+    ui: &Json,
+    notes: Option<&str>,
+) -> FormResult<Form> {
+    let current = get(&mut *conn, id).await?;
+    let ui = if ui.is_null() { json!({}) } else { ui.clone() };
+    if current.current_version.is_some() && &current.schema == schema && current.ui == ui {
+        return Ok(current);
+    }
+    let draft = FormDraft {
+        revision: current.revision,
+        schema: schema.clone(),
+        ui,
+    };
+    save_draft(&mut *conn, ctx, id, &draft).await?;
+    publish(conn, ctx, id, notes).await
+}
+
+/// Every published version, newest first.
+pub async fn versions(conn: &mut PgConnection, id: Uuid) -> FormResult<Vec<FormVersion>> {
+    get(&mut *conn, id).await?;
+    Ok(sqlx::query_as(
+        "SELECT version, notes, created_by, created_at, pack FROM form_versions \
+          WHERE form_id = $1 ORDER BY version DESC",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One version's schema and UI hints.
+pub async fn version_fields(
+    conn: &mut PgConnection,
+    id: Uuid,
+    version: i32,
+) -> FormResult<(Json, Json)> {
+    sqlx::query_as("SELECT schema, ui FROM form_versions WHERE form_id = $1 AND version = $2")
+        .bind(id)
+        .bind(version)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(FormError::NotFound)
 }
 
 pub async fn set_archived(
@@ -399,9 +660,10 @@ pub async fn set_archived(
     get(conn, id).await
 }
 
+/// A form with its published version and its draft.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> FormResult<Form> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM forms WHERE id = $1"
+        "SELECT {COLUMNS} FROM {FROM} WHERE f.id = $1"
     )))
     .bind(id)
     .fetch_optional(conn)
@@ -412,7 +674,7 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> FormResult<Form> {
 /// Forms in the caller's scope, by name.
 pub async fn list(conn: &mut PgConnection) -> FormResult<Vec<Form>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM forms ORDER BY archived, lower(name), id"
+        "SELECT {COLUMNS} FROM {FROM} ORDER BY f.archived, lower(f.name), f.id"
     )))
     .fetch_all(conn)
     .await?)
@@ -549,6 +811,9 @@ pub async fn submit(
     if form.archived {
         return Err(FormError::Archived);
     }
+    if form.current_version.is_none() {
+        return Err(FormError::NotPublished);
+    }
     let answers = check_answers(&form, &answers)?;
     let secret_fields = secret_fields(&form);
     if let Submitter::Link(_) | Submitter::Portal(_) = by {
@@ -605,7 +870,7 @@ pub async fn submit(
     }
     sqlx::query(
         "INSERT INTO form_submissions (id, form_id, org_id, submitted_by, link_id, data, run_ids, context, \
-            portal_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            portal_account_id, form_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(submission_id)
     .bind(form_id)
@@ -616,6 +881,7 @@ pub async fn submit(
     .bind(&runs)
     .bind(context)
     .bind(submitter.2)
+    .bind(form.current_version)
     .execute(&mut *conn)
     .await?;
     if let Submitter::Link(link) = by {
@@ -670,6 +936,11 @@ mod tests {
             description: None,
             schema: json!({ "type": "object", "properties": { "reason": { "type": "string" } } }),
             ui: json!({}),
+            current_version: Some(1),
+            revision: 1,
+            draft_changed: false,
+            draft_schema: json!({}),
+            draft_ui: json!({}),
             action_for: None,
             portal: false,
             portal_category: None,
