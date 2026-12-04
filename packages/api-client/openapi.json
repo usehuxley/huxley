@@ -21424,6 +21424,35 @@
 				}
 			}
 		},
+		"/api/v1/orgs/{id}/variables/overview": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "An organization's variables beside those of the organizations below it,\nand which workflows read them. Secret values are never returned.",
+				"operationId": "org_variables_overview",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/VariablesOverview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/orgs/{id}/variables/{key}": {
 			"put": {
 				"tags": ["workflows"],
@@ -50880,6 +50909,30 @@
 				"type": "string",
 				"enum": ["active", "archived"]
 			},
+			"OrgVariables": {
+				"type": "object",
+				"description": "An organization and the variables in effect at it.",
+				"required": ["orgId", "orgName", "variables"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"variables": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ResolvedVariable"
+						}
+					}
+				}
+			},
 			"Organization": {
 				"type": "object",
 				"required": ["id", "depth", "kind", "name", "status", "version", "createdAt", "updatedAt"],
@@ -56288,7 +56341,7 @@
 			"ResolvedVariable": {
 				"type": "object",
 				"description": "A variable's effective value at an org, and why.",
-				"required": ["key", "type", "source", "setHere", "lockedHere"],
+				"required": ["key", "type", "source", "setHere", "lockedHere", "updatedAt"],
 				"properties": {
 					"description": {
 						"type": ["string", "null"]
@@ -56311,6 +56364,17 @@
 						"type": "boolean",
 						"description": "Whether this org locks the key for those below."
 					},
+					"overrides": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/OrgRef",
+								"description": "When this org's own value wins over one set above: the nearest org\nabove that sets it too."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"setHere": {
 						"type": "boolean",
 						"description": "Whether this org sets the key itself (possibly overridden by a lock)."
@@ -56321,6 +56385,14 @@
 					},
 					"type": {
 						"$ref": "#/components/schemas/VariableType"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the effective value was last set, and by whom."
+					},
+					"updatedBy": {
+						"type": ["string", "null"]
 					},
 					"value": {
 						"description": "The effective value; always `null` for secrets."
@@ -63795,6 +63867,28 @@
 				},
 				"additionalProperties": false
 			},
+			"UsedBy": {
+				"type": "object",
+				"description": "A workflow that reads a variable.",
+				"required": ["id", "name", "orgId"],
+				"properties": {
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"UsedTemplate": {
 				"type": "object",
 				"required": ["workflowId"],
@@ -63904,13 +63998,54 @@
 						"$ref": "#/components/schemas/VariableType"
 					},
 					"value": {
-						"description": "A string for `string` and `secret`, a number, a boolean, or any JSON."
+						"description": "A string for `string` and `secret`, a number, a boolean, or any JSON.\nFor a secret the organization already has, `null` keeps it (to change\nonly the description or lock)."
 					}
 				}
 			},
 			"VariableType": {
 				"type": "string",
 				"enum": ["string", "number", "bool", "json", "secret"]
+			},
+			"VariableUsage": {
+				"type": "object",
+				"description": "One variable and the workflows that read it.",
+				"required": ["namespace", "key", "workflows"],
+				"properties": {
+					"key": {
+						"type": "string"
+					},
+					"namespace": {
+						"type": "string",
+						"description": "`vars` or `secrets`."
+					},
+					"workflows": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/UsedBy"
+						}
+					}
+				}
+			},
+			"VariablesOverview": {
+				"type": "object",
+				"description": "The variables page's view of an organization: what's in effect at it and\nat each organization below it, and which workflows read which variables.",
+				"required": ["orgs", "usage"],
+				"properties": {
+					"orgs": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/OrgVariables"
+						},
+						"description": "The organization first, then those below it the caller can see."
+					},
+					"usage": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/VariableUsage"
+						},
+						"description": "Variables read by active workflows the caller can see."
+					}
+				}
 			},
 			"VaultItem": {
 				"type": "object",

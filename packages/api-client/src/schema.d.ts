@@ -7936,6 +7936,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/orgs/{id}/variables/overview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's variables beside those of the organizations below it,
+		 *     and which workflows read them. Secret values are never returned.
+		 */
+		get: operations['org_variables_overview'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/orgs/{id}/variables/{key}': {
 		parameters: {
 			query?: never;
@@ -19359,6 +19379,15 @@ export interface components {
 		};
 		/** @enum {string} */
 		OrgStatus: 'active' | 'archived';
+		/** @description An organization and the variables in effect at it. */
+		OrgVariables: {
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			parentId?: string | null;
+			variables: components['schemas']['ResolvedVariable'][];
+		};
 		Organization: {
 			/** Format: date-time */
 			createdAt: string;
@@ -21507,11 +21536,18 @@ export interface components {
 			lockedBy?: components['schemas']['OrgRef'] | null;
 			/** @description Whether this org locks the key for those below. */
 			lockedHere: boolean;
+			overrides?: components['schemas']['OrgRef'] | null;
 			/** @description Whether this org sets the key itself (possibly overridden by a lock). */
 			setHere: boolean;
 			/** @description Where the effective value is set. */
 			source: components['schemas']['OrgRef'];
 			type: components['schemas']['VariableType'];
+			/**
+			 * Format: date-time
+			 * @description When the effective value was last set, and by whom.
+			 */
+			updatedAt: string;
+			updatedBy?: string | null;
 			/** @description The effective value; always `null` for secrets. */
 			value?: unknown;
 		};
@@ -24557,6 +24593,16 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description A workflow that reads a variable. */
+		UsedBy: {
+			/** Format: int32 */
+			currentVersion?: number | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+		};
 		UsedTemplate: {
 			/** Format: uuid */
 			formId?: string | null;
@@ -24602,11 +24648,32 @@ export interface components {
 			/** @description Stop the organizations under this one changing it. */
 			locked?: boolean;
 			type: components['schemas']['VariableType'];
-			/** @description A string for `string` and `secret`, a number, a boolean, or any JSON. */
+			/**
+			 * @description A string for `string` and `secret`, a number, a boolean, or any JSON.
+			 *     For a secret the organization already has, `null` keeps it (to change
+			 *     only the description or lock).
+			 */
 			value: unknown;
 		};
 		/** @enum {string} */
 		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret';
+		/** @description One variable and the workflows that read it. */
+		VariableUsage: {
+			key: string;
+			/** @description `vars` or `secrets`. */
+			namespace: string;
+			workflows: components['schemas']['UsedBy'][];
+		};
+		/**
+		 * @description The variables page's view of an organization: what's in effect at it and
+		 *     at each organization below it, and which workflows read which variables.
+		 */
+		VariablesOverview: {
+			/** @description The organization first, then those below it the caller can see. */
+			orgs: components['schemas']['OrgVariables'][];
+			/** @description Variables read by active workflows the caller can see. */
+			usage: components['schemas']['VariableUsage'][];
+		};
 		/** @description An item as shown: never with its secret. */
 		VaultItem: {
 			/** @description Whether it holds a secret to reveal. */
@@ -40457,6 +40524,27 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ResolvedVariable'][];
+				};
+			};
+		};
+	};
+	org_variables_overview: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VariablesOverview'];
 				};
 			};
 		};
