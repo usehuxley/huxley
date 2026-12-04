@@ -14,7 +14,7 @@ export async function loadFolders(event: RequestEvent, kind: FolderKind) {
 }
 
 /**
- * The shared tags, and which items of `kind` carry which (for FolderBrowser's
+ * The shared tags, and which items of `kind` carry which (for ItemList's
  * `tagging`). Empty if they can't be loaded.
  */
 export async function loadTags(event: RequestEvent, kind: FolderKind) {
@@ -30,7 +30,7 @@ export async function loadTags(event: RequestEvent, kind: FolderKind) {
 const optional = (form: FormData, name: string) => formString(form, name) || null;
 
 /**
- * The form actions behind FolderBrowser: making, changing and deleting
+ * The form actions behind ItemList: making, changing and deleting
  * folders of `kind`, moving items between them, and tagging them.
  */
 export function folderActions(kind: FolderKind, plural: string) {

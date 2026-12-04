@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openNew } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 const ownerEmail = process.env.E2E_EMAIL;
@@ -31,7 +32,7 @@ test.describe('scripts', () => {
 		const page = await signIn(browser);
 		const name = `Greeter ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await openFromMenu(page, 'Scripts');
-		await hydrated(page);
+		await openNew(page, 'script');
 		await page.getByLabel('Name').fill(name);
 		await page.getByLabel('Language').selectOption('python');
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -61,7 +62,7 @@ test.describe('scripts', () => {
 			if (m.text().includes('Content Security Policy')) blocked.push(m.text());
 		});
 		await openFromMenu(page, 'Scripts');
-		await hydrated(page);
+		await openNew(page, 'script');
 		await page
 			.getByLabel('Name')
 			.fill(`Pinger ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);

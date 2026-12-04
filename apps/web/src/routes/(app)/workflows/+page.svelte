@@ -23,7 +23,9 @@
 		Workflow,
 		Zap
 	} from '@lucide/svelte';
+	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
+	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -167,7 +169,7 @@
 
 	{#snippet badges(w: Item)}
 		{#if w.status === 'archived'}
-			<span class="chip">Archived</span>
+			<Chip>Archived</Chip>
 		{/if}
 	{/snippet}
 
@@ -176,18 +178,14 @@
 		<td class="px-2.5 whitespace-nowrap">
 			<div class="flex items-center gap-1.5">
 				{#if w.currentVersion}
-					<span
-						class="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs font-semibold text-fg"
-					>
-						v{w.currentVersion}
-					</span>
+					<VersionTag version={w.currentVersion} />
 					{#if w.draftChanged}
-						<span class="chip warn" title="Unpublished changes saved as a draft">
+						<Chip tone="warning" title="Unpublished changes saved as a draft">
 							Draft v{w.currentVersion + 1}
-						</span>
+						</Chip>
 					{/if}
 				{:else}
-					<span class="chip warn" title="Never published">Draft v1</span>
+					<Chip tone="warning" title="Never published">Draft v1</Chip>
 				{/if}
 			</div>
 		</td>
@@ -289,22 +287,6 @@
 </Dialog>
 
 <style>
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		height: 20px;
-		padding: 0 7px;
-		border-radius: 10px;
-		font-size: 11.5px;
-		font-weight: 600;
-		white-space: nowrap;
-		background: var(--color-surface-sunken);
-		color: var(--color-fg-muted);
-	}
-	.chip.warn {
-		background: var(--color-warning-soft);
-		color: var(--color-warning);
-	}
 	.trg {
 		display: inline-flex;
 		align-items: center;

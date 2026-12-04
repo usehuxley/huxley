@@ -1,98 +1,146 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
-	import { TextQuote } from '@lucide/svelte';
-	import FolderBrowser from '#lib/folders/FolderBrowser.svelte';
+	import {
+		Button,
+		Dialog,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		type FilterOption
+	} from '@usehuxley/ui';
+	import { CircleDot, FileType, Plus, TextQuote } from '@lucide/svelte';
+	import Chip from '#lib/lists/Chip.svelte';
+	import ItemList from '#lib/lists/ItemList.svelte';
+	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { FORMATS, FORMAT_OPTIONS } from '#lib/snippets/formats.ts';
+	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	type Item = (typeof data.snippets)[number];
 	let canManage = $derived(data.user.grantedPermissions.includes('snippet:manage'));
+
+	let formatFilter: string[] = $state([]);
+	let statusFilter: string[] = $state([]);
+	let formatOptions: FilterOption[] = $derived(
+		FORMAT_OPTIONS.map((f) => ({
+			value: f.value,
+			label: f.label,
+			count: data.snippets.filter((s) => s.format === f.value).length
+		})).filter((o) => o.count > 0 || formatFilter.includes(o.value))
+	);
+	let statusOptions: FilterOption[] = $derived([
+		{ value: 'active', label: 'Active', count: data.snippets.filter((s) => !s.archived).length },
+		{ value: 'archived', label: 'Archived', count: data.snippets.filter((s) => s.archived).length }
+	]);
+	const matches = (s: Item) =>
+		(!formatFilter.length || formatFilter.includes(s.format)) &&
+		(!statusFilter.length || statusFilter.includes(s.archived ? 'archived' : 'active'));
+
+	let creating = $state(false);
+	$effect(() => {
+		if (form?.message) creating = true;
+	});
 	let orgId = $state('');
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
-	type SnippetRow = (typeof data.snippets)[number];
-
-	let query = $state('');
-	let needle = $derived(query.trim().toLowerCase());
-	const matches = (s: SnippetRow) =>
-		[s.name, s.key, s.description ?? ''].some((t) => t.toLowerCase().includes(needle));
 </script>
 
 <svelte:head>
 	<title>Snippets · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<h1 class="text-2xl font-semibold text-fg">Snippets</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			Reusable text for workflows (JSON, HTML, Markdown, AI prompts) read with
-			<code class="font-mono text-xs">{"{{ snippet('key') }}"}</code>. Every change is kept as a
-			version; organizations below share this library.
-		</p>
-	</header>
-	<FolderBrowser
-		plural="snippets"
-		items={data.snippets}
-		folders={data.folders}
-		tagging={data.tagging}
-		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-		orgs={data.orgs}
-		canWrite={canManage}
-		searching={needle !== ''}
-		{matches}
-		emptyDescription={canManage ? 'Add one below.' : 'None have been added yet.'}
-	>
-		{#snippet toolbar()}
-			<div class="w-64">
-				<Field label="Search snippets" for="snippet-search">
-					<Input id="snippet-search" type="search" bind:value={query} />
-				</Field>
-			</div>
-		{/snippet}
-		{#snippet row(snippet: SnippetRow, path: string | undefined)}
-			<div class="min-w-0">
-				<a
-					href={resolve('/(app)/snippets/[id]', { id: snippet.id })}
-					class="text-sm font-medium text-fg hover:underline"
-				>
-					{snippet.name}
-				</a>
-				<p class="truncate font-mono text-xs text-fg-muted">
-					{snippet.key}{#if path}
-						· {path}{/if}
-				</p>
-			</div>
-			<div class="flex items-center gap-2">
-				<Badge tone="neutral">{FORMATS[snippet.format].label}</Badge>
-				<Badge tone="info">v{snippet.currentVersion}</Badge>
-				{#if snippet.archived}<Badge tone="neutral">Archived</Badge>{/if}
-			</div>
-		{/snippet}
-		{#snippet emptyIcon()}<TextQuote size={20} />{/snippet}
-	</FolderBrowser>
-	{#if canManage}
-		<Card title="New snippet">
-			<form method="POST" action="?/create" use:enhance class="flex flex-wrap items-end gap-3">
-				<Field label="Name" for="name">
-					<Input id="name" name="name" required maxlength={200} />
-				</Field>
-				<Field label="Key" for="key" hint="Optional: made from the name">
-					<Input id="key" name="key" maxlength={64} pattern="[a-z][a-z0-9\-]*" />
-				</Field>
-				<Field label="Format" for="format">
-					<Select id="format" name="format" options={FORMAT_OPTIONS} value="text" />
-				</Field>
-				<Field label="Organization" for="orgId">
-					<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-				</Field>
-				<Button type="submit">Create</Button>
-			</form>
-			{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
-		</Card>
-	{/if}
-</div>
+<ItemList
+	noun={{ one: 'snippet', many: 'snippets' }}
+	items={data.snippets}
+	folders={data.folders}
+	orgs={data.orgs}
+	tagging={data.tagging}
+	canWrite={canManage}
+	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	href={(s: Item) => resolve('/(app)/snippets/[id]', { id: s.id })}
+	searchText={(s: Item) => `${s.key} ${s.description ?? ''} ${FORMATS[s.format].label}`}
+	filtering={formatFilter.length > 0 || statusFilter.length > 0}
+	{matches}
+	onClearFilters={() => {
+		formatFilter = [];
+		statusFilter = [];
+	}}
+	columns={[{ label: 'Key' }, { label: 'Format' }, { label: 'Version' }, { label: 'Updated' }]}
+	muted={(s: Item) => s.archived}
+	emptyDescription={canManage
+		? 'Reusable text for workflows: JSON, HTML, Markdown and AI prompts. Every change is kept as a version.'
+		: 'None have been added yet.'}
+>
+	{#snippet summary(scope: Item[])}
+		{scope.length}
+		{scope.length === 1 ? 'snippet' : 'snippets'} · read in workflows with
+		<code class="font-mono text-xs">{"{{ snippet('key') }}"}</code>
+	{/snippet}
+
+	{#snippet actions()}
+		{#if canManage}
+			<Button variant="primary" onclick={() => (creating = true)}>
+				<Plus size={15} /> New snippet
+			</Button>
+		{/if}
+	{/snippet}
+
+	{#snippet filters()}
+		<FilterMenu
+			label="Format"
+			icon={FileType}
+			options={formatOptions}
+			bind:selected={formatFilter}
+		/>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			options={statusOptions}
+			bind:selected={statusFilter}
+		/>
+	{/snippet}
+
+	{#snippet badges(s: Item)}
+		{#if s.archived}<Chip>Archived</Chip>{/if}
+	{/snippet}
+
+	{#snippet cells(s: Item)}
+		<td class="px-2.5 font-mono text-xs whitespace-nowrap text-fg-muted">{s.key}</td>
+		<td class="px-2.5 whitespace-nowrap"><Chip>{FORMATS[s.format].label}</Chip></td>
+		<td class="px-2.5 whitespace-nowrap"><VersionTag version={s.currentVersion} /></td>
+		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">{ago(s.updatedAt)}</td>
+	{/snippet}
+
+	{#snippet emptyIcon()}<TextQuote size={20} />{/snippet}
+</ItemList>
+
+<Dialog bind:open={creating} title="New snippet">
+	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
+		<Field label="Name" for="name">
+			<Input id="name" name="name" required maxlength={200} />
+		</Field>
+		<Field label="Key" for="key" hint="Optional: made from the name">
+			<Input id="key" name="key" maxlength={64} pattern="[a-z][a-z0-9\-]*" />
+		</Field>
+		<Field label="Format" for="format">
+			<Select id="format" name="format" options={FORMAT_OPTIONS} value="text" />
+		</Field>
+		{#if data.orgs.length > 1}
+			<Field label="Organization" for="orgId">
+				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
+			</Field>
+		{:else}
+			<input type="hidden" name="orgId" value={orgId} />
+		{/if}
+		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Create</Button>
+		</div>
+	</form>
+</Dialog>

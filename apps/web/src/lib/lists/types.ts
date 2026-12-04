@@ -1,4 +1,4 @@
-/** What FolderBrowser lists: a workflow, form, script or dataset. */
+/** What an ItemList lists: a workflow, form, script, snippet or dataset. */
 export interface FolderItem {
 	id: string;
 	name: string;

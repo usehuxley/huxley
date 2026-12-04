@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openNew } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and a bootstrapped owner.
@@ -26,6 +27,7 @@ test.describe('snippets', () => {
 		await openFromMenu(page, 'Snippets');
 		await expect(page.getByRole('heading', { level: 1, name: 'Snippets' })).toBeVisible();
 
+		await openNew(page, 'snippet');
 		await page.locator('#name').fill(`Welcome ${stamp}`);
 		await page.locator('#key').fill(`welcome-${stamp}`);
 		await page.locator('#format').selectOption('html');
@@ -58,7 +60,7 @@ test.describe('snippets', () => {
 		// It's listed, and search finds it by key.
 		await openFromMenu(page, 'Snippets');
 		await page.getByLabel('Search snippets').fill(`welcome-${stamp}`);
-		const list = page.getByRole('list', { name: 'Snippets' });
+		const list = page.getByRole('table', { name: 'Snippets' });
 		await expect(list.getByRole('link')).toHaveText([`Welcome email ${stamp}`]);
 		await expect(list).toContainText('v2');
 	});
