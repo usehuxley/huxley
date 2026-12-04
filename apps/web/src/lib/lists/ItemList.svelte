@@ -43,7 +43,7 @@
 		Trash2
 	} from '@lucide/svelte';
 	import type { components } from '@usehuxley/api-client';
-	import type { FolderItem } from '#lib/folders/types.ts';
+	import type { FolderItem } from './types.ts';
 	import TagChip from './TagChip.svelte';
 	import { TAG_TONES } from './tags.ts';
 

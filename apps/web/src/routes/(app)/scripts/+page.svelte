@@ -1,19 +1,26 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
-	import { FileCode } from '@lucide/svelte';
-	import FolderBrowser from '#lib/folders/FolderBrowser.svelte';
+	import {
+		Button,
+		Dialog,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		type FilterOption
+	} from '@usehuxley/ui';
+	import { CircleDot, Code, FileCode, Plus } from '@lucide/svelte';
+	import Chip from '#lib/lists/Chip.svelte';
+	import ItemList from '#lib/lists/ItemList.svelte';
+	import VersionTag from '#lib/lists/VersionTag.svelte';
+	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	type Item = (typeof data.scripts)[number];
 	let canManage = $derived(data.user.grantedPermissions.includes('script:manage'));
-	let orgId = $state('');
-	$effect(() => {
-		if (!orgId) orgId = data.orgs[0]?.id ?? '';
-	});
-	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
-	type ScriptRow = (typeof data.scripts)[number];
+
 	const languages = [
 		{ value: 'pwsh', label: 'PowerShell 7' },
 		{ value: 'python', label: 'Python 3' },
@@ -21,66 +28,124 @@
 	];
 	const languageLabel = (l: string) =>
 		l === 'pwsh' ? 'PowerShell' : l === 'javascript' ? 'JavaScript' : 'Python';
+
+	let languageFilter: string[] = $state([]);
+	let statusFilter: string[] = $state([]);
+	let languageOptions: FilterOption[] = $derived(
+		languages.map((l) => ({
+			value: l.value,
+			label: languageLabel(l.value),
+			count: data.scripts.filter((s) => s.language === l.value).length
+		}))
+	);
+	let statusOptions: FilterOption[] = $derived([
+		{ value: 'active', label: 'Active', count: data.scripts.filter((s) => !s.archived).length },
+		{ value: 'archived', label: 'Archived', count: data.scripts.filter((s) => s.archived).length }
+	]);
+	const matches = (s: Item) =>
+		(!languageFilter.length || languageFilter.includes(s.language)) &&
+		(!statusFilter.length || statusFilter.includes(s.archived ? 'archived' : 'active'));
+
+	let creating = $state(false);
+	$effect(() => {
+		if (form?.message) creating = true;
+	});
+	let orgId = $state('');
+	$effect(() => {
+		if (!orgId) orgId = data.orgs[0]?.id ?? '';
+	});
+	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 </script>
 
 <svelte:head>
 	<title>Scripts · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<h1 class="text-2xl font-semibold text-fg">Scripts</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			PowerShell, Python and JavaScript scripts workflows run in sandboxed runners. Every change is
-			kept as a version; organizations below share this library.
-		</p>
-	</header>
-	<FolderBrowser
-		plural="scripts"
-		items={data.scripts}
-		folders={data.folders}
-		tagging={data.tagging}
-		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-		orgs={data.orgs}
-		canWrite={canManage}
-		emptyDescription="Add one below."
-	>
-		{#snippet row(script: ScriptRow, path: string | undefined)}
-			<div class="min-w-0">
-				<a
-					href={resolve('/(app)/scripts/[id]', { id: script.id })}
-					class="text-sm font-medium text-fg hover:underline"
-				>
-					{script.name}
-				</a>
-				<p class="font-mono text-xs text-fg-muted">
-					{script.key}{#if path}
-						· {path}{/if}
-				</p>
-			</div>
-			<div class="flex items-center gap-2">
-				<Badge tone="neutral">{languageLabel(script.language)}</Badge>
-				<Badge tone="info">v{script.currentVersion}</Badge>
-				{#if script.archived}<Badge tone="neutral">Archived</Badge>{/if}
-			</div>
-		{/snippet}
-		{#snippet emptyIcon()}<FileCode size={20} />{/snippet}
-	</FolderBrowser>
-	{#if canManage}
-		<Card title="New script">
-			<form method="POST" action="?/create" use:enhance class="flex flex-wrap items-end gap-3">
-				<Field label="Name" for="name">
-					<Input id="name" name="name" required maxlength={200} />
-				</Field>
-				<Field label="Language" for="language">
-					<Select id="language" name="language" options={languages} value="pwsh" />
-				</Field>
-				<Field label="Organization" for="orgId">
-					<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-				</Field>
-				<Button type="submit">Create</Button>
-			</form>
-			{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
-		</Card>
-	{/if}
-</div>
+<ItemList
+	noun={{ one: 'script', many: 'scripts' }}
+	items={data.scripts}
+	folders={data.folders}
+	orgs={data.orgs}
+	tagging={data.tagging}
+	canWrite={canManage}
+	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	href={(s: Item) => resolve('/(app)/scripts/[id]', { id: s.id })}
+	searchText={(s: Item) => `${s.key} ${s.description ?? ''} ${languageLabel(s.language)}`}
+	filtering={languageFilter.length > 0 || statusFilter.length > 0}
+	{matches}
+	onClearFilters={() => {
+		languageFilter = [];
+		statusFilter = [];
+	}}
+	columns={[{ label: 'Language' }, { label: 'Version' }, { label: 'Updated' }]}
+	muted={(s: Item) => s.archived}
+	emptyDescription="PowerShell, Python and JavaScript scripts that workflows run in sandboxed runners. Every change is kept as a version."
+>
+	{#snippet summary(scope: Item[])}
+		{scope.length}
+		{scope.length === 1 ? 'script' : 'scripts'} · run in sandboxed runners, shared with the organizations
+		below
+	{/snippet}
+
+	{#snippet actions()}
+		{#if canManage}
+			<Button variant="primary" onclick={() => (creating = true)}>
+				<Plus size={15} /> New script
+			</Button>
+		{/if}
+	{/snippet}
+
+	{#snippet filters()}
+		<FilterMenu
+			label="Language"
+			icon={Code}
+			options={languageOptions}
+			bind:selected={languageFilter}
+		/>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			options={statusOptions}
+			bind:selected={statusFilter}
+		/>
+	{/snippet}
+
+	{#snippet badges(s: Item)}
+		{#if s.archived}<Chip>Archived</Chip>{/if}
+	{/snippet}
+
+	{#snippet cells(s: Item)}
+		<td class="px-2.5 whitespace-nowrap"><Chip>{languageLabel(s.language)}</Chip></td>
+		<td class="px-2.5 whitespace-nowrap"><VersionTag version={s.currentVersion} /></td>
+		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">{ago(s.updatedAt)}</td>
+	{/snippet}
+
+	{#snippet emptyIcon()}<FileCode size={20} />{/snippet}
+</ItemList>
+
+<Dialog
+	bind:open={creating}
+	title="New script"
+	description="It starts with a small example in its language."
+>
+	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
+		<Field label="Name" for="name">
+			<Input id="name" name="name" required maxlength={200} />
+		</Field>
+		<Field label="Language" for="language">
+			<Select id="language" name="language" options={languages} value="pwsh" />
+		</Field>
+		{#if data.orgs.length > 1}
+			<Field label="Organization" for="orgId">
+				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
+			</Field>
+		{:else}
+			<input type="hidden" name="orgId" value={orgId} />
+		{/if}
+		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Create</Button>
+		</div>
+	</form>
+</Dialog>

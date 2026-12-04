@@ -93,80 +93,64 @@ test.describe('folders', () => {
 
 			const page = await signIn(browser);
 			await page.goto(kind.page);
-			const folders = page.getByRole('navigation', { name: 'Folders' });
-			await expect(async () => {
-				await folders.getByRole('button', { name: 'New folder' }).click();
-				await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
-			}).toPass({ timeout: 15_000 });
-			await page.getByRole('dialog').getByLabel('Folder name').fill(`Team ${stamp}`);
-			await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			const Plural = kind.plural.replace(/^./, (c) => c.toUpperCase());
+			const table = page.getByRole('table', { name: Plural });
+			const row = table.getByRole('row').filter({ hasText: name });
+			const folderRow = (folder: string) =>
+				table.getByRole('row').filter({ has: page.getByText(folder, { exact: true }) });
+			const crumbs = page.getByRole('navigation', { name: 'Folders' });
+
+			// A folder, made in the list.
+			await page.getByRole('button', { name: 'New folder' }).click();
+			await page.getByLabel('New folder name').fill(`Team ${stamp}`);
+			await page.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(page.getByText('Folder made.')).toBeVisible();
 
-			// Move the item into it, and find it there.
-			await page.getByRole('button', { name: `Move ${kind.plural}` }).click();
-			await page.getByLabel(`Choose ${name}`, { exact: true }).check();
-			const moveTo = page.getByLabel('Move to');
-			const team = await moveTo
-				.locator('option', { hasText: `Team ${stamp}` })
-				.getAttribute('value');
-			await moveTo.selectOption(team);
-			await page.getByRole('button', { name: 'Move', exact: true }).click();
+			// Move the item into it by dragging, and find it there.
+			await row.dragTo(folderRow(`Team ${stamp}`));
 			await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
-			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
-			const list = page.getByRole('list', {
-				name: kind.plural.replace(/^./, (c) => c.toUpperCase()),
-				exact: true
-			});
-			await expect(list.getByRole('link', { name })).toBeVisible();
+			await folderRow(`Team ${stamp}`).click();
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Team ${stamp}`);
+			await expect(table.getByRole('link', { name })).toBeVisible();
 
 			// Tag it with a new tag: the row shows it, and the tag filters the list.
 			const tagName = `Tag ${stamp}`;
-			await page.getByRole('button', { name: `Tag ${kind.plural}` }).click();
-			await page.getByLabel(`Choose ${name}`, { exact: true }).check();
-			const tagSelect = page.getByLabel('Tag', { exact: true });
-			await tagSelect.selectOption('new');
-			await page.getByLabel('New tag name').fill(tagName);
-			await page.getByRole('button', { name: 'Add tag' }).click();
-			await expect(page.getByText('Tagged.', { exact: true })).toBeVisible();
-			await expect(list.getByRole('list', { name: `Tags of ${name}` })).toHaveText(tagName);
-			await folders
-				.getByRole('list', { name: 'Tags' })
-				.getByRole('button', { name: new RegExp(`^${tagName}`) })
+			await page.getByLabel(`Select ${name}`, { exact: true }).check();
+			await page
+				.getByRole('region', { name: `Selected ${kind.plural}` })
+				.getByRole('button', { name: 'Tags…' })
 				.click();
-			await expect(page.getByRole('heading', { name: `Tagged ${tagName}` })).toBeVisible();
-			await expect(list.locator(':scope > li')).toHaveCount(1);
-			await expect(list.getByRole('link', { name })).toBeVisible();
+			const drawer = page.getByRole('dialog', { name: 'Tags' });
+			await drawer.getByLabel('New tag').fill(tagName);
+			await drawer.getByRole('button', { name: 'Add', exact: true }).click();
+			await expect(page.getByText('Tagged.', { exact: true })).toBeVisible();
+			await drawer.getByRole('button', { name: 'Done' }).click();
+			await row.getByRole('button', { name: tagName }).click();
+			await expect(page.getByText(`1 match across Team ${stamp} and its subfolders.`)).toBeVisible();
 			// Taking it off empties the filter.
-			await tagSelect.selectOption({ label: tagName });
-			await page.getByRole('button', { name: 'Remove tag' }).click();
+			await row.hover();
+			await row.getByRole('button', { name: '+ Tag' }).click();
+			await drawer.getByLabel(tagName).uncheck();
 			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
-			await expect(page.getByText(`No ${kind.plural} have this tag.`)).toBeVisible();
-			await page.getByRole('button', { name: 'Done tagging' }).click();
-			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
+			await drawer.getByRole('button', { name: 'Done' }).click();
+			await expect(page.getByText(`No ${kind.plural} match these filters.`)).toBeVisible();
+			await page.getByRole('button', { name: 'Clear filters' }).click();
 
 			// A subfolder, then deleting the folder moves things back up.
-			await page.getByRole('button', { name: 'New subfolder' }).click();
-			await page.getByRole('dialog').getByLabel('Folder name').fill(`Inner ${stamp}`);
-			await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-			await expect(page.getByText('Folder made.')).toBeVisible();
-			// The new subfolder's parent opens; it collapses and expands again.
-			const inner = folders.getByRole('button', { name: new RegExp(`^Inner ${stamp}`) });
-			await expect(inner).toBeVisible();
-			await folders.getByRole('button', { name: `Collapse Team ${stamp}` }).click();
-			await expect(inner).toBeHidden();
-			await page.reload();
-			await expect(inner).toBeHidden();
-			await folders.getByRole('button', { name: `Expand Team ${stamp}` }).click();
-			await expect(inner).toBeVisible();
-			await folders.getByRole('button', { name: new RegExp(`^Team ${stamp}`) }).click();
+			await page.getByRole('button', { name: 'New folder' }).click();
+			await page.getByLabel('New folder name').fill(`Inner ${stamp}`);
+			await page.getByRole('button', { name: 'Create', exact: true }).click();
+			await expect(page.getByText('Folder made.').last()).toBeVisible();
+			await expect(folderRow(`Inner ${stamp}`)).toBeVisible();
+			page.once('dialog', (d) => void d.accept());
 			await page.getByRole('button', { name: 'Delete folder' }).click();
 			await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
-			await expect(folders).not.toContainText(`Team ${stamp}`);
-			await expect(
-				folders.getByRole('button', { name: new RegExp(`^Inner ${stamp}`) })
-			).toBeVisible();
-			await folders.getByRole('button', { name: /^Unfiled/ }).click();
-			await expect(list.getByRole('link', { name })).toBeVisible();
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(Plural);
+			await expect(folderRow(`Team ${stamp}`)).toHaveCount(0);
+			await expect(folderRow(`Inner ${stamp}`)).toBeVisible();
+			await expect(table.getByRole('link', { name })).toBeVisible();
+			await expect(crumbs).toHaveCount(0);
 
 			// On the item's own page: the tag made above goes on and comes off.
 			await page.goto(kind.detail(id));

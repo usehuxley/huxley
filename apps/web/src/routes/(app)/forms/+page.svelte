@@ -1,81 +1,191 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
-	import { ClipboardList } from '@lucide/svelte';
-	import FolderBrowser from '#lib/folders/FolderBrowser.svelte';
+	import {
+		Button,
+		Dialog,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		type FilterOption
+	} from '@usehuxley/ui';
+	import { CircleDot, ClipboardList, LayoutGrid, Plus } from '@lucide/svelte';
+	import Chip from '#lib/lists/Chip.svelte';
+	import ItemList from '#lib/lists/ItemList.svelte';
+	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	let granted = $derived(data.user.grantedPermissions);
-	let canManage = $derived(granted.includes('form:manage'));
+	type Item = (typeof data.forms)[number];
+	let canManage = $derived(data.user.grantedPermissions.includes('form:manage'));
+
+	/** Where a form is offered besides the Forms page. */
+	const ACTION_ON: Record<string, string> = {
+		client: 'Clients',
+		contact: 'Contacts',
+		ticket: 'Tickets'
+	};
+	const shownIn = (f: Item) =>
+		[f.portal ? 'portal' : null, f.actionFor ? 'action' : null].filter((x) => x !== null);
+
+	let whereFilter: string[] = $state([]);
+	let statusFilter: string[] = $state([]);
+	let whereOptions: FilterOption[] = $derived(
+		[
+			['portal', 'Client portal'],
+			['action', 'Actions on records'],
+			['staff', 'Staff only']
+		].map(([value, label]) => ({
+			value,
+			label,
+			count: data.forms.filter((f) =>
+				value === 'staff' ? !shownIn(f).length : shownIn(f).includes(value)
+			).length
+		}))
+	);
+	let statusOptions: FilterOption[] = $derived([
+		{ value: 'active', label: 'Active', count: data.forms.filter((f) => !f.archived).length },
+		{ value: 'archived', label: 'Archived', count: data.forms.filter((f) => f.archived).length }
+	]);
+	function matches(f: Item): boolean {
+		if (
+			whereFilter.length &&
+			!whereFilter.some((w) => (w === 'staff' ? !shownIn(f).length : shownIn(f).includes(w)))
+		)
+			return false;
+		if (statusFilter.length && !statusFilter.includes(f.archived ? 'archived' : 'active'))
+			return false;
+		return true;
+	}
+
+	let creating = $state(false);
+	$effect(() => {
+		if (form?.message) creating = true;
+	});
 	let orgId = $state('');
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
-	type FormRow = (typeof data.forms)[number];
 </script>
 
 <svelte:head>
 	<title>Forms · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<h1 class="text-2xl font-semibold text-fg">Forms</h1>
-		<p class="mt-1 text-sm text-fg-muted">Fill one in to start the workflows that listen for it.</p>
-	</header>
-	<FolderBrowser
-		plural="forms"
-		items={data.forms}
-		folders={data.folders}
-		tagging={data.tagging}
-		canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-		orgs={data.orgs}
-		canWrite={canManage}
-		emptyDescription="Forms you can fill in show up here."
-	>
-		{#snippet row(f: FormRow, path: string | undefined)}
-			<div class="min-w-0">
-				<a
-					href={resolve('/(app)/forms/[id]', { id: f.id })}
-					class="text-sm font-medium text-fg hover:underline"
-				>
-					{f.name}
-				</a>
-				{#if f.description || path}<p class="text-xs text-fg-muted">
-						{f.description ?? ''}{#if f.description && path}
-							·
-						{/if}{path ?? ''}
-					</p>{/if}
-			</div>
-			<div class="flex items-center gap-2">
-				{#if f.archived}<Badge tone="neutral">Archived</Badge>{/if}
-				{#if canManage}
-					<a
-						href={resolve('/(app)/forms/[id]/edit', { id: f.id })}
-						class="text-sm text-accent hover:underline"
-					>
-						Edit
-					</a>
+<ItemList
+	noun={{ one: 'form', many: 'forms' }}
+	items={data.forms}
+	folders={data.folders}
+	orgs={data.orgs}
+	tagging={data.tagging}
+	canWrite={canManage}
+	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	href={(f: Item) => resolve('/(app)/forms/[id]', { id: f.id })}
+	searchText={(f: Item) =>
+		`${f.key} ${f.description ?? ''} ${f.portalCategory ?? ''} ${f.actionFor ?? ''}`}
+	filtering={whereFilter.length > 0 || statusFilter.length > 0}
+	{matches}
+	onClearFilters={() => {
+		whereFilter = [];
+		statusFilter = [];
+	}}
+	columns={[
+		{ label: 'Shown in', title: 'Besides the Forms page' },
+		{ label: 'Updated' },
+		...(canManage ? [{ label: '', align: 'right' as const }] : [])
+	]}
+	muted={(f: Item) => f.archived}
+	emptyDescription="Forms collect what a workflow needs: fill one in to start the workflows that listen for it."
+>
+	{#snippet summary(scope: Item[])}
+		{scope.length}
+		{scope.length === 1 ? 'form' : 'forms'} · {scope.filter((f) => f.portal && !f.archived).length} in
+		the client portal
+	{/snippet}
+
+	{#snippet actions()}
+		{#if canManage}
+			<Button variant="primary" onclick={() => (creating = true)}>
+				<Plus size={15} /> New form
+			</Button>
+		{/if}
+	{/snippet}
+
+	{#snippet filters()}
+		<FilterMenu
+			label="Shown in"
+			icon={LayoutGrid}
+			options={whereOptions}
+			bind:selected={whereFilter}
+		/>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			options={statusOptions}
+			bind:selected={statusFilter}
+		/>
+	{/snippet}
+
+	{#snippet badges(f: Item)}
+		{#if f.archived}<Chip>Archived</Chip>{/if}
+	{/snippet}
+
+	{#snippet cells(f: Item)}
+		<td class="px-2.5 whitespace-nowrap">
+			<div class="flex items-center gap-1">
+				{#if f.portal}
+					<Chip tone="info" title="Offered to client contacts in the portal">
+						Portal{f.portalCategory ? ` · ${f.portalCategory}` : ''}
+					</Chip>
+				{/if}
+				{#if f.actionFor}
+					<Chip title="Run from a record as an Action">
+						Action on {ACTION_ON[f.actionFor] ?? f.actionFor}
+					</Chip>
+				{/if}
+				{#if !f.portal && !f.actionFor}
+					<span class="text-[13px] text-fg-subtle">Staff only</span>
 				{/if}
 			</div>
-		{/snippet}
-		{#snippet emptyIcon()}<ClipboardList size={20} />{/snippet}
-	</FolderBrowser>
-	{#if canManage}
-		<Card title="New form">
-			<form method="POST" action="?/create" use:enhance class="flex flex-wrap items-end gap-3">
-				<Field label="Name" for="name">
-					<Input id="name" name="name" required maxlength={200} />
-				</Field>
-				<Field label="Organization" for="orgId">
-					<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-				</Field>
-				<Button type="submit">Create</Button>
-			</form>
-			{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
-		</Card>
-	{/if}
-</div>
+		</td>
+		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">{ago(f.updatedAt)}</td>
+		{#if canManage}
+			<td class="px-2.5 text-right whitespace-nowrap">
+				<a
+					href={resolve('/(app)/forms/[id]/edit', { id: f.id })}
+					class="text-[13px] font-semibold text-accent hover:underline"
+				>
+					Edit
+				</a>
+			</td>
+		{/if}
+	{/snippet}
+
+	{#snippet emptyIcon()}<ClipboardList size={20} />{/snippet}
+</ItemList>
+
+<Dialog
+	bind:open={creating}
+	title="New form"
+	description="Add its fields next, then the workflows that run when it's filled in."
+>
+	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
+		<Field label="Name" for="name">
+			<Input id="name" name="name" required maxlength={200} />
+		</Field>
+		{#if data.orgs.length > 1}
+			<Field label="Organization" for="orgId">
+				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
+			</Field>
+		{:else}
+			<input type="hidden" name="orgId" value={orgId} />
+		{/if}
+		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Create</Button>
+		</div>
+	</form>
+</Dialog>

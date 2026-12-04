@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openNew } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 const ownerEmail = process.env.E2E_EMAIL;
@@ -24,7 +25,7 @@ test.describe('datasets', () => {
 		const name = `Staff ${Date.now().toString(36)}`;
 		await openFromMenu(page, 'Datasets');
 		// Typing before the page hydrates is undone when it does.
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await openNew(page, 'dataset');
 		await page.getByLabel('Name', { exact: true }).fill(name);
 		await page.getByLabel('Column 1').fill('upn');
 		await page.getByRole('button', { name: 'Add column' }).click();

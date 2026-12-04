@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { openNewWorkflow } from '#lib/testing/workflows.ts';
+import { openNew, openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
@@ -29,6 +29,7 @@ test.describe('forms', () => {
 
 		// Create the form and give it two fields.
 		await openFromMenu(page, 'Forms');
+		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
@@ -92,6 +93,7 @@ spec:
 		const suffix = Date.now().toString(36);
 		const formName = `Onboarding ${suffix}`;
 		await page.goto('/forms');
+		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
@@ -147,6 +149,7 @@ spec:
 		const suffix = Date.now().toString(36);
 		const formName = `Equipment ${suffix}`;
 		await page.goto('/forms');
+		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
@@ -184,6 +187,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		await page.goto('/forms');
+		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(`Visitor ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
