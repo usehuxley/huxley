@@ -1,13 +1,14 @@
 import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { isApiProblem } from '@usehuxley/api-client';
+import { saveEmail, testEmail } from '#lib/email/settings.server.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { SESSION_COOKIE } from '#lib/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/** The wizard's steps, in order (ADR-119). */
-const STEPS = ['account', 'company', 'modules', 'packs', 'registry'] as const;
+/** The wizard's steps, in order (ADR-119; email: ADR-121). */
+const STEPS = ['account', 'company', 'email', 'modules', 'packs', 'registry'] as const;
 type Step = (typeof STEPS)[number];
 
 function isStep(value: string | null): value is Step {
@@ -36,18 +37,26 @@ export const load: PageServerLoad = async (event) => {
 	}
 	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
 	if (!me.data.setupRequired) redirect(303, '/');
-	const setup = (await client.GET('/api/v1/setup')).data;
-	const accountDone = Boolean(setup?.accountDoneAt);
+	const [setupRes, emailRes] = await Promise.all([
+		client.GET('/api/v1/setup'),
+		client.GET('/api/v1/platform/email')
+	]);
+	const accountDone = Boolean(setupRes.data?.accountDoneAt);
+	const emailSettings = emailRes.data ?? null;
 
 	const asked = event.url.searchParams.get('step');
 	// Nothing else until the owner has their own password.
-	const step: Step | 'finish' = !accountDone
+	let step: Step | 'finish' = !accountDone
 		? 'account'
 		: asked === 'finish' || isStep(asked)
 			? asked === 'account'
 				? 'company'
 				: asked
 			: 'company';
+	// Nor past email until it's set up: Huxley can't send a password reset
+	// without it.
+	const pastEmail = step === 'finish' || STEPS.indexOf(step) > STEPS.indexOf('email');
+	if (pastEmail && !emailSettings?.configured) step = 'email';
 
 	const base = { step, steps: STEPS, user: me.data };
 	switch (step) {
@@ -55,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 			return { ...base };
 		case 'company':
 			return { ...base, company: await root(event) };
+		case 'email':
+			return { ...base, emailSettings };
 		case 'modules':
 			return { ...base, modules: (await client.GET('/api/v1/modules')).data ?? [] };
 		case 'packs': {
@@ -133,6 +144,14 @@ export const actions: Actions = {
 		}
 		redirect(303, next('company'));
 	},
+
+	email: async (event) => {
+		const result = await saveEmail(event);
+		if ('status' in result) return result;
+		redirect(303, next('email'));
+	},
+
+	emailTest: testEmail,
 
 	modules: async (event) => {
 		const form = await event.request.formData();

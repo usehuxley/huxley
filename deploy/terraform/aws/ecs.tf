@@ -19,7 +19,6 @@ locals {
     { name = "HUXLEY_HTTP__PROXY_HOPS", value = tostring(local.proxy_hops) },
     { name = "HUXLEY_AUTH__PUBLIC_URL", value = "https://${var.host}" },
     { name = "HUXLEY_HTTP__PORTAL_PUBLIC_URL", value = "https://${var.portal_host}" },
-    { name = "HUXLEY_EMAIL__FROM", value = var.email_from },
     { name = "HUXLEY_TELEMETRY__LOG_FORMAT", value = "json" },
     { name = "HUXLEY_TELEMETRY__ENVIRONMENT", value = var.name },
     ], var.otlp_endpoint == "" ? [] : [
@@ -28,11 +27,9 @@ locals {
 
   # The database password, from the secret RDS manages (sqlx reads
   # PGPASSWORD when the URL has none).
-  huxley_secrets = concat([
+  huxley_secrets = [
     { name = "PGPASSWORD", valueFrom = "${aws_db_instance.main.master_user_secret[0].secret_arn}:password::" },
-    ], var.smtp_url_secret_arn == "" ? [] : [
-    { name = "HUXLEY_EMAIL__SMTP_URL", valueFrom = var.smtp_url_secret_arn },
-  ])
+  ]
 
   servers = merge(
     {
@@ -107,7 +104,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue"]
-      Resource = compact([aws_db_instance.main.master_user_secret[0].secret_arn, var.smtp_url_secret_arn])
+      Resource = [aws_db_instance.main.master_user_secret[0].secret_arn]
     }]
   })
 }

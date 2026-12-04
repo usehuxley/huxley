@@ -21802,6 +21802,105 @@
 				}
 			}
 		},
+		"/api/v1/platform/email": {
+			"get": {
+				"tags": ["system"],
+				"summary": "How the instance sends its email.",
+				"operationId": "get_email_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailSettingsView"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["system"],
+				"summary": "Saves new settings; they're used at once.",
+				"operationId": "put_email_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EmailSettingsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailSettingsView"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/email/test": {
+			"post": {
+				"tags": ["system"],
+				"summary": "Tries settings without saving them: connects, signs in, and sends a test\nmessage. Leave `secret` out to use the saved one.",
+				"operationId": "test_email_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EmailTestRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailTestResult"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/platform/file-scans": {
 			"get": {
 				"tags": ["security"],
@@ -27792,7 +27891,7 @@
 		"/api/v1/setup/complete": {
 			"post": {
 				"tags": ["setup"],
-				"summary": "Finishes setup. Needs the account step done first.",
+				"summary": "Finishes setup. Needs the account step done and email set up first.",
 				"operationId": "complete_setup",
 				"responses": {
 					"200": {
@@ -31756,6 +31855,84 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/users/{id}/password-reset": {
+			"post": {
+				"tags": ["users"],
+				"summary": "Emails a person a link to choose a new password. Their current password\nkeeps working until they use it. Only an owner can send one to an owner.",
+				"operationId": "send_password_reset",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"202": {
+						"description": "The email was sent"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"503": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -43231,6 +43408,134 @@
 					}
 				}
 			},
+			"EmailSettingsRequest": {
+				"type": "object",
+				"description": "New settings.",
+				"required": ["transport", "from"],
+				"properties": {
+					"from": {
+						"type": "string",
+						"description": "The From address: `Name <address>` or a bare address. With Graph,\nthe mailbox mail is sent as."
+					},
+					"graph": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/GraphFields",
+								"description": "With `transport: graph`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"secret": {
+						"type": ["string", "null"],
+						"description": "The SMTP password or Graph client secret. Leave it out to keep the\nsaved one; empty removes it."
+					},
+					"smtp": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SmtpFields",
+								"description": "With `transport: smtp`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"transport": {
+						"$ref": "#/components/schemas/EmailTransportKind"
+					}
+				}
+			},
+			"EmailSettingsView": {
+				"type": "object",
+				"description": "The saved settings. The password or client secret is never returned.",
+				"required": ["configured", "enabled", "hasSecret"],
+				"properties": {
+					"configured": {
+						"type": "boolean",
+						"description": "Whether email is set up."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether email can be sent with links (needs `auth.public_url` too)."
+					},
+					"from": {
+						"type": ["string", "null"]
+					},
+					"graph": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/GraphFields"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"hasSecret": {
+						"type": "boolean",
+						"description": "Whether a password (SMTP) or client secret (Graph) is saved."
+					},
+					"smtp": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SmtpFields"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"transport": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/EmailTransportKind"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"updatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
+			"EmailTestRequest": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/EmailSettingsRequest"
+					},
+					{
+						"type": "object",
+						"required": ["to"],
+						"properties": {
+							"to": {
+								"type": "string",
+								"description": "Where the test message goes."
+							}
+						}
+					}
+				],
+				"description": "Settings to try, and who gets the test message."
+			},
+			"EmailTestResult": {
+				"type": "object",
+				"required": ["sentTo"],
+				"properties": {
+					"sentTo": {
+						"type": "string",
+						"description": "The address the test message went to."
+					}
+				}
+			},
+			"EmailTransportKind": {
+				"type": "string",
+				"enum": ["smtp", "graph"]
+			},
 			"EnrollRequest": {
 				"type": "object",
 				"required": ["token", "csrPem"],
@@ -45297,6 +45602,28 @@
 				"type": "string",
 				"description": "A time bucket for a date or time dimension.",
 				"enum": ["hour", "day", "week", "month", "quarter", "year"]
+			},
+			"GraphFields": {
+				"type": "object",
+				"required": ["tenantId", "clientId"],
+				"properties": {
+					"clientId": {
+						"type": "string",
+						"description": "The app registration's application (client) ID."
+					},
+					"loginUrl": {
+						"type": ["string", "null"],
+						"description": "Another cloud's sign-in URL, e.g. `https://login.microsoftonline.us`."
+					},
+					"tenantId": {
+						"type": "string",
+						"description": "The Entra tenant's ID or domain."
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "Another Microsoft cloud's Graph URL, e.g. `https://graph.microsoft.us/v1.0`."
+					}
+				}
 			},
 			"GraphSettings": {
 				"type": "object",
@@ -59781,6 +60108,31 @@
 						"description": "Where the effective policy comes from: `agreement` (an agreement in\nforce binds it), `here`, `above` or `default`."
 					}
 				}
+			},
+			"SmtpFields": {
+				"type": "object",
+				"required": ["host", "port", "security"],
+				"properties": {
+					"host": {
+						"type": "string"
+					},
+					"port": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"security": {
+						"$ref": "#/components/schemas/SmtpSecurityKind"
+					},
+					"username": {
+						"type": "string",
+						"description": "Empty: the server takes mail without a login."
+					}
+				}
+			},
+			"SmtpSecurityKind": {
+				"type": "string",
+				"enum": ["tls", "start_tls", "none"]
 			},
 			"SmtpSettings": {
 				"type": "object",

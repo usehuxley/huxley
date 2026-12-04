@@ -42,11 +42,12 @@ Sign in at `https://<HUXLEY_DOMAIN>` with the generated password. Before anythin
 
 1. **Your account:** your name, and a new password to replace the generated one. It must be different.
 2. **Company:** the name of the root organization, your MSP or the company that owns it.
-3. **Modules:** which feature modules to use. The preset's are ticked. Modules another one needs are turned on with it.
-4. **Built-in packs:** workflows and content that ship with Huxley, installed at your company. Their workflows arrive as drafts.
-5. **From a registry:** integrations and other packs from your configured [pack registries](packs.md#from-a-registry). With none configured, this step explains how to add one, or to upload a pack later.
+3. **Email:** how Huxley sends email: an SMTP server (host, port, security, and a username and password if it needs a login) or Microsoft 365 through Microsoft Graph (tenant ID, client ID and client secret). **Send a test email** tries the settings without saving them. See [Email](operations.md#email).
+4. **Modules:** which feature modules to use. The preset's are ticked. Modules another one needs are turned on with it.
+5. **Built-in packs:** workflows and content that ship with Huxley, installed at your company. Their workflows arrive as drafts.
+6. **From a registry:** integrations and other packs from your configured [pack registries](packs.md#from-a-registry). With none configured, this step explains how to add one, or to upload a pack later.
 
-Until the wizard is finished, the first owner is sent back to it from every page. Other users aren't affected. Every choice can be changed later under **Settings**. For automated installs, `bootstrap --skip-setup` marks setup complete, so nobody sees the wizard. Instances set up before the wizard existed don't get it.
+Until the wizard is finished, the first owner is sent back to it from every page. Other users aren't affected. Every choice can be changed later under **Settings**. For automated installs, `bootstrap --skip-setup` marks setup complete, so nobody sees the wizard; set email up with `huxley admin email` instead (see [Email](operations.md#email)). Instances set up before the wizard existed don't get it.
 
 The **preset** chooses which feature modules start on:
 
@@ -66,8 +67,6 @@ Change them any time under **Settings → Modules**.
 | `HUXLEY_VERSION` | The image tag to run when pulling images instead of building |
 | `HUXLEY_ENVIRONMENT` | The environment name on telemetry, e.g. `production` |
 | `HUXLEY_OTLP_ENDPOINT` | Where to send traces, metrics and logs (see [Observability](observability.md)) |
-| `HUXLEY_SMTP_URL`, or `HUXLEY_GRAPH_TENANT_ID`, `HUXLEY_GRAPH_CLIENT_ID`, `HUXLEY_GRAPH_CLIENT_SECRET` | Outgoing email, by SMTP or Microsoft 365 (see [Email](operations.md#email)) |
-| `HUXLEY_EMAIL_FROM` | The sender, e.g. `Huxley <huxley@example.com>` |
 | `HUXLEY_CLIENT_IP_HEADER` | Behind a CDN: the header with the client's address (see [Behind a CDN](operations.md#behind-a-cdn)) |
 | `HUXLEY_SCAN_PROVIDER`, `HUXLEY_SCAN_WHILE_PENDING`, `HUXLEY_METADEFENDER_URL`, `HUXLEY_METADEFENDER_API_KEY` | Malware scanning of uploads (see [Malware scanning](attachment-scanning.md)) |
 | `HUXLEY_PACK_REGISTRIES`, `HUXLEY_PACK_TRUSTED_KEYS` | Pack registries to browse, and publisher keys to trust (see [Packs](packs.md#from-a-registry)) |

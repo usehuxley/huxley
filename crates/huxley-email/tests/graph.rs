@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use axum::extract::{Form, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
-use huxley_email::{EmailConfig, EmailError, GraphConfig, Mailer, Reply, action_email};
+use huxley_email::{
+    EmailConfig, EmailError, EmailTransport, GraphConfig, Mailer, Reply, action_email,
+};
 use secrecy::SecretString;
 use serde_json::{Value, json};
 
@@ -84,15 +86,14 @@ async fn mock() -> (String, Shared) {
 
 fn mailer(base: &str) -> Mailer {
     Mailer::from_config(&EmailConfig {
-        graph: GraphConfig {
-            tenant_id: Some("contoso.onmicrosoft.com".into()),
-            client_id: Some("huxley-app".into()),
-            client_secret: Some(SecretString::from("s3cret")),
+        transport: EmailTransport::Graph(GraphConfig {
+            tenant_id: "contoso.onmicrosoft.com".into(),
+            client_id: "huxley-app".into(),
+            client_secret: SecretString::from("s3cret"),
             url: Some(format!("{base}/v1.0")),
             login_url: Some(format!("{base}/login")),
-        },
-        from: Some("Huxley <huxley@contoso.example>".into()),
-        ..EmailConfig::default()
+        }),
+        from: "Huxley <huxley@contoso.example>".into(),
     })
     .unwrap()
 }
@@ -179,4 +180,13 @@ async fn a_refusal_is_reported_with_graphs_reason() {
     assert!(message.contains("Access is denied."), "{message}");
     assert!(message.contains("huxley@contoso.example"), "{message}");
     assert!(!message.contains("s3cret"));
+}
+
+#[tokio::test]
+async fn check_signs_in_without_sending() {
+    let (base, state) = mock().await;
+    mailer(&base).check().await.unwrap();
+    let graph = state.lock().unwrap();
+    assert_eq!(graph.token_requests.len(), 1);
+    assert_eq!(graph.sent.len(), 0);
 }

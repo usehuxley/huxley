@@ -16,8 +16,6 @@ resource "digitalocean_droplet" "compose" {
     ref         = var.droplet.ref
     host        = var.host
     portal_host = var.portal_host
-    email_from  = var.email_from
-    smtp_url    = var.smtp_url
   })
 }
 

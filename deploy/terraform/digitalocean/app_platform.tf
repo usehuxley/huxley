@@ -85,17 +85,13 @@ locals {
     HUXLEY_HTTP__CLIENT_IP_HEADER  = "DO-Connecting-IP"
     HUXLEY_AUTH__PUBLIC_URL        = "https://${var.host}"
     HUXLEY_HTTP__PORTAL_PUBLIC_URL = "https://${var.portal_host}"
-    HUXLEY_EMAIL__FROM             = var.email_from
     HUXLEY_TELEMETRY__LOG_FORMAT   = "json"
   }
-  secret_env = merge(
-    {
-      HUXLEY_CRYPTO__KEK                             = random_bytes.kek.base64
-      HUXLEY_STORAGE__OPTIONS__AWS_ACCESS_KEY_ID     = local.app ? digitalocean_spaces_key.objects[0].access_key : ""
-      HUXLEY_STORAGE__OPTIONS__AWS_SECRET_ACCESS_KEY = local.app ? digitalocean_spaces_key.objects[0].secret_key : ""
-    },
-    var.smtp_url == "" ? {} : { HUXLEY_EMAIL__SMTP_URL = var.smtp_url },
-  )
+  secret_env = {
+    HUXLEY_CRYPTO__KEK                             = random_bytes.kek.base64
+    HUXLEY_STORAGE__OPTIONS__AWS_ACCESS_KEY_ID     = local.app ? digitalocean_spaces_key.objects[0].access_key : ""
+    HUXLEY_STORAGE__OPTIONS__AWS_SECRET_ACCESS_KEY = local.app ? digitalocean_spaces_key.objects[0].secret_key : ""
+  }
 
   # The API, webhooks, SCIM, MCP and its OAuth endpoints go to the API (as
   # the Compose Caddyfile routes them); the rest of the staff host to the

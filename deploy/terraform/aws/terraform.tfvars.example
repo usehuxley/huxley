@@ -13,5 +13,3 @@ image_tag      = "0.1.0"
 #   enabled         = true
 #   certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/…" # us-east-1
 # }
-
-# smtp_url_secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:huxley-smtp-…"

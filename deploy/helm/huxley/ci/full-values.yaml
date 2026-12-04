@@ -8,8 +8,6 @@ kek:
 storage:
   url: s3://huxley-objects
   optionsSecret: huxley-storage
-email:
-  smtpUrlSecret: huxley-smtp
 pgbouncer:
   enabled: true
 keda:

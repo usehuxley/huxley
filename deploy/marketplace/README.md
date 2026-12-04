@@ -9,7 +9,7 @@ Ubuntu 24.04 LTS with:
 - **Docker** and the [Compose deployment](../compose) in `/opt/huxley/deploy/compose`, pinned to the release (`HUXLEY_VERSION`), with its images already pulled. ClamAV's image is included too, so [malware scanning](../../docs/attachment-scanning.md) is one setting away.
 - **A firewall** (ufw) that opens only SSH (rate-limited), HTTP and HTTPS. Automatic security updates are on.
 - **Nothing secret.** On first boot, each server generates its own database password and key-encryption key (`first-boot.sh`, run once per instance by cloud-init). No two servers share them, and none are in the image.
-- **Setup on first login.** The login message, and a reminder on root shells, say to run `huxley-setup`. It asks for the staff app's and the portal's domains, outgoing email, and the first user (the owner) and modules. Then it starts Huxley; Caddy obtains the certificates. It's safe to run again to change settings: the first user is only created once. Nothing listens on the web ports until it has run.
+- **Setup on first login.** The login message, and a reminder on root shells, say to run `huxley-setup`. It asks for the staff app's and the portal's domains, and the first user (the owner) and modules. Outgoing email is set up in the setup wizard when the owner first signs in. Then it starts Huxley; Caddy obtains the certificates. It's safe to run again to change settings: the first user is only created once. Nothing listens on the web ports until it has run.
 
 `cleanup.sh` then removes what the build left behind:
 

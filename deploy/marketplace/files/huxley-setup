@@ -1,12 +1,13 @@
 #!/bin/sh
-# Sets Huxley up on a marketplace server: its domains and email settings,
-# then starts it and creates the first user. Run as root. Safe to run
+# Sets Huxley up on a marketplace server: its domains, then starts it and creates the first user. Run as root. Safe to run
 # again: it changes the settings and restarts, and creates the first user
 # only once.
 #
 # Without a terminal, give everything in the environment:
-#   HUXLEY_DOMAIN, HUXLEY_PORTAL_DOMAIN, HUXLEY_SMTP_URL, HUXLEY_EMAIL_FROM,
-#   HUXLEY_ORG_NAME, HUXLEY_ADMIN_EMAIL, HUXLEY_ADMIN_NAME, HUXLEY_PRESET
+#   HUXLEY_DOMAIN, HUXLEY_PORTAL_DOMAIN, HUXLEY_ORG_NAME, HUXLEY_ADMIN_EMAIL,
+#   HUXLEY_ADMIN_NAME, HUXLEY_PRESET
+# Outgoing email isn't set here: it's set up in the setup wizard on first
+# sign-in (or under Settings → Email).
 set -eu
 cd /opt/huxley/deploy/compose
 
@@ -42,26 +43,24 @@ echo "their certificates when Huxley starts."
 echo
 ask HUXLEY_DOMAIN "Staff app domain (e.g. huxley.example.com)" "$(now HUXLEY_DOMAIN | grep -v '^localhost$' || true)"
 ask HUXLEY_PORTAL_DOMAIN "Client portal domain" "$(now HUXLEY_PORTAL_DOMAIN | grep -v 'localhost$' || echo "portal.${HUXLEY_DOMAIN#*.}")"
-if [ -t 0 ] && [ -z "${HUXLEY_SMTP_URL+set}" ]; then
-	echo "Outgoing email (password resets, invitations), e.g."
-	echo "smtps://user:pass@smtp.example.com. Leave empty to set it later."
-	printf 'SMTP URL: '
-	read -r HUXLEY_SMTP_URL
-fi
-HUXLEY_SMTP_URL="${HUXLEY_SMTP_URL:-$(now HUXLEY_SMTP_URL)}"
-ask HUXLEY_EMAIL_FROM "Send email as" "$(now HUXLEY_EMAIL_FROM || true)"
 
-set_env() { # name, value: replace or add a line in .env
+unset_env() { # name: remove its line from .env
 	tmp=$(mktemp)
 	grep -v "^$1=" .env > "$tmp" || true
-	printf '%s=%s\n' "$1" "$2" >> "$tmp"
 	mv "$tmp" .env
 	chmod 600 .env
 }
+set_env() { # name, value: replace or add a line in .env
+	unset_env "$1"
+	printf '%s=%s\n' "$1" "$2" >> .env
+}
 set_env HUXLEY_DOMAIN "$HUXLEY_DOMAIN"
 set_env HUXLEY_PORTAL_DOMAIN "$HUXLEY_PORTAL_DOMAIN"
-set_env HUXLEY_SMTP_URL "$HUXLEY_SMTP_URL"
-set_env HUXLEY_EMAIL_FROM "$HUXLEY_EMAIL_FROM"
+# Email settings from older versions; they're in the database now.
+for name in HUXLEY_SMTP_URL HUXLEY_GRAPH_TENANT_ID HUXLEY_GRAPH_CLIENT_ID \
+	HUXLEY_GRAPH_CLIENT_SECRET HUXLEY_EMAIL_FROM; do
+	unset_env "$name"
+done
 
 echo
 echo "Starting Huxley (the first start can take a few minutes)..."
@@ -84,7 +83,8 @@ touch .configured
 cat <<TEXT
 
 Huxley is running at https://$HUXLEY_DOMAIN (the portal at https://$HUXLEY_PORTAL_DOMAIN).
-Sign in with the password above, and change it.
+Sign in with the password above, and change it. The setup wizard then
+asks how Huxley sends email (SMTP or Microsoft 365).
 
 Back up the key-encryption key now: /opt/huxley/deploy/compose/secrets/kek.
 Without it, encrypted data can't be recovered. See https://docs.usehuxley.io/backup

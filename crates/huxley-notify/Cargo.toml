@@ -26,7 +26,6 @@ uuid.workspace = true
 [dev-dependencies]
 huxley-auth.workspace = true
 huxley-db = { workspace = true, features = ["testing"] }
-secrecy.workspace = true
 
 [lints]
 workspace = true

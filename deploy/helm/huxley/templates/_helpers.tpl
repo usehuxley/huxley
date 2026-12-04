@@ -136,24 +136,6 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 - name: HUXLEY_STORAGE__MAX_UPLOAD_MB
   value: {{ .Values.storage.maxUploadMb | quote }}
-- name: HUXLEY_EMAIL__FROM
-  value: {{ .Values.email.from | quote }}
-{{- with .Values.email.smtpUrlSecret }}
-- name: HUXLEY_EMAIL__SMTP_URL
-  valueFrom:
-    secretKeyRef: { name: {{ . }}, key: {{ $.Values.email.smtpUrlKey }} }
-{{- end }}
-{{- with .Values.email.graph }}
-{{- if .tenantId }}
-- name: HUXLEY_EMAIL__GRAPH__TENANT_ID
-  value: {{ .tenantId | quote }}
-- name: HUXLEY_EMAIL__GRAPH__CLIENT_ID
-  value: {{ required "email.graph.clientId is required with email.graph.tenantId" .clientId | quote }}
-- name: HUXLEY_EMAIL__GRAPH__CLIENT_SECRET
-  valueFrom:
-    secretKeyRef: { name: {{ required "email.graph.clientSecretSecret is required with email.graph.tenantId" .clientSecretSecret }}, key: {{ .clientSecretKey }} }
-{{- end }}
-{{- end }}
 {{- $scan := include "huxley.scanProvider" . }}
 - name: HUXLEY_UPLOADS__SCAN__PROVIDER
   value: {{ $scan | quote }}

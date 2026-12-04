@@ -13,6 +13,8 @@ So `[engine.egress] allow_private = true` in the file is `HUXLEY_ENGINE__EGRESS_
 
 With [Docker Compose](installation.md#with-docker-compose), the common settings have short names in `.env`; that page lists them.
 
+Outgoing email isn't configured here: it's set up in the setup wizard, under **Settings → Email** or with `huxley admin email` (see [Email](operations.md#email)).
+
 ## The server
 
 | Variable | Default | What it does |
@@ -65,19 +67,6 @@ Secrets Huxley stores are encrypted with data keys, which a **key-encryption key
 | `HUXLEY_CRYPTO__ACTIVE` | (the one configured) | `local`, `vault`, `azure_key_vault` or `aws_kms`: which one wraps new data keys when several are set |
 
 Each key service has more settings, listed with it in [Protecting secrets](operations.md#protecting-secrets).
-
-## Email
-
-Set SMTP or Microsoft Graph; with neither, email is off and features that need it (password reset, invitations, verification) are hidden. See [Email](operations.md#email).
-
-| Variable | Default | What it does |
-|---|---|---|
-| `HUXLEY_EMAIL__SMTP_URL` | (unset) | An SMTP server: `smtps://user:pass@smtp.example.com` (TLS, port 465) or `smtp://user:pass@smtp.example.com:587?tls=required` (STARTTLS) |
-| `HUXLEY_EMAIL__GRAPH__TENANT_ID` | (unset) | Send through Microsoft 365 instead: the Entra tenant's ID or domain |
-| `HUXLEY_EMAIL__GRAPH__CLIENT_ID` | (unset) | The app registration's application (client) ID |
-| `HUXLEY_EMAIL__GRAPH__CLIENT_SECRET` | (unset) | Its client secret |
-| `HUXLEY_EMAIL__GRAPH__URL`, `HUXLEY_EMAIL__GRAPH__LOGIN_URL` | Microsoft's global cloud | Another Microsoft cloud's Graph and sign-in URLs, e.g. `https://graph.microsoft.us/v1.0` and `https://login.microsoftonline.us` |
-| `HUXLEY_EMAIL__FROM` | (required with email) | The sender, e.g. `Huxley <huxley@example.com>`. With Graph, a mailbox in the tenant. |
 
 ## Files
 

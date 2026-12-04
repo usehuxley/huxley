@@ -27,6 +27,10 @@ From their profile, people can:
 
 If someone loses both their authenticator and their recovery codes, an administrator can remove it under **Settings → Users**. Only an owner can do that for another owner.
 
+### Password resets
+
+People who forget their password can ask for a reset link on the sign-in page (**Forgot password?**). An administrator can also send one: **Settings → Users → (the user) → Send password reset** (`user:update`). The link works once, for 30 minutes, and their current password keeps working until they use it. Only an owner can send one to another owner, and nobody can send one to themselves: change your own password from your profile. Both need [email](operations.md#email) to be set up. In the API, it's `POST /api/v1/users/{id}/password-reset`.
+
 ### Single sign-on
 
 **Settings → Single sign-on** connects Microsoft Entra ID, Google, Okta, Authentik, Keycloak, or any OpenID Connect provider. For each one you can:

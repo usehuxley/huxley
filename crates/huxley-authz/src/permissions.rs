@@ -61,6 +61,7 @@ permissions! {
     RUNNERS_MANAGE = "platform:runners:manage", Instance, "Enrol, register and revoke script runners";
     DATASETS_SQL = "platform:datasets:sql", Instance, "Run read-only SQL over every organization's dataset rows";
     JOBS_MANAGE = "platform:jobs:manage", Instance, "See workflow jobs that failed repeatedly and retry them";
+    EMAIL_MANAGE = "platform:email:manage", Instance, "Set up how Huxley sends its own email (SMTP or Microsoft Graph) and send test messages";
     RETENTION_MANAGE = "platform:retention:manage", Instance, "Set how long workflow runs, events, notifications and AI call records are kept";
     AUDIT_STREAM_MANAGE = "platform:audit_streams:manage", Instance, "Stream the audit log to a SIEM, and change or remove the streams";
     FILE_SCAN_MANAGE = "platform:file_scans:manage", Instance, "See uploads the malware scan quarantined or couldn't check, and scan them again or delete them";

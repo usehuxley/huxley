@@ -1,8 +1,9 @@
-import { expect, request, test } from '@playwright/test';
+import { expect, request, test, type Page } from '@playwright/test';
 
-// Full-stack with real SMTP: needs the API configured to send to Mailpit
-// (HUXLEY_EMAIL__SMTP_URL=smtp://127.0.0.1:1025) and MAILPIT_URL pointing at
-// Mailpit's web API (http://127.0.0.1:8025). CI runs both.
+// Full-stack with real SMTP: needs the instance's email set up to send to
+// Mailpit's SMTP (127.0.0.1:1025, by the setup wizard e2e in CI or
+// `huxley admin email smtp` locally) and MAILPIT_URL pointing at Mailpit's
+// web API (http://127.0.0.1:8025). CI runs both.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -46,8 +47,18 @@ async function expectEmail(to: string, subject: string) {
 	}
 }
 
-/** Creates a user through the API as the owner. */
-async function createUser(body: Record<string, unknown>) {
+async function signIn(page: Page) {
+	await page.goto('/login');
+	await page.getByLabel('Email').fill(ownerEmail!);
+	await page.getByLabel('Password').fill(ownerPassword!);
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		/^Good (morning|afternoon|evening), /
+	);
+}
+
+/** Creates a user through the API as the owner. Returns their id. */
+async function createUser(body: Record<string, unknown>): Promise<string> {
 	const api = await request.newContext({
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
@@ -55,7 +66,9 @@ async function createUser(body: Record<string, unknown>) {
 	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
 	const res = await api.post('/api/v1/users', { data: body });
 	expect(res.status()).toBe(201);
+	const { user } = (await res.json()) as { user: { id: string } };
 	await api.dispose();
+	return user.id;
 }
 
 test.describe('email', () => {
@@ -109,5 +122,51 @@ test.describe('email', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
+	});
+
+	test('an administrator sends someone a password reset', async ({ page }) => {
+		const email = `reset-by-admin-${Date.now().toString(36)}@example.com`;
+		const id = await createUser({
+			email,
+			displayName: 'Rae Reset',
+			password: 'a passphrase Rae forgot'
+		});
+		await signIn(page);
+		await page.goto(`/settings/users/${id}`);
+		page.once('dialog', (dialog) => dialog.accept());
+		await page.getByRole('button', { name: 'Send password reset' }).click();
+		await expect(page.getByText('Password reset email sent.')).toBeVisible();
+
+		const link = new URL(await linkIn(email, '/reset-password'));
+		await page.context().clearCookies();
+		await page.goto(link.pathname + link.search);
+		await page.getByLabel('New password').fill('a passphrase Rae chose');
+		await page.getByLabel('Confirm password').fill('a passphrase Rae chose');
+		await page.getByRole('button', { name: 'Set password' }).click();
+		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
+		await page.getByLabel('Email').fill(email);
+		await page.getByLabel('Password').fill('a passphrase Rae chose');
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			/^Good (morning|afternoon|evening), /
+		);
+	});
+
+	test('Settings → Email sends a test message with the saved settings', async ({ page }) => {
+		await signIn(page);
+		await page.goto('/settings/email');
+		await expect(page.locator('#email-host')).toHaveValue('127.0.0.1');
+		const to = `email-test-${Date.now().toString(36)}@example.com`;
+		await page.locator('#email-test-to').fill(to);
+		await page.getByRole('button', { name: 'Send test email' }).click();
+		await expect(page.getByText(`Sent a test email to ${to}.`)).toBeVisible();
+		await expectEmail(to, 'Huxley test email');
+
+		// A server that isn't there says why, and nothing is saved.
+		await page.locator('#email-port').fill('1');
+		await page.getByRole('button', { name: 'Send test email' }).click();
+		await expect(page.locator('form [role=alert]')).toHaveText(/refused|connect/i);
+		await page.reload();
+		await expect(page.locator('#email-port')).toHaveValue('1025');
 	});
 });

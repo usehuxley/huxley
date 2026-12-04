@@ -8195,6 +8195,44 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/platform/email': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** How the instance sends its email. */
+		get: operations['get_email_settings'];
+		/** Saves new settings; they're used at once. */
+		put: operations['put_email_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/email/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tries settings without saving them: connects, signs in, and sends a test
+		 *     message. Leave `secret` out to use the saved one.
+		 */
+		post: operations['test_email_settings'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/platform/file-scans': {
 		parameters: {
 			query?: never;
@@ -10450,7 +10488,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Finishes setup. Needs the account step done first. */
+		/** Finishes setup. Needs the account step done and email set up first. */
 		post: operations['complete_setup'];
 		delete?: never;
 		options?: never;
@@ -11846,6 +11884,26 @@ export interface paths {
 		 *     owner can reset an owner's MFA.
 		 */
 		delete: operations['reset_mfa'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/users/{id}/password-reset': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Emails a person a link to choose a new password. Their current password
+		 *     keeps working until they use it. Only an owner can send one to an owner.
+		 */
+		post: operations['send_password_reset'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -16294,6 +16352,48 @@ export interface components {
 			/** Format: uuid */
 			ticketId?: string | null;
 		};
+		/** @description New settings. */
+		EmailSettingsRequest: {
+			/**
+			 * @description The From address: `Name <address>` or a bare address. With Graph,
+			 *     the mailbox mail is sent as.
+			 */
+			from: string;
+			graph?: components['schemas']['GraphFields'] | null;
+			/**
+			 * @description The SMTP password or Graph client secret. Leave it out to keep the
+			 *     saved one; empty removes it.
+			 */
+			secret?: string | null;
+			smtp?: components['schemas']['SmtpFields'] | null;
+			transport: components['schemas']['EmailTransportKind'];
+		};
+		/** @description The saved settings. The password or client secret is never returned. */
+		EmailSettingsView: {
+			/** @description Whether email is set up. */
+			configured: boolean;
+			/** @description Whether email can be sent with links (needs `auth.public_url` too). */
+			enabled: boolean;
+			from?: string | null;
+			graph?: components['schemas']['GraphFields'] | null;
+			/** @description Whether a password (SMTP) or client secret (Graph) is saved. */
+			hasSecret: boolean;
+			smtp?: components['schemas']['SmtpFields'] | null;
+			transport?: components['schemas']['EmailTransportKind'] | null;
+			/** Format: date-time */
+			updatedAt?: string | null;
+		};
+		/** @description Settings to try, and who gets the test message. */
+		EmailTestRequest: components['schemas']['EmailSettingsRequest'] & {
+			/** @description Where the test message goes. */
+			to: string;
+		};
+		EmailTestResult: {
+			/** @description The address the test message went to. */
+			sentTo: string;
+		};
+		/** @enum {string} */
+		EmailTransportKind: 'smtp' | 'graph';
 		EnrollRequest: {
 			/** @description PEM certificate signing request for the runner's own key. */
 			csrPem: string;
@@ -17164,6 +17264,16 @@ export interface components {
 		 * @enum {string}
 		 */
 		Granularity: 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
+		GraphFields: {
+			/** @description The app registration's application (client) ID. */
+			clientId: string;
+			/** @description Another cloud's sign-in URL, e.g. `https://login.microsoftonline.us`. */
+			loginUrl?: string | null;
+			/** @description The Entra tenant's ID or domain. */
+			tenantId: string;
+			/** @description Another Microsoft cloud's Graph URL, e.g. `https://graph.microsoft.us/v1.0`. */
+			url?: string | null;
+		};
 		/** @description Where a Microsoft 365 mailbox fetches from, through Microsoft Graph. */
 		GraphSettings: {
 			/**
@@ -22994,6 +23104,16 @@ export interface components {
 			 */
 			source?: string | null;
 		};
+		SmtpFields: {
+			host: string;
+			/** Format: int32 */
+			port: number;
+			security: components['schemas']['SmtpSecurityKind'];
+			/** @description Empty: the server takes mail without a login. */
+			username?: string;
+		};
+		/** @enum {string} */
+		SmtpSecurityKind: 'tls' | 'start_tls' | 'none';
 		/**
 		 * @description The SMTP server a mailbox's replies go out through, with its login
 		 *     (the username here, the mailbox's stored password). None: the
@@ -40776,6 +40896,95 @@ export interface operations {
 			};
 		};
 	};
+	get_email_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+		};
+	};
+	put_email_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailSettingsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_email_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailTestResult'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_file_scans: {
 		parameters: {
 			query?: {
@@ -48109,6 +48318,75 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	send_password_reset: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The email was sent */
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			503: {
 				headers: {
 					[name: string]: unknown;
 				};

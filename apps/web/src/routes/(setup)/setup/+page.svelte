@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Field, HuxleyMark, Input } from '@usehuxley/ui';
+	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
+	import type { EmailFormResult } from '#lib/email/form.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -9,6 +11,7 @@
 	const LABELS: Record<string, string> = {
 		account: 'Your account',
 		company: 'Company',
+		email: 'Email',
 		modules: 'Modules',
 		packs: 'Built-in packs',
 		registry: 'From a registry'
@@ -28,6 +31,7 @@
 			: ({} as Record<string, string>)
 	);
 	let message = $derived(form && 'message' in form ? String(form.message) : null);
+	let emailResult = $derived(form && 'email' in form ? (form.email as EmailFormResult) : undefined);
 	let failed = $derived(form && 'failed' in form ? (form.failed as string[]) : []);
 	let at = $derived(data.step === 'finish' ? data.steps.length : data.steps.indexOf(data.step));
 	let byKey = $derived(new Map((data.modules ?? []).map((m) => [m.key, m])));
@@ -164,6 +168,25 @@
 						<Button type="submit" disabled={busy}>Continue</Button>
 					</div>
 				</form>
+			{:else if data.step === 'email'}
+				<h2 class="text-lg font-semibold text-fg">Email</h2>
+				<p class="mt-1 mb-4 text-sm text-fg-muted">
+					How Huxley sends password resets, invitations and notifications. Send yourself a test
+					email to check the settings, then continue. You can change this later under Settings →
+					Email.
+				</p>
+				<EmailSettingsForm
+					saved={data.emailSettings}
+					result={emailResult}
+					testTo={data.user.email}
+					saveAction="?step=email&/email"
+					testAction="?step=email&/emailTest"
+					saveLabel="Save and continue"
+				>
+					{#snippet before()}
+						<Button variant="ghost" href="?step=company">Back</Button>
+					{/snippet}
+				</EmailSettingsForm>
 			{:else if data.step === 'modules' && data.modules}
 				<h2 class="text-lg font-semibold text-fg">Modules</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
@@ -203,7 +226,7 @@
 						{/each}
 					</ul>
 					<div class="flex justify-between">
-						<Button variant="ghost" href="?step=company">Back</Button>
+						<Button variant="ghost" href="?step=email">Back</Button>
 						<Button type="submit" disabled={busy}>Continue</Button>
 					</div>
 				</form>

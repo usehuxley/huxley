@@ -60,6 +60,7 @@ async fn login(app: &axum::Router, email: &str, password: &str) -> Option<String
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
 async fn the_first_owner_sets_up_the_instance() {
     let Some(db) = isolated("setup").await else {
         return;
@@ -144,6 +145,23 @@ async fn the_first_owner_sets_up_the_instance() {
     assert_eq!(me["displayName"], "Dana Owner", "{me}");
     assert!(login(&app, &owner_email, GIVEN).await.is_none());
     assert!(login(&app, &owner_email, CHOSEN).await.is_some());
+
+    // Finishing needs email set up too (ADR-121).
+    let (code, problem) = call(&app, &owner, "POST", "/api/v1/setup/complete", Value::Null).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{problem}");
+    let (code, saved) = call(
+        &app,
+        &owner,
+        "PUT",
+        "/api/v1/platform/email",
+        json!({
+            "transport": "smtp",
+            "from": "Huxley <huxley@example.com>",
+            "smtp": { "host": "127.0.0.1", "port": 1025, "security": "none" },
+        }),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{saved}");
 
     // Finished: no longer required, and its steps are closed.
     let (code, done) = call(&app, &owner, "POST", "/api/v1/setup/complete", Value::Null).await;

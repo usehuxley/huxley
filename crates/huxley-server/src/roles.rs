@@ -163,7 +163,7 @@ async fn spawn_api(
     db: &huxley_db::sqlx::PgPool,
     listen_db: &huxley_db::sqlx::PgPool,
     crypto: &huxley_crypto::Crypto,
-    mailer: &huxley_email::Mailer,
+    (mailer, live_mailer): (&huxley_email::Mailer, &huxley_email::LiveMailer),
     shutdown: &CancellationToken,
 ) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(config.http.bind)
@@ -171,7 +171,7 @@ async fn spawn_api(
         .with_context(|| format!("failed to bind {}", config.http.bind))?;
     tracing::info!(addr = %config.http.bind, "api role listening");
     let auth = huxley_auth::AuthService::new(db.clone(), config.auth.clone(), crypto.clone())
-        .with_mailer(mailer.clone());
+        .with_live_mailer(mailer.clone(), live_mailer.clone());
     let storage = storage(config)?;
     storage
         .check()
@@ -311,6 +311,39 @@ async fn check_startup(
     Ok(())
 }
 
+/// The instance's email, as saved in Settings (ADR-121): loaded now, then
+/// kept up to date when it's changed in this or another process.
+async fn start_mailer(
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    crypto: &huxley_crypto::Crypto,
+    shutdown: &CancellationToken,
+) -> (huxley_email::Mailer, huxley_email::LiveMailer) {
+    if std::env::vars().any(|(k, _)| k.starts_with("HUXLEY_EMAIL__")) {
+        tracing::warn!(
+            "HUXLEY_EMAIL__* settings are ignored: email is set up in the first-run wizard or Settings → Email (ADR-121)"
+        );
+    }
+    let (mailer, live_mailer) = huxley_email::Mailer::live();
+    match huxley_auth::system_email::load(db, crypto).await {
+        Ok((_, loaded)) => live_mailer.set(loaded),
+        Err(error) => tracing::error!(%error, "the saved email settings can't be used"),
+    }
+    if config.auth.public_url.is_none() {
+        tracing::warn!(
+            "auth.public_url isn't set: emails with links (password resets, invitations) are off"
+        );
+    }
+    tokio::spawn(huxley_auth::system_email::watch(
+        db.clone(),
+        crypto.clone(),
+        live_mailer.clone(),
+        Duration::from_secs(15),
+        shutdown.clone().cancelled_owned(),
+    ));
+    (mailer, live_mailer)
+}
+
 /// Runs the requested roles until a shutdown signal arrives.
 pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> {
     let db_config = config.database()?;
@@ -323,10 +356,6 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
         owner.close().await;
     }
     config.auth.validate()?;
-    let mailer = huxley_email::Mailer::from_config(&config.email)?;
-    if mailer.enabled() && config.auth.public_url.is_none() {
-        tracing::warn!("email is configured but auth.public_url isn't: emails need it for links");
-    }
     let db = huxley_db::connect(db_config)?;
     check_startup(&config, &db, db_config).await?;
     // LISTEN needs its own session: straight to PostgreSQL past any pooler.
@@ -338,6 +367,8 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
     let shutdown = CancellationToken::new();
     shutdown::spawn_signal_listener(shutdown.clone());
 
+    let (mailer, live_mailer) = start_mailer(&config, &db, &crypto, &shutdown).await;
+
     // Workers spill large step payloads to object storage; the scheduler
     // and event dispatcher start runs with the same engine settings.
     let storage = storage(&config)?;
@@ -347,7 +378,13 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
         match role {
             Role::Api => {
                 spawn_api(
-                    &mut tasks, &config, &db, &listen_db, &crypto, &mailer, &shutdown,
+                    &mut tasks,
+                    &config,
+                    &db,
+                    &listen_db,
+                    &crypto,
+                    (&mailer, &live_mailer),
+                    &shutdown,
                 )
                 .await?;
             }

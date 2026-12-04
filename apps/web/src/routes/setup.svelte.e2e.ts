@@ -46,6 +46,21 @@ test.describe('first-run setup', () => {
 		await expect(page.getByLabel('Company name')).toHaveValue('E2E MSP');
 		await page.getByRole('button', { name: 'Continue' }).click();
 
+		// Email has to be set up: later steps send you back to it. CI's
+		// Mailpit takes SMTP on 127.0.0.1:1025 without a login, and the rest
+		// of the suite sends through these settings.
+		await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
+		await page.goto('/setup?step=finish');
+		await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
+		await page.locator('#email-from').fill('Huxley <huxley@example.com>');
+		await page.locator('#email-host').fill('127.0.0.1');
+		await page.locator('#email-security').selectOption('none');
+		await page.locator('#email-port').fill('1025');
+		await expect(page.locator('#email-test-to')).toHaveValue(email!);
+		await page.getByRole('button', { name: 'Send test email' }).click();
+		await expect(page.getByText(`Sent a test email to ${email}.`)).toBeVisible();
+		await page.getByRole('button', { name: 'Save and continue' }).click();
+
 		// Modules: the bootstrap preset's, as they are.
 		await expect(page.getByRole('list', { name: 'Modules' })).toBeVisible();
 		await page.getByRole('button', { name: 'Continue' }).click();

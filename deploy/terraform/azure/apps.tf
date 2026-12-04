@@ -36,21 +36,14 @@ locals {
     HUXLEY_HTTP__CLIENT_IP_HEADER                       = local.client_ip_header
     HUXLEY_AUTH__PUBLIC_URL                             = "https://${var.host}"
     HUXLEY_HTTP__PORTAL_PUBLIC_URL                      = "https://${var.portal_host}"
-    HUXLEY_EMAIL__FROM                                  = var.email_from
     HUXLEY_TELEMETRY__LOG_FORMAT                        = "json"
     HUXLEY_TELEMETRY__ENVIRONMENT                       = var.name
     }, var.otlp_endpoint == "" ? {} : {
     HUXLEY_TELEMETRY__OTLP_ENDPOINT = var.otlp_endpoint
   })
 
-  secrets = merge(
-    { pgpassword = random_password.postgres.result },
-    var.smtp_url == "" ? {} : { smtp-url = var.smtp_url },
-  )
-  secret_env = merge(
-    { PGPASSWORD = "pgpassword" },
-    var.smtp_url == "" ? {} : { HUXLEY_EMAIL__SMTP_URL = "smtp-url" },
-  )
+  secrets    = { pgpassword = random_password.postgres.result }
+  secret_env = { PGPASSWORD = "pgpassword" }
 
   servers = merge(
     {

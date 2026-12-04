@@ -278,6 +278,24 @@ pub fn map_auth(error: AuthError) -> ApiError {
             ApiError::validation().with_field_error("/password", e.to_string())
         }
         AuthError::UserNotFound | AuthError::SessionNotFound => ApiError::not_found(),
+        AuthError::EmailNotConfigured => ApiError::unavailable(
+            "Email isn't set up: set it up under Settings → Email (and auth.public_url must be set).",
+        ),
+        AuthError::NoPassword => ApiError::conflict(
+            "This person has no password: they sign in with single sign-on, or haven't accepted their invitation yet.",
+        ),
+        AuthError::ResetThrottled => ApiError::new(
+            http::StatusCode::TOO_MANY_REQUESTS,
+            "too-many-requests",
+            "A password reset was sent a moment ago",
+        )
+        .with_detail("Wait a minute before sending another."),
+        AuthError::SendFailed(m) => ApiError::new(
+            http::StatusCode::BAD_GATEWAY,
+            "email-failed",
+            "The email couldn't be sent",
+        )
+        .with_detail(m),
         other => ApiError::internal(&other),
     }
 }
