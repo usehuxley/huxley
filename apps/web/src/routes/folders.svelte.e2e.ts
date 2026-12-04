@@ -127,7 +127,9 @@ test.describe('folders', () => {
 			await expect(page.getByText('Tagged.', { exact: true })).toBeVisible();
 			await drawer.getByRole('button', { name: 'Done' }).click();
 			await row.getByRole('button', { name: tagName }).click();
-			await expect(page.getByText(`1 match across Team ${stamp} and its subfolders.`)).toBeVisible();
+			await expect(
+				page.getByText(`1 match across Team ${stamp} and its subfolders.`)
+			).toBeVisible();
 			// Taking it off empties the filter.
 			await row.hover();
 			await row.getByRole('button', { name: '+ Tag' }).click();
