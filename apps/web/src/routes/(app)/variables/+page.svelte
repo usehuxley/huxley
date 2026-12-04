@@ -105,7 +105,13 @@
 	let shown = $derived(all.filter((r) => inTab(r, tab) && found(r)));
 	let missingCount = $derived(all.filter(missing).length);
 	const COMPARE_MAX = 12;
-	let compareOrgs = $derived(orgs.slice(0, COMPARE_MAX));
+	// The organization first, then those below that set their own value for
+	// a variable shown (the differences Compare is for), then the rest.
+	let compareOrgs = $derived.by(() => {
+		const keys = new Set(shown.map((r) => r.key));
+		const own = (o: (typeof orgs)[number]) => o.variables.some((v) => v.setHere && keys.has(v.key));
+		return [orgs[0], ...below.filter(own), ...below.filter((o) => !own(o))].slice(0, COMPARE_MAX);
+	});
 
 	async function copy(r: Row) {
 		const text = `{{ ${reference(r)} }}`;
@@ -502,8 +508,8 @@
 		</div>
 		{#if orgs.length > COMPARE_MAX}
 			<p class="mt-2.5 text-[12.5px] text-fg-subtle">
-				Showing {COMPARE_MAX} of {orgs.length} organizations. Choose one lower in the tree to compare
-				the organizations below it.
+				Showing {COMPARE_MAX} of {orgs.length} organizations: those with their own values first. Choose
+				one lower in the tree to compare the organizations below it.
 			</p>
 		{/if}
 	{:else}
