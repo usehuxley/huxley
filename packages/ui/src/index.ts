@@ -9,6 +9,7 @@ export { default as DataTable, type Column } from './components/DataTable.svelte
 export { default as Dialog } from './components/Dialog.svelte';
 export { default as Drawer } from './components/Drawer.svelte';
 export { default as EmptyState } from './components/EmptyState.svelte';
+export { default as ErrorPage, errorCopy, errorDetail } from './components/ErrorPage.svelte';
 export { default as Field } from './components/Field.svelte';
 export { default as Input } from './components/Input.svelte';
 export { default as Select, type SelectOption } from './components/Select.svelte';

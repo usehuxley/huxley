@@ -23,3 +23,11 @@ test('responses carry a content security policy', async ({ request }) => {
 	const response = await request.get('/login');
 	expect(response.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
 });
+
+test('an unknown address gets the not-found page', async ({ page }) => {
+	const response = await page.goto('/no-such-page-anywhere');
+	expect(response?.status()).toBe(404);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+	await expect(page).toHaveTitle('Page not found · Support portal');
+	await expect(page.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+});

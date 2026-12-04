@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 
 /**
  * Security headers for every response. The Content Security Policy is set by
@@ -19,4 +19,24 @@ export const handle: Handle = async ({ event, resolve }) => {
 		if (!response.headers.has(name)) response.headers.set(name, value);
 	}
 	return response;
+};
+
+/**
+ * Unexpected errors (not `error(...)` or SvelteKit's own, like a 404): logged
+ * with an id, and the error page shows only that id, never the details.
+ */
+export const handleError: HandleServerError = ({ error, event, kind }) => {
+	if (kind !== 'unknown') return;
+	const errorId = crypto.randomUUID();
+	console.error(
+		JSON.stringify({
+			level: 'ERROR',
+			message: 'unexpected error',
+			errorId,
+			method: event.request.method,
+			path: event.url.pathname,
+			error: error instanceof Error ? (error.stack ?? error.message) : String(error)
+		})
+	);
+	return { errorId };
 };
