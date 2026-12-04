@@ -408,6 +408,39 @@ pub async fn list(conn: &mut PgConnection) -> StoreResult<Vec<IntegrationSummary
     .await?)
 }
 
+/// An integration as the list shows it: what its current version offers.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationOverview {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub summary: IntegrationSummary,
+    /// The actions (steps) the current version adds.
+    pub action_count: i32,
+    /// How connections can authenticate: `apiKey`, `basic`, `bearer`,
+    /// `oAuth2ClientCredentials`, … (none: the API needs no credentials).
+    pub auth_kinds: Vec<String>,
+}
+
+/// Every integration in the caller's scope, by name, with its current
+/// version's action count and auth kinds.
+pub async fn overview(conn: &mut PgConnection) -> StoreResult<Vec<IntegrationOverview>> {
+    Ok(sqlx::query_as(
+        "SELECT i.id, i.org_id, i.key, i.name, i.description, i.current_version, i.created_at, \
+                i.updated_at, \
+                coalesce(jsonb_array_length(v.definition->'actions'), 0) AS action_count, \
+                ARRAY(SELECT DISTINCT s->>'type' \
+                        FROM jsonb_array_elements(coalesce(v.definition->'authSchemes', '[]')) s \
+                       WHERE s->>'type' IS NOT NULL ORDER BY 1) AS auth_kinds \
+           FROM integrations i \
+           LEFT JOIN integration_versions v \
+             ON v.integration_id = i.id AND v.version = i.current_version \
+          ORDER BY lower(i.name), i.id",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 pub async fn summary(conn: &mut PgConnection, id: Uuid) -> StoreResult<IntegrationSummary> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY} FROM integrations WHERE id = $1"

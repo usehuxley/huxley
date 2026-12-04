@@ -1,162 +1,560 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, CodeEditor, EmptyState, Field, Input, Select } from '@usehuxley/ui';
-	import { Plug } from '@lucide/svelte';
+	import { Button, CodeEditor, Dialog, Drawer, Field, Input, Select } from '@usehuxley/ui';
+	import { Building2, FileCode, Plus, Search, Workflow, Zap } from '@lucide/svelte';
+	import Chip from '#lib/lists/Chip.svelte';
+	import VersionTag from '#lib/lists/VersionTag.svelte';
+	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	type Item = (typeof data.integrations)[number];
+	type Connection = (typeof data.connections)[number];
 	let canManage = $derived(data.user.grantedPermissions.includes('integration:manage'));
+	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
+
+	/** How each auth kind reads. */
+	const AUTH: Record<string, string> = {
+		apiKey: 'API key',
+		basic: 'Username and password',
+		bearer: 'Bearer token',
+		oAuth2ClientCredentials: 'OAuth (app)',
+		oAuth2AuthorizationCode: 'OAuth sign-in',
+		tokenExchange: 'Token exchange'
+	};
+	const authText = (i: Item) =>
+		i.authKinds.length ? i.authKinds.map((k) => AUTH[k] ?? k).join(', ') : 'No credentials';
+
+	/** A badge's letters and color, from the integration's name and key. */
+	const COLORS = [
+		'#0e7c66',
+		'#2f6db3',
+		'#c8331f',
+		'#0f7c8a',
+		'#5a4fb5',
+		'#b5541c',
+		'#5a9e2f',
+		'#a0522d',
+		'#0f8fc2',
+		'#47505a'
+	];
+	function badge(i: { name: string; key: string }) {
+		const words = i.name.split(/[\s-]+/).filter(Boolean);
+		const letters =
+			words.length > 1 ? `${words[0][0]}${words[1][0]}` : (words[0] ?? i.key).slice(0, 2);
+		let hash = 0;
+		for (const c of i.key) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+		return { letters: letters.toUpperCase(), color: COLORS[hash % COLORS.length] };
+	}
+
+	// Connections and what they say about each integration.
+	let connectionsOf = $derived.by(() => {
+		const of: Record<string, Connection[]> = {};
+		for (const c of data.connections) (of[c.integrationId] ??= []).push(c);
+		return of;
+	});
+	type Health = 'error' | 'needs_auth' | 'unconnected' | 'ok' | 'idle';
+	function health(i: Item): Health {
+		const cs = connectionsOf[i.id] ?? [];
+		if (cs.some((c) => c.status === 'error')) return 'error';
+		if (cs.some((c) => c.status === 'needs_auth')) return 'needs_auth';
+		if (!cs.length) return i.usedBy.length ? 'unconnected' : 'idle';
+		return 'ok';
+	}
+	const HEALTH: Record<
+		Health,
+		{ label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' }
+	> = {
+		ok: { label: 'Healthy', tone: 'success' },
+		error: { label: 'Failing', tone: 'danger' },
+		needs_auth: { label: 'Needs sign-in', tone: 'warning' },
+		unconnected: { label: 'Not connected', tone: 'warning' },
+		idle: { label: 'Not connected', tone: 'neutral' }
+	};
+	function message(i: Item): string {
+		if (health(i) === 'unconnected') return 'Workflows call it, but it has no connection yet.';
+		const c = (connectionsOf[i.id] ?? []).find((x) => x.status !== 'ready');
+		if (!c) return '';
+		const where = orgName.get(c.orgId) ?? c.name;
+		return `${where}: ${c.statusMessage ?? (c.status === 'needs_auth' ? 'needs someone to sign it in' : 'failing')}`;
+	}
+	function lastUsed(i: Item): string | null {
+		const times = (connectionsOf[i.id] ?? [])
+			.map((c) => c.lastUsedAt)
+			.filter((t): t is string => !!t)
+			.sort();
+		return times.at(-1) ?? null;
+	}
+	const attention = (i: Item) => ['error', 'needs_auth', 'unconnected'].includes(health(i));
+
+	// The catalog: integration packs in the registries not installed yet.
+	let installedKeys = $derived(new Set(data.integrations.map((i) => i.key)));
+	let catalog = $derived(
+		data.fromRegistries.filter((p) => !p.integrations.every((k) => installedKeys.has(k)))
+	);
+
+	let tab = $state<'installed' | 'attention' | 'catalog'>('installed');
+	let query = $state('');
+	let needing = $derived(data.integrations.filter(attention));
+	const q = () => query.trim().toLowerCase();
+	let shown = $derived(
+		(tab === 'attention' ? needing : data.integrations).filter(
+			(i) =>
+				!q() ||
+				`${i.name} ${i.key} ${i.description ?? ''} ${authText(i)}`.toLowerCase().includes(q())
+		)
+	);
+	let shownCatalog = $derived(
+		catalog.filter(
+			(p) =>
+				!q() || `${p.name} ${p.key} ${p.description} ${p.registryName}`.toLowerCase().includes(q())
+		)
+	);
+
+	// The drawer.
+	let open = $state(false);
+	let openId = $state('');
+	let current = $derived(data.integrations.find((i) => i.id === openId));
+
+	// Importing an API.
+	let importOpen = $state(false);
+	let importing = $state(false);
 	let orgId = $state('');
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
+	$effect(() => {
+		if (form?.message) importOpen = true;
+	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
-	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
-	let importing = $state(false);
 </script>
 
 <svelte:head>
 	<title>Integrations · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<h1 class="text-2xl font-semibold text-fg">Integrations</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			APIs imported from their OpenAPI or Swagger specs. Each operation becomes an action workflows
-			can call.
-		</p>
-	</header>
+{#snippet logo(i: { name: string; key: string }, size = 34)}
+	{@const b = badge(i)}
+	<span
+		class="grid flex-none place-items-center rounded-lg text-[13px] font-extrabold tracking-tight text-white"
+		style="width:{size}px;height:{size}px;background:{b.color}"
+		aria-hidden="true"
+	>
+		{b.letters}
+	</span>
+{/snippet}
 
-	<Card title="All integrations">
-		{#if data.integrations.length === 0}
-			<EmptyState
-				title="No integrations yet"
-				description="Install one from a pack registry, or import an API's spec below."
-			>
-				{#snippet icon()}<Plug size={20} />{/snippet}
-			</EmptyState>
-		{:else}
-			<ul class="flex flex-col divide-y divide-border" aria-label="Integrations">
-				{#each data.integrations as integration (integration.id)}
-					<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-						<div class="min-w-0">
-							<a
-								href={resolve('/(app)/integrations/[id]', { id: integration.id })}
-								class="text-sm font-medium text-fg hover:underline"
-							>
-								{integration.name}
-							</a>
-							<p class="mt-0.5 font-mono text-xs text-fg-muted">
-								{integration.key} · {orgName.get(integration.orgId) ?? 'Unknown organization'}
-							</p>
-						</div>
-						<Badge tone="neutral">Version {integration.currentVersion}</Badge>
-					</li>
-				{/each}
-			</ul>
+{#snippet connectedFor(i: Item)}
+	{@const cs = connectionsOf[i.id] ?? []}
+	{@const shared = cs.find((c) => c.shared)}
+	{#if !cs.length}
+		<span class="text-[13px] text-fg-subtle">Not connected</span>
+	{:else if shared && cs.length === 1}
+		<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+			<Building2 size={14} />{orgName.get(shared.orgId) ?? shared.name}, shared
+		</span>
+		<div class="mt-0.5 text-xs text-fg-subtle">Used by the organizations below it</div>
+	{:else}
+		<div class="mb-1 flex gap-[3px]">
+			{#each cs as c (c.id)}
+				<i
+					class="size-[11px] rounded-[3px] border {c.status === 'ready'
+						? 'border-success bg-success'
+						: c.status === 'needs_auth'
+							? 'border-warning bg-warning'
+							: 'border-danger bg-danger'}"
+					title="{orgName.get(c.orgId) ?? ''} · {c.name}: {c.status === 'ready'
+						? 'connected'
+						: c.status === 'needs_auth'
+							? 'needs sign-in'
+							: 'failing'}"
+				></i>
+			{/each}
+		</div>
+		<div class="text-xs text-fg-subtle">
+			{cs.length}
+			{cs.length === 1 ? 'connection' : 'connections'} · {new Set(cs.map((c) => c.orgId)).size}
+			{new Set(cs.map((c) => c.orgId)).size === 1 ? 'organization' : 'organizations'}{shared
+				? ', one shared'
+				: ''}
+		</div>
+	{/if}
+{/snippet}
+
+<div class="flex flex-col">
+	<div class="mb-4 flex flex-wrap items-end gap-4">
+		<div class="min-w-0">
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Integrations</h1>
+			<p class="mt-1 max-w-2xl text-[13.5px] text-fg-subtle">
+				The APIs workflows call: each operation becomes a step. Connect one at an organization and
+				share it with those below, or give each client its own connection. Credentials stay
+				encrypted in the connection.
+			</p>
+		</div>
+		{#if canManage}
+			<div class="ml-auto">
+				<Button variant="primary" onclick={() => (tab = 'catalog')}>
+					<Plus size={15} /> Add integration
+				</Button>
+			</div>
 		{/if}
-	</Card>
+	</div>
 
-	{#if canManage}
-		<Card
-			title="From pack registries"
-			description="Integrations come as packs. Reviewing one opens it in Packs, where you see what it adds before installing it in the organization chosen below."
+	{#if needing.length && tab !== 'attention'}
+		<div
+			class="mb-3 flex items-center gap-2.5 rounded-card bg-warning-soft px-3.5 py-2.5 text-[13.5px] font-semibold text-warning"
+			role="alert"
 		>
-			{#if !data.registriesConfigured}
-				<p class="text-sm text-fg-muted">
-					No pack registry is configured. Upload an integration's <code>.hxpack</code> under
-					<a href={resolve('/(app)/settings/packs')} class="text-accent hover:underline">Packs</a>,
-					import an API's spec below, or have an administrator add a registry such as
-					<a
-						href="https://docs.usehuxley.io/packs#registries"
-						class="text-accent hover:underline"
-						rel="external"
-					>
-						packs.usehuxley.io
-					</a>.
-				</p>
-			{:else if data.fromRegistries.length === 0}
-				<p class="text-sm text-fg-muted">The configured registries have no integration packs.</p>
-			{:else}
-				<ul class="flex flex-col divide-y divide-border" aria-label="Integration packs">
-					{#each data.fromRegistries as pack (`${pack.registry}:${pack.key}`)}
-						{@const added = pack.integrations.every((key) =>
-							data.integrations.some((i) => i.key === key && i.orgId === orgId)
-						)}
-						<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-							<div class="min-w-0 text-sm">
-								<p class="font-medium text-fg">
-									{pack.name}
-									<Badge tone="neutral">{pack.registryName}</Badge>
-								</p>
-								<p class="text-xs text-fg-muted">{pack.description}</p>
-							</div>
-							{#if added}
-								<span class="text-xs text-fg-muted">Added</span>
-							{:else}
-								<!-- Posts to the Packs page, which shows the review. -->
-								<form method="POST" action="/settings/packs?org={orgId}&/reviewRegistry">
-									<input type="hidden" name="orgId" value={orgId} />
-									<input type="hidden" name="registry" value={pack.registry} />
-									<input type="hidden" name="key" value={pack.key} />
-									<input type="hidden" name="version" value={pack.version} />
-									<Button type="submit" size="sm" aria-label="Review {pack.name}">Review</Button>
-								</form>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</Card>
+			<Zap size={15} />
+			<span>
+				{needing.length}
+				{needing.length === 1 ? 'integration needs' : 'integrations need'} attention: {needing
+					.map((i) => i.name)
+					.join(', ')}. Workflows that use {needing.length === 1 ? 'it' : 'them'} may fail.
+			</span>
+			<button type="button" class="ml-auto hover:underline" onclick={() => (tab = 'attention')}>
+				Show
+			</button>
+		</div>
 	{/if}
 
-	{#if canManage}
-		<Card
-			title="Import an API"
-			description="OpenAPI 3.0 or 3.1, or Swagger 2.0, as JSON or YAML. Paste it or upload the file."
-		>
-			<form
-				method="POST"
-				action="?/import"
-				enctype="multipart/form-data"
-				class="flex flex-col gap-3"
-				use:enhance={() => {
-					importing = true;
-					return async ({ update }) => {
-						await update({ reset: false });
-						importing = false;
-					};
-				}}
+	<div class="mb-3 flex gap-0.5 overflow-x-auto border-b border-border" role="tablist">
+		{#each [['installed', 'Installed', data.integrations.length], ...(needing.length ? [['attention', 'Needs attention', needing.length]] : []), ...(canManage ? [['catalog', 'Catalog', catalog.length]] : [])] as [t, label, n] (t)}
+			<button
+				type="button"
+				role="tab"
+				aria-selected={tab === t}
+				class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-semibold whitespace-nowrap {tab ===
+				t
+					? 'border-fg text-fg'
+					: 'border-transparent text-fg-subtle hover:text-fg'}"
+				onclick={() => (tab = t as typeof tab)}
 			>
-				<div class="flex flex-wrap items-end gap-3">
-					<Field label="Organization" for="orgId">
-						<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-					</Field>
-					<Field label="Key" for="key" hint="Optional; made from the API's title">
-						<Input id="key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
-					</Field>
-					<Field label="Spec file" for="file">
-						<input
-							id="file"
-							name="file"
-							type="file"
-							accept=".json,.yaml,.yml,application/json,application/yaml"
-							class="text-sm text-fg"
-						/>
-					</Field>
+				{label}<span
+					class="font-mono text-xs font-medium {t === 'attention'
+						? 'text-danger'
+						: 'text-fg-subtle'}"
+				>
+					{n}
+				</span>
+			</button>
+		{/each}
+	</div>
+
+	<div class="mb-2.5 flex flex-wrap items-center gap-2">
+		<label
+			class="inline-flex h-[30px] w-64 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
+		>
+			<Search size={15} aria-hidden="true" />
+			<input
+				class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
+				placeholder={tab === 'catalog' ? 'Search the catalog' : 'Search integrations'}
+				aria-label="Search integrations"
+				autocomplete="off"
+				bind:value={query}
+			/>
+		</label>
+	</div>
+
+	{#if tab === 'catalog'}
+		<div class="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+			{#each shownCatalog as pack (`${pack.registry}:${pack.key}`)}
+				<div class="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-4">
+					<div class="flex items-center gap-3">
+						{@render logo({ name: pack.name, key: pack.key })}
+						<div class="min-w-0">
+							<b class="font-bold">{pack.name}</b>
+							<div class="text-xs text-fg-subtle">{pack.registryName} · v{pack.version}</div>
+						</div>
+					</div>
+					<p class="flex-1 text-[13.5px] text-fg-muted">{pack.description}</p>
+					<div class="flex items-center gap-2">
+						<span class="text-xs text-fg-subtle">
+							{pack.integrations.length}
+							{pack.integrations.length === 1 ? 'integration' : 'integrations'}
+						</span>
+						<!-- Posts to the Packs page, which shows the review before installing. -->
+						<form
+							method="POST"
+							action="/settings/packs?org={orgId}&/reviewRegistry"
+							class="ml-auto"
+						>
+							<input type="hidden" name="orgId" value={orgId} />
+							<input type="hidden" name="registry" value={pack.registry} />
+							<input type="hidden" name="key" value={pack.key} />
+							<input type="hidden" name="version" value={pack.version} />
+							<Button type="submit" size="sm" aria-label="Review {pack.name}">Review</Button>
+						</form>
+					</div>
 				</div>
-				<p class="text-sm font-medium text-fg">Or paste the spec</p>
-				<!-- JSON is YAML too, so one mode suits both. -->
-				<CodeEditor id="spec" name="spec" label="Or paste the spec" language="yaml" lines={10} />
-				<div>
-					<Button type="submit" disabled={importing}>
-						{importing ? 'Importing…' : 'Import'}
-					</Button>
+			{/each}
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<FileCode size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Import an API</b>
+						<div class="text-xs text-fg-subtle">Build your own</div>
+					</div>
 				</div>
-			</form>
-			{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
-		</Card>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Any REST API with an OpenAPI 3 or Swagger 2 spec: each operation becomes a step.
+				</p>
+				<div class="flex">
+					<Button size="sm" class="ml-auto" onclick={() => (importOpen = true)}>Import</Button>
+				</div>
+			</div>
+		</div>
+		{#if !data.registriesConfigured}
+			<p class="mt-3 text-[13px] text-fg-subtle">
+				No pack registry is configured, so the catalog only has your own APIs. Upload an
+				integration's <code>.hxpack</code> under
+				<a href={resolve('/(app)/settings/packs')} class="text-accent hover:underline">Packs</a>, or
+				have an administrator add a registry such as
+				<a
+					href="https://docs.usehuxley.io/packs#registries"
+					class="text-accent hover:underline"
+					rel="external"
+				>
+					packs.usehuxley.io
+				</a>.
+			</p>
+		{/if}
+	{:else if !shown.length}
+		<div class="rounded-card border border-border bg-surface p-10 text-center text-fg-subtle">
+			{query
+				? 'Nothing matches.'
+				: data.integrations.length
+					? 'Nothing in this view.'
+					: 'No integrations yet. Add one from the catalog.'}
+		</div>
+	{:else}
+		<div class="overflow-x-auto rounded-card border border-border bg-surface">
+			<table class="w-full min-w-[1040px] border-collapse text-sm" aria-label="Integrations">
+				<thead>
+					<tr>
+						{#each ['Integration', 'Connected for', 'Status', 'Adds to workflows', 'Used by', 'Last used'] as h (h)}
+							<th
+								class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
+							>
+								{h}
+							</th>
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each shown as i (i.id)}
+						{@const h = health(i)}
+						{@const m = message(i)}
+						{@const used = lastUsed(i)}
+						<tr
+							class="cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken"
+							onclick={() => {
+								openId = i.id;
+								open = true;
+							}}
+						>
+							<td class="h-16 px-2.5">
+								<div class="flex min-w-0 items-center gap-3">
+									{@render logo(i)}
+									<div class="min-w-0">
+										<button
+											type="button"
+											class="font-bold text-fg hover:underline"
+											onclick={(e) => {
+												e.stopPropagation();
+												openId = i.id;
+												open = true;
+											}}
+										>
+											{i.name}
+										</button>
+										<div class="mt-px text-[12.5px] text-fg-subtle">
+											<span class="font-mono">{i.key}</span> · {authText(i)}
+										</div>
+									</div>
+								</div>
+							</td>
+							<td class="px-2.5 whitespace-nowrap">{@render connectedFor(i)}</td>
+							<td class="px-2.5 whitespace-nowrap">
+								<Chip tone={HEALTH[h].tone}>
+									<span class="mr-1 size-[7px] rounded-full bg-current"></span>{HEALTH[h].label}
+								</Chip>
+								{#if m}
+									<div class="mt-1 max-w-[250px] truncate text-xs text-fg-subtle" title={m}>
+										{m}
+									</div>
+								{/if}
+							</td>
+							<td class="px-2.5 whitespace-nowrap">
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Zap size={14} />{i.actionCount}
+									{i.actionCount === 1 ? 'step' : 'steps'}
+								</span>
+							</td>
+							<td
+								class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted"
+								title={i.usedBy.map((w) => w.name).join(', ')}
+							>
+								{#if i.usedBy.length}
+									{i.usedBy.length}
+									{i.usedBy.length === 1 ? 'workflow' : 'workflows'}
+								{:else}
+									<span class="text-fg-subtle">Unused</span>
+								{/if}
+							</td>
+							<td class="px-2.5 text-[13px] whitespace-nowrap">
+								{#if used}{ago(used)}{:else}<span class="text-fg-subtle">Never</span>{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	{/if}
 </div>
+
+<Drawer
+	bind:open
+	title={current?.name ?? ''}
+	description={current
+		? `${current.key} · version ${current.currentVersion} · ${orgName.get(current.orgId) ?? ''}`
+		: ''}
+>
+	{#snippet lead()}{#if current}{@render logo(current)}{/if}{/snippet}
+	{#if current}
+		{@const cs = connectionsOf[current.id] ?? []}
+		{#if current.description}<p class="text-[13.5px] text-fg-muted">{current.description}</p>{/if}
+		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">Connections</p>
+		{#if cs.length}
+			<div class="overflow-hidden rounded-card border border-border">
+				{#each cs as c (c.id)}
+					<div
+						class="grid min-h-[46px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-t border-border px-3 py-2 first:border-t-0"
+					>
+						<div class="min-w-0">
+							<b class="text-[13.5px] font-semibold">{orgName.get(c.orgId) ?? 'Organization'}</b>
+							<span class="text-[12.5px] text-fg-subtle">
+								· {c.name}{c.shared ? ', shared below' : ''}
+							</span>
+						</div>
+						<Chip tone={c.status === 'ready' ? 'success' : 'warning'}>
+							{c.status === 'ready'
+								? 'Connected'
+								: c.status === 'needs_auth'
+									? 'Needs sign-in'
+									: 'Failing'}
+						</Chip>
+						<small class="col-span-2 text-xs text-fg-subtle">
+							{c.statusMessage ??
+								(c.lastUsedAt ? `Last used ${ago(c.lastUsedAt)}` : 'Not used yet')}
+						</small>
+					</div>
+				{/each}
+			</div>
+		{:else}
+			<p class="text-[13px] text-fg-subtle">
+				Not connected anywhere yet. Add a connection with its credentials to use it in workflows.
+			</p>
+		{/if}
+		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">Signs in with</p>
+		<p class="text-[13.5px]">{authText(current)}</p>
+		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">
+			Adds to workflows
+		</p>
+		<p class="text-[13.5px]">
+			{current.actionCount}
+			{current.actionCount === 1 ? 'step' : 'steps'}, one per operation. Workflows call them as
+			<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">{current.key}/…</code>.
+		</p>
+		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">Used by</p>
+		{#if current.usedBy.length}
+			<div class="flex flex-col">
+				{#each current.usedBy as w (w.id)}
+					<a
+						href={resolve('/(app)/workflows/[id]', { id: w.id })}
+						class="flex items-center gap-2 border-t border-border py-1.5 text-[13px] first:border-t-0 hover:text-accent"
+					>
+						<Workflow size={14} />
+						<b class="min-w-0 truncate font-semibold">{w.name}</b>
+						<span class="ml-auto">
+							{#if w.currentVersion}<VersionTag version={w.currentVersion} />{:else}<Chip
+									tone="warning"
+								>
+									Draft
+								</Chip>{/if}
+						</span>
+					</a>
+				{/each}
+			</div>
+		{:else}
+			<p class="text-[13px] text-fg-subtle">No workflows use this yet.</p>
+		{/if}
+	{/if}
+	{#snippet footer()}
+		<span class="ml-auto"></span>
+		<Button onclick={() => (open = false)}>Close</Button>
+		{#if current}
+			<Button variant="primary" href={resolve('/(app)/integrations/[id]', { id: current.id })}>
+				{canManage ? 'Manage' : 'Open'}
+			</Button>
+		{/if}
+	{/snippet}
+</Drawer>
+
+<Dialog
+	bind:open={importOpen}
+	title="Import an API"
+	description="OpenAPI 3.0 or 3.1, or Swagger 2.0, as JSON or YAML. Paste it or upload the file."
+>
+	<form
+		method="POST"
+		action="?/import"
+		enctype="multipart/form-data"
+		class="flex flex-col gap-3"
+		use:enhance={() => {
+			importing = true;
+			return async ({ update }) => {
+				await update({ reset: false });
+				importing = false;
+			};
+		}}
+	>
+		<div class="flex flex-wrap items-end gap-3">
+			{#if data.orgs.length > 1}
+				<Field label="Organization" for="orgId">
+					<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
+				</Field>
+			{:else}
+				<input type="hidden" name="orgId" value={orgId} />
+			{/if}
+			<Field label="Key" for="key" hint="Optional; made from the API's title">
+				<Input id="key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
+			</Field>
+		</div>
+		<Field label="Spec file" for="file">
+			<input
+				id="file"
+				name="file"
+				type="file"
+				accept=".json,.yaml,.yml,application/json,application/yaml"
+				class="text-sm text-fg"
+			/>
+		</Field>
+		<!-- JSON is YAML too, so one mode suits both. -->
+		<CodeEditor id="spec" name="spec" label="Or paste the spec" language="yaml" lines={10} />
+		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (importOpen = false)}>Cancel</Button>
+			<Button type="submit" variant="primary" disabled={importing}>
+				{importing ? 'Importing…' : 'Import'}
+			</Button>
+		</div>
+	</form>
+</Dialog>

@@ -486,6 +486,9 @@ impl Engine {
                 return Ok(Err(error("connection", e.to_string())));
             }
         };
+        connections::touch_used(&mut tx, target.connection_id)
+            .await
+            .map_err(|e| crate::EngineError::Document(e.to_string()))?;
         tx.commit().await?;
         if view.status == ConnectionStatus::NeedsAuth {
             return Ok(Err(error(
