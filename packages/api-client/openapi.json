@@ -32818,7 +32818,7 @@
 		"/api/v1/workflows": {
 			"get": {
 				"tags": ["workflows"],
-				"summary": "Workflows the caller can view.",
+				"summary": "Workflows the caller can view, each with its triggers, last run, runs in\nthe last 7 days, and whether its draft has unpublished changes.",
 				"operationId": "list_workflows",
 				"parameters": [
 					{
@@ -32839,7 +32839,7 @@
 								"schema": {
 									"type": "array",
 									"items": {
-										"$ref": "#/components/schemas/WorkflowSummary"
+										"$ref": "#/components/schemas/WorkflowListItem"
 									}
 								}
 							}
@@ -48613,6 +48613,26 @@
 				"type": "string",
 				"enum": ["pwsh", "python", "javascript"]
 			},
+			"LastRun": {
+				"type": "object",
+				"description": "A workflow's most recent run.",
+				"required": ["id", "status", "at"],
+				"properties": {
+					"at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When it finished, or (still going) started or was queued."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"status": {
+						"type": "string",
+						"description": "`queued`, `running`, `succeeded`, `failed` or `cancelled`."
+					}
+				}
+			},
 			"Lead": {
 				"type": "object",
 				"required": [
@@ -63413,6 +63433,25 @@
 					}
 				}
 			},
+			"TriggerBrief": {
+				"type": "object",
+				"description": "One trigger, in a few words.",
+				"required": ["type", "enabled", "detail"],
+				"properties": {
+					"detail": {
+						"type": "string",
+						"description": "What sets it off: a cron expression or interval, an event type, a\npolled action, a form, a tool's name."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "False when it's switched off (`disabled: true`)."
+					},
+					"type": {
+						"type": "string",
+						"description": "`schedule`, `webhook`, `event`, `poll`, `form` or `mcp_tool`."
+					}
+				}
+			},
 			"TriggerView": {
 				"type": "object",
 				"description": "A trigger as the app shows it.",
@@ -64510,6 +64549,47 @@
 					}
 				],
 				"description": "A workflow with its draft and the draft's problems."
+			},
+			"WorkflowListItem": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/WorkflowSummary"
+					},
+					{
+						"type": "object",
+						"required": ["triggers", "runs7d", "draftChanged"],
+						"properties": {
+							"draftChanged": {
+								"type": "boolean",
+								"description": "The draft differs from the published version (always, before the first\npublish)."
+							},
+							"lastRun": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/LastRun",
+										"description": "The latest run of a published version (test runs of the draft don't\ncount)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"runs7d": {
+								"type": "integer",
+								"format": "int64",
+								"description": "Runs of published versions started in the last 7 days."
+							},
+							"triggers": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/TriggerBrief"
+								},
+								"description": "The published version's triggers, other than manual (none until it's\npublished)."
+							}
+						}
+					}
+				],
+				"description": "A workflow as the list shows it."
 			},
 			"WorkflowStatus": {
 				"type": "string",

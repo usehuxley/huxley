@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openNewWorkflow } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and a bootstrapped owner.
@@ -77,6 +78,7 @@ test.describe('integrations', () => {
 		// A workflow calls one of its actions, picked in the visual editor.
 		const integrationPage = page.url();
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		const key = `devices-flow-${Date.now().toString(36)}`;
 		await page.getByLabel('Name').fill(`Devices ${key}`);
 		await page.getByLabel('Key').fill(key);

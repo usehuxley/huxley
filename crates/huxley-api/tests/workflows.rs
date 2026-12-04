@@ -312,6 +312,94 @@ async fn test_runs_published_runs_and_history() {
     assert_eq!(s.post(&s.owner, &runs, ada).await.0, StatusCode::CONFLICT);
 }
 
+#[tokio::test]
+async fn the_list_shows_triggers_last_run_recent_runs_and_unpublished_changes() {
+    let Some(s) = setup().await else { return };
+    let mut doc = greeter(&key("overview"));
+    doc["spec"]["triggers"] = json!([
+        { "type": "manual" },
+        { "type": "schedule", "cron": "0 7 * * 1-5" },
+        { "type": "webhook", "disabled": true }
+    ]);
+    let (status, created) = s.create(doc.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let listed = |all: Value| {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == id.as_str())
+            .cloned()
+            .unwrap()
+    };
+
+    // A new draft: no triggers live yet, nothing run.
+    let w = listed(s.get(&s.owner, "/api/v1/workflows").await.1);
+    assert_eq!(w["draftChanged"], true, "{w}");
+    assert_eq!(w["triggers"], json!([]));
+    assert_eq!(w["lastRun"], Value::Null);
+    assert_eq!(w["runs7d"], 0);
+
+    // Published: its triggers other than manual, the draft matches.
+    let (status, published) = s
+        .post(
+            &s.owner,
+            &format!("/api/v1/workflows/{id}/publish"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let w = listed(s.get(&s.owner, "/api/v1/workflows").await.1);
+    assert_eq!(w["draftChanged"], false, "{w}");
+    let mut triggers = w["triggers"].as_array().unwrap().clone();
+    triggers.sort_by_key(|t| t["type"].as_str().unwrap().to_owned());
+    assert_eq!(
+        triggers,
+        vec![
+            json!({ "type": "schedule", "enabled": true, "detail": "0 7 * * 1-5" }),
+            json!({ "type": "webhook", "enabled": false, "detail": "HTTP POST" }),
+        ]
+    );
+
+    // A test run of the draft doesn't count; a published run does.
+    let runs = format!("/api/v1/workflows/{id}/runs");
+    let (_, test) = s
+        .post(
+            &s.owner,
+            &runs,
+            json!({ "inputs": { "name": "Ada" }, "test": true }),
+        )
+        .await;
+    finish(&s.pools, &s.app, &s.owner, test["id"].as_str().unwrap()).await;
+    let w = listed(s.get(&s.owner, "/api/v1/workflows").await.1);
+    assert_eq!(w["lastRun"], Value::Null, "{w}");
+    let (_, started) = s
+        .post(&s.owner, &runs, json!({ "inputs": { "name": "Bo" } }))
+        .await;
+    let run_id = started["id"].as_str().unwrap().to_owned();
+    finish(&s.pools, &s.app, &s.owner, &run_id).await;
+    let w = listed(s.get(&s.owner, "/api/v1/workflows").await.1);
+    assert_eq!(w["lastRun"]["id"], run_id.as_str(), "{w}");
+    assert_eq!(w["lastRun"]["status"], "succeeded");
+    assert!(w["lastRun"]["at"].is_string());
+    assert_eq!(w["runs7d"], 1);
+
+    // Editing the draft: unpublished changes.
+    doc["metadata"]["name"] = json!("Greeter, edited");
+    let (status, saved) = call(
+        &s.app,
+        "PUT",
+        &format!("/api/v1/workflows/{id}/draft"),
+        &s.owner,
+        Some(json!({ "revision": w["revision"], "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let w = listed(s.get(&s.owner, "/api/v1/workflows").await.1);
+    assert_eq!(w["draftChanged"], true, "{w}");
+    assert_eq!(w["currentVersion"], 1);
+}
+
 /// A published greeter workflow and a technician on the org.
 async fn with_technician(s: &Setup) -> (String, String) {
     let (tech_id, tech_email) = user(&s.pools, false).await;

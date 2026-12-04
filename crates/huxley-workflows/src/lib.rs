@@ -7,6 +7,7 @@
 //! (`huxley-expr`) both have to check out.
 
 pub mod interface;
+pub mod overview;
 pub mod triggers;
 
 use huxley_core::RequestContext;

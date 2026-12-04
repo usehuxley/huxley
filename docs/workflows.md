@@ -62,14 +62,24 @@ Connections follow from the order and nesting of the steps, so the canvas can't 
   Additions, and types or values that widen, are listed but don't break.
 - **Callers:** with a breaking change, the page also lists the published workflows that call this one as a subworkflow (in its organization, or one above or below), and what would break in each: a required input a step doesn't pass, a removed input it passes, inputs passed as one expression, or a removed output it reads. You confirm before publishing a change that breaks one. Each version keeps its list of changes, and breaking versions are marked in the history (ADR-114). The API is `GET /api/v1/workflows/{id}/impact`.
 
+## The Workflows page
+
+The Workflows page lists workflows in a table:
+
+- **Version:** the published version, with **Draft v…** when the draft has changes that aren't published (or before the first publish).
+- **Live triggers:** the published version's switched-on triggers other than Manual: a schedule's cron or interval, an event's type, a polled action, and so on. **Manual only** when there are none.
+- **Last run** of a published version (test runs of the draft don't count), and **Runs, 7 days**.
+
+Search looks through names, keys, tags and triggers. **Tags**, **Trigger** and **Status** (published, unpublished changes, never published, archived) filter the list. Clicking a tag on a row shows only that tag. Searching or filtering lists every match in the folder you're in and below it, saying which folder each is in. **Flat list** lists everything below the folder without searching. The API is `GET /api/v1/workflows`: each workflow comes with `triggers`, `lastRun`, `runs7d` and `draftChanged`.
+
 ## Folders
 
-Folders organize the Workflows page. The folder tree sits beside the list, with how many workflows each folder holds.
+Folders organize the Workflows page. A folder's subfolders are the first rows of its table, with how many workflows each holds (counting its subfolders). Click one to open it, and the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`), so you can link to it.
 
-- **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none (**Unfiled**).
-- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. To make a subfolder, open a folder and press **New subfolder**, or choose where it goes under **Inside** when you make one. Deleting a folder moves what was in it up a level; it never deletes a workflow.
-- **Moving workflows:** press **Move workflows**, choose them, and pick a folder. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
-- **Search and the status filter** look in every folder.
+- **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none.
+- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. **New folder** makes one in the folder you're in. In a folder, **Rename or move** and **Delete folder** change it. Deleting a folder moves what was in it up a level; it never deletes a workflow.
+- **Moving workflows:** drag a row onto a folder row or onto the breadcrumb. Or tick several and press **Move to…** in the bar that appears. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
+- **Tagging:** **+ Tag** on a row (when you point at it), or tick several and press **Tags…**, to add, remove or make tags.
 - **The System folder** holds the workflows installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made in an organization the first time one is installed there.
   - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
   - They hold only built-in workflows, and those stay where they are.

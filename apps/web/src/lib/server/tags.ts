@@ -6,9 +6,13 @@ import { problemMessage } from '#lib/server/problems.ts';
 /** Record types that take tags: entity types as the API names them. */
 export type TaggedType = 'organization' | 'workflow' | 'form' | 'script' | 'snippet' | 'dataset';
 
+/** The colors a new tag may be given. */
+const TONES = new Set(['neutral', 'accent', 'success', 'warning', 'danger', 'info']);
+
 /**
  * The tag chosen in `form`: `tagId`, or with `tagId` "new" a tag made from
- * `newTag` (a name). A failure to return when there's none.
+ * `newTag` (a name), colored `newTagColor` if given. A failure to return
+ * when there's none.
  */
 export async function chosenTag(
 	event: RequestEvent,
@@ -17,13 +21,14 @@ export async function chosenTag(
 	const tagId = formString(form, 'tagId');
 	if (tagId !== 'new') return tagId ? { tagId } : fail(400, { message: 'Choose a tag.' });
 	const name = formString(form, 'newTag').trim();
+	const color = formString(form, 'newTagColor');
 	if (!name) return fail(400, { message: 'Name the new tag.' });
 	const {
 		data,
 		error: problem,
 		response
 	} = await api(event).POST('/api/v1/tags', {
-		body: { name, color: 'neutral', description: '' }
+		body: { name, color: TONES.has(color) ? color : 'neutral', description: '' }
 	});
 	if (!data) {
 		return fail(response.status, { message: problemMessage(problem, 'Could not make the tag.') });
