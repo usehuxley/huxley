@@ -25,6 +25,8 @@
 		topbar?: Snippet;
 		/** Bottom of the rail, e.g. settings and the user. */
 		railEnd?: Snippet;
+		/** The page fills the space under the top bar, edge to edge (e.g. an editor). */
+		flush?: boolean;
 		children: Snippet;
 	};
 
@@ -37,6 +39,7 @@
 		onSearch,
 		topbar,
 		railEnd,
+		flush = false,
 		children
 	}: Props = $props();
 
@@ -416,7 +419,9 @@
 				{#if topbar}{@render topbar()}{/if}
 			</div>
 		</header>
-		<main class="flex-1 px-4 py-6 md:px-8">{@render children()}</main>
+		<main class={flush ? 'flex min-w-0 flex-1 flex-col' : 'flex-1 px-4 py-6 md:px-8'}>
+			{@render children()}
+		</main>
 	</div>
 </div>
 

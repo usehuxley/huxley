@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { X } from '@lucide/svelte';
+	import { Plus, Search } from '@lucide/svelte';
 	import { STEPS } from './catalog.ts';
 	import { stepIcon } from './icons.ts';
+	import SidePanel from './SidePanel.svelte';
 
 	let {
 		where,
@@ -18,59 +19,98 @@
 	} = $props();
 
 	const groups = ['Actions', 'Data', 'Control flow', 'Finish'] as const;
+	let query = $state('');
 	let menu = $state<HTMLElement>();
+	let search = $state<HTMLInputElement>();
 	$effect(() => {
-		menu?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+		search?.focus();
 	});
+	let offered = $derived(STEPS.filter((s) => !s.module || modules.includes(s.module)));
+	let shown = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return offered;
+		return offered.filter((s) => `${s.label} ${s.description} ${s.type}`.toLowerCase().includes(q));
+	});
+
+	function items() {
+		return [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+	}
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			oncancel();
+			return;
+		}
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const list = items();
+		const at = list.indexOf(document.activeElement as HTMLElement);
+		const next = at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length;
+		list[next]?.focus();
+	}
 </script>
 
-<div class="flex flex-col gap-2">
-	<div class="flex items-start justify-between gap-2">
-		<div>
-			<p class="text-xs font-medium tracking-wide text-fg-muted uppercase">Add a step</p>
-			<p class="text-sm text-fg">{where.replace(/^Add a step /, 'Goes ')}</p>
-		</div>
-		<button
-			type="button"
-			class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
-			aria-label="Cancel adding a step"
-			onclick={oncancel}
+<SidePanel
+	icon={Plus}
+	kicker="Add a step"
+	title={where.replace(/^Add a step /, 'Goes ')}
+	onclose={oncancel}
+>
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div class="flex flex-col gap-2" {onkeydown}>
+		<label
+			class="flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
 		>
-			<X size={16} />
-		</button>
-	</div>
-	<div
-		bind:this={menu}
-		role="menu"
-		aria-label="Step types"
-		tabindex="-1"
-		class="flex max-h-[60vh] flex-col overflow-y-auto"
-		onkeydown={(e) => {
-			if (e.key === 'Escape') oncancel();
-			if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-			e.preventDefault();
-			const items = [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-			const at = items.indexOf(document.activeElement as HTMLElement);
-			items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
-		}}
-	>
-		{#each groups as group (group)}
-			<p class="px-2 pt-3 text-xs font-semibold text-fg-muted first:pt-0">{group}</p>
-			{#each STEPS.filter((s) => s.group === group && (!s.module || modules.includes(s.module))) as spec (spec.type)}
-				{@const Icon = stepIcon(spec.group, spec.type)}
-				<button
-					type="button"
-					role="menuitem"
-					class="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left hover:bg-surface-sunken focus:bg-surface-sunken focus:outline-none"
-					onclick={() => onpick(spec.type)}
-				>
-					<Icon size={16} class="mt-0.5 shrink-0 text-fg-muted" />
-					<span>
-						<span class="block text-sm text-fg">{spec.label}</span>
-						<span class="block text-xs text-fg-muted">{spec.description}</span>
-					</span>
-				</button>
+			<Search size={15} class="shrink-0" />
+			<input
+				bind:this={search}
+				bind:value={query}
+				class="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
+				placeholder="Find a step: ticket, AI, HTTP…"
+				aria-label="Find a step"
+				autocomplete="off"
+				onkeydown={(e) => {
+					if (e.key === 'Enter') items()[0]?.click();
+				}}
+			/>
+		</label>
+		<div bind:this={menu} role="menu" aria-label="Step types" tabindex="-1" class="flex flex-col">
+			{#each groups as group (group)}
+				{@const inGroup = shown.filter((s) => s.group === group)}
+				{#if inGroup.length > 0}
+					<p
+						class="px-1 pt-3 pb-1 text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase"
+					>
+						{group}
+					</p>
+					{#each inGroup as spec (spec.type)}
+						{@const Icon = stepIcon(spec.group, spec.type)}
+						<button
+							type="button"
+							role="menuitem"
+							class="flex w-full items-start gap-2.5 rounded-control px-1.5 py-1.5 text-left hover:bg-accent-soft focus:bg-accent-soft focus:outline-none"
+							onclick={() => onpick(spec.type)}
+						>
+							<span
+								class="grid size-7 shrink-0 place-items-center rounded-control {group ===
+								'Control flow'
+									? 'bg-warning/15 text-warning'
+									: group === 'Finish'
+										? 'bg-danger/10 text-danger'
+										: 'bg-accent-soft text-accent'}"
+							>
+								<Icon size={15} />
+							</span>
+							<span class="min-w-0">
+								<span class="block text-[13.5px] font-semibold text-fg">{spec.label}</span>
+								<span class="block text-xs leading-snug text-fg-muted">{spec.description}</span>
+							</span>
+						</button>
+					{/each}
+				{/if}
 			{/each}
-		{/each}
+			{#if shown.length === 0}
+				<p class="px-1 py-2 text-sm text-fg-muted">No step matches “{query}”.</p>
+			{/if}
+		</div>
 	</div>
-</div>
+</SidePanel>

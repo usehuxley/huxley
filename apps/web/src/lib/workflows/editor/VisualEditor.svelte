@@ -6,7 +6,8 @@
 	import StepPanel from './StepPanel.svelte';
 	import TriggerPanel from './TriggerPanel.svelte';
 	import { pathKey, type Path } from './catalog.ts';
-	import { TRIGGERS_KEY, ownerOf } from './problems.ts';
+	import type { Snippet } from 'svelte';
+	import { TRIGGERS_KEY, keyPath, ownerOf } from './problems.ts';
 	import type { ActionChoice, EditorContext, PreviewResult, Problem } from './context.ts';
 
 	let {
@@ -18,7 +19,10 @@
 		actions = [],
 		modules = [],
 		preview,
-		check
+		check,
+		selected = $bindable(null),
+		picking = $bindable(null),
+		overview
 	}: {
 		draft: Record<string, unknown>;
 		actions?: ActionChoice[];
@@ -31,13 +35,16 @@
 		readonly?: boolean;
 		dirty?: boolean;
 		document?: Record<string, unknown>;
+		/** The step (or the triggers) whose settings show in the side panel. */
+		selected?: Path | null;
+		/** The "+" whose step picker shows in the side panel. */
+		picking?: Insert | null;
+		/** The side panel when nothing is selected, under the problems. */
+		overview?: Snippet;
 	} = $props();
 
 	// The working copy; replaced whenever the saved draft changes.
 	let doc = $state<Record<string, unknown>>({});
-	let selected = $state<Path | null>(null);
-	/** The "+" whose step picker shows in the side panel. */
-	let picking = $state<Insert | null>(null);
 	$effect(() => {
 		doc = structuredClone<Record<string, unknown>>($state.snapshot(draft));
 		dirty = false;
@@ -54,7 +61,19 @@
 		}
 		return map;
 	});
-	let general = $derived(diagnostics.filter((d) => !ownerOf(d.path)));
+	/** Where a problem's step is, to go to it; undefined for the document's own. */
+	function ownerPath(path: string): Path | undefined {
+		const owner = ownerOf(path);
+		return owner ? keyPath(owner) : undefined;
+	}
+	function stepName(at: Path): string {
+		if (pathKey(at) === TRIGGERS_KEY) return 'Start';
+		let node: unknown = doc;
+		for (const part of at) node = (node as Record<string | number, unknown> | undefined)?.[part];
+		const step = node as Record<string, unknown> | undefined;
+		if (typeof step?.name === 'string' && step.name) return step.name;
+		return typeof step?.id === 'string' && step.id ? step.id : 'Step';
+	}
 
 	const editor: EditorContext = {
 		get document() {
@@ -96,13 +115,8 @@
 	};
 </script>
 
-<div class="grid gap-4 lg:grid-cols-[1fr_20rem]">
-	<div class="flex min-w-0 flex-col gap-4">
-		{#if general.length > 0}
-			<ul class="rounded-control border border-warning/40 bg-warning/5 p-2 text-sm text-fg">
-				{#each general as d, i (i)}<li><code>{d.path || 'document'}</code>: {d.message}</li>{/each}
-			</ul>
-		{/if}
+<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
+	<div class="relative h-[62vh] min-h-[24rem] min-w-0 lg:h-auto lg:min-h-0">
 		<WorkflowCanvas
 			{editor}
 			{picking}
@@ -112,7 +126,10 @@
 			}}
 		/>
 	</div>
-	<aside class="rounded-control border border-border p-3 lg:sticky lg:top-4 lg:self-start">
+	<aside
+		class="flex min-h-0 flex-col border-t border-border bg-surface lg:border-t-0 lg:border-l"
+		aria-label="Side panel"
+	>
 		{#if picking}
 			{@const insert = picking}
 			<StepPicker
@@ -128,8 +145,37 @@
 			/>
 		{:else if selected && pathKey(selected) === TRIGGERS_KEY}
 			<TriggerPanel {editor} />
-		{:else}
+		{:else if selected}
 			<StepPanel {editor} />
+		{:else}
+			<div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-[18px] pt-4 pb-5">
+				{#if diagnostics.length > 0}
+					<div class="rounded-card bg-warning/10 px-3 py-2.5 text-[13px] text-fg" role="status">
+						<p class="font-semibold">
+							{diagnostics.length} problem{diagnostics.length === 1 ? '' : 's'} to fix before publishing
+						</p>
+						<ul class="mt-1 ml-4 flex list-disc flex-col gap-0.5" aria-label="Problems">
+							{#each diagnostics as d, i (i)}
+								{@const at = ownerPath(d.path)}
+								<li>
+									{#if at}
+										<button
+											type="button"
+											class="font-semibold underline underline-offset-2"
+											onclick={() => editor.select(at)}
+										>
+											{stepName(at)}
+										</button>:
+									{:else}<code>{d.path || 'document'}</code>:
+									{/if}
+									{d.message}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+				{@render overview?.()}
+			</div>
 		{/if}
 	</aside>
 </div>

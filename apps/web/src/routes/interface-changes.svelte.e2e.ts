@@ -76,6 +76,8 @@ test.describe('interface changes', () => {
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good /);
 		await page.goto(`/workflows/${id}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Publish v2', exact: true }).click();
 
 		const changes = page.getByRole('region', { name: 'What publishing changes' });
 		await expect(changes.getByRole('list', { name: 'Interface changes' })).toContainText(
@@ -93,9 +95,12 @@ test.describe('interface changes', () => {
 		await expect(page.getByText('Version 2 published')).toBeVisible();
 
 		// The version history keeps what changed.
+		await page.getByRole('button', { name: 'Versions', exact: true }).click();
 		const history = page.getByRole('list', { name: 'Version 2 interface changes' });
 		await expect(history).toContainText('New required input title');
 		await expect(history.getByText('Breaking')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Publish v3', exact: true }).click();
 		await expect(changes).toContainText('Inputs and outputs are the same as version 2.');
 	});
 });

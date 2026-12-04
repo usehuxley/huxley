@@ -1,5 +1,6 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
+import { openMore, publishVersion, startRun } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
@@ -101,8 +102,15 @@ test.describe('workflows', () => {
 		await card('Schedule').getByLabel('Cron').fill('0 7 * * *');
 		await card('Schedule').getByLabel('Cron').blur();
 		await save();
-		await page.getByRole('button', { name: 'Publish version 1' }).click();
+		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
+		// The published triggers show in the overview, with nothing selected.
+		const closePanel = () =>
+			page
+				.getByRole('complementary', { name: 'Side panel' })
+				.getByRole('button', { name: 'Close' })
+				.click();
+		await closePanel();
 		const listed = page.getByRole('list', { name: 'Published triggers' });
 		await expect(listed).toContainText('schedule');
 		await expect(listed).toContainText('/hooks/wh_');
@@ -114,8 +122,9 @@ test.describe('workflows', () => {
 		await card('Webhook').getByLabel('Starts runs').uncheck();
 		await expect(start).toContainText('Webhook (off)');
 		await save();
-		await page.getByRole('button', { name: 'Publish version 2' }).click();
+		await publishVersion(page, 2);
 		await expect(page.getByText('Version 2 published')).toBeVisible();
+		await closePanel();
 		await expect(listed.getByText('Off', { exact: true })).toHaveCount(1);
 		await expect(listed).toContainText('/hooks/wh_');
 
@@ -152,20 +161,21 @@ test.describe('workflows', () => {
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		const problems = page.getByRole('list', { name: 'Problems' });
 		await expect(problems).toContainText('there is no step "nope"');
-		await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeDisabled();
+		await page.getByRole('button', { name: 'Publish v1', exact: true }).click();
+		const publishing = page.getByRole('dialog', { name: 'Publish version 1' });
+		await expect(publishing.getByRole('button', { name: 'Publish version 1' })).toBeDisabled();
+		await page.keyboard.press('Escape');
 
 		// Fixed, saved and published.
 		await editor.fill(definition(key, 'Hi {{ inputs.name }}'));
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(problems).toHaveCount(0);
-		await page.getByLabel('Release notes').fill('First version');
-		await page.getByRole('button', { name: 'Publish version 1' }).click();
+		await publishVersion(page, 1, 'First version');
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// Run it; the run page follows it to the end.
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Ada"}');
-		await page.getByRole('button', { name: 'Run version 1' }).click();
+		await startRun(page, { inputs: '{"name": "Ada"}', version: 1 });
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run');
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		const outputs = page.getByLabel('Run outputs');
@@ -180,6 +190,7 @@ test.describe('workflows', () => {
 		).toBeVisible();
 
 		// The published version and the draft are the same.
+		await page.getByRole('button', { name: 'Versions', exact: true }).click();
 		await page.getByRole('link', { name: 'Compare versions' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compare versions');
 		await expect(page.getByText('No differences.')).toBeVisible();
@@ -368,8 +379,7 @@ test.describe('workflows', () => {
 		// Saved before it runs: otherwise the run can take the earlier draft.
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Problems' })).toHaveCount(0);
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Ada"}');
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"greeting": "Howdy Ada"');
 	});
@@ -392,8 +402,7 @@ test.describe('workflows', () => {
 		// Saved before it runs: otherwise the run can take the earlier draft.
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Problems' })).toHaveCount(0);
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Bo"}');
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page, { inputs: '{"name": "Bo"}' });
 		await expect(page.getByText('Failed').first()).toBeVisible({ timeout: 20_000 });
 
 		// Fix the cause (the variable is missing), then resume.
@@ -500,8 +509,7 @@ test.describe('workflows', () => {
 		await expect(yaml).toContainText('type: if');
 		await expect(yaml).toContainText('id: cheer');
 
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Ada"}');
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByRole('list', { name: 'Steps' })).toContainText('cheer');
 	});
@@ -523,10 +531,12 @@ test.describe('workflows', () => {
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Greeter ${key}`);
 
+		await openMore(page, 'Runs as…');
 		await page.getByLabel('Service account').selectOption({ label: bot });
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText('Triggered runs now act as that account.')).toBeVisible();
 		await page.reload();
+		await openMore(page, 'Runs as…');
 		await expect(page.getByLabel('Service account')).toHaveValue(/.+/);
 		await expect(page.getByLabel('Service account').locator('option:checked')).toHaveText(bot);
 	});
@@ -555,7 +565,7 @@ spec:
 `);
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run');
 		const run = page.url();
 		await expect(page.getByText('Waiting').first()).toBeVisible({ timeout: 20_000 });
@@ -603,8 +613,9 @@ spec:
 		await page.getByLabel('Name').fill(`Original ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Original ${suffix}`);
+		await openMore(page, 'Save as template…');
 		await page.getByLabel('Template name').fill(`Reusable ${suffix}`);
-		await page.getByRole('button', { name: 'Save as template' }).click();
+		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
 		await expect(page.getByText(`Saved as the template “Reusable ${suffix}”`)).toBeVisible();
 
 		await page.goto('/workflows/templates');
@@ -636,8 +647,7 @@ spec:
 		await expect(settings.getByRole('status')).toContainText('Run it once (a test run is enough)');
 
 		// A test run, then the preview uses its data.
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Ada"}');
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await page.goBack();
 		await page.getByRole('button', { name: 'Step greet, Transform' }).click();
@@ -680,8 +690,7 @@ spec:
 `);
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
-		await page.getByRole('textbox', { name: 'Inputs' }).fill('{"name": "Ada"}');
-		await page.getByRole('button', { name: 'Test run the draft' }).click();
+		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		const firstRun = page.url();
 

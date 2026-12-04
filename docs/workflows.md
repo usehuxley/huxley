@@ -33,14 +33,27 @@ spec:
     id: "{{ steps.create.output.body.id }}"
 ```
 
+## The editor
+
+A workflow's page is its editor. The canvas fills the page, with a side panel beside it, and everything else opens from the bar along the top:
+
+- **Visual | YAML** switches between the canvas and the draft as YAML. Both edit the same draft, so switching asks you to save first.
+- **Save draft** (or Ctrl/⌘+S) saves the draft; the bar says when there are unsaved changes. A problem count next to the name lists what would stop it publishing.
+- **Runs** and **Versions** open the recent runs and the published versions (with **Compare versions**) in a drawer.
+- **Run** asks for the inputs and starts the published version, or a test run of the saved draft.
+- **Publish** shows what the saved draft changes in the workflow's inputs and outputs, and who that breaks, before it publishes the next version.
+- **⋯** holds **Runs as…**, **Save as template…** and **Archive…** (or **Restore**).
+
+With nothing selected, the side panel is the workflow's overview: its problems (each one goes to its step), who triggered runs act as, the published version's triggers (a webhook's address, the next run or check, the last failure), recent runs and versions.
+
 ## The visual editor
 
 The **Visual** tab shows the workflow as a flow chart, from **Start** at the top:
 
 - **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
 - **If the run fails:** these steps sit in their own column.
-- **Adding steps:** select **+** on any connection, choose a step type, and it's inserted there.
-- **Editing steps:** select a step to edit it in the panel beside the canvas.
+- **Adding steps:** select **+** on any connection, find a step type in the side panel (type to filter), and it's inserted there.
+- **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move up**, **Move down** and **Delete step** are at the bottom.
 - **Triggers:** select **Start** to add, change, switch off or remove what starts the workflow. Start lists them, with switched-off ones marked *(off)*.
 - **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
 - **Problems:** shown as a badge on the step they belong to.
@@ -99,7 +112,7 @@ The API is `/api/v1/folders` with `kind` `workflow` (forms, scripts and datasets
 
 You fill in a few **bindings**, such as who to tell or which script, and get a **draft**, plus the template's form if it has one, to review and publish. Binding values are checked (recipients, URLs, script keys) and inserted as values, so they can't change the workflow's structure or become expressions. Using a template needs `workflow:write`, and `form:manage` when it includes a form. The API is `GET /api/v1/templates` and `POST /api/v1/templates/{key}/use`.
 
-**Your own templates.** **Save as template** on a workflow's page saves its draft as a template of its organization. That needs `workflow:publish`. The template is offered there and in every organization below, next to the built-ins. If a form starts the workflow, the form is saved too, and each use of the template gets its own copy, with the workflow's trigger pointing at it. Delete one from the gallery. The API is `POST /api/v1/workflows/{id}/template`, `GET /api/v1/templates?orgId=…` and `DELETE /api/v1/templates/{id}`.
+**Your own templates.** **Save as template…** (in a workflow's **⋯** menu) saves its draft as a template of its organization. That needs `workflow:publish`. The template is offered there and in every organization below, next to the built-ins. If a form starts the workflow, the form is saved too, and each use of the template gets its own copy, with the workflow's trigger pointing at it. Delete one from the gallery. The API is `POST /api/v1/workflows/{id}/template`, `GET /api/v1/templates?orgId=…` and `DELETE /api/v1/templates/{id}`.
 
 ## Triggers
 
@@ -109,11 +122,11 @@ You fill in a few **bindings**, such as who to tell or which script, and get a *
 | `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. Missed times run once, then the schedule continues. |
 | `webhook` | `POST /hooks/{id}` arrives (the URL is on the workflow page and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. |
 | `event` | A domain event matches `event` (e.g. `org.created`, or `org.*`) in the workflow's organization or below, and the `filter` expression is true. The run happens in the event's organization. |
-| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows on the workflow's Triggers card. |
+| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the overview's live triggers. |
 | `form` | Someone submits the form with this `form` key. The answers are the inputs, and the run happens in the organization it was submitted for, acting as the submitter. See [forms.md](forms.md). |
 | `mcp_tool` | Offers the published workflow as a tool in the [MCP server](mcp.md#your-workflows-as-tools) and the assistant, named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
 
-Any trigger but `manual` can be switched off with `disabled: true` (in the visual editor, clear **Starts runs**). It stays in the workflow and on its Triggers card, marked **Off**, but starts no runs once published: a webhook answers 404 and keeps its address for when it's switched back on, and a schedule or poll starts counting from when it is (a poll's first check again only records what's there).
+Any trigger but `manual` can be switched off with `disabled: true` (in the visual editor, clear **Starts runs**). It stays in the workflow and in the overview's live triggers, marked **Off**, but starts no runs once published: a webhook answers 404 and keeps its address for when it's switched back on, and a schedule or poll starts counting from when it is (a poll's first check again only records what's there).
 
 ## Steps
 

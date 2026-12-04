@@ -6,7 +6,9 @@
 	import { Badge, Button } from '@usehuxley/ui';
 	import { getField, isStep, setField, type FieldSpec, type Step } from './catalog.ts';
 	import type { EditorContext } from './context.ts';
+	import { Play } from '@lucide/svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
+	import SidePanel from './SidePanel.svelte';
 	import { TRIGGERS, newTrigger, triggerId, triggerSpec } from './triggers.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
@@ -92,15 +94,14 @@
 	}
 </script>
 
-<div class="flex flex-col gap-4" role="group" aria-label="Triggers">
-	<div>
-		<p class="text-xs font-medium tracking-wide text-fg-muted uppercase">Start</p>
-		<p class="text-sm text-fg-muted">
-			What starts this workflow. Changes take effect when you publish. Without triggers it can only
-			be started by hand.
-		</p>
-	</div>
-
+<SidePanel
+	icon={Play}
+	kicker="Start · {triggers.length} trigger{triggers.length === 1 ? '' : 's'}"
+	title="What starts this workflow"
+	description="Changes take effect when you publish. Without triggers it can only be started by hand."
+	label="Triggers"
+	onclose={() => editor.select(null)}
+>
 	{#each triggers as trigger, i (i)}
 		{#if isStep(trigger)}
 			{@const tspec = triggerSpec(trigger.type)}
@@ -271,4 +272,4 @@
 			</Button>
 		</div>
 	{/if}
-</div>
+</SidePanel>
