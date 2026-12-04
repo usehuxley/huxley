@@ -11,6 +11,7 @@ How the build works:
 
 - **Pages:** the build copies the public pages into `src/` (`scripts/sync-pages.mjs`; not committed). Add a new page to the `sidebar` in `.vitepress/config.mts`.
 - **Schema:** the build also publishes the HWF JSON Schema at `/schemas/hwf/v1.json` (`scripts/copy-schemas.mjs`). [`docs/public/_headers`](../../docs/public/_headers) serves it with an open CORS header, so editors can fetch it.
+- **API reference:** the build publishes the API's OpenAPI document at `/api/v1/openapi.json` (from `packages/api-client/openapi.json`, which CI keeps current) and renders it at `/api/reference/` with [Scalar](https://github.com/scalar/scalar)'s standalone bundle, copied from `node_modules` so the site loads nothing from a CDN (`scripts/copy-openapi.mjs`, page in `api-reference/`). Its settings turn off Scalar's telemetry, AI agent, MCP, request proxy and hosted fonts; `_headers` gives the page a strict CSP. The page and `docs/api.md` say the API is pre-release.
 - **Expressions:** `{{ … }}` is shown as written in page text and inline code, never read as Vue.
 
 ## Deploying (Cloudflare Pages)

@@ -10,3 +10,6 @@ allowBuilds:
   # Its postinstall only double-checks the platform binary, which pnpm
   # installs anyway as an optional dependency (the docs site builds without it).
   esbuild: false
+  # Switches between Vue 2 and 3 builds; the docs site only copies Scalar's
+  # prebuilt standalone bundle, so it isn't needed.
+  vue-demi: false

@@ -50,6 +50,7 @@ export default defineConfig({
 		nav: [
 			{ text: 'Guide', link: '/installation' },
 			{ text: 'Workflows', link: '/workflows' },
+			{ text: 'API', link: '/api' },
 			{ text: 'HWF schema', link: '/schemas/hwf/v1.json', target: '_blank' }
 		],
 		sidebar: [
@@ -122,6 +123,14 @@ export default defineConfig({
 					{ text: 'ImmyBot', link: '/immybot' },
 					{ text: 'QuickBooks Online', link: '/quickbooks' },
 					{ text: 'Xero', link: '/xero' }
+				]
+			},
+			{
+				text: 'Reference',
+				items: [
+					{ text: 'API', link: '/api' },
+					{ text: 'API reference (all endpoints)', link: '/api/reference/', target: '_blank' },
+					{ text: 'OpenAPI document', link: '/api/v1/openapi.json', target: '_blank' }
 				]
 			},
 			{

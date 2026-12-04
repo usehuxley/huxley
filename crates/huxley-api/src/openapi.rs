@@ -60,7 +60,7 @@ use crate::workforce_routes;
 #[openapi(
     info(
         title = "Huxley API",
-        description = "Huxley platform API. See https://docs.usehuxley.io for conventions.",
+        description = "Huxley platform API. Pre-release: until 1.0, endpoints, fields and errors can change between releases without notice. See https://docs.usehuxley.io/api for how to call it.",
         license(name = "MIT", identifier = "MIT"),
     ),
     paths(
