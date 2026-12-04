@@ -6212,6 +6212,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/overview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Integrations the caller can view, with how many actions they add, how
+		 *     they authenticate, and which workflows call them.
+		 */
+		get: operations['integrations_overview'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/{id}': {
 		parameters: {
 			query?: never;
@@ -14757,6 +14777,16 @@ export interface components {
 			/** Format: uuid */
 			workflowId: string;
 		};
+		/** @description A workflow that calls an integration. */
+		CallingWorkflow: {
+			/** Format: int32 */
+			currentVersion?: number | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+		};
 		CancelRunResponse: {
 			/** @description False if the run had already finished. */
 			cancelled: boolean;
@@ -15566,6 +15596,11 @@ export interface components {
 			/** Format: uuid */
 			integrationId: string;
 			key: string;
+			/**
+			 * Format: date-time
+			 * @description When a workflow last called through it (to the minute).
+			 */
+			lastUsedAt?: string | null;
 			name: string;
 			/** Format: uuid */
 			orgId: string;
@@ -15581,6 +15616,11 @@ export interface components {
 			shared: boolean;
 			status: components['schemas']['ConnectionStatus'];
 			statusMessage?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When the OAuth access token expires (signed-in connections).
+			 */
+			tokenExpiresAt?: string | null;
 			/** Format: date-time */
 			updatedAt: string;
 		};
@@ -17598,6 +17638,24 @@ export interface components {
 			overlay: components['schemas']['Overlay'];
 			/** @description What the importer skipped or guessed in the current version. */
 			warnings: components['schemas']['Warning'][];
+		};
+		/** @description An integration as the Integrations page lists it. */
+		IntegrationListItem: components['schemas']['IntegrationOverview'] & {
+			/** @description Active workflows (that the caller can see) calling its actions. */
+			usedBy: components['schemas']['CallingWorkflow'][];
+		};
+		/** @description An integration as the list shows it: what its current version offers. */
+		IntegrationOverview: components['schemas']['IntegrationSummary'] & {
+			/**
+			 * Format: int32
+			 * @description The actions (steps) the current version adds.
+			 */
+			actionCount: number;
+			/**
+			 * @description How connections can authenticate: `apiKey`, `basic`, `bearer`,
+			 *     `oAuth2ClientCredentials`, … (none: the API needs no credentials).
+			 */
+			authKinds: string[];
 		};
 		IntegrationSummary: {
 			/** Format: date-time */
@@ -36816,6 +36874,25 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ActionOption'][];
+				};
+			};
+		};
+	};
+	integrations_overview: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationListItem'][];
 				};
 			};
 		};

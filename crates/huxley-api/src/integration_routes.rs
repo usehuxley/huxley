@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/actions", get(actions))
+        .route("/overview", get(overview))
         .route("/{id}", get(detail))
         .route("/{id}/spec", put(update))
         .route("/{id}/preview", post(preview))
@@ -113,6 +114,82 @@ pub async fn list(
                         .principal
                         .can_at_path(permissions::INTEGRATION_READ, p)
                 })
+            })
+            .collect(),
+    ))
+}
+
+/// An integration as the Integrations page lists it.
+#[derive(Debug, serde::Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationListItem {
+    #[serde(flatten)]
+    pub overview: huxley_integrations::store::IntegrationOverview,
+    /// Active workflows (that the caller can see) calling its actions.
+    pub used_by: Vec<huxley_workflows::integration_usage::CallingWorkflow>,
+}
+
+/// Integrations the caller can view, with how many actions they add, how
+/// they authenticate, and which workflows call them.
+#[utoipa::path(get, path = "/api/v1/integrations/overview", operation_id = "integrations_overview", tag = "integrations",
+    responses((status = 200, body = Vec<IntegrationListItem>)))]
+pub async fn overview(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<IntegrationListItem>>> {
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let all = store::overview(&mut tx).await.map_err(map_store)?;
+    let usage = huxley_workflows::integration_usage::list(&mut tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let mut orgs: Vec<Uuid> = all.iter().map(|i| i.summary.org_id).collect();
+    orgs.extend(
+        usage
+            .iter()
+            .flat_map(|u| u.workflows.iter().map(|w| w.org_id)),
+    );
+    orgs.sort_unstable();
+    orgs.dedup();
+    let paths = org_paths(&state, orgs).await?;
+    let can = |org: Uuid, permission: &str| {
+        paths
+            .get(&org)
+            .is_some_and(|p| authed.principal.can_at_path(permission, p))
+    };
+    // A step names an integration by key; it means the nearest one with that
+    // key at or above the workflow's organization, as the engine finds it.
+    let within =
+        |inner: &str, outer: &str| inner == outer || inner.starts_with(&format!("{outer}."));
+    let mut used_by: HashMap<Uuid, Vec<huxley_workflows::integration_usage::CallingWorkflow>> =
+        HashMap::new();
+    for u in usage {
+        for w in u.workflows {
+            if !can(w.org_id, permissions::WORKFLOW_READ) {
+                continue;
+            }
+            let Some(wpath) = paths.get(&w.org_id) else {
+                continue;
+            };
+            let nearest = all
+                .iter()
+                .filter(|i| i.summary.key == u.integration_key)
+                .filter_map(|i| paths.get(&i.summary.org_id).map(|p| (i.summary.id, p)))
+                .filter(|(_, p)| within(wpath, p))
+                .max_by_key(|(_, p)| p.len());
+            if let Some((id, _)) = nearest {
+                used_by.entry(id).or_default().push(w);
+            }
+        }
+    }
+    Ok(Json(
+        all.into_iter()
+            .filter(|i| can(i.summary.org_id, permissions::INTEGRATION_READ))
+            .map(|overview| IntegrationListItem {
+                used_by: used_by.remove(&overview.summary.id).unwrap_or_default(),
+                overview,
             })
             .collect(),
     ))

@@ -2,6 +2,18 @@
 
 An integration is an API Huxley knows how to call, imported from the vendor's spec (design doc §7.1, ADR-023). Import one under **Integrations**, or with `POST /api/v1/integrations` (`{ "orgId", "key"?, "spec" }`).
 
+## The Integrations page
+
+The **Installed** tab lists every integration you can see:
+
+- **Connected for:** its connections, one square per connection colored by status, or the organization that shares one with those below it.
+- **Status:** **Failing** or **Needs sign-in** when a connection is, with its message; **Not connected** when it has no connection (flagged when workflows call it).
+- **Adds to workflows:** how many steps (actions) its current version adds, and how its connections sign in.
+- **Used by:** the active workflows whose steps or poll triggers call its actions (`<key>/<action>`), counted against the nearest integration with that key at or above each workflow's organization.
+- **Last used:** when a workflow last called through one of its connections (recorded to the minute).
+
+**Needs attention** lists the failing, signed-out and unconnected ones, and a bar above the tabs names them. Click a row for its connections, what it adds and who calls it, and **Manage** to open it. **Add integration** opens the **Catalog**: integration packs from your registries, and **Import an API** for your own spec. The API behind the list is `GET /api/v1/integrations/overview`, with `GET /api/v1/connections` (each connection's `status`, `statusMessage` and `lastUsedAt`).
+
 ## What gets imported
 
 - **Formats:** OpenAPI 3.0 and 3.1, and Swagger 2.0, as JSON or YAML. The spec can be up to 20 MB with up to 5,000 operations.
@@ -45,7 +57,7 @@ A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]
 
 ## Integration packs
 
-Huxley publishes curated integrations as packs in the community registry (see [Integration packs](packs.md#integration-packs)); none ship inside Huxley. With a registry configured, **From pack registries** on the Integrations page lists the packs that add integrations. **Review** opens the pack's review in **Settings → Packs**, and installing puts its integration in the chosen organization under its own key. Without a registry, upload the pack's `.hxpack` under **Settings → Packs**. From then on it's an ordinary integration: you can update it, pin it, and give it connections. Huxley's include:
+Huxley publishes curated integrations as packs in the community registry (see [Integration packs](packs.md#integration-packs)); none ship inside Huxley. With a registry configured, the Integrations page's **Catalog** tab lists the packs that add integrations you haven't installed. **Review** opens the pack's review in **Settings → Packs**, and installing puts its integration in the chosen organization under its own key. Without a registry, upload the pack's `.hxpack` under **Settings → Packs**. From then on it's an ordinary integration: you can update it, pin it, and give it connections. Huxley's include:
 
 - **Microsoft Graph** (`msgraph`), for Microsoft 365 and Entra ID:
   - users: list, get, create, update, delete, revoke sign-in sessions, list group memberships

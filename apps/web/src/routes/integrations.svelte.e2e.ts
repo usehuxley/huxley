@@ -50,8 +50,12 @@ test.describe('integrations', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Integrations');
 
 		const title = `Devices ${Date.now().toString(36)}`;
-		await page.getByLabel('Or paste the spec').fill(spec(title));
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Add integration' }).click();
 		await page.getByRole('button', { name: 'Import', exact: true }).click();
+		const importing = page.getByRole('dialog', { name: 'Import an API' });
+		await importing.getByLabel('Or paste the spec').fill(spec(title));
+		await importing.getByRole('button', { name: 'Import', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 
 		const actions = page.getByRole('list', { name: 'Devices actions' });
@@ -91,7 +95,22 @@ test.describe('integrations', () => {
 		await expect(settings).toContainText('GET /devices');
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
-		await page.goto(integrationPage);
+
+		// The list: connected, healthy, its steps, and the workflow that calls it.
+		await page.goto('/integrations');
+		const row = page.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({
+			hasText: title
+		});
+		await expect(row).toContainText('Healthy');
+		await expect(row).toContainText('2 steps');
+		await expect(row).toContainText('1 workflow');
+		await expect(row).toContainText('Bearer token');
+		await row.click();
+		const drawer = page.getByRole('dialog', { name: title });
+		await expect(drawer).toContainText('Lab devices');
+		await expect(drawer).toContainText(`Devices ${key}`);
+		await drawer.getByRole('link', { name: 'Manage' }).click();
+		await expect(page).toHaveURL(integrationPage);
 
 		// A newer spec is reviewed first; dropping an action is flagged.
 		const newer = spec(title)
@@ -118,8 +137,9 @@ test.describe('integrations', () => {
 		test.skip(!process.env.E2E_PACK_REGISTRY, 'set E2E_PACK_REGISTRY with a registry serving it');
 		const page = await signIn(browser);
 		await page.goto('/integrations');
-		const fromRegistries = page.getByRole('list', { name: 'Integration packs' });
-		await fromRegistries.getByRole('button', { name: 'Review Microsoft Graph' }).click();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: /^Catalog/ }).click();
+		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
 		// The review is the Packs page's.
 		await expect(page).toHaveURL(/\/settings\/packs/);
 		await expect(page.getByTestId('pack-review')).toContainText('huxley/msgraph');
@@ -127,9 +147,13 @@ test.describe('integrations', () => {
 		await expect(page.getByText('Installed huxley/msgraph')).toBeVisible();
 		await page.goto('/integrations');
 		await page
-			.getByRole('list', { name: 'Integrations' })
-			.getByRole('link', { name: 'Microsoft Graph' })
+			.getByRole('table', { name: 'Integrations' })
+			.getByRole('button', { name: 'Microsoft Graph' })
 			.first()
+			.click();
+		await page
+			.getByRole('dialog', { name: 'Microsoft Graph' })
+			.getByRole('link', { name: 'Manage' })
 			.click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Microsoft Graph');
 		await expect(page.getByText('listUsers').first()).toBeVisible();
@@ -152,9 +176,13 @@ test.describe('integrations', () => {
 		await page.getByLabel('Per seconds').fill('60');
 		await page.getByRole('button', { name: 'Save' }).last().click();
 		await expect(page.getByText('At most 60 calls per 60s per connection.')).toBeVisible();
+		// Installed: listed, and no longer offered in the catalog.
 		await page.goto('/integrations');
-		await expect(
-			page.getByRole('list', { name: 'Integration packs' }).getByText('Added').first()
-		).toBeVisible();
+		await expect(page.getByRole('table', { name: 'Integrations' })).toContainText(
+			'Microsoft Graph'
+		);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: /^Catalog/ }).click();
+		await expect(page.getByRole('button', { name: 'Review Microsoft Graph' })).toHaveCount(0);
 	});
 });

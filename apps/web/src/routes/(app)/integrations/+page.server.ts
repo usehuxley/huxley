@@ -7,9 +7,11 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [integrations, orgs] = await Promise.all([
-		client.GET('/api/v1/integrations'),
-		client.GET('/api/v1/orgs')
+	const [integrations, orgs, connections] = await Promise.all([
+		client.GET('/api/v1/integrations/overview'),
+		client.GET('/api/v1/orgs'),
+		// Empty without connection:read: the list then shows no connections.
+		client.GET('/api/v1/connections')
 	]);
 	if (!integrations.data) error(503, 'Could not load integrations.');
 	// Integrations come as packs: those in the configured registries whose
@@ -34,6 +36,7 @@ export const load: PageServerLoad = async (event) => {
 	);
 	return {
 		integrations: integrations.data,
+		connections: connections.data ?? [],
 		orgs: orgs.data ?? [],
 		fromRegistries,
 		registriesConfigured: registries.length > 0

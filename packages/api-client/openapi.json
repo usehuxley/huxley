@@ -16329,6 +16329,27 @@
 				}
 			}
 		},
+		"/api/v1/integrations/overview": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "Integrations the caller can view, with how many actions they add, how\nthey authenticate, and which workflows call them.",
+				"operationId": "integrations_overview",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/IntegrationListItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/{id}": {
 			"get": {
 				"tags": ["integrations"],
@@ -39722,6 +39743,28 @@
 					}
 				}
 			},
+			"CallingWorkflow": {
+				"type": "object",
+				"description": "A workflow that calls an integration.",
+				"required": ["id", "name", "orgId"],
+				"properties": {
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"CancelRunResponse": {
 				"type": "object",
 				"required": ["cancelled"],
@@ -41804,6 +41847,11 @@
 					"key": {
 						"type": "string"
 					},
+					"lastUsedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When a workflow last called through it (to the minute)."
+					},
 					"name": {
 						"type": "string"
 					},
@@ -41843,6 +41891,11 @@
 					},
 					"statusMessage": {
 						"type": ["string", "null"]
+					},
+					"tokenExpiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the OAuth access token expires (signed-in connections)."
 					},
 					"updatedAt": {
 						"type": "string",
@@ -46690,6 +46743,53 @@
 					}
 				],
 				"description": "An integration with its current definition."
+			},
+			"IntegrationListItem": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/IntegrationOverview"
+					},
+					{
+						"type": "object",
+						"required": ["usedBy"],
+						"properties": {
+							"usedBy": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/CallingWorkflow"
+								},
+								"description": "Active workflows (that the caller can see) calling its actions."
+							}
+						}
+					}
+				],
+				"description": "An integration as the Integrations page lists it."
+			},
+			"IntegrationOverview": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/IntegrationSummary"
+					},
+					{
+						"type": "object",
+						"required": ["actionCount", "authKinds"],
+						"properties": {
+							"actionCount": {
+								"type": "integer",
+								"format": "int32",
+								"description": "The actions (steps) the current version adds."
+							},
+							"authKinds": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "How connections can authenticate: `apiKey`, `basic`, `bearer`,\n`oAuth2ClientCredentials`, … (none: the API needs no credentials)."
+							}
+						}
+					}
+				],
+				"description": "An integration as the list shows it: what its current version offers."
 			},
 			"IntegrationSummary": {
 				"type": "object",

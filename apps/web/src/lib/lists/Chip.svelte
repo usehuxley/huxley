@@ -7,7 +7,7 @@
 		title,
 		children
 	}: {
-		tone?: 'neutral' | 'warning' | 'success' | 'info';
+		tone?: 'neutral' | 'warning' | 'success' | 'info' | 'danger';
 		title?: string;
 		children: Snippet;
 	} = $props();
@@ -15,7 +15,8 @@
 		neutral: 'bg-surface-sunken text-fg-muted',
 		warning: 'bg-warning-soft text-warning',
 		success: 'bg-success-soft text-success',
-		info: 'bg-info-soft text-info'
+		info: 'bg-info-soft text-info',
+		danger: 'bg-danger-soft text-danger'
 	};
 </script>
 
