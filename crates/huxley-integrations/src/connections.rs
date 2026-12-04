@@ -134,6 +134,12 @@ pub struct ConnectionView {
     pub shared: bool,
     pub status: ConnectionStatus,
     pub status_message: Option<String>,
+    /// When the OAuth access token expires (signed-in connections).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub token_expires_at: Option<OffsetDateTime>,
+    /// When a workflow last called through it (to the minute).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -142,7 +148,7 @@ pub struct ConnectionView {
 
 const VIEW: &str = "id, org_id, integration_id, key, name, auth_scheme, base_url, \
                     server_variables, settings, secret_fields, shared, status, status_message, \
-                    created_at, updated_at";
+                    token_expires_at, last_used_at, created_at, updated_at";
 
 /// What a connection is made from (or changed to).
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -811,6 +817,20 @@ fn exchange(
         expires_in_field: t.expires_in_field.clone(),
         lifetime_seconds: t.lifetime_seconds.unwrap_or(3600).clamp(60, 86_400),
     }
+}
+
+/// Notes that a workflow is calling through the connection: sets
+/// `last_used_at`, at most once a minute so busy connections aren't rewritten
+/// on every call.
+pub async fn touch_used(conn: &mut PgConnection, id: Uuid) -> ConnectionResult<()> {
+    sqlx::query(
+        "UPDATE connections SET last_used_at = now() \
+          WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 pub async fn resolve_for(

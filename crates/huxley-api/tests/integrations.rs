@@ -351,6 +351,7 @@ fn caller(key: &str, action: &str) -> Value {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
 async fn action_steps_are_checked_and_updates_show_who_they_break() {
     let Some(pools) = pools().await else { return };
     let app = app(&pools);
@@ -447,6 +448,28 @@ async fn action_steps_are_checked_and_updates_show_who_they_break() {
     assert_eq!(preview["diff"]["renamed"][0]["to"], "getWidget");
     assert_eq!(preview["diff"]["breaking"], false, "{preview}");
     assert_eq!(preview["affected"], json!([]));
+
+    // The list's overview: what it adds, how it signs in, who calls it.
+    let (status, all) = call(&app, "GET", "/api/v1/integrations/overview", &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    let widgets = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == integration_id.as_str())
+        .unwrap();
+    assert!(widgets["actionCount"].as_i64().unwrap() >= 2, "{widgets}");
+    assert!(widgets["authKinds"].is_array(), "{widgets}");
+    let callers: Vec<&str> = widgets["usedBy"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        callers.contains(&good_id.as_str()) && callers.contains(&wrong_id),
+        "{widgets}"
+    );
 }
 
 #[tokio::test]

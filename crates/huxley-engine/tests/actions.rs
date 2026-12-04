@@ -360,6 +360,14 @@ async fn actions_build_authenticated_requests() {
     assert_eq!(seen[0]["query"], json!({ "status": "open" }));
     assert_eq!(seen[1]["body"], json!({ "subject": "Printer jam" }));
     assert_eq!(seen[2]["id"], "a b/c", "path parameters are encoded");
+    // The connection notes that it was used (for the integrations list).
+    let (used,): (Option<time::OffsetDateTime>,) =
+        sqlx::query_as("SELECT last_used_at FROM connections WHERE org_id = $1 AND key = 'main'")
+            .bind(h.msp)
+            .fetch_one(&h.pools.owner)
+            .await
+            .unwrap();
+    assert!(used.is_some());
 }
 
 #[tokio::test]
