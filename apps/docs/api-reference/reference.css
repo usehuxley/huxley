@@ -1,0 +1,22 @@
+/* The pre-release banner above the reference. */
+body {
+	margin: 0;
+}
+.hx-banner {
+	padding: 10px 16px;
+	font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+	background: #fef3c7;
+	color: #78350f;
+	border-bottom: 1px solid #f59e0b;
+}
+.hx-banner a {
+	color: inherit;
+	font-weight: 600;
+}
+@media (prefers-color-scheme: dark) {
+	.hx-banner {
+		background: #451a03;
+		color: #fde68a;
+		border-bottom-color: #b45309;
+	}
+}

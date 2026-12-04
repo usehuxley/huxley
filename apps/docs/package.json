@@ -6,10 +6,11 @@
 	"scripts": {
 		"sync": "node scripts/sync-pages.mjs",
 		"dev": "node scripts/sync-pages.mjs && vitepress dev",
-		"build": "node scripts/sync-pages.mjs && vitepress build && node scripts/copy-schemas.mjs && node scripts/security-txt.mjs",
+		"build": "node scripts/sync-pages.mjs && vitepress build && node scripts/copy-schemas.mjs && node scripts/copy-openapi.mjs && node scripts/security-txt.mjs",
 		"preview": "vitepress preview"
 	},
 	"devDependencies": {
+		"@scalar/api-reference": "1.78.1",
 		"vitepress": "1.6.4"
 	}
 }

@@ -8,9 +8,9 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "apps/docs/**", "schemas/**", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "apps/docs/**", "schemas/**", "packages/api-client/openapi.json", ".github/workflows/docs.yml"]
   pull_request:
-    paths: ["docs/**", "apps/docs/**", "schemas/**", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "apps/docs/**", "schemas/**", "packages/api-client/openapi.json", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:
