@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Button } from '@usehuxley/ui';
 	import {
+		COMMON_FIELDS,
 		getAt,
 		getField,
 		isStep,
-		panelFields,
 		pathKey,
 		setField,
 		stepSpec,
@@ -13,6 +13,8 @@
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 	import ExpressionInput from './ExpressionInput.svelte';
+	import { stepIcon } from './icons.ts';
+	import SidePanel from './SidePanel.svelte';
 	import { namesFor } from './suggest.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
@@ -23,6 +25,12 @@
 	let index = $derived(path ? (path[path.length - 1] as number) : -1);
 	let spec = $derived(isStep(step) ? stepSpec(step.type) : undefined);
 	let problems = $derived(path ? editor.problems(pathKey(path)) : []);
+	// Its own fields, then the common ones it doesn't define (tucked away).
+	let own = $derived(spec?.fields ?? []);
+	let common = $derived(COMMON_FIELDS.filter((c) => !own.some((f) => f.path === c.path)));
+	let tone = $derived<'accent' | 'warning' | 'danger'>(
+		spec?.group === 'Control flow' ? 'warning' : spec?.group === 'Finish' ? 'danger' : 'accent'
+	);
 	// Actions to pick from, by integration; and the one this step calls.
 	let actionGroups = $derived.by(() => {
 		const groups: [string, typeof editor.actions][] = [];
@@ -181,14 +189,16 @@
 </script>
 
 {#if isStep(step) && path}
-	<div class="flex flex-col gap-4" aria-label="Step settings">
-		<div>
-			<p class="text-xs font-medium tracking-wide text-fg-muted uppercase">
-				{spec?.label ?? String(step.type)}
-			</p>
-			{#if spec}<p class="text-sm text-fg-muted">{spec.description}</p>{/if}
-		</div>
-
+	<SidePanel
+		icon={stepIcon(spec?.group, step.type)}
+		{tone}
+		kicker={spec?.label ?? String(step.type)}
+		title={typeof step.name === 'string' && step.name ? step.name : text(step.id)}
+		description={spec?.description}
+		label="Step settings"
+		onclose={() => editor.select(null)}
+		footer={editor.readonly ? undefined : actions}
+	>
 		{#if problems.length > 0}
 			<ul class="rounded-control border border-warning/40 bg-warning/5 p-2 text-sm text-fg">
 				{#each problems as problem, i (i)}<li>{problem}</li>{/each}
@@ -210,126 +220,7 @@
 			</p>
 		</div>
 
-		{#each panelFields(spec) as field (field.path)}
-			{@const value = getField(step, field.path)}
-			<div class="flex flex-col gap-1">
-				{#if field.kind === 'boolean'}
-					<label class="flex items-center gap-2 text-sm text-fg">
-						<input
-							type="checkbox"
-							checked={value === true || (field.path === 'wait' && value === undefined)}
-							disabled={editor.readonly}
-							onchange={(e) =>
-								set(
-									field.path,
-									e.currentTarget.checked ? true : field.path === 'wait' ? false : undefined
-								)}
-						/>
-						{field.label}
-					</label>
-				{:else}
-					<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
-					{#if field.kind === 'select'}
-						<select
-							id={fieldId(field)}
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={text(value) || field.options?.[0]?.value}
-							disabled={editor.readonly}
-							onchange={(e) => set(field.path, e.currentTarget.value)}
-						>
-							{#each field.options ?? [] as option (option.value)}
-								<option value={option.value}>{option.label}</option>
-							{/each}
-						</select>
-					{:else if field.kind === 'json'}
-						<!-- JSON, or an expression: the same editor, committed as JSON. -->
-						<ExpressionInput
-							id={fieldId(field)}
-							label={field.label}
-							value={json(value)}
-							{names}
-							lines={8}
-							readonly={editor.readonly}
-							onchange={(v: string) => setJson(field.path, v)}
-							preview={editor.preview}
-							check={checkField(field.path)}
-						/>
-						{#if jsonErrors[field.path]}
-							<p class="text-xs text-danger" role="alert">{jsonErrors[field.path]}</p>
-						{/if}
-					{:else if field.kind === 'number'}
-						<input
-							id={fieldId(field)}
-							type="number"
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={typeof value === 'number' ? value : ''}
-							readonly={editor.readonly}
-							onchange={(e) =>
-								set(
-									field.path,
-									e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
-								)}
-						/>
-					{:else if field.kind === 'action'}
-						<select
-							id={fieldId(field)}
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={text(value)}
-							disabled={editor.readonly}
-							onchange={(e) => chooseAction(e.currentTarget.value)}
-						>
-							<option value="">Choose an action…</option>
-							{#each actionGroups as [integration, choices] (integration)}
-								<optgroup label={integration}>
-									{#each choices as choice (choice.action)}
-										<option value={choice.action}>
-											{choice.name}{choice.deprecated ? ' (deprecated)' : ''}
-										</option>
-									{/each}
-								</optgroup>
-							{/each}
-							{#if value && !editor.actions.some((a) => a.action === value)}
-								<option value={text(value)}>{text(value)}</option>
-							{/if}
-						</select>
-						{#if chosen}
-							<p class="font-mono text-xs text-fg-muted">{chosen.method} {chosen.path}</p>
-							{#if chosen.inputs.length}
-								<p class="text-xs text-fg-muted">
-									Inputs: {chosen.inputs
-										.map((i) => (chosen.required.includes(i) ? `${i} (required)` : i))
-										.join(', ')}
-								</p>
-							{/if}
-						{:else if editor.actions.length === 0}
-							<p class="text-xs text-fg-muted">
-								No integrations here yet: import one under Integrations.
-							</p>
-						{/if}
-					{:else if field.kind === 'expression'}
-						<ExpressionInput
-							id={fieldId(field)}
-							label={field.label}
-							value={text(value)}
-							{names}
-							readonly={editor.readonly}
-							onchange={(v) => set(field.path, v)}
-							preview={editor.preview}
-							check={checkField(field.path)}
-						/>
-					{:else}
-						<input
-							id={fieldId(field)}
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={text(value)}
-							readonly={editor.readonly}
-							onchange={(e) => set(field.path, e.currentTarget.value)}
-						/>
-					{/if}
-					{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
-				{/if}
-			</div>
-		{/each}
+		{#each own as field (field.path)}{@render fieldRow(field)}{/each}
 
 		{#if spec?.lanes}
 			{@const lanes = Array.isArray(step[spec.lanes]) ? (step[spec.lanes] as Step[]) : []}
@@ -362,32 +253,168 @@
 			</fieldset>
 		{/if}
 
-		{#if !editor.readonly}
-			<div class="flex flex-wrap gap-2 border-t border-border pt-3">
-				<Button
-					type="button"
-					variant="secondary"
-					size="sm"
-					onclick={() => move(-1)}
-					disabled={index <= 0}
+		{#if common.length > 0}
+			<details class="group border-t border-border pt-3">
+				<summary
+					class="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-fg-muted hover:text-fg"
 				>
-					Move up
-				</Button>
-				<Button
-					type="button"
-					variant="secondary"
-					size="sm"
-					onclick={() => move(1)}
-					disabled={!Array.isArray(parent) || index >= parent.length - 1}
-				>
-					Move down
-				</Button>
-				<Button type="button" variant="danger" size="sm" onclick={remove}>Delete step</Button>
-			</div>
+					<span class="transition-transform group-open:rotate-90">›</span>
+					Name, condition, timeout and retries
+				</summary>
+				<div class="mt-3 flex flex-col gap-4">
+					{#each common as field (field.path)}{@render fieldRow(field)}{/each}
+				</div>
+			</details>
 		{/if}
-	</div>
+	</SidePanel>
 {:else}
 	<p class="text-sm text-fg-muted">
 		Select a step to edit it, or add one with +. Select Start to change what starts the workflow.
 	</p>
 {/if}
+
+{#snippet actions()}
+	<Button
+		type="button"
+		variant="secondary"
+		size="sm"
+		onclick={() => move(-1)}
+		disabled={index <= 0}
+	>
+		Move up
+	</Button>
+	<Button
+		type="button"
+		variant="secondary"
+		size="sm"
+		onclick={() => move(1)}
+		disabled={!Array.isArray(parent) || index >= parent.length - 1}
+	>
+		Move down
+	</Button>
+	<span class="flex-1"></span>
+	<Button type="button" variant="danger" size="sm" onclick={remove}>Delete step</Button>
+{/snippet}
+
+{#snippet fieldRow(field: FieldSpec)}
+	{#if isStep(step)}
+		{@const value = getField(step, field.path)}
+		<div class="flex flex-col gap-1">
+			{#if field.kind === 'boolean'}
+				<label class="flex items-center gap-2 text-sm text-fg">
+					<input
+						type="checkbox"
+						checked={value === true || (field.path === 'wait' && value === undefined)}
+						disabled={editor.readonly}
+						onchange={(e) =>
+							set(
+								field.path,
+								e.currentTarget.checked ? true : field.path === 'wait' ? false : undefined
+							)}
+					/>
+					{field.label}
+				</label>
+			{:else}
+				<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
+				{#if field.kind === 'select'}
+					<select
+						id={fieldId(field)}
+						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+						value={text(value) || field.options?.[0]?.value}
+						disabled={editor.readonly}
+						onchange={(e) => set(field.path, e.currentTarget.value)}
+					>
+						{#each field.options ?? [] as option (option.value)}
+							<option value={option.value}>{option.label}</option>
+						{/each}
+					</select>
+				{:else if field.kind === 'json'}
+					<!-- JSON, or an expression: the same editor, committed as JSON. -->
+					<ExpressionInput
+						id={fieldId(field)}
+						label={field.label}
+						value={json(value)}
+						{names}
+						lines={8}
+						readonly={editor.readonly}
+						onchange={(v: string) => setJson(field.path, v)}
+						preview={editor.preview}
+						check={checkField(field.path)}
+					/>
+					{#if jsonErrors[field.path]}
+						<p class="text-xs text-danger" role="alert">{jsonErrors[field.path]}</p>
+					{/if}
+				{:else if field.kind === 'number'}
+					<input
+						id={fieldId(field)}
+						type="number"
+						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+						value={typeof value === 'number' ? value : ''}
+						readonly={editor.readonly}
+						onchange={(e) =>
+							set(
+								field.path,
+								e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
+							)}
+					/>
+				{:else if field.kind === 'action'}
+					<select
+						id={fieldId(field)}
+						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+						value={text(value)}
+						disabled={editor.readonly}
+						onchange={(e) => chooseAction(e.currentTarget.value)}
+					>
+						<option value="">Choose an action…</option>
+						{#each actionGroups as [integration, choices] (integration)}
+							<optgroup label={integration}>
+								{#each choices as choice (choice.action)}
+									<option value={choice.action}>
+										{choice.name}{choice.deprecated ? ' (deprecated)' : ''}
+									</option>
+								{/each}
+							</optgroup>
+						{/each}
+						{#if value && !editor.actions.some((a) => a.action === value)}
+							<option value={text(value)}>{text(value)}</option>
+						{/if}
+					</select>
+					{#if chosen}
+						<p class="font-mono text-xs text-fg-muted">{chosen.method} {chosen.path}</p>
+						{#if chosen.inputs.length}
+							<p class="text-xs text-fg-muted">
+								Inputs: {chosen.inputs
+									.map((i) => (chosen.required.includes(i) ? `${i} (required)` : i))
+									.join(', ')}
+							</p>
+						{/if}
+					{:else if editor.actions.length === 0}
+						<p class="text-xs text-fg-muted">
+							No integrations here yet: import one under Integrations.
+						</p>
+					{/if}
+				{:else if field.kind === 'expression'}
+					<ExpressionInput
+						id={fieldId(field)}
+						label={field.label}
+						value={text(value)}
+						{names}
+						readonly={editor.readonly}
+						onchange={(v) => set(field.path, v)}
+						preview={editor.preview}
+						check={checkField(field.path)}
+					/>
+				{:else}
+					<input
+						id={fieldId(field)}
+						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+						value={text(value)}
+						readonly={editor.readonly}
+						onchange={(e) => set(field.path, e.currentTarget.value)}
+					/>
+				{/if}
+				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
+			{/if}
+		</div>
+	{/if}
+{/snippet}

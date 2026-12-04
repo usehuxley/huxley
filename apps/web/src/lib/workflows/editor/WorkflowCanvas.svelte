@@ -158,7 +158,7 @@
 	bind:this={container}
 	bind:clientWidth={width}
 	bind:clientHeight={height}
-	class="workflow-canvas h-[70vh] min-h-[28rem] overflow-hidden rounded-card border border-border"
+	class="workflow-canvas absolute inset-0 overflow-hidden"
 	role="group"
 	aria-label="Workflow canvas"
 >
@@ -231,6 +231,12 @@
 		--xy-node-boxshadow-selected: none;
 		--xy-attribution-background-color: transparent;
 		--xy-edge-label-background-color: transparent;
+	}
+	/* A phone has no room for the overview map. */
+	@media (max-width: 640px) {
+		.workflow-canvas :global(.svelte-flow__minimap) {
+			display: none;
+		}
 	}
 	.workflow-canvas :global(.svelte-flow__node) {
 		padding: 0;

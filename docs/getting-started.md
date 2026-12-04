@@ -56,11 +56,11 @@ Problems are listed as you save, such as a step that reads `steps.nope`. A workf
 
 ## 3. Test it
 
-**Test run the draft** runs the draft as it is, without publishing anything. The run page shows each step's input, output and timing as it happens. If a step fails, fix the draft and use **Run again from here** on that step: the steps before it keep their results.
+Save the draft, then select **Run** and **Test run the draft**: it runs the draft as it is, without publishing anything. The run page shows each step's input, output and timing as it happens. If a step fails, fix the draft and use **Run again from here** on that step: the steps before it keep their results.
 
 ## 4. Publish it
 
-Add release notes and select **Publish version 1**. Runs use published versions. Editing the draft afterwards changes nothing until you publish again, and every version is kept.
+Select **Publish v1**, add release notes and select **Publish version 1**. Runs use published versions. Editing the draft afterwards changes nothing until you publish again, and every version is kept.
 
 ## 5. Start it from a form
 

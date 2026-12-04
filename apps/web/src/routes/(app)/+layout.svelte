@@ -441,6 +441,7 @@
 	currentPath={page.url.pathname}
 	currentSearch={page.url.search}
 	onSearch={() => (paletteOpen = true)}
+	flush={page.route.id === '/(app)/workflows/[id]'}
 >
 	{#snippet railEnd()}
 		{@render bell(true)}

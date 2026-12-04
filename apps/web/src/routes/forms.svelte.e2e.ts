@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { openNew, openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
+import { publishVersion } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -70,7 +71,7 @@ spec:
 `);
 		await page.getByRole('button', { name: 'Save draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
-		await page.getByRole('button', { name: 'Publish version 1' }).click();
+		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// Fill it in: a bad answer is pointed out, then it goes through.

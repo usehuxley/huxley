@@ -20,3 +20,13 @@ export function ownerOf(path: string): string | undefined {
 	}
 	return owner;
 }
+
+/** A path key back to its path: `spec.steps[2].then[0]` →
+ * `['spec', 'steps', 2, 'then', 0]`. */
+export function keyPath(key: string): (string | number)[] {
+	const path: (string | number)[] = [];
+	for (const match of key.matchAll(/([A-Za-z_]+)|\[(\d+)\]/g)) {
+		path.push(match[2] === undefined ? match[1] : Number(match[2]));
+	}
+	return path;
+}
