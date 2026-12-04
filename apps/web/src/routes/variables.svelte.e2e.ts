@@ -61,7 +61,13 @@ test.describe('engine variables', () => {
 		const page = await signIn(browser);
 		await openFromMenu(page, 'Variables');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.locator('#variables-org').selectOption(root.id);
+		// Switching organization navigates: wait for it, or clicks land on the old page.
+		const chooseOrg = async (id: string) => {
+			await page.locator('#variables-org').selectOption(id);
+			await expect(page).toHaveURL(new RegExp(`org=${id}`));
+			await expect(page.locator('#variables-org')).toHaveValue(id);
+		};
+		await chooseOrg(root.id);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Variables');
 		const table = page.getByRole('table', { name: 'Variables', exact: true });
 		const row = table.getByRole('row').filter({ hasText: key });
@@ -94,8 +100,7 @@ test.describe('engine variables', () => {
 		await expect(row).toContainText('us-east');
 
 		// The client inherits it, and overrides it.
-		await page.locator('#variables-org').selectOption(client);
-		await expect(page).toHaveURL(new RegExp(`org=${client}`));
+		await chooseOrg(client);
 		await expect(row).toContainText(`Inherited from ${root.name}`);
 		await row.click();
 		await drawer.getByRole('button', { name: `Override for ${clientName}` }).click();
@@ -106,7 +111,7 @@ test.describe('engine variables', () => {
 		await expect(row).toContainText(`Overrides ${root.name}`);
 
 		// From the root: compared across organizations.
-		await page.locator('#variables-org').selectOption(root.id);
+		await chooseOrg(root.id);
 		await page.getByRole('button', { name: 'Compare organizations' }).click();
 		const compared = page
 			.getByRole('table', { name: 'Variables by organization' })
@@ -121,17 +126,17 @@ test.describe('engine variables', () => {
 		await drawer.getByLabel('Lock below').check();
 		await drawer.getByRole('button', { name: 'Save' }).click();
 		await expect(row).toContainText('Locked below');
-		await page.locator('#variables-org').selectOption(client);
+		await chooseOrg(client);
 		await expect(row).toContainText(`Locked by ${root.name}`);
 		await expect(row).toContainText('us-east');
 
 		// Unlocked again, the client's override can be removed to inherit.
-		await page.locator('#variables-org').selectOption(root.id);
+		await chooseOrg(root.id);
 		await row.click();
 		await drawer.getByLabel('Lock below').uncheck();
 		await drawer.getByRole('button', { name: 'Save' }).click();
 		await expect(row).not.toContainText('Locked below');
-		await page.locator('#variables-org').selectOption(client);
+		await chooseOrg(client);
 		await row.click();
 		await drawer.getByRole('button', { name: /^Remove the override/ }).click();
 		await expect(row).toContainText(`Inherited from ${root.name}`);
