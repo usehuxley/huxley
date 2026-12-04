@@ -58,6 +58,7 @@ use crate::workforce_routes;
 
 #[derive(Debug, OpenApi)]
 #[openapi(
+    modifiers(&Security),
     info(
         title = "Huxley API",
         description = "Huxley platform API. Pre-release: until 1.0, endpoints, fields and errors can change between releases without notice. See https://docs.usehuxley.io/api for how to call it.",
@@ -1485,6 +1486,114 @@ use crate::workforce_routes;
     ),
 )]
 pub struct ApiDoc;
+
+/// Operations anyone may call, without credentials: signing in (staff and
+/// portal), links and tokens sent by email or shared, public forms, runner
+/// enrolment (it carries its own token), and probes.
+const PUBLIC: &[&str] = &[
+    "healthz",
+    "readyz",
+    "methods",
+    "login",
+    "login_mfa",
+    "login_mfa_passkey_options",
+    "login_passkey",
+    "login_passkey_options",
+    "logout",
+    "list_buttons",
+    "start",
+    "callback",
+    "request_password_reset",
+    "confirm_password_reset",
+    "verify_email",
+    "enroll_runner",
+    "get_public_form",
+    "submit_public_form",
+    "open_audit_link",
+    "audit_link_evidence_file",
+    "portal_branding",
+    "portal_request_link",
+    "portal_redeem_link",
+    "portal_password_sign_in",
+    "portal_complete_mfa",
+    "portal_sign_out",
+    "portal_sso_start",
+    "portal_sso_callback",
+    "get_nps_survey",
+    "answer_nps_survey",
+    "get_csat_survey",
+    "answer_csat_survey",
+];
+
+/// How callers sign in: an API token or a staff session everywhere, a
+/// portal session under `/api/portal/v1`, and nothing for [`PUBLIC`].
+struct Security;
+
+impl utoipa::Modify for Security {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::security::{
+            ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme,
+        };
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "apiToken",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .description(Some(
+                        "A personal access token (your profile) or a service account's token \
+                         (Settings → Service accounts): `Authorization: Bearer hxp_…`. It can do \
+                         what its scopes and its owner's roles allow.",
+                    ))
+                    .build(),
+            ),
+        );
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                crate::session::COOKIE_NAME,
+                "The staff app's session, set by signing in. Requests other than GET must \
+                 also send `X-Requested-With: huxley`.",
+            ))),
+        );
+        components.add_security_scheme(
+            "portalSession",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                crate::portal_routes::COOKIE_NAME,
+                "A client portal contact's session, set by signing in to the portal. \
+                 Requests other than GET must also send `X-Requested-With: huxley`.",
+            ))),
+        );
+        let staff = vec![
+            SecurityRequirement::new("apiToken", Vec::<String>::new()),
+            SecurityRequirement::new("session", Vec::<String>::new()),
+        ];
+        openapi.security = Some(staff);
+        for (path, item) in &mut openapi.paths.paths {
+            let operations = [
+                &mut item.get,
+                &mut item.put,
+                &mut item.post,
+                &mut item.delete,
+                &mut item.patch,
+                &mut item.head,
+                &mut item.options,
+                &mut item.trace,
+            ];
+            for operation in operations.into_iter().flatten() {
+                let id = operation.operation_id.as_deref().unwrap_or_default();
+                if PUBLIC.contains(&id) {
+                    operation.security = Some(Vec::new());
+                } else if path.starts_with("/api/portal/") {
+                    operation.security = Some(vec![SecurityRequirement::new(
+                        "portalSession",
+                        Vec::<String>::new(),
+                    )]);
+                }
+            }
+        }
+    }
+}
 
 /// Serves the OpenAPI document.
 pub async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {

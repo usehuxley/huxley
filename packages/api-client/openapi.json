@@ -28,7 +28,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/approvals/{id}": {
@@ -56,7 +61,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/approvals/{id}/decision": {
@@ -105,7 +115,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/articles": {
@@ -143,7 +158,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/articles/{id}": {
@@ -171,7 +191,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/auth/link": {
@@ -199,7 +224,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/logout": {
@@ -209,7 +235,8 @@
 				"operationId": "portal_sign_out",
 				"responses": {
 					"204": {}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/mfa": {
@@ -246,7 +273,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/password": {
@@ -293,7 +321,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/redeem": {
@@ -340,7 +369,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/sso/callback": {
@@ -377,7 +407,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/sso/start": {
@@ -414,7 +445,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/branding": {
@@ -443,7 +475,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/catalog": {
@@ -464,7 +497,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/catalog/{id}": {
@@ -492,7 +530,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/catalog/{id}/requests": {
@@ -541,7 +584,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/compliance": {
@@ -562,7 +610,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/compliance-requests": {
@@ -583,7 +636,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/compliance-requests/{id}": {
@@ -618,7 +676,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/compliance/{id}": {
@@ -647,7 +710,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/compliance/{id}/signoff": {
@@ -696,7 +764,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/dashboards": {
@@ -717,7 +790,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/dashboards/{id}": {
@@ -755,7 +833,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/devices": {
@@ -787,7 +870,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/devices/{id}": {
@@ -815,7 +903,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/invoices": {
@@ -836,7 +929,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/invoices/{id}/pdf": {
@@ -861,7 +959,12 @@
 							"application/pdf": {}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me": {
@@ -888,7 +991,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/mfa": {
@@ -906,7 +1014,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/mfa/recovery-codes": {
@@ -924,7 +1037,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/mfa/totp": {
@@ -951,7 +1069,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/mfa/totp/confirm": {
@@ -988,7 +1111,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/mfa/totp/disable": {
@@ -1017,7 +1145,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/nps": {
@@ -1042,7 +1175,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			},
 			"post": {
 				"tags": ["portal"],
@@ -1077,7 +1215,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/me/password": {
@@ -1106,7 +1249,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/nps/{token}": {
@@ -1135,7 +1283,8 @@
 						}
 					},
 					"404": {}
-				}
+				},
+				"security": []
 			},
 			"post": {
 				"tags": ["portal"],
@@ -1180,7 +1329,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/people": {
@@ -1201,7 +1351,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			},
 			"post": {
 				"tags": ["portal"],
@@ -1236,7 +1391,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/people/{contact}/access": {
@@ -1275,7 +1435,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			},
 			"patch": {
 				"tags": ["portal"],
@@ -1321,7 +1486,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/plan": {
@@ -1360,7 +1530,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/policies": {
@@ -1381,7 +1556,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/policies/{attestation_id}": {
@@ -1412,7 +1592,12 @@
 				},
 				"responses": {
 					"204": {}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/projects": {
@@ -1433,7 +1618,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/quotes": {
@@ -1454,7 +1644,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/quotes/{id}": {
@@ -1482,7 +1677,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/quotes/{id}/answer": {
@@ -1540,7 +1740,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/recommendations/{id}/decision": {
@@ -1579,7 +1784,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/requests": {
@@ -1600,7 +1810,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/reviews": {
@@ -1621,7 +1836,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/reviews/{id}": {
@@ -1649,7 +1869,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/reviews/{id}/pdf": {
@@ -1683,7 +1908,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/risk-acceptances": {
@@ -1704,7 +1934,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/risk-acceptances/{id}": {
@@ -1743,7 +1978,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/surveys/{token}": {
@@ -1772,7 +2012,8 @@
 						}
 					},
 					"404": {}
-				}
+				},
+				"security": []
 			},
 			"post": {
 				"tags": ["portal"],
@@ -1817,7 +2058,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/portal/v1/tickets": {
@@ -1867,7 +2109,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			},
 			"post": {
 				"tags": ["portal"],
@@ -1902,7 +2149,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/tickets/{id}": {
@@ -1939,7 +2191,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/tickets/{id}/rating": {
@@ -1987,7 +2244,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/tickets/{id}/replies": {
@@ -2035,7 +2297,12 @@
 							}
 						}
 					}
-				}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/v1/activities": {
@@ -6683,7 +6950,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/login": {
@@ -6732,7 +7000,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/login/mfa": {
@@ -6781,7 +7050,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/login/mfa/passkey": {
@@ -6829,7 +7099,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/login/passkey": {
@@ -6868,7 +7139,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/login/passkey/options": {
@@ -6896,7 +7168,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/logout": {
@@ -6908,7 +7181,8 @@
 					"204": {
 						"description": "Signed out"
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/me": {
@@ -6955,7 +7229,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/mfa": {
@@ -7207,7 +7482,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/oidc/providers": {
@@ -7228,7 +7504,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/oidc/start": {
@@ -7266,7 +7543,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/passkeys": {
@@ -7532,7 +7810,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/password-reset/confirm": {
@@ -7574,7 +7853,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/sessions": {
@@ -24650,7 +24930,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/runners/enrollments": {
@@ -34363,7 +34644,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/public/audit/{token}": {
@@ -34400,7 +34682,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/public/audit/{token}/evidence/{evidence_id}": {
@@ -34431,7 +34714,8 @@
 					"200": {
 						"description": "The file's bytes"
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/public/forms/{token}": {
@@ -34468,7 +34752,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			},
 			"post": {
 				"tags": ["forms"],
@@ -34531,7 +34816,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		},
 		"/readyz": {
@@ -34560,7 +34846,8 @@
 							}
 						}
 					}
-				}
+				},
+				"security": []
 			}
 		}
 	},
@@ -64392,8 +64679,35 @@
 					}
 				}
 			}
+		},
+		"securitySchemes": {
+			"apiToken": {
+				"type": "http",
+				"scheme": "bearer",
+				"description": "A personal access token (your profile) or a service account's token (Settings → Service accounts): `Authorization: Bearer hxp_…`. It can do what its scopes and its owner's roles allow."
+			},
+			"portalSession": {
+				"type": "apiKey",
+				"in": "cookie",
+				"name": "hx_portal_session",
+				"description": "A client portal contact's session, set by signing in to the portal. Requests other than GET must also send `X-Requested-With: huxley`."
+			},
+			"session": {
+				"type": "apiKey",
+				"in": "cookie",
+				"name": "hx_session",
+				"description": "The staff app's session, set by signing in. Requests other than GET must also send `X-Requested-With: huxley`."
+			}
 		}
 	},
+	"security": [
+		{
+			"apiToken": []
+		},
+		{
+			"session": []
+		}
+	],
 	"tags": [
 		{
 			"name": "system",

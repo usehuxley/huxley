@@ -65,7 +65,10 @@ async fn at_scope(
 /// The kinds of engagement a scope can follow, and their sections.
 #[utoipa::path(get, path = "/api/v1/scope-templates", operation_id = "list_scope_templates", tag = "sales",
     responses((status = 200, body = Vec<Template>)))]
-pub async fn list_templates(State(state): State<AppState>) -> ApiResult<Json<Vec<Template>>> {
+pub async fn list_templates(
+    State(state): State<AppState>,
+    _signed_in: Authed,
+) -> ApiResult<Json<Vec<Template>>> {
     require_module(&state, huxley_sales::MODULE).await?;
     Ok(Json(scoping::TEMPLATES.to_vec()))
 }
