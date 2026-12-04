@@ -179,29 +179,30 @@ pub struct ListWorkflowsQuery {
     pub folder_id: Option<Uuid>,
 }
 
-/// Workflows the caller can view.
+/// Workflows the caller can view, each with its triggers, last run, runs in
+/// the last 7 days, and whether its draft has unpublished changes.
 #[utoipa::path(get, path = "/api/v1/workflows", operation_id = "list_workflows", tag = "workflows",
     params(ListWorkflowsQuery),
-    responses((status = 200, body = Vec<WorkflowSummary>)))]
+    responses((status = 200, body = Vec<huxley_workflows::overview::WorkflowListItem>)))]
 pub async fn list(
     State(state): State<AppState>,
     authed: Authed,
     Query(query): Query<ListWorkflowsQuery>,
-) -> ApiResult<Json<Vec<WorkflowSummary>>> {
+) -> ApiResult<Json<Vec<huxley_workflows::overview::WorkflowListItem>>> {
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let all = huxley_workflows::list(&mut tx)
+    let all = huxley_workflows::overview::list(&mut tx)
         .await
         .map_err(map_workflow)?;
     tx.commit().await.map_err(db_err)?;
-    let paths = org_paths(&state, all.iter().map(|w| w.org_id).collect()).await?;
+    let paths = org_paths(&state, all.iter().map(|w| w.summary.org_id).collect()).await?;
     Ok(Json(
         all.into_iter()
-            .filter(|w| query.folder_id.is_none() || w.folder_id == query.folder_id)
+            .filter(|w| query.folder_id.is_none() || w.summary.folder_id == query.folder_id)
             .filter(|w| {
                 paths
-                    .get(&w.org_id)
+                    .get(&w.summary.org_id)
                     .is_some_and(|p| authed.principal.can_at_path(permissions::WORKFLOW_READ, p))
             })
             .collect(),

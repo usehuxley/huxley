@@ -1,4 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
+import { openNewWorkflow } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
@@ -61,6 +62,7 @@ test.describe('workflows', () => {
 		const page = await signIn(browser);
 		const key = `triggers-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Triggers ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -136,6 +138,7 @@ test.describe('workflows', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows');
 
 		const key = `greeter-${Date.now().toString(36)}`;
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -213,74 +216,104 @@ test.describe('workflows', () => {
 
 		const page = await signIn(browser);
 		await page.goto('/workflows');
-		const folders = page.getByRole('navigation', { name: 'Folders' });
-		await expect(async () => {
-			await folders.getByRole('button', { name: 'New folder' }).click();
-			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
-		}).toPass({ timeout: 15_000 });
-		await page.getByRole('dialog').getByLabel('Folder name').fill(`Ops ${stamp}`);
-		await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const table = page.getByRole('table', { name: 'Workflows' });
+		const north = `Folder test north ${stamp}`;
+		const south = `Folder test south ${stamp}`;
+		const row = (name: string) => table.getByRole('row').filter({ hasText: name });
+		const folderRow = (name: string) =>
+			table.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+
+		// A folder, made in the list itself.
+		await page.getByRole('button', { name: 'New folder' }).click();
+		await page.getByLabel('New folder name').fill(`Ops ${stamp}`);
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(page.getByText('Folder made.')).toBeVisible();
+		await expect(folderRow(`Ops ${stamp}`)).toContainText('0 workflows');
 
-		// Move one workflow into it.
-		await page.getByRole('button', { name: 'Move workflows' }).click();
-		await page.getByLabel(`Choose Folder test north ${stamp}`, { exact: true }).check();
-		// Labelled with its organization when folders span more than one.
-		const moveTo = page.getByLabel('Move to');
-		const ops = await moveTo.locator('option', { hasText: `Ops ${stamp}` }).getAttribute('value');
-		await moveTo.selectOption(ops);
-		await page.getByRole('button', { name: 'Move', exact: true }).click();
+		// Select a workflow and move it there.
+		await page.getByLabel(`Select ${north}`, { exact: true }).check();
+		const bar = page.getByRole('region', { name: 'Selected workflows' });
+		await expect(bar).toContainText('1 selected');
+		await bar.getByRole('button', { name: 'Move to…' }).click();
+		await page
+			.getByRole('dialog', { name: 'Move to folder' })
+			.getByRole('button', { name: `Ops ${stamp}` })
+			.click();
 		await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
+		await expect(folderRow(`Ops ${stamp}`)).toContainText('1 workflow');
 
-		const list = page.getByRole('list', { name: 'Workflows' });
-		await folders.getByRole('button', { name: new RegExp(`^Ops ${stamp}`) }).click();
-		await expect(list.getByRole('link')).toHaveText([`Folder test north ${stamp}`]);
-		// Search covers every folder.
+		// Opening the folder: its title, a way back, what's in it.
+		await folderRow(`Ops ${stamp}`).click();
+		await expect(page).toHaveURL(/\?folder=/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ops ${stamp}`);
+		await expect(table.getByRole('link')).toHaveText([north]);
+
+		// A subfolder, made inside it.
+		await page.getByRole('button', { name: 'New folder' }).click();
+		await page.getByLabel('New folder name').fill(`Daily ${stamp}`);
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await expect(page.getByText('Folder made.').last()).toBeVisible();
+		await expect(folderRow(`Daily ${stamp}`)).toBeVisible();
+
+		// Search covers everything below where you are, saying where each is.
+		const crumbs = page.getByRole('navigation', { name: 'Folders' });
+		await crumbs.getByRole('button', { name: 'All workflows' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows');
 		await page.getByLabel('Search workflows').fill(`folder test`);
-		await expect(list.getByRole('link', { name: `Folder test south ${stamp}` })).toBeVisible();
-		await expect(list.getByRole('link', { name: `Folder test north ${stamp}` })).toBeVisible();
+		await expect(row(north)).toContainText(`Ops ${stamp}`);
+		await expect(row(south)).toContainText('No folder');
 		await page.getByLabel('Search workflows').fill('');
 
-		// A subfolder, made from the folder itself.
-		await page.getByRole('button', { name: 'New subfolder' }).click();
-		const dialog = page.getByRole('dialog');
-		await expect(dialog.getByRole('heading')).toHaveText(`New folder in Ops ${stamp}`);
-		await dialog.getByLabel('Folder name').fill(`Daily ${stamp}`);
-		await dialog.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('Folder made.')).toBeVisible();
-		const daily = folders.getByRole('button', { name: new RegExp(`^Daily ${stamp}`) });
-		await expect(
-			folders
-				.getByRole('listitem')
-				.filter({ hasText: `Ops ${stamp}` })
-				.getByRole('button', {
-					name: new RegExp(`^Daily ${stamp}`)
-				})
-		).toBeVisible();
-
-		// What's in a subfolder counts toward, and is listed in, the folder above.
-		await folders.getByRole('button', { name: /^All workflows/ }).click();
-		await page.getByLabel(`Choose Folder test south ${stamp}`, { exact: true }).check();
-		const dailyId = await moveTo
-			.locator('option', { hasText: `Daily ${stamp}` })
-			.getAttribute('value');
-		await moveTo.selectOption(dailyId);
-		await page.getByRole('button', { name: 'Move', exact: true }).click();
+		// The move drawer reaches subfolders; counts include them.
+		await page.getByLabel(`Select ${south}`, { exact: true }).check();
+		await bar.getByRole('button', { name: 'Move to…' }).click();
+		await page
+			.getByRole('dialog', { name: 'Move to folder' })
+			.getByRole('button', { name: `Daily ${stamp}` })
+			.click();
 		await expect(page.getByText('Moved.', { exact: true }).last()).toBeVisible();
-		const opsFolder = folders.getByRole('button', { name: new RegExp(`^Ops ${stamp}`) });
-		await expect(opsFolder).toHaveText(new RegExp(`Ops ${stamp}\\s*2$`));
-		await expect(daily).toHaveText(new RegExp(`Daily ${stamp}\\s*1$`));
-		await opsFolder.click();
-		await expect(list.getByRole('link')).toHaveCount(2);
-		await expect(list.getByRole('link', { name: `Folder test south ${stamp}` })).toBeVisible();
+		await expect(folderRow(`Ops ${stamp}`)).toContainText('2 workflows · 1 folder');
 
-		// Deleting the folder moves what was in it back up.
+		// Dragging a row onto the breadcrumb takes it out of the folder.
+		await folderRow(`Ops ${stamp}`).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ops ${stamp}`);
+		await row(north).dragTo(crumbs.getByRole('button', { name: 'All workflows' }));
+		await expect(page.getByText('Moved.', { exact: true }).last()).toBeVisible();
+		await expect(table.getByRole('link')).toHaveCount(0);
+
+		// "+ Tag" tags a row; its tag filters the list.
+		await crumbs.getByRole('button', { name: 'All workflows' }).click();
+		await row(north).hover();
+		await row(north).getByRole('button', { name: '+ Tag' }).click();
+		const tagsDrawer = page.getByRole('dialog', { name: 'Tags' });
+		await tagsDrawer.getByLabel('New tag').fill(`Ops tag ${stamp}`);
+		await tagsDrawer.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(page.getByText('Tagged.', { exact: true })).toBeVisible();
+		await tagsDrawer.getByRole('button', { name: 'Done' }).click();
+		await row(north)
+			.getByRole('button', { name: `Ops tag ${stamp}` })
+			.click();
+		await expect(page.getByText('1 match across all folders.')).toBeVisible();
+		await expect(table.getByRole('link')).toHaveText([north]);
+		await page.getByRole('button', { name: 'Clear filters' }).click();
+		// Unticking it in the drawer takes it off again.
+		await row(north).hover();
+		await row(north).getByRole('button', { name: '+ Tag' }).click();
+		await tagsDrawer.getByLabel(`Ops tag ${stamp}`).uncheck();
+		await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
+		await tagsDrawer.getByRole('button', { name: 'Done' }).click();
+		await expect(row(north).getByRole('button', { name: `Ops tag ${stamp}` })).toHaveCount(0);
+
+		// Deleting a folder moves what was in it up a level.
+		await folderRow(`Ops ${stamp}`).click();
+		page.once('dialog', (d) => void d.accept());
 		await page.getByRole('button', { name: 'Delete folder' }).click();
 		await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
-		await expect(folders).not.toContainText(`Ops ${stamp}`);
-		await expect(daily).toBeVisible();
-		await folders.getByRole('button', { name: /^Unfiled/ }).click();
-		await expect(list.getByRole('link', { name: `Folder test north ${stamp}` })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows');
+		await expect(folderRow(`Daily ${stamp}`)).toContainText('1 workflow');
+		await expect(table.getByRole('link', { name: north })).toBeVisible();
+		const list = table;
 
 		// Tags are also changed on the workflow's own page, with a new tag.
 		await list.getByRole('link', { name: `Folder test north ${stamp}` }).click();
@@ -322,6 +355,7 @@ test.describe('workflows', () => {
 
 		// A workflow in that organization reads it.
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		const key = `vars-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key').fill(key);
@@ -345,6 +379,7 @@ test.describe('workflows', () => {
 		const suffix = Date.now().toString(36);
 		const flag = `flag_${suffix}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		const key = `resume-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key').fill(key);
@@ -386,6 +421,7 @@ test.describe('workflows', () => {
 		const page = await signIn(browser);
 		const key = `script-step-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Script step ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -404,6 +440,7 @@ test.describe('workflows', () => {
 		const page = await signIn(browser);
 		const key = `visual-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Visual ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -479,6 +516,7 @@ test.describe('workflows', () => {
 		await expect(page.getByRole('heading', { name: bot })).toBeVisible();
 
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		const key = `runas-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key').fill(key);
@@ -497,6 +535,7 @@ test.describe('workflows', () => {
 		const page = await signIn(browser);
 		const key = `approve-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Approve ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -538,7 +577,8 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		await page.goto('/workflows');
-		await page.getByRole('link', { name: 'start from a template' }).click();
+		await openNewWorkflow(page);
+		await page.getByRole('link', { name: 'Start from a template instead' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
 		await page.getByRole('link', { name: /Request and notify/ }).click();
 		await page.getByLabel('Name').fill(`Requests ${suffix}`);
@@ -559,6 +599,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Original ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Original ${suffix}`);
@@ -582,6 +623,7 @@ spec:
 		const page = await signIn(browser);
 		const key = `preview-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Preview ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -621,6 +663,7 @@ spec:
 		const page = await signIn(browser);
 		const key = `rerun-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Rerun ${key}`);
 		await page.getByLabel('Key').fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();

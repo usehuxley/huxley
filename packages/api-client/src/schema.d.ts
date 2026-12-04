@@ -12086,7 +12086,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Workflows the caller can view. */
+		/**
+		 * Workflows the caller can view, each with its triggers, last run, runs in
+		 *     the last 7 days, and whether its draft has unpublished changes.
+		 */
 		get: operations['list_workflows'];
 		put?: never;
 		/** Creates a workflow from a draft document. */
@@ -18367,6 +18370,18 @@ export interface components {
 		Kind: 'text' | 'number' | 'bool' | 'date' | 'time';
 		/** @enum {string} */
 		Language: 'pwsh' | 'python' | 'javascript';
+		/** @description A workflow's most recent run. */
+		LastRun: {
+			/**
+			 * Format: date-time
+			 * @description When it finished, or (still going) started or was queued.
+			 */
+			at: string;
+			/** Format: uuid */
+			id: string;
+			/** @description `queued`, `running`, `succeeded`, `failed` or `cancelled`. */
+			status: string;
+		};
 		Lead: {
 			companyName: string;
 			/** Format: date-time */
@@ -24389,6 +24404,18 @@ export interface components {
 			/** Format: int64 */
 			of: number;
 		};
+		/** @description One trigger, in a few words. */
+		TriggerBrief: {
+			/**
+			 * @description What sets it off: a cron expression or interval, an event type, a
+			 *     polled action, a form, a tool's name.
+			 */
+			detail: string;
+			/** @description False when it's switched off (`disabled: true`). */
+			enabled: boolean;
+			/** @description `schedule`, `webhook`, `event`, `poll`, `form` or `mcp_tool`. */
+			type: string;
+		};
 		/** @description A trigger as the app shows it. */
 		TriggerView: {
 			/** @description False when the trigger is switched off (`disabled: true`). */
@@ -24822,6 +24849,25 @@ export interface components {
 				[key: string]: unknown;
 			};
 			draftPack?: components['schemas']['PackOrigin'] | null;
+		};
+		/** @description A workflow as the list shows it. */
+		WorkflowListItem: components['schemas']['WorkflowSummary'] & {
+			/**
+			 * @description The draft differs from the published version (always, before the first
+			 *     publish).
+			 */
+			draftChanged: boolean;
+			lastRun?: components['schemas']['LastRun'] | null;
+			/**
+			 * Format: int64
+			 * @description Runs of published versions started in the last 7 days.
+			 */
+			runs7d: number;
+			/**
+			 * @description The published version's triggers, other than manual (none until it's
+			 *     published).
+			 */
+			triggers: components['schemas']['TriggerBrief'][];
 		};
 		/** @enum {string} */
 		WorkflowStatus: 'active' | 'archived';
@@ -48863,7 +48909,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['WorkflowSummary'][];
+					'application/json': components['schemas']['WorkflowListItem'][];
 				};
 			};
 		};

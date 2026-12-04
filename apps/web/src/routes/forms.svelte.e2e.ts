@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openNewWorkflow } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
@@ -48,6 +49,7 @@ test.describe('forms', () => {
 
 		// A workflow that listens for it.
 		await page.goto('/workflows');
+		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Laptops ${suffix}`);
 		await page.getByLabel('Key').fill(`laptops-${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
