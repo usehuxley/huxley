@@ -105,7 +105,7 @@ function pack(suffix: string, tamper = false): Buffer {
 test.describe('packs', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
 
-	test('a pack is reviewed, then installed as drafts', async ({ browser }) => {
+	test('a pack is reviewed, its items read, then installed', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		await page.goto('/settings/packs');
@@ -124,6 +124,25 @@ test.describe('packs', () => {
 		await expect(page.getByRole('list', { name: 'Egress domains' })).toHaveText(
 			'hooks.example.net'
 		);
+
+		// Its workflow can be read before installing: on the canvas (a step
+		// shows its settings) and as YAML.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page
+			.getByRole('button', { name: `View Workflow (published, triggers off) ping-${suffix}` })
+			.click();
+		const viewer = page.getByRole('dialog', {
+			name: `Workflow (published, triggers off): ping-${suffix}`
+		});
+		await expect(viewer.getByLabel('Workflow canvas preview')).toBeVisible();
+		await viewer.getByRole('button', { name: 'Step ping, HTTP request' }).click();
+		await expect(viewer.getByLabel('Step settings')).toContainText('HTTP request');
+		await viewer.getByRole('tab', { name: `ping-${suffix}.yaml` }).click();
+		await expect(
+			viewer.getByRole('textbox', { name: `workflows/ping-${suffix}.yaml` })
+		).toContainText('hooks.example.net/ping');
+		await page.keyboard.press('Escape');
+		await expect(viewer).toHaveCount(0);
 
 		await page.getByRole('button', { name: 'Install' }).click();
 		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.0.0`)).toBeVisible();

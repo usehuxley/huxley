@@ -7,6 +7,7 @@ A **pack** bundles integrations, workflows, forms, scripts, snippets, knowledge 
 In **Settings → Packs**, choose the organization, then upload a `.hxpack`. Before anything changes, you see the review:
 
 - what it adds, and for each item whether it **adds** it, **updates** something this pack installed before, or **conflicts** with something else of the same key
+- **what's in each item**: **View** opens it as the pack has it, before anything is installed. A workflow shows on a read-only canvas (select a step for its settings) and as YAML, a form as it'll be filled in and as JSON, and scripts, snippets, integrations and the rest as their files. The API's review lists each item's `files` (path, language, text).
 - **where it connects**: the hosts of its integrations and of literal URLs in its HTTP steps
 - the **scripts** it adds, which run in sandboxes on your runners
 - **who signed it**, with a warning if it's unsigned or signed by a key this instance doesn't trust

@@ -1,17 +1,21 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
-	import { Package } from '@lucide/svelte';
+	import { Badge, Button, Card, Dialog, EmptyState, Field, Input } from '@usehuxley/ui';
+	import { Eye, Package } from '@lucide/svelte';
+	import PackItemViewer from '#lib/packs/PackItemViewer.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	let review = $derived(form && 'review' in form ? form.review : undefined);
 	let conflicts = $derived(review?.items.filter((i) => i.action === 'conflict') ?? []);
+	// The item being read, before installing.
+	let viewing = $state<NonNullable<typeof review>['items'][number] | null>(null);
+	let viewerOpen = $state(false);
 	const kinds: Record<string, string> = {
 		integrations: 'Integration',
-		workflows: 'Workflow (as a draft)',
+		workflows: 'Workflow (published, triggers off)',
 		forms: 'Form',
 		scripts: 'Script',
 		snippets: 'Snippet',
@@ -114,22 +118,38 @@
 									{#if item.changedHere}
 										<span class="block text-xs text-warning">
 											{item.kind === 'workflows'
-												? 'Its draft was edited here: the update replaces the draft (published versions stay).'
+												? "Edited here since it was installed: the update publishes the pack's version over it (yours stay in its history)."
 												: item.kind === 'kb_templates'
 													? 'Changed here since it was installed: the update replaces your changes (its category stays).'
 													: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
 										</span>
 									{/if}
 								</span>
-								<Badge
-									tone={item.action === 'conflict'
-										? 'danger'
-										: item.action === 'update'
-											? 'info'
-											: 'neutral'}
-								>
-									{actions[item.action] ?? item.action}
-								</Badge>
+								<span class="flex shrink-0 items-center gap-2">
+									{#if item.files.length > 0}
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											aria-label="View {kinds[item.kind] ?? item.kind} {item.key}"
+											onclick={() => {
+												viewing = item;
+												viewerOpen = true;
+											}}
+										>
+											<Eye size={14} /> View
+										</Button>
+									{/if}
+									<Badge
+										tone={item.action === 'conflict'
+											? 'danger'
+											: item.action === 'update'
+												? 'info'
+												: 'neutral'}
+									>
+										{actions[item.action] ?? item.action}
+									</Badge>
+								</span>
 							</li>
 						{/each}
 					</ul>
@@ -385,3 +405,14 @@
 		{/if}
 	</Card>
 </div>
+
+{#if viewing}
+	<Dialog
+		bind:open={viewerOpen}
+		title="{kinds[viewing.kind] ?? viewing.kind}: {viewing.key}"
+		description="As it is in the pack. Nothing is installed until you install the pack."
+		size="wide"
+	>
+		<PackItemViewer kind={viewing.kind} files={viewing.files} />
+	</Dialog>
+{/if}

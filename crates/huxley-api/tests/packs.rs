@@ -368,6 +368,35 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         review["scripts"],
         json!([{ "key": "hello", "language": "python" }])
     );
+    // Each item's files can be read before installing.
+    let item = |kind: &str, key: &str| {
+        review["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["kind"] == kind && i["key"] == key)
+            .unwrap()
+            .clone()
+    };
+    let workflow = item("workflows", "greet");
+    assert_eq!(workflow["files"][0]["path"], "workflows/greet.yaml");
+    assert_eq!(workflow["files"][0]["language"], "yaml");
+    assert!(
+        workflow["files"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("hooks.example.net/ping"),
+        "{workflow}"
+    );
+    let script = item("scripts", "hello");
+    let paths: Vec<&str> = script["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["scripts/hello.json", "scripts/hello.py"]);
+    assert_eq!(script["files"][1]["language"], "python");
     let actions: Vec<&str> = review["items"]
         .as_array()
         .unwrap()

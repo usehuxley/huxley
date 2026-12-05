@@ -21899,6 +21899,18 @@ export interface components {
 			/** @description Required to reject: what needs changing. */
 			comment?: string | null;
 		};
+		/** @description One of an item's files, as text. */
+		ReviewFile: {
+			/**
+			 * @description For highlighting: `yaml`, `json`, `powershell`, `python`,
+			 *     `javascript`, `markdown`, `html` or `text`.
+			 */
+			language: string;
+			path: string;
+			text: string;
+			/** @description Longer than shown: only the first [`MAX_REVIEW_TEXT`] bytes are. */
+			truncated: boolean;
+		};
 		/** @description What installing would do to one item. */
 		ReviewItem: {
 			/**
@@ -21911,6 +21923,8 @@ export interface components {
 			 *     (they stay in the item's version history).
 			 */
 			changedHere: boolean;
+			/** @description The item's files in the pack, to read before installing. */
+			files: components['schemas']['ReviewFile'][];
 			key: string;
 			kind: string;
 		};
