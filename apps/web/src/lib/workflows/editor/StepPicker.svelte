@@ -23,7 +23,7 @@
 	let menu = $state<HTMLElement>();
 	let search = $state<HTMLInputElement>();
 	$effect(() => {
-		search?.focus();
+		search?.focus({ preventScroll: true });
 	});
 	let offered = $derived(STEPS.filter((s) => !s.module || modules.includes(s.module)));
 	let shown = $derived.by(() => {

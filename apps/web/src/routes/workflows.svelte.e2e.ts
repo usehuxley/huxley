@@ -458,6 +458,13 @@ test.describe('workflows', () => {
 		// The starter's step is a card; add an If after it.
 		await expect(page.getByRole('button', { name: 'Step greet, Transform' })).toBeVisible();
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
+		// The long list of steps scrolls inside the side panel: the page
+		// doesn't grow (or scroll away from the canvas).
+		await expect(page.getByRole('menu', { name: 'Step types' })).toBeVisible();
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+			.toBeLessThanOrEqual(0);
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 		await page.getByRole('menuitem', { name: /^If/ }).click();
 		const settings = page.getByLabel('Step settings');
 		await expect(settings).toContainText('Branch on a condition.');

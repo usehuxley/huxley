@@ -174,7 +174,9 @@
 
 <svelte:window {onkeydown} />
 
-<div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)]">
+<!-- On wide screens it fills the viewport under the top bar exactly (a fixed
+	height, not flex-grow, which would let the side panel stretch the page). -->
+<div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
 	<header
 		class="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border bg-surface px-4 pt-2.5 pb-3 md:px-[18px]"
 	>
@@ -396,7 +398,7 @@
 			/>
 		</form>
 	{:else}
-		<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
+		<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]">
 			<form
 				bind:this={saveForm}
 				method="POST"
