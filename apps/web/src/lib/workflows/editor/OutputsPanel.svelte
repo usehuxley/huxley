@@ -95,7 +95,9 @@
 			{#each problems as problem, i (i)}<li>{problem}</li>{/each}
 		</ul>
 	{/if}
-	{#each outputs as [name, value], i (i)}
+	<!-- Keyed by name: a renamed output's value editor is made again, so its
+	     accessible name ("Output <name>") follows the rename. -->
+	{#each outputs as [name, value], i (name)}
 		<div
 			class="flex flex-col gap-1.5 rounded-card border border-border p-3"
 			role="group"

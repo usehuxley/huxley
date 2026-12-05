@@ -545,6 +545,8 @@ test.describe('workflows', () => {
 		await finish.click();
 		const outputs = page.getByLabel('Outputs');
 		await outputs.getByRole('button', { name: 'Add output' }).click();
+		// Its value editor has loaded before the rename (it must follow it).
+		await expect(outputs.getByRole('textbox', { name: 'Output output_2' })).toBeVisible();
 		const name = outputs.getByLabel('Output 2 name');
 		await name.fill('loud');
 		await name.blur();
