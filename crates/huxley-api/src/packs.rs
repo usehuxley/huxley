@@ -43,6 +43,58 @@ pub struct ReviewItem {
     /// An update replaces changes made here since the pack installed it
     /// (they stay in the item's version history).
     pub changed_here: bool,
+    /// The item's files in the pack, to read before installing.
+    pub files: Vec<ReviewFile>,
+}
+
+/// One of an item's files, as text.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewFile {
+    pub path: String,
+    /// For highlighting: `yaml`, `json`, `powershell`, `python`,
+    /// `javascript`, `markdown`, `html` or `text`.
+    pub language: String,
+    pub text: String,
+    /// Longer than shown: only the first [`MAX_REVIEW_TEXT`] bytes are.
+    pub truncated: bool,
+}
+
+/// The most of one file a review shows.
+const MAX_REVIEW_TEXT: usize = 512 * 1024;
+
+/// An item's files: those named `<folder>/<key>.<ext>` (a script's source
+/// and its metadata, say).
+fn item_files(pack: &Pack, kind: &str, key: &str) -> Vec<ReviewFile> {
+    let prefix = format!("{}/{key}.", kind.replace('_', "-"));
+    pack.files()
+        .iter()
+        .filter(|(path, _)| path.starts_with(&prefix))
+        .filter_map(|(path, bytes)| {
+            let text = std::str::from_utf8(bytes).ok()?;
+            let language = match path.rsplit('.').next().unwrap_or_default() {
+                "yaml" | "yml" => "yaml",
+                "json" => "json",
+                "ps1" => "powershell",
+                "py" => "python",
+                "js" => "javascript",
+                "md" => "markdown",
+                "html" => "html",
+                _ => "text",
+            };
+            let truncated = text.len() > MAX_REVIEW_TEXT;
+            let mut end = text.len().min(MAX_REVIEW_TEXT);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            Some(ReviewFile {
+                path: path.clone(),
+                language: language.to_owned(),
+                text: text[..end].to_owned(),
+                truncated,
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -358,6 +410,7 @@ pub async fn review(
                 key: key.clone(),
                 action: action.to_owned(),
                 changed_here,
+                files: item_files(pack, kind, key),
             });
         }
     }

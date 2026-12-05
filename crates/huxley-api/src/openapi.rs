@@ -1379,6 +1379,7 @@ use crate::workforce_routes;
         huxley_datasets::sync::SyncOrgs,
         huxley_datasets::sync::SyncSchedule,
         crate::packs::ReviewItem,
+        crate::packs::ReviewFile,
         crate::packs::ReviewScript,
         huxley_packs::Trust,
         crate::pack_routes::InstallRequest,

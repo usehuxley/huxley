@@ -57138,10 +57138,31 @@
 				},
 				"additionalProperties": false
 			},
+			"ReviewFile": {
+				"type": "object",
+				"description": "One of an item's files, as text.",
+				"required": ["path", "language", "text", "truncated"],
+				"properties": {
+					"language": {
+						"type": "string",
+						"description": "For highlighting: `yaml`, `json`, `powershell`, `python`,\n`javascript`, `markdown`, `html` or `text`."
+					},
+					"path": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "Longer than shown: only the first [`MAX_REVIEW_TEXT`] bytes are."
+					}
+				}
+			},
 			"ReviewItem": {
 				"type": "object",
 				"description": "What installing would do to one item.",
-				"required": ["kind", "key", "action", "changedHere"],
+				"required": ["kind", "key", "action", "changedHere", "files"],
 				"properties": {
 					"action": {
 						"type": "string",
@@ -57150,6 +57171,13 @@
 					"changedHere": {
 						"type": "boolean",
 						"description": "An update replaces changes made here since the pack installed it\n(they stay in the item's version history)."
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReviewFile"
+						},
+						"description": "The item's files in the pack, to read before installing."
 					},
 					"key": {
 						"type": "string"
