@@ -358,10 +358,13 @@ test.describe('workflows', () => {
 		await list.getByRole('link', { name: `Folder test north ${stamp}` }).click();
 		await expect(page.getByRole('heading', { name: `Folder test north ${stamp}` })).toBeVisible();
 		await page.getByRole('button', { name: 'Add a tag' }).click();
+		const tagDialog = page.getByRole('dialog', { name: 'Add a tag' });
+		await expect(tagDialog).toBeVisible();
 		await page.getByLabel('Tag to add').selectOption('new');
 		await page.getByLabel('New tag name').fill(`Flow ${stamp}`);
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(page.getByText('Tag added.', { exact: true })).toBeVisible();
+		await expect(tagDialog).toBeHidden();
 		const tags = page.getByRole('list', { name: 'Tags', exact: true });
 		await expect(tags).toHaveText(`Flow ${stamp}`);
 		await page.reload();
