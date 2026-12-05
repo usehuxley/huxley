@@ -1496,7 +1496,11 @@ async fn forms_show_fields_conditionally_and_look_up_choices() {
 
     // Lookups are read-only: a POST action can't be used.
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
-    sqlx::query("UPDATE forms SET ui = jsonb_set(ui, '{user,options_from,action}', to_jsonb($2::text)) WHERE id = $1")
+    // In the published version, which is what's filled in.
+    sqlx::query(
+        "UPDATE form_versions SET ui = jsonb_set(ui, '{user,options_from,action}', to_jsonb($2::text)) \
+          WHERE form_id = $1 AND version = (SELECT current_version FROM forms WHERE id = $1)",
+    )
         .bind(id.parse::<Uuid>().unwrap())
         .bind(format!("{integration}/createUser"))
         .execute(&mut *tx)

@@ -56,7 +56,8 @@ CREATE TABLE form_versions (
 );
 ALTER TABLE form_versions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY form_versions_all ON form_versions FOR ALL TO huxley_app
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 INSERT INTO form_versions (form_id, version, org_id, schema, ui, created_by, created_at)
 SELECT id, 1, org_id, draft_schema, draft_ui, created_by, updated_at FROM forms;
