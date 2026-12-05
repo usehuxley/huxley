@@ -45,6 +45,19 @@ pub struct ReviewItem {
     pub changed_here: bool,
     /// The item's files in the pack, to read before installing.
     pub files: Vec<ReviewFile>,
+    /// An integration this upgrades whose pack brings an overlay different
+    /// from the one installed: the installer chooses to replace it
+    /// (`replaceOverlays` when installing) or keep it (the default).
+    pub overlay_choice: Option<OverlayChoice>,
+}
+
+/// The overlay installed for an integration a pack upgrades, to compare
+/// with the pack's (`integrations/<key>.overlay.json` in its files).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayChoice {
+    /// The installed overlay, as JSON (`{}` when it has no edits).
+    pub installed: String,
 }
 
 /// One of an item's files, as text.
@@ -405,12 +418,19 @@ pub async fn review(
                 }
                 None => "add",
             };
+            let overlay_choice = match (kind, action, ours) {
+                ("integrations", "update", Some(id)) => {
+                    overlay_choice(&mut *conn, pack, key, id).await?
+                }
+                _ => None,
+            };
             items.push(ReviewItem {
                 kind: kind.to_owned(),
                 key: key.clone(),
                 action: action.to_owned(),
                 changed_here,
                 files: item_files(pack, kind, key),
+                overlay_choice,
             });
         }
     }
@@ -451,6 +471,9 @@ struct Target<'a> {
     conn: &'a mut PgConnection,
     ctx: &'a RequestContext,
     org_id: Uuid,
+    /// Integrations (by key) whose installed overlay an upgrade replaces with
+    /// the pack's; others keep theirs.
+    replace_overlays: &'a BTreeSet<String>,
 }
 
 impl Target<'_> {
@@ -498,6 +521,15 @@ impl Target<'_> {
         huxley_integrations::store::update(&mut *self.conn, self.ctx, id, spec, None)
             .await
             .map_err(|e| bad(&e))?;
+        // On an upgrade the installed overlay stays, unless the installer
+        // chose the pack's.
+        if let Some(overlay) = overlay
+            && self.replace_overlays.contains(key)
+        {
+            huxley_integrations::store::set_overlay(&mut *self.conn, self.ctx, id, overlay)
+                .await
+                .map_err(|e| bad(&e))?;
+        }
         Ok(id)
     }
 
@@ -923,6 +955,7 @@ pub async fn install(
     pack: &Pack,
     org_id: Uuid,
     trust: &Trust,
+    replace_overlays: &BTreeSet<String>,
 ) -> Result<Items, InstallError> {
     let previous = installed(&mut *conn, org_id, &pack.manifest.key)
         .await?
@@ -942,6 +975,7 @@ pub async fn install(
         conn: &mut *conn,
         ctx,
         org_id,
+        replace_overlays,
     };
     // Frameworks (kept as imported) and standards belong to the whole
     // instance.
@@ -1272,6 +1306,30 @@ pub async fn export(
         files: BTreeMap::new(),
     };
     huxley_packs::build(manifest, &files, None).map_err(|e| InstallError::Content(e.to_string()))
+}
+
+/// The installed overlay of an integration a pack upgrades, when the pack
+/// brings a different one (none when it brings none, or the same).
+async fn overlay_choice(
+    conn: &mut PgConnection,
+    pack: &Pack,
+    key: &str,
+    id: Uuid,
+) -> Result<Option<OverlayChoice>, InstallError> {
+    let Some(text) = pack.text(&format!("integrations/{key}.overlay.json")) else {
+        return Ok(None);
+    };
+    let theirs: huxley_integrations::overlay::Overlay =
+        serde_json::from_str(text).map_err(|e| content_error("integrations", key, e))?;
+    let detail = huxley_integrations::store::get(conn, id)
+        .await
+        .map_err(|e| content_error("integrations", key, e))?;
+    if detail.overlay == theirs {
+        return Ok(None);
+    }
+    Ok(Some(OverlayChoice {
+        installed: serde_json::to_string_pretty(&detail.overlay).unwrap_or_default(),
+    }))
 }
 
 /// What identifies a trigger in a document: its `id`, or else its type.

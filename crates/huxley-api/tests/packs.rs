@@ -192,13 +192,25 @@ impl Setup {
     }
 
     async fn install(&self, cookie: &str, upload: &Value, version: &str) -> (StatusCode, Value) {
+        self.install_with(cookie, upload, version, &[]).await
+    }
+
+    /// Installs, replacing the overlays of these integrations.
+    async fn install_with(
+        &self,
+        cookie: &str,
+        upload: &Value,
+        version: &str,
+        replace_overlays: &[&str],
+    ) -> (StatusCode, Value) {
         let uri = format!(
             "/api/v1/packs/uploads/{}/install",
             upload["uploadId"].as_str().unwrap()
         );
-        let body = json!({ "orgId": self.org, "version": version })
-            .to_string()
-            .into_bytes();
+        let body =
+            json!({ "orgId": self.org, "version": version, "replaceOverlays": replace_overlays })
+                .to_string()
+                .into_bytes();
         self.send(cookie, "POST", &uri, "application/json", body)
             .await
     }
@@ -270,6 +282,12 @@ impl Setup {
                 .into_bytes(),
             ),
             ("workflows/greet.yaml", workflow.to_string().into_bytes()),
+            (
+                "integrations/widgets.overlay.json",
+                json!({ "actions": { "listWidgets": { "name": format!("Widgets ({version})") } } })
+                    .to_string()
+                    .into_bytes(),
+            ),
             (
                 "forms/greet.json",
                 json!({ "name": "Greet", "tags": ["Widgets", "Intake"],
@@ -495,8 +513,44 @@ async fn packs_are_reviewed_installed_and_upgraded() {
             .all(|i| i["action"] == "update"),
         "{review}"
     );
+    // The pack's overlay differs from the one installed: the installer
+    // chooses. Kept by default.
+    let integration = review["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "integrations")
+        .unwrap()
+        .clone();
+    assert!(
+        integration["overlayChoice"]["installed"]
+            .as_str()
+            .unwrap()
+            .contains("Widgets (1.0.0)"),
+        "{integration}"
+    );
     let (status, upgraded) = s.install(&s.owner, &review, "1.1.0").await;
     assert_eq!(status, StatusCode::CREATED, "{upgraded}");
+    let integration_id = upgraded["items"]["integrations"]["widgets"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let overlay_name = || async {
+        let (_, detail) = s
+            .get(&format!("/api/v1/integrations/{integration_id}"))
+            .await;
+        detail["overlay"]["actions"]["listWidgets"]["name"].clone()
+    };
+    assert_eq!(overlay_name().await, "Widgets (1.0.0)");
+    // Chosen, the pack's overlay replaces it.
+    let (_, again) = s
+        .upload(&s.owner, s.pack("1.1.0", "hello again", false))
+        .await;
+    let (status, installed) = s
+        .install_with(&s.owner, &again, "1.1.0", &["widgets"])
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    assert_eq!(overlay_name().await, "Widgets (1.1.0)");
     assert_eq!(
         upgraded["items"]["workflows"]["greet"],
         workflow_id.as_str()
@@ -568,7 +622,8 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(audited, 2);
+    // 1.0.0, 1.1.0, and 1.1.0 again with the pack's overlay.
+    assert_eq!(audited, 3);
 }
 
 #[tokio::test]

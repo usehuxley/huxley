@@ -124,6 +124,18 @@
 													: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
 										</span>
 									{/if}
+									{#if item.overlayChoice}
+										<label class="mt-1 flex items-center gap-2 text-xs text-fg">
+											<input
+												type="checkbox"
+												name="replaceOverlays"
+												value={item.key}
+												form="install-form"
+											/>
+											Replace this integration's overlay with the pack's (yours has other action names,
+											groups, paging or rate limit; unticked, it stays as it is)
+										</label>
+									{/if}
 								</span>
 								<span class="flex shrink-0 items-center gap-2">
 									{#if item.files.length > 0}
@@ -190,7 +202,7 @@
 					</p>
 				{/if}
 
-				<form method="POST" action="?/install" use:enhance class="flex gap-2">
+				<form method="POST" action="?/install" id="install-form" use:enhance class="flex gap-2">
 					<input type="hidden" name="uploadId" value={review.uploadId} />
 					<input type="hidden" name="orgId" value={data.orgId} />
 					<input type="hidden" name="version" value={review.version} />
@@ -413,6 +425,19 @@
 		description="As it is in the pack. Nothing is installed until you install the pack."
 		size="wide"
 	>
-		<PackItemViewer kind={viewing.kind} files={viewing.files} />
+		<PackItemViewer
+			kind={viewing.kind}
+			files={viewing.overlayChoice
+				? [
+						...viewing.files,
+						{
+							path: 'Your overlay (installed)',
+							language: 'json',
+							text: viewing.overlayChoice.installed,
+							truncated: false
+						}
+					]
+				: viewing.files}
+		/>
 	</Dialog>
 {/if}

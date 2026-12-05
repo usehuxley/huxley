@@ -14,6 +14,31 @@ A pack shares automation between Huxley instances: an integration with the workf
 - **Customer data.** No dataset rows, ticket text, or names and addresses in examples.
 - **Hard-coded tenants or hosts** belonging to one customer. Use integration server variables and connections, and workflow inputs.
 
+## Integrations and their overlays
+
+An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take from the vendor as it is. How Huxley presents and calls it goes in an optional **overlay** beside it, `integrations/<key>.overlay.json` (see [your edits (overlays)](integrations.md#your-edits-overlays)):
+
+```json
+{
+  "actions": {
+    "listDevices": {
+      "name": "List devices",
+      "description": "Every device the organization manages.",
+      "group": "Devices",
+      "pagination": { "style": "cursor", "cursor": "meta.next", "param": "cursor", "items": "data" }
+    },
+    "deleteTenant": { "hidden": true }
+  },
+  "rateLimit": { "requests": 60, "perSeconds": 60 }
+}
+```
+
+- **`actions`**, by operation key: a friendlier `name`, a `description`, a `group` for the action picker, `hidden` to leave it out of the picker (it still works where it's used), and `pagination` so `all_pages` can follow a list action's pages.
+- **`rateLimit`**: the most calls per connection in a window, which steps then wait for instead of hitting the vendor's limit.
+- **Ship one with every list action's paging set**, and names and groups that read well in the picker: installers see your overlay first.
+
+A new install gets your overlay. Installers can then edit theirs, so on an upgrade it's their choice: when your overlay differs from the one installed, the review shows both and asks whether to replace theirs with yours or keep it (the default). Say in your release notes what changed in the overlay, so they can decide. Exporting a pack writes each integration's overlay out the same way.
+
 ## Make it safe to review
 
 Reviewers see every host a pack's integrations and HTTP steps reach, and every script it adds. Keep both lists short and obvious:
@@ -32,9 +57,9 @@ The `version` is semver:
 
 Installing a newer version upgrades in place:
 
-- **Workflows** get a new draft, which installers review and publish.
-- **Scripts** and **snippets** get a new version.
-- **Integration specs** are updated, and installers' own overlay edits stay.
+- **Workflows** get a new published version. Triggers the installer switched on stay on; new ones arrive switched off (only `manual` triggers start on).
+- **Forms**, **scripts** and **snippets** get a new published version, unless they're unchanged.
+- **Integration specs** are updated. The overlay is the installer's choice: theirs stays unless they pick yours (see above).
 - **Datasets** gain columns, and their rows are kept.
 - **Knowledge templates** are updated, keeping the category the installer chose.
 - **Removed items** (in the old version, not the new one) are left alone, never deleted. If something should go, say so in your release notes.

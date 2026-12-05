@@ -20,7 +20,7 @@ Things to know about installing:
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
   - forms, scripts and snippets get a new published version, unless they're unchanged
   - workflows get a new published version: triggers that are on in the live version stay on, and new ones arrive off
-  - integration specs are updated, and your own overlay edits stay
+  - integration specs are updated. When the pack's overlay differs from yours, the review shows both (under **View**) and you choose: tick **Replace this integration's overlay with the pack's**, or leave it unticked to keep yours. The API takes them as `replaceOverlays` (integration keys) when installing.
   - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
   - dataset definitions are changed to match (new columns added); their rows are kept
   - items an older version had and the new one doesn't are left alone
