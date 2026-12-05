@@ -4682,7 +4682,10 @@ export interface paths {
 			cookie?: never;
 		};
 		get: operations['get_form'];
-		/** Replaces a form's definition (its key stays). */
+		/**
+		 * Changes a form's name, description and where it's offered: at once, not
+		 *     with the next version.
+		 */
 		put: operations['update_form'];
 		post?: never;
 		delete?: never;
@@ -4702,6 +4705,26 @@ export interface paths {
 		put?: never;
 		/** Archives a form: it can't be submitted until restored. */
 		post: operations['archive_form'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/forms/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft fields (nothing is published). A draft saved meanwhile
+		 *     (another `revision`) is a 409.
+		 */
+		put: operations['save_form_draft'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -4766,6 +4789,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/forms/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Publishes the draft fields as the next version: what's filled in from
+		 *     then on. A draft that is the published version is a 409.
+		 */
+		post: operations['publish_form'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/forms/{id}/restore': {
 		parameters: {
 			query?: never;
@@ -4797,6 +4840,40 @@ export interface paths {
 		 *     for this form, as you; answers that don't fit are a 422 per field.
 		 */
 		post: operations['submit_form'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/forms/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every published version, newest first. */
+		get: operations['list_form_versions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/forms/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One published version's schema and UI hints. */
+		get: operations['get_form_version'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10088,6 +10165,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/scripts/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile (another
+		 *     `revision`) is a 409.
+		 */
+		put: operations['save_script_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/scripts/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Publishes the draft as the next version: script steps run it from then
+		 *     on. A draft that is the published version is a 409.
+		 */
+		post: operations['publish_script'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/scripts/{id}/restore': {
 		parameters: {
 			query?: never;
@@ -10114,11 +10231,7 @@ export interface paths {
 		/** Every version, newest first. */
 		get: operations['list_script_versions'];
 		put?: never;
-		/**
-		 * Saves the next version and makes it current. With `baseVersion`, a
-		 *     script changed meanwhile is a 409.
-		 */
-		post: operations['save_script_version'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10595,7 +10708,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** A snippet with its current version. */
+		/** A snippet with its published content and its draft. */
 		get: operations['get_snippet'];
 		put?: never;
 		post?: never;
@@ -10619,6 +10732,46 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post: operations['archive_snippet'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile (another
+		 *     `revision`) is a 409.
+		 */
+		put: operations['save_snippet_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/snippets/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Publishes the draft as the next version: `snippet()` reads it from then
+		 *     on. A draft that is the published version is a 409.
+		 */
+		post: operations['publish_snippet'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10651,11 +10804,7 @@ export interface paths {
 		/** Every version, newest first. */
 		get: operations['list_snippet_versions'];
 		put?: never;
-		/**
-		 * Saves the next version and makes it current. With `baseVersion`, a
-		 *     snippet changed meanwhile is a 409. Unchanged content saves nothing.
-		 */
-		post: operations['save_snippet_version'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -15954,6 +16103,8 @@ export interface components {
 			form: components['schemas']['FormInput'];
 			/** Format: uuid */
 			orgId: string;
+			/** @description Publish it as version 1 at once (default: it starts as a draft). */
+			publish?: boolean;
 		};
 		CreateItemRequest: {
 			item: components['schemas']['InventoryItemInput'];
@@ -16050,6 +16201,8 @@ export interface components {
 		CreateScriptRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/** @description Publish it as version 1 at once (default: it starts as a draft). */
+			publish?: boolean;
 			script: components['schemas']['NewScript'];
 		};
 		CreateServiceAccountRequest: {
@@ -16059,6 +16212,8 @@ export interface components {
 		CreateSnippetRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/** @description Publish it as version 1 at once (default: it starts as a draft). */
+			publish?: boolean;
 			snippet: components['schemas']['NewSnippet'];
 		};
 		CreateTokenRequest: {
@@ -17080,7 +17235,21 @@ export interface components {
 			archived: boolean;
 			/** Format: date-time */
 			createdAt: string;
+			/**
+			 * Format: int32
+			 * @description The published version (none: never published).
+			 */
+			currentVersion?: number | null;
 			description?: string | null;
+			/** @description The draft differs from the published version (or nothing is). */
+			draftChanged: boolean;
+			/** @description The draft's schema and UI hints (ADR-122). */
+			draftSchema: {
+				[key: string]: unknown;
+			};
+			draftUi: {
+				[key: string]: unknown;
+			};
 			/**
 			 * Format: uuid
 			 * @description Its folder (none: unfiled).
@@ -17099,20 +17268,57 @@ export interface components {
 			portal: boolean;
 			/** @description Its group in the portal, e.g. "Accounts". */
 			portalCategory?: string | null;
-			/** @description JSON Schema of the answers. */
+			/**
+			 * Format: int32
+			 * @description The draft's revision, for saving it (it changes with each save).
+			 */
+			revision: number;
+			/**
+			 * @description The published version's JSON Schema of the answers: what's filled
+			 *     in (null: never published).
+			 */
 			schema: {
 				[key: string]: unknown;
 			};
 			/** @description Installed from a built-in pack: it stays in its System folder. */
 			system: boolean;
-			/** @description UI hints: `order`, and per field `widget`, `help`, `placeholder`. */
+			/**
+			 * @description The published version's UI hints: `order`, and per field `widget`,
+			 *     `help`, `placeholder`.
+			 */
 			ui: {
 				[key: string]: unknown;
 			};
 			/** Format: date-time */
 			updatedAt: string;
 		};
-		/** @description A form's definition, to create or replace it. */
+		/**
+		 * @description A form's name, description and where it's offered: these change at
+		 *     once, not with the next version.
+		 */
+		FormDetails: {
+			actionFor?: string | null;
+			description?: string | null;
+			name: string;
+			portal?: boolean;
+			portalCategory?: string | null;
+		};
+		/** @description A form's draft: its fields. */
+		FormDraft: {
+			/**
+			 * Format: int32
+			 * @description The revision the edit started from: if the draft has been saved
+			 *     since, nothing is saved (409).
+			 */
+			revision: number;
+			schema: {
+				[key: string]: unknown;
+			};
+			ui?: {
+				[key: string]: unknown;
+			};
+		};
+		/** @description A new form: its details and its first draft. */
 		FormInput: {
 			/** @description Offer it as an Action on a `client`, `contact` or `ticket`. */
 			actionFor?: string | null;
@@ -17132,6 +17338,28 @@ export interface components {
 			ui?: {
 				[key: string]: unknown;
 			};
+		};
+		/** @description A published version. */
+		FormVersion: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
+			/** Format: int32 */
+			version: number;
+		};
+		/** @description One published version's fields. */
+		FormVersionFields: {
+			schema: {
+				[key: string]: unknown;
+			};
+			ui: {
+				[key: string]: unknown;
+			};
+			/** Format: int32 */
+			version: number;
 		};
 		FrameworkChoice: {
 			/** Format: uuid */
@@ -19128,17 +19356,6 @@ export interface components {
 			key: string;
 			name: string;
 		};
-		/** @description The next version of a snippet. */
-		NewSnippetVersion: {
-			/**
-			 * Format: int32
-			 * @description The version this edit started from: if the snippet has moved on
-			 *     since, nothing is saved (409).
-			 */
-			baseVersion?: number | null;
-			content: string;
-			notes?: string | null;
-		};
 		NewStatusReport: {
 			body: string;
 			clientVisible?: boolean;
@@ -19196,20 +19413,6 @@ export interface components {
 			 * @description 1 (high) to 3 (low); default 2.
 			 */
 			urgency?: number | null;
-		};
-		/** @description The next version of a script. */
-		NewVersion: {
-			/**
-			 * Format: int32
-			 * @description The version this edit started from: if the script has moved on
-			 *     since, nothing is saved (409).
-			 */
-			baseVersion?: number | null;
-			notes?: string | null;
-			parameters?: {
-				[key: string]: unknown;
-			} | null;
-			source: string;
 		};
 		Note: {
 			/** Format: uuid */
@@ -22765,8 +22968,32 @@ export interface components {
 			/** Format: double */
 			score?: number | null;
 		};
-		/** @description A script with its current version. */
+		/** @description A script with its published version and its draft. */
 		Script: components['schemas']['ScriptSummary'] & {
+			draft: components['schemas']['ScriptDraftContent'];
+			/** @description The published version's parameters. */
+			parameters?: {
+				[key: string]: unknown;
+			} | null;
+			/** @description The published version's source (none: never published). */
+			source?: string | null;
+		};
+		/** @description A script's draft. */
+		ScriptDraft: {
+			/** @description JSON Schema (an object) of its parameters; default: none. */
+			parameters?: {
+				[key: string]: unknown;
+			} | null;
+			/**
+			 * Format: int32
+			 * @description The revision the edit started from: if the draft has been saved
+			 *     since, nothing is saved (409).
+			 */
+			revision: number;
+			source: string;
+		};
+		/** @description What a script's draft holds. */
+		ScriptDraftContent: {
 			parameters: {
 				[key: string]: unknown;
 			};
@@ -22774,9 +23001,14 @@ export interface components {
 		};
 		ScriptSummary: {
 			archived: boolean;
-			/** Format: int32 */
-			currentVersion: number;
+			/**
+			 * Format: int32
+			 * @description The published version, which runs (none: never published).
+			 */
+			currentVersion?: number | null;
 			description?: string | null;
+			/** @description The draft differs from the published version (or nothing is). */
+			draftChanged: boolean;
 			/**
 			 * Format: uuid
 			 * @description Its folder (none: unfiled).
@@ -22789,6 +23021,11 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: int32
+			 * @description The draft's revision, for saving it (it changes with each save).
+			 */
+			revision: number;
 			/** @description Installed from a built-in pack: it stays in its System folder. */
 			system: boolean;
 			/** Format: date-time */
@@ -23240,15 +23477,27 @@ export interface components {
 			/** @description Default: the IMAP username. */
 			username?: string | null;
 		};
-		/** @description A snippet with its current version's content. */
+		/** @description A snippet with its published content and its draft. */
 		Snippet: components['schemas']['SnippetSummary'] & {
-			content: string;
+			/** @description The published version's content (none: never published). */
+			content?: string | null;
+			draft: string;
 		};
 		/** @description Changes to a snippet's name, description or format (not versioned). */
 		SnippetDetails: {
 			description?: string | null;
 			format: components['schemas']['SnippetFormat'];
 			name: string;
+		};
+		/** @description A snippet's draft. */
+		SnippetDraft: {
+			content: string;
+			/**
+			 * Format: int32
+			 * @description The revision the edit started from: if the draft has been saved
+			 *     since, nothing is saved (409).
+			 */
+			revision: number;
 		};
 		/**
 		 * @description What a snippet holds. It picks the editor's highlighting and a check on
@@ -23258,9 +23507,14 @@ export interface components {
 		SnippetFormat: 'text' | 'markdown' | 'html' | 'json' | 'yaml' | 'xml' | 'prompt';
 		SnippetSummary: {
 			archived: boolean;
-			/** Format: int32 */
-			currentVersion: number;
+			/**
+			 * Format: int32
+			 * @description The published version (none: never published).
+			 */
+			currentVersion?: number | null;
 			description?: string | null;
+			/** @description The draft differs from the published version (or nothing is). */
+			draftChanged: boolean;
 			/**
 			 * Format: uuid
 			 * @description Its folder (none: unfiled).
@@ -23273,6 +23527,11 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: int32
+			 * @description The draft's revision, for saving it (it changes with each save).
+			 */
+			revision: number;
 			/** @description Installed from a built-in pack: it stays in its System folder. */
 			system: boolean;
 			/** Format: date-time */
@@ -34223,7 +34482,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['FormInput'];
+				'application/json': components['schemas']['FormDetails'];
 			};
 		};
 		responses: {
@@ -34262,6 +34521,47 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Form'];
+				};
+			};
+		};
+	};
+	save_form_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FormDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Form'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -34383,6 +34683,47 @@ export interface operations {
 			};
 		};
 	};
+	publish_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Form'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	restore_form: {
 		parameters: {
 			query?: never;
@@ -34457,6 +34798,57 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_form_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FormVersion'][];
+				};
+			};
+		};
+	};
+	get_form_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FormVersionFields'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -44624,6 +45016,88 @@ export interface operations {
 			};
 		};
 	};
+	save_script_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ScriptDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Script'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	publish_script: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Script'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	restore_script: {
 		parameters: {
 			query?: never;
@@ -44662,47 +45136,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ScriptVersion'][];
-				};
-			};
-		};
-	};
-	save_script_version: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['NewVersion'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Script'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -45904,6 +46337,88 @@ export interface operations {
 			};
 		};
 	};
+	save_snippet_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SnippetDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	publish_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Snippet'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	restore_snippet: {
 		parameters: {
 			query?: never;
@@ -45942,47 +46457,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['SnippetVersion'][];
-				};
-			};
-		};
-	};
-	save_snippet_version: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['NewSnippetVersion'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Snippet'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

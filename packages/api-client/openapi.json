@@ -12458,7 +12458,7 @@
 			},
 			"put": {
 				"tags": ["forms"],
-				"summary": "Replaces a form's definition (its key stays).",
+				"summary": "Changes a form's name, description and where it's offered: at once, not\nwith the next version.",
 				"operationId": "update_form",
 				"parameters": [
 					{
@@ -12475,7 +12475,7 @@
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/FormInput"
+								"$ref": "#/components/schemas/FormDetails"
 							}
 						}
 					},
@@ -12525,6 +12525,63 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Form"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/forms/{id}/draft": {
+			"put": {
+				"tags": ["forms"],
+				"summary": "Saves the draft fields (nothing is published). A draft saved meanwhile\n(another `revision`) is a 409.",
+				"operationId": "save_form_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FormDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Form"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -12715,6 +12772,63 @@
 				}
 			}
 		},
+		"/api/v1/forms/{id}/publish": {
+			"post": {
+				"tags": ["forms"],
+				"summary": "Publishes the draft fields as the next version: what's filled in from\nthen on. A draft that is the published version is a 409.",
+				"operationId": "publish_form",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Form"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/forms/{id}/restore": {
 			"post": {
 				"tags": ["forms"],
@@ -12819,6 +12933,85 @@
 						}
 					},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/forms/{id}/versions": {
+			"get": {
+				"tags": ["forms"],
+				"summary": "Every published version, newest first.",
+				"operationId": "list_form_versions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/FormVersion"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/forms/{id}/versions/{version}": {
+			"get": {
+				"tags": ["forms"],
+				"summary": "One published version's schema and UI hints.",
+				"operationId": "get_form_version",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FormVersionFields"
+								}
+							}
+						}
+					},
+					"404": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -27001,6 +27194,120 @@
 				}
 			}
 		},
+		"/api/v1/scripts/{id}/draft": {
+			"put": {
+				"tags": ["scripts"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile (another\n`revision`) is a 409.",
+				"operationId": "save_script_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ScriptDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Script"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/scripts/{id}/publish": {
+			"post": {
+				"tags": ["scripts"],
+				"summary": "Publishes the draft as the next version: script steps run it from then\non. A draft that is the published version is a 409.",
+				"operationId": "publish_script",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Script"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/scripts/{id}/restore": {
 			"post": {
 				"tags": ["scripts"],
@@ -27054,61 +27361,6 @@
 									"items": {
 										"$ref": "#/components/schemas/ScriptVersion"
 									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"post": {
-				"tags": ["scripts"],
-				"summary": "Saves the next version and makes it current. With `baseVersion`, a\nscript changed meanwhile is a 409.",
-				"operationId": "save_script_version",
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/NewVersion"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/Script"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -28482,7 +28734,7 @@
 		"/api/v1/snippets/{id}": {
 			"get": {
 				"tags": ["snippets"],
-				"summary": "A snippet with its current version.",
+				"summary": "A snippet with its published content and its draft.",
 				"operationId": "get_snippet",
 				"parameters": [
 					{
@@ -28591,6 +28843,120 @@
 				}
 			}
 		},
+		"/api/v1/snippets/{id}/draft": {
+			"put": {
+				"tags": ["snippets"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile (another\n`revision`) is a 409.",
+				"operationId": "save_snippet_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SnippetDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Snippet"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/snippets/{id}/publish": {
+			"post": {
+				"tags": ["snippets"],
+				"summary": "Publishes the draft as the next version: `snippet()` reads it from then\non. A draft that is the published version is a 409.",
+				"operationId": "publish_snippet",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Snippet"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/snippets/{id}/restore": {
 			"post": {
 				"tags": ["snippets"],
@@ -28644,61 +29010,6 @@
 									"items": {
 										"$ref": "#/components/schemas/SnippetVersion"
 									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"post": {
-				"tags": ["snippets"],
-				"summary": "Saves the next version and makes it current. With `baseVersion`, a\nsnippet changed meanwhile is a 409. Unchanged content saves nothing.",
-				"operationId": "save_snippet_version",
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/NewSnippetVersion"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/Snippet"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -42635,6 +42946,10 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"publish": {
+						"type": "boolean",
+						"description": "Publish it as version 1 at once (default: it starts as a draft)."
 					}
 				},
 				"additionalProperties": false
@@ -42835,6 +43150,10 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"publish": {
+						"type": "boolean",
+						"description": "Publish it as version 1 at once (default: it starts as a draft)."
+					},
 					"script": {
 						"$ref": "#/components/schemas/NewScript"
 					}
@@ -42860,6 +43179,10 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"publish": {
+						"type": "boolean",
+						"description": "Publish it as version 1 at once (default: it starts as a draft)."
 					},
 					"snippet": {
 						"$ref": "#/components/schemas/NewSnippet"
@@ -45421,6 +45744,10 @@
 					"name",
 					"schema",
 					"ui",
+					"revision",
+					"draftChanged",
+					"draftSchema",
+					"draftUi",
 					"portal",
 					"archived",
 					"system",
@@ -45439,8 +45766,32 @@
 						"type": "string",
 						"format": "date-time"
 					},
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The published version (none: never published)."
+					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"draftChanged": {
+						"type": "boolean",
+						"description": "The draft differs from the published version (or nothing is)."
+					},
+					"draftSchema": {
+						"type": "object",
+						"description": "The draft's schema and UI hints (ADR-122).",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"draftUi": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"folderId": {
 						"type": ["string", "null"],
@@ -45469,9 +45820,14 @@
 						"type": ["string", "null"],
 						"description": "Its group in the portal, e.g. \"Accounts\"."
 					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The draft's revision, for saving it (it changes with each save)."
+					},
 					"schema": {
 						"type": "object",
-						"description": "JSON Schema of the answers.",
+						"description": "The published version's JSON Schema of the answers: what's filled\nin (null: never published).",
 						"additionalProperties": {},
 						"propertyNames": {
 							"type": "string"
@@ -45483,7 +45839,7 @@
 					},
 					"ui": {
 						"type": "object",
-						"description": "UI hints: `order`, and per field `widget`, `help`, `placeholder`.",
+						"description": "The published version's UI hints: `order`, and per field `widget`,\n`help`, `placeholder`.",
 						"additionalProperties": {},
 						"propertyNames": {
 							"type": "string"
@@ -45495,9 +45851,59 @@
 					}
 				}
 			},
+			"FormDetails": {
+				"type": "object",
+				"description": "A form's name, description and where it's offered: these change at\nonce, not with the next version.",
+				"required": ["name"],
+				"properties": {
+					"actionFor": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"portal": {
+						"type": "boolean"
+					},
+					"portalCategory": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"FormDraft": {
+				"type": "object",
+				"description": "A form's draft: its fields.",
+				"required": ["revision", "schema"],
+				"properties": {
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
+					},
+					"schema": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"ui": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
 			"FormInput": {
 				"type": "object",
-				"description": "A form's definition, to create or replace it.",
+				"description": "A new form: its details and its first draft.",
 				"required": ["key", "name", "schema"],
 				"properties": {
 					"actionFor": {
@@ -45537,6 +45943,64 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"FormVersion": {
+				"type": "object",
+				"description": "A published version.",
+				"required": ["version", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"pack": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PackOrigin",
+								"description": "The pack this version came from, if it did."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"FormVersionFields": {
+				"type": "object",
+				"description": "One published version's fields.",
+				"required": ["version", "schema", "ui"],
+				"properties": {
+					"schema": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"ui": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
 			},
 			"FrameworkChoice": {
 				"type": "object",
@@ -50352,25 +50816,6 @@
 				},
 				"additionalProperties": false
 			},
-			"NewSnippetVersion": {
-				"type": "object",
-				"description": "The next version of a snippet.",
-				"required": ["content"],
-				"properties": {
-					"baseVersion": {
-						"type": ["integer", "null"],
-						"format": "int32",
-						"description": "The version this edit started from: if the snippet has moved on\nsince, nothing is saved (409)."
-					},
-					"content": {
-						"type": "string"
-					},
-					"notes": {
-						"type": ["string", "null"]
-					}
-				},
-				"additionalProperties": false
-			},
 			"NewStatusReport": {
 				"type": "object",
 				"required": ["body"],
@@ -50486,32 +50931,6 @@
 						"type": ["integer", "null"],
 						"format": "int32",
 						"description": "1 (high) to 3 (low); default 2."
-					}
-				},
-				"additionalProperties": false
-			},
-			"NewVersion": {
-				"type": "object",
-				"description": "The next version of a script.",
-				"required": ["source"],
-				"properties": {
-					"baseVersion": {
-						"type": ["integer", "null"],
-						"format": "int32",
-						"description": "The version this edit started from: if the script has moved on\nsince, nothing is saved (409)."
-					},
-					"notes": {
-						"type": ["string", "null"]
-					},
-					"parameters": {
-						"type": ["object", "null"],
-						"additionalProperties": {},
-						"propertyNames": {
-							"type": "string"
-						}
-					},
-					"source": {
-						"type": "string"
 					}
 				},
 				"additionalProperties": false
@@ -59503,22 +59922,68 @@
 					},
 					{
 						"type": "object",
-						"required": ["source", "parameters"],
+						"required": ["draft"],
 						"properties": {
+							"draft": {
+								"$ref": "#/components/schemas/ScriptDraftContent"
+							},
 							"parameters": {
-								"type": "object",
+								"type": ["object", "null"],
+								"description": "The published version's parameters.",
 								"additionalProperties": {},
 								"propertyNames": {
 									"type": "string"
 								}
 							},
 							"source": {
-								"type": "string"
+								"type": ["string", "null"],
+								"description": "The published version's source (none: never published)."
 							}
 						}
 					}
 				],
-				"description": "A script with its current version."
+				"description": "A script with its published version and its draft."
+			},
+			"ScriptDraft": {
+				"type": "object",
+				"description": "A script's draft.",
+				"required": ["revision", "source"],
+				"properties": {
+					"parameters": {
+						"type": ["object", "null"],
+						"description": "JSON Schema (an object) of its parameters; default: none.",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
+					},
+					"source": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ScriptDraftContent": {
+				"type": "object",
+				"description": "What a script's draft holds.",
+				"required": ["source", "parameters"],
+				"properties": {
+					"parameters": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"source": {
+						"type": "string"
+					}
+				}
 			},
 			"ScriptSummary": {
 				"type": "object",
@@ -59528,7 +59993,8 @@
 					"key",
 					"name",
 					"language",
-					"currentVersion",
+					"revision",
+					"draftChanged",
 					"archived",
 					"system",
 					"updatedAt"
@@ -59538,11 +60004,16 @@
 						"type": "boolean"
 					},
 					"currentVersion": {
-						"type": "integer",
-						"format": "int32"
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The published version, which runs (none: never published)."
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"draftChanged": {
+						"type": "boolean",
+						"description": "The draft differs from the published version (or nothing is)."
 					},
 					"folderId": {
 						"type": ["string", "null"],
@@ -59565,6 +60036,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The draft's revision, for saving it (it changes with each save)."
 					},
 					"system": {
 						"type": "boolean",
@@ -60645,15 +61121,19 @@
 					},
 					{
 						"type": "object",
-						"required": ["content"],
+						"required": ["draft"],
 						"properties": {
 							"content": {
+								"type": ["string", "null"],
+								"description": "The published version's content (none: never published)."
+							},
+							"draft": {
 								"type": "string"
 							}
 						}
 					}
 				],
-				"description": "A snippet with its current version's content."
+				"description": "A snippet with its published content and its draft."
 			},
 			"SnippetDetails": {
 				"type": "object",
@@ -60672,6 +61152,22 @@
 				},
 				"additionalProperties": false
 			},
+			"SnippetDraft": {
+				"type": "object",
+				"description": "A snippet's draft.",
+				"required": ["revision", "content"],
+				"properties": {
+					"content": {
+						"type": "string"
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"SnippetFormat": {
 				"type": "string",
 				"description": "What a snippet holds. It picks the editor's highlighting and a check on\nsave; `json` snippets also come out of `snippet()` as a value, not text.",
@@ -60685,7 +61181,8 @@
 					"key",
 					"name",
 					"format",
-					"currentVersion",
+					"revision",
+					"draftChanged",
 					"archived",
 					"system",
 					"updatedAt"
@@ -60695,11 +61192,16 @@
 						"type": "boolean"
 					},
 					"currentVersion": {
-						"type": "integer",
-						"format": "int32"
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The published version (none: never published)."
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"draftChanged": {
+						"type": "boolean",
+						"description": "The draft differs from the published version (or nothing is)."
 					},
 					"folderId": {
 						"type": ["string", "null"],
@@ -60722,6 +61224,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The draft's revision, for saving it (it changes with each save)."
 					},
 					"system": {
 						"type": "boolean",

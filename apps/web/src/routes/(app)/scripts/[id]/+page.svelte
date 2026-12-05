@@ -1,22 +1,29 @@
 <script lang="ts">
+	import DraftBar from '#lib/library/DraftBar.svelte';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
-	import { Button, Card, CodeEditor, Field, Input, FormRenderer } from '@usehuxley/ui';
+	import { Badge, Button, Card, CodeEditor, FormRenderer } from '@usehuxley/ui';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	let script = $derived(data.script);
 	let canManage = $derived(data.user.grantedPermissions.includes('script:manage'));
+	let canEdit = $derived(canManage && !script.archived);
+	// What's being edited: the draft (again after a save; kept if a save fails).
+	let savedParameters = $derived(JSON.stringify(script.draft.parameters, null, 2));
 	let source = $state('');
 	let parametersText = $state('');
 	$effect(() => {
-		source = script.source;
-		parametersText = JSON.stringify(script.parameters, null, 2);
+		const failed = form && 'source' in form;
+		source = failed && typeof form.source === 'string' ? form.source : script.draft.source;
+		parametersText =
+			failed && typeof form.parametersText === 'string' ? form.parametersText : savedParameters;
 	});
+	let unsaved = $derived(source !== script.draft.source || parametersText !== savedParameters);
 	const tryParse = (text: string): unknown => {
 		try {
 			return JSON.parse(text);
@@ -48,7 +55,6 @@
 				: script.language === 'javascript'
 					? 'JavaScript (Node.js)'
 					: 'Python 3'}
-			· version {script.currentVersion}
 		</p>
 		<ItemTags
 			tags={data.tagging.tags}
@@ -56,6 +62,16 @@
 			canEdit={data.user.grantedPermissions.includes('script:manage')}
 			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 		/>
+		<div class="mt-3">
+			<DraftBar
+				currentVersion={script.currentVersion}
+				draftChanged={script.draftChanged}
+				{unsaved}
+				{canEdit}
+				draftForm="draft-form"
+				what="Script steps run version {(script.currentVersion ?? 0) + 1} from then on."
+			/>
+		</div>
 	</header>
 	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
 
@@ -71,22 +87,33 @@
 				href={resolve('/(app)/scripts/[id]', { id: script.id })}
 				class="mt-2 inline-block text-sm text-accent hover:underline"
 			>
-				Back to the current version
+				Back to the draft
 			</a>
 		</Card>
 	{/if}
 
 	<div class="grid gap-6 lg:grid-cols-3">
 		<div class="lg:col-span-2">
-			<Card title="Source">
-				<form method="POST" action="?/save" use:enhance class="flex flex-col gap-3">
-					<input type="hidden" name="baseVersion" value={script.currentVersion} />
+			<Card
+				title="Draft"
+				description="Saving keeps it as a draft; publishing makes it the version script steps run."
+			>
+				<form
+					method="POST"
+					action="?/save"
+					id="draft-form"
+					use:enhance={() =>
+						({ update }) =>
+							update({ reset: false })}
+					class="flex flex-col gap-3"
+				>
+					<input type="hidden" name="revision" value={script.revision} />
 					<CodeEditor
 						name="source"
 						label="Script source"
 						language={editorLanguage(script.language)}
 						lines={24}
-						readonly={!canManage}
+						readonly={!canEdit}
 						words={scriptWords(script.language, previewSchema)}
 						bind:value={source}
 					/>
@@ -97,16 +124,10 @@
 						label="Parameters (JSON Schema)"
 						language="json"
 						lines={10}
-						readonly={!canManage}
+						readonly={!canEdit}
 						lint={lintParameters}
 						bind:value={parametersText}
 					/>
-					{#if canManage}
-						<Field label="What changed" for="notes">
-							<Input id="notes" name="notes" maxlength={2000} />
-						</Field>
-						<div><Button type="submit">Save as version {script.currentVersion + 1}</Button></div>
-					{/if}
 				</form>
 				{#if canManage}
 					<form
@@ -129,6 +150,9 @@
 				{/if}
 			</Card>
 			<Card title="Versions">
+				{#if data.versions.length === 0}
+					<p class="text-sm text-fg-muted">Not published yet.</p>
+				{/if}
 				<ul class="flex flex-col gap-2 text-sm" aria-label="Versions">
 					{#each data.versions as v (v.version)}
 						<li>
@@ -138,6 +162,7 @@
 							>
 								Version {v.version}
 							</a>
+							{#if v.version === script.currentVersion}<Badge tone="success">Live</Badge>{/if}
 							<span class="text-fg-muted">· {when(v.createdAt)}</span>
 							{#if v.pack}<p class="text-xs text-fg-muted">{fromPack(v.pack)}</p>{/if}
 							{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}

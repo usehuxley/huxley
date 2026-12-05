@@ -25,7 +25,7 @@
 	} from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
-	import VersionTag from '#lib/lists/VersionTag.svelte';
+	import VersionCell from '#lib/lists/VersionCell.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -176,18 +176,7 @@
 	{#snippet cells(w: Item)}
 		{@const triggers = live(w)}
 		<td class="px-2.5 whitespace-nowrap">
-			<div class="flex items-center gap-1.5">
-				{#if w.currentVersion}
-					<VersionTag version={w.currentVersion} />
-					{#if w.draftChanged}
-						<Chip tone="warning" title="Unpublished changes saved as a draft">
-							Draft v{w.currentVersion + 1}
-						</Chip>
-					{/if}
-				{:else}
-					<Chip tone="warning" title="Never published">Draft v1</Chip>
-				{/if}
-			</div>
+			<VersionCell currentVersion={w.currentVersion} draftChanged={w.draftChanged} />
 		</td>
 		<td class="px-2.5 whitespace-nowrap">
 			<div class="flex items-center gap-1">

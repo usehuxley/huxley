@@ -535,7 +535,7 @@ pub async fn save_as_template(
         .map(str::to_owned);
     let form = match &form_key {
         Some(key) => sqlx::query_as::<_, (String, JsonValue, JsonValue)>(
-            "SELECT name, schema, ui FROM forms WHERE org_id = $1 AND key = $2",
+            "SELECT name, draft_schema, draft_ui FROM forms WHERE org_id = $1 AND key = $2",
         )
         .bind(org_id)
         .bind(key)

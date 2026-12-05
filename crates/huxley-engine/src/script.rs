@@ -138,10 +138,11 @@ impl Engine {
                 format!("there's no script `{key}` here"),
             )));
         };
-        let (_, parameters) =
-            huxley_scripts::version_source(&mut tx, script.id, script.current_version)
-                .await
-                .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        // `find` only finds published scripts: the version that runs.
+        let version = script.current_version.unwrap_or(1);
+        let (_, parameters) = huxley_scripts::version_source(&mut tx, script.id, version)
+            .await
+            .map_err(|e| crate::EngineError::Document(e.to_string()))?;
         let payload = match payload(&mut tx, org_id, input).await? {
             Ok(payload) => payload,
             Err(failure) => return Ok(Executed::Failed(failure)),
@@ -189,7 +190,7 @@ impl Engine {
         .bind(&record.step_key)
         .bind(record.attempt)
         .bind(script.id)
-        .bind(script.current_version)
+        .bind(version)
         .bind(script.language)
         .bind(&sealed)
         .bind(timeout_secs)

@@ -29,7 +29,7 @@ async fn harness() -> Option<Harness> {
     let engine = Engine::new(pools.app.clone(), crypto.clone());
     let ctx = RequestContext::system(Via::System);
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    huxley_scripts::create(
+    let script = huxley_scripts::create(
         &mut tx,
         &ctx,
         org,
@@ -47,6 +47,9 @@ async fn harness() -> Option<Harness> {
     )
     .await
     .unwrap();
+    huxley_scripts::publish(&mut tx, &ctx, script.summary.id, None)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let runner = Uuid::now_v7();
     sqlx::query("INSERT INTO runners (id, name, source) VALUES ($1, $2, 'huxley')")

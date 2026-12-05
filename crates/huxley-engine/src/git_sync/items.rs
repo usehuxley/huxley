@@ -216,7 +216,8 @@ async fn forms(
     let rows: Vec<(Uuid, String, Option<Uuid>, String)> = sqlx::query_as(
         "SELECT id, key, folder_id, \
                 to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
-           FROM forms WHERE org_id = $1 AND NOT archived AND ($2 OR NOT system) ORDER BY key",
+           FROM forms WHERE org_id = $1 AND NOT archived AND current_version IS NOT NULL \
+            AND ($2 OR NOT system) ORDER BY key",
     )
     .bind(c.org_id)
     .bind(c.include_system)
@@ -423,11 +424,14 @@ async fn render_workflow(conn: &mut PgConnection, item: &Item) -> EngineResult<F
 }
 
 async fn render_form(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
-    let (name, description, schema, ui): (String, Option<String>, Value, Value) =
-        sqlx::query_as("SELECT name, description, schema, ui FROM forms WHERE id = $1")
-            .bind(item.id)
-            .fetch_one(conn)
-            .await?;
+    let (name, description, schema, ui): (String, Option<String>, Value, Value) = sqlx::query_as(
+        "SELECT f.name, f.description, v.schema, v.ui FROM forms f \
+               JOIN form_versions v ON v.form_id = f.id AND v.version = f.current_version \
+              WHERE f.id = $1",
+    )
+    .bind(item.id)
+    .fetch_one(conn)
+    .await?;
     let file = json!({ "name": name, "description": description, "tags": tags_field(item),
                        "schema": schema, "ui": ui });
     Ok(File {

@@ -33,22 +33,37 @@ export const actions: Actions = {
 	tag: itemTagAction('snippet'),
 	save: async (event) => {
 		const form = await event.request.formData();
+		const content = formString(form, 'content');
 		const {
 			data,
 			error: problem,
 			response
-		} = await api(event).POST('/api/v1/snippets/{id}/versions', {
+		} = await api(event).PUT('/api/v1/snippets/{id}/draft', {
 			params: { path: { id: event.params.id } },
-			body: {
-				content: formString(form, 'content'),
-				notes: formString(form, 'notes') || null,
-				baseVersion: Number(formString(form, 'baseVersion')) || null
-			}
+			body: { content, revision: Number(formString(form, 'revision')) }
 		});
 		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+			return fail(response.status, {
+				content,
+				message: problemMessage(problem, 'Could not save the draft.')
+			});
 		}
-		return { message: `Saved as version ${data.currentVersion}.` };
+		return { message: 'Draft saved.' };
+	},
+	publish: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/snippets/{id}/publish', {
+			params: { path: { id: event.params.id } },
+			body: { notes: formString(form, 'notes') || null }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not publish it.') });
+		}
+		return { message: `Published version ${data.currentVersion}.` };
 	},
 	details: async (event) => {
 		const form = await event.request.formData();

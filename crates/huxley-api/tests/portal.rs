@@ -658,7 +658,7 @@ async fn contacts_ask_for_things_with_portal_forms() {
     };
     let s = setup(&db.pools).await;
     let form = |key: &str, portal: bool, org: Uuid| {
-        json!({ "orgId": org, "form": {
+        json!({ "orgId": org, "publish": true, "form": {
             "key": key, "name": format!("Form {key}"), "portal": portal, "portalCategory": "Accounts",
             "schema": { "type": "object", "required": ["who"], "properties": { "who": { "type": "string" } } },
         }})

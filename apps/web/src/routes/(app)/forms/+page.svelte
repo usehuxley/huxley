@@ -12,6 +12,7 @@
 	} from '@usehuxley/ui';
 	import { CircleDot, ClipboardList, LayoutGrid, Plus } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
+	import VersionCell from '#lib/lists/VersionCell.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -92,6 +93,7 @@
 		statusFilter = [];
 	}}
 	columns={[
+		{ label: 'Version' },
 		{ label: 'Shown in', title: 'Besides the Forms page' },
 		{ label: 'Updated' },
 		...(canManage ? [{ label: '', align: 'right' as const }] : [])
@@ -133,6 +135,9 @@
 	{/snippet}
 
 	{#snippet cells(f: Item)}
+		<td class="px-2.5 whitespace-nowrap">
+			<VersionCell currentVersion={f.currentVersion} draftChanged={f.draftChanged} />
+		</td>
 		<td class="px-2.5 whitespace-nowrap">
 			<div class="flex items-center gap-1">
 				{#if f.portal}

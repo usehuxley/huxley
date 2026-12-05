@@ -1229,14 +1229,25 @@ async fn versions_record_the_pack_they_came_from() {
     assert_eq!(published["pack"], from("1.0.0"));
 
     // Changes made here: a script version, and an edited draft, published.
-    let body = json!({ "source": "result = 'mine'\n", "notes": "ours" });
+    let (_, current) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    let body = json!({ "source": "result = 'mine'\n", "revision": current["revision"] });
+    let (status, saved) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/scripts/{script}/draft"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert!(status.is_success(), "{saved}");
     let (status, saved) = s
         .send(
             &s.owner,
             "POST",
-            &format!("/api/v1/scripts/{script}/versions"),
+            &format!("/api/v1/scripts/{script}/publish"),
             "application/json",
-            body.to_string().into_bytes(),
+            json!({ "notes": "ours" }).to_string().into_bytes(),
         )
         .await;
     assert!(status.is_success(), "{saved}");

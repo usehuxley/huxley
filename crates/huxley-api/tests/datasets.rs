@@ -335,7 +335,7 @@ async fn form_choices_can_come_from_a_dataset() {
 
     // A dataset choice needs a value column.
     let form = |options: Value| {
-        json!({ "orgId": s.org, "form": {
+        json!({ "orgId": s.org, "publish": true, "form": {
         "key": format!("offboard-{}", &Uuid::now_v7().simple().to_string()[24..]), "name": "Offboard",
         "schema": { "type": "object", "required": ["who"], "properties": { "who": { "type": "string" } } },
         "ui": { "who": { "options_from": options } } } })

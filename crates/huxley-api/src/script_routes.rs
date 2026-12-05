@@ -2,23 +2,26 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_scripts::{NewScript, NewVersion, Script, ScriptError, ScriptSummary, ScriptVersion};
+use huxley_scripts::{NewScript, Script, ScriptDraft, ScriptError, ScriptSummary, ScriptVersion};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::workflow_routes::PublishRequest;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(detail))
-        .route("/{id}/versions", get(versions).post(save_version))
+        .route("/{id}/draft", put(save_draft))
+        .route("/{id}/publish", post(publish))
+        .route("/{id}/versions", get(versions))
         .route("/{id}/versions/{version}", get(version))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
@@ -31,10 +34,15 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 fn map_err(e: ScriptError) -> ApiError {
     match e {
         ScriptError::NotFound | ScriptError::VersionNotFound => ApiError::not_found(),
-        ScriptError::KeyTaken(_) | ScriptError::Archived => ApiError::conflict(e.to_string()),
-        ScriptError::Invalid(field, message) if field == "baseVersion" => {
-            ApiError::conflict(message)
+        ScriptError::KeyTaken(_) | ScriptError::Archived | ScriptError::Unchanged(_) => {
+            ApiError::conflict(e.to_string())
         }
+        ScriptError::RevisionConflict(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "revision-conflict",
+            "The draft changed",
+        )
+        .with_detail(e.to_string()),
         ScriptError::Invalid(field, message) => {
             ApiError::validation().with_field_error(field, message)
         }
@@ -95,6 +103,9 @@ pub async fn list(
 pub struct CreateScriptRequest {
     pub org_id: Uuid,
     pub script: NewScript,
+    /// Publish it as version 1 at once (default: it starts as a draft).
+    #[serde(default)]
+    pub publish: bool,
 }
 
 #[utoipa::path(post, path = "/api/v1/scripts", operation_id = "create_script", tag = "scripts",
@@ -112,9 +123,14 @@ pub async fn create(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let script = huxley_scripts::create(&mut tx, &authed.user.ctx, body.org_id, &body.script)
+    let mut script = huxley_scripts::create(&mut tx, &authed.user.ctx, body.org_id, &body.script)
         .await
         .map_err(map_err)?;
+    if body.publish {
+        script = huxley_scripts::publish(&mut tx, &authed.user.ctx, script.summary.id, None)
+            .await
+            .map_err(map_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(script)))
 }
@@ -137,23 +153,46 @@ pub async fn detail(
     Ok(Json(script))
 }
 
-/// Saves the next version and makes it current. With `baseVersion`, a
-/// script changed meanwhile is a 409.
-#[utoipa::path(post, path = "/api/v1/scripts/{id}/versions", operation_id = "save_script_version", tag = "scripts",
-    params(("id" = Uuid, Path)), request_body = NewVersion,
+/// Saves the draft (nothing is published). A draft saved meanwhile (another
+/// `revision`) is a 409.
+#[utoipa::path(put, path = "/api/v1/scripts/{id}/draft", operation_id = "save_script_draft", tag = "scripts",
+    params(("id" = Uuid, Path)), request_body = ScriptDraft,
     responses((status = 200, body = Script), (status = 409, body = ApiError, content_type = "application/problem+json"),
               (status = 422, body = ApiError, content_type = "application/problem+json")))]
-pub async fn save_version(
+pub async fn save_draft(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-    Json(body): Json<NewVersion>,
+    Json(body): Json<ScriptDraft>,
 ) -> ApiResult<Json<Script>> {
     authorize(&state, &authed, permissions::SCRIPT_MANAGE, id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let script = huxley_scripts::save_version(&mut tx, &authed.user.ctx, id, &body)
+    let script = huxley_scripts::save_draft(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(script))
+}
+
+/// Publishes the draft as the next version: script steps run it from then
+/// on. A draft that is the published version is a 409.
+#[utoipa::path(post, path = "/api/v1/scripts/{id}/publish", operation_id = "publish_script", tag = "scripts",
+    params(("id" = Uuid, Path)), request_body = PublishRequest,
+    responses((status = 200, body = Script), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn publish(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PublishRequest>,
+) -> ApiResult<Json<Script>> {
+    authorize(&state, &authed, permissions::SCRIPT_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let script = huxley_scripts::publish(&mut tx, &authed.user.ctx, id, body.notes.as_deref())
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;

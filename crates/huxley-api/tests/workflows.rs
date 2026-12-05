@@ -947,7 +947,7 @@ async fn forms_start_their_workflows_for_the_org_they_are_for() {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": form_key, "name": "New user", "schema": schema } }),
         )
         .await;
@@ -1069,7 +1069,7 @@ async fn scripts_keep_every_version() {
     let Some(s) = setup().await else { return };
     let script_key = key("new-user");
     let new = |parameters: Value| {
-        json!({ "orgId": s.org, "script": {
+        json!({ "orgId": s.org, "publish": true, "script": {
             "key": script_key, "name": "New user", "language": "pwsh",
             "source": "param($Upn)\nWrite-Output \"Creating $Upn\"",
             "parameters": parameters } })
@@ -1099,19 +1099,27 @@ async fn scripts_keep_every_version() {
     );
     let id = script["id"].as_str().unwrap().to_owned();
     let versions = format!("/api/v1/scripts/{id}/versions");
+    let draft = format!("/api/v1/scripts/{id}/draft");
+    let publish = format!("/api/v1/scripts/{id}/publish");
 
-    // The next version, based on the current one.
+    // The next version: a draft, then published.
     let next = json!({ "source": "param($Upn)\nWrite-Output \"Hello $Upn\"", "parameters": params,
-                       "notes": "friendlier", "baseVersion": 1 });
-    let (status, saved) = s.post(&s.owner, &versions, next.clone()).await;
+                       "revision": script["revision"] });
+    let (status, saved) = call(&s.app, "PUT", &draft, &s.owner, Some(next.clone())).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    assert_eq!(saved["currentVersion"], 2);
-    assert!(saved["source"].as_str().unwrap().contains("Hello"));
-    // An edit based on version 1 again is stale.
+    assert_eq!(saved["currentVersion"], 1);
+    assert!(saved["draft"]["source"].as_str().unwrap().contains("Hello"));
+    // An edit based on the old revision again is stale.
     assert_eq!(
-        s.post(&s.owner, &versions, next).await.0,
+        call(&s.app, "PUT", &draft, &s.owner, Some(next)).await.0,
         StatusCode::CONFLICT
     );
+    let (status, published) = s
+        .post(&s.owner, &publish, json!({ "notes": "friendlier" }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["currentVersion"], 2);
+    assert!(published["source"].as_str().unwrap().contains("Hello"));
 
     let (_, history) = s.get(&s.owner, &versions).await;
     assert_eq!(history[0]["version"], 2);
@@ -1125,9 +1133,9 @@ async fn scripts_keep_every_version() {
         s.get(&tech, &format!("/api/v1/scripts/{id}")).await.0,
         StatusCode::OK
     );
-    let edit = json!({ "source": "Write-Output 1" });
+    let edit = json!({ "source": "Write-Output 1", "revision": published["revision"] });
     assert_eq!(
-        s.post(&tech, &versions, edit).await.0,
+        call(&s.app, "PUT", &draft, &tech, Some(edit)).await.0,
         StatusCode::FORBIDDEN
     );
     let (_, stranger_email) = user(&s.pools, false).await;
@@ -1232,7 +1240,7 @@ async fn script_steps_show_where_they_ran_and_their_logs() {
         return;
     };
     let s = setup_in(db.pools.clone()).await;
-    let script = json!({ "orgId": s.org, "script": {
+    let script = json!({ "orgId": s.org, "publish": true, "script": {
         "key": "hello", "name": "Hello", "language": "python", "source": "result = 1" } });
     let (status, body) = s.post(&s.owner, "/api/v1/scripts", script).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -1326,7 +1334,7 @@ async fn vendor() -> u16 {
 /// A form whose "user" field is shown for existing users, with choices
 /// from the vendor, and whose "reason" field is shown for new ones.
 fn access_form(org: Uuid, integration: &str) -> Value {
-    json!({ "orgId": org, "form": {
+    json!({ "orgId": org, "publish": true, "form": {
         "key": key("access"), "name": "Access request",
         "schema": { "type": "object", "required": ["kind", "user", "reason"], "properties": {
             "kind": { "type": "string", "enum": ["existing", "new"] },
@@ -1488,7 +1496,11 @@ async fn forms_show_fields_conditionally_and_look_up_choices() {
 
     // Lookups are read-only: a POST action can't be used.
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
-    sqlx::query("UPDATE forms SET ui = jsonb_set(ui, '{user,options_from,action}', to_jsonb($2::text)) WHERE id = $1")
+    // In the published version, which is what's filled in.
+    sqlx::query(
+        "UPDATE form_versions SET ui = jsonb_set(ui, '{user,options_from,action}', to_jsonb($2::text)) \
+          WHERE form_id = $1 AND version = (SELECT current_version FROM forms WHERE id = $1)",
+    )
         .bind(id.parse::<Uuid>().unwrap())
         .bind(format!("{integration}/createUser"))
         .execute(&mut *tx)
@@ -1517,7 +1529,7 @@ async fn signup_form(s: &Setup) -> (String, String, Value) {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": form_key, "name": "Sign up",
             "schema": { "type": "object", "required": ["name"],
                         "properties": { "name": { "type": "string", "minLength": 1 } } } } }),
@@ -1623,25 +1635,29 @@ async fn public_links_take_answers_without_signing_in() {
 #[tokio::test]
 async fn public_forms_never_look_choices_up() {
     let Some(s) = setup().await else { return };
-    let (id, form_key, form) = signup_form(&s).await;
+    let (id, _, form) = signup_form(&s).await;
     let links = format!("/api/v1/forms/{id}/links");
     let (status, created) = s.post(&s.owner, &links, json!({ "name": "Website" })).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let link_id = created["link"]["id"].as_str().unwrap().to_owned();
 
-    // Looked-up choices can't be added while the form is public.
+    // Looked-up choices can be drafted, but not published while the form
+    // is public.
     let ui = json!({ "name": { "options_from": { "action": "graph/users", "value": "id" } } });
-    let body = json!({ "key": form_key, "name": "Sign up", "schema": form["schema"], "ui": ui });
-    let update = format!("/api/v1/forms/{id}");
-    let (status, problem) = call(&s.app, "PUT", &update, &s.owner, Some(body.clone())).await;
+    let body = json!({ "schema": form["schema"], "ui": ui, "revision": form["revision"] });
+    let draft = format!("/api/v1/forms/{id}/draft");
+    let (status, saved) = call(&s.app, "PUT", &draft, &s.owner, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let publish = format!("/api/v1/forms/{id}/publish");
+    let (status, problem) = s.post(&s.owner, &publish, json!({})).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert!(problem.to_string().contains("public links"), "{problem}");
 
     // Once the link is off it can, and then it can't get a link.
     s.post(&s.owner, &format!("{links}/{link_id}/revoke"), json!({}))
         .await;
-    let (status, saved) = call(&s.app, "PUT", &update, &s.owner, Some(body)).await;
-    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = s.post(&s.owner, &publish, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
     let (status, problem) = s.post(&s.owner, &links, json!({ "name": "Again" })).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
 }
@@ -1654,7 +1670,7 @@ async fn secret_form_answers_are_kept_out_of_the_record() {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": form_key, "name": "Reset",
             "schema": { "type": "object", "required": ["name", "pin"], "properties": {
                 "name": { "type": "string" },
@@ -1788,7 +1804,7 @@ async fn leaver_workflow(s: &Setup) -> String {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": form_key, "name": "Leaver",
             "schema": { "type": "object", "properties": { "who": { "type": "string" } } } } }),
         )
@@ -2205,7 +2221,7 @@ async fn actions_run_with_the_record_they_were_run_on() {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": key("odd"), "name": "Odd", "schema": schema, "actionFor": "printer" } }),
         )
         .await;
@@ -2217,7 +2233,7 @@ async fn actions_run_with_the_record_they_were_run_on() {
         .post(
             &s.owner,
             "/api/v1/forms",
-            json!({ "orgId": s.org, "form": {
+            json!({ "orgId": s.org, "publish": true, "form": {
             "key": form_key, "name": "Reset MFA", "schema": schema, "actionFor": "ticket" } }),
         )
         .await;

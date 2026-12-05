@@ -308,6 +308,11 @@ pub async fn review(
                 Some(id) if Some(id) == ours => {
                     let pack_key = &pack.manifest.key;
                     changed_here = match kind {
+                        "forms" => {
+                            Versioned::Form
+                                .changed_since_install(&mut *conn, id, pack_key)
+                                .await?
+                        }
                         "scripts" => {
                             Versioned::Script
                                 .changed_since_install(&mut *conn, id, pack_key)
@@ -481,12 +486,40 @@ impl Target<'_> {
             portal: file.portal,
             portal_category: file.portal_category,
         };
-        let form = match current {
-            Some(id) => huxley_forms::update(&mut *self.conn, self.ctx, id, &input).await,
-            None => huxley_forms::create(&mut *self.conn, self.ctx, self.org_id, &input).await,
-        }
-        .map_err(|e| content_error("forms", key, e))?;
-        Ok(form.id)
+        // A pack's forms arrive published (ADR-122).
+        let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
+        let bad = |e: huxley_forms::FormError| content_error("forms", key, e);
+        let id = match current {
+            Some(id) => id,
+            None => {
+                huxley_forms::create(&mut *self.conn, self.ctx, self.org_id, &input)
+                    .await
+                    .map_err(bad)?
+                    .id
+            }
+        };
+        // The fields first: the portal setting must suit them.
+        huxley_forms::publish_content(
+            &mut *self.conn,
+            self.ctx,
+            id,
+            &input.schema,
+            &input.ui,
+            Some(&notes),
+        )
+        .await
+        .map_err(bad)?;
+        let details = huxley_forms::FormDetails {
+            name: input.name,
+            description: input.description,
+            action_for: input.action_for,
+            portal: input.portal,
+            portal_category: input.portal_category,
+        };
+        huxley_forms::update_details(&mut *self.conn, self.ctx, id, &details)
+            .await
+            .map_err(bad)?;
+        Ok(id)
     }
 
     /// Imports a framework version (by its key in the pack), returning the
@@ -561,17 +594,18 @@ impl Target<'_> {
         current: Option<Uuid>,
     ) -> Result<Uuid, InstallError> {
         let (meta, source) = script_meta(pack, key)?;
+        // A pack's scripts arrive published (ADR-122).
+        let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
         let script = if let Some(id) = current {
-            let input = huxley_scripts::NewVersion {
-                source,
-                parameters: meta.parameters,
-                notes: Some(format!(
-                    "From pack {} {}",
-                    pack.manifest.key, pack.manifest.version
-                )),
-                base_version: None,
-            };
-            huxley_scripts::save_version(&mut *self.conn, self.ctx, id, &input).await
+            huxley_scripts::publish_content(
+                &mut *self.conn,
+                self.ctx,
+                id,
+                &source,
+                meta.parameters.as_ref(),
+                Some(&notes),
+            )
+            .await
         } else {
             let input = huxley_scripts::NewScript {
                 key: key.to_owned(),
@@ -581,7 +615,11 @@ impl Target<'_> {
                 source,
                 parameters: meta.parameters,
             };
-            huxley_scripts::create(&mut *self.conn, self.ctx, self.org_id, &input).await
+            let created = huxley_scripts::create(&mut *self.conn, self.ctx, self.org_id, &input)
+                .await
+                .map_err(|e| content_error("scripts", key, e))?;
+            huxley_scripts::publish(&mut *self.conn, self.ctx, created.summary.id, Some(&notes))
+                .await
         }
         .map_err(|e| content_error("scripts", key, e))?;
         Ok(script.summary.id)
@@ -610,24 +648,24 @@ impl Target<'_> {
             .text(&format!("snippets/{key}.yaml"))
             .unwrap_or_default();
         let file: SnippetFile = serde_saphyr::from_str(text).map_err(|e| bad(&e))?;
+        // A pack's snippets arrive published (ADR-122).
+        let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
         let snippet = if let Some(id) = current {
             let details = huxley_snippets::SnippetDetails {
                 name: file.name,
                 description: file.description,
                 format: file.format,
             };
-            let version = huxley_snippets::NewSnippetVersion {
-                content: file.content,
-                notes: Some(format!(
-                    "From pack {} {}",
-                    pack.manifest.key, pack.manifest.version
-                )),
-                base_version: None,
-            };
             // The content first: the new format may need it.
-            huxley_snippets::save_version(&mut *self.conn, self.ctx, id, &version)
-                .await
-                .map_err(|e| bad(&e))?;
+            huxley_snippets::publish_content(
+                &mut *self.conn,
+                self.ctx,
+                id,
+                &file.content,
+                Some(&notes),
+            )
+            .await
+            .map_err(|e| bad(&e))?;
             huxley_snippets::update_details(&mut *self.conn, self.ctx, id, &details).await
         } else {
             let input = huxley_snippets::NewSnippet {
@@ -637,7 +675,11 @@ impl Target<'_> {
                 format: file.format,
                 content: file.content,
             };
-            huxley_snippets::create(&mut *self.conn, self.ctx, self.org_id, &input).await
+            let created = huxley_snippets::create(&mut *self.conn, self.ctx, self.org_id, &input)
+                .await
+                .map_err(|e| bad(&e))?;
+            huxley_snippets::publish(&mut *self.conn, self.ctx, created.summary.id, Some(&notes))
+                .await
         }
         .map_err(|e| bad(&e))?;
         Ok(snippet.summary.id)
@@ -871,6 +913,7 @@ pub async fn install(
         for key in keys(pack, kind) {
             let at = id_of(kind, key);
             let versioned = match kind {
+                "forms" => Some(Versioned::Form),
                 "scripts" => Some(Versioned::Script),
                 "snippets" => Some(Versioned::Snippet),
                 "integrations" => Some(Versioned::Integration),
@@ -1060,7 +1103,13 @@ pub async fn export(
         if form.org_id != request.org_id {
             return Err(elsewhere("form"));
         }
-        let mut file = json!({ "name": form.name, "description": form.description, "schema": form.schema, "ui": form.ui });
+        // The published fields (the draft, if it was never published).
+        let (schema, ui) = if form.current_version.is_some() {
+            (&form.schema, &form.ui)
+        } else {
+            (&form.draft_schema, &form.draft_ui)
+        };
+        let mut file = json!({ "name": form.name, "description": form.description, "schema": schema, "ui": ui });
         let tags = tag_names(&mut *conn, huxley_entity::FORM, *id).await?;
         if !tags.is_empty() {
             file["tags"] = json!(tags);
@@ -1078,7 +1127,8 @@ pub async fn export(
         }
         let ext = summary.language.extension();
         let mut meta = json!({ "name": summary.name, "description": summary.description,
-                           "language": summary.language, "parameters": script.parameters });
+                           "language": summary.language,
+                           "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters) });
         let tags = tag_names(&mut *conn, huxley_entity::SCRIPT, *id).await?;
         if !tags.is_empty() {
             meta["tags"] = json!(tags);
@@ -1086,7 +1136,11 @@ pub async fn export(
         files.insert(format!("scripts/{}.json", summary.key), json_bytes(&meta));
         files.insert(
             format!("scripts/{}.{ext}", summary.key),
-            script.source.clone().into_bytes(),
+            script
+                .source
+                .clone()
+                .unwrap_or_else(|| script.draft.source.clone())
+                .into_bytes(),
         );
         contents.scripts.push(summary.key.clone());
     }
@@ -1100,7 +1154,8 @@ pub async fn export(
         }
         // JSON is YAML too.
         let mut file = json!({ "name": summary.name, "description": summary.description,
-                           "format": summary.format, "content": snippet.content });
+                           "format": summary.format,
+                           "content": snippet.content.as_deref().unwrap_or(&snippet.draft) });
         let tags = tag_names(&mut *conn, huxley_entity::SNIPPET, *id).await?;
         if !tags.is_empty() {
             file["tags"] = json!(tags);

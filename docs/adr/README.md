@@ -125,3 +125,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [119](0119-first-run-setup-wizard.md) | A first-run setup wizard for the first owner | Accepted |
 | [120](0120-post-quantum-cryptography.md) | Post-quantum cryptography | Accepted |
 | [121](0121-system-email-in-the-database.md) | System email is set up in the database | Accepted |
+| [122](0122-drafts-for-forms-scripts-and-snippets.md) | Forms, scripts and snippets have drafts, like workflows | Accepted |

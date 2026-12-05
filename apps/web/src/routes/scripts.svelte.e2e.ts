@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { openNew } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
+import { publishVersion } from '#lib/testing/workflows.ts';
 
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
@@ -28,7 +29,7 @@ async function signIn(browser: Browser): Promise<Page> {
 test.describe('scripts', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
 
-	test('every saved change is a version', async ({ browser }) => {
+	test('a draft is published as the next version', async ({ browser }) => {
 		const page = await signIn(browser);
 		const name = `Greeter ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await openFromMenu(page, 'Scripts');
@@ -41,10 +42,16 @@ test.describe('scripts', () => {
 		// The parameters show as the form a step will ask.
 		await expect(page.getByLabel('Name *')).toBeVisible();
 
+		// A new script is a draft: published, it's what steps run.
+		await expect(page.getByText('Not published', { exact: true })).toBeVisible();
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
+
 		await page.getByLabel('Script source').fill('print("version two")\n');
-		await page.getByLabel('What changed').fill('simpler');
-		await page.getByRole('button', { name: 'Save as version 2' }).click();
-		await expect(page.getByText('Saved as version 2.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await publishVersion(page, 2, 'simpler');
+		await expect(page.getByText('Published version 2.')).toBeVisible();
 
 		const versions = page.getByRole('list', { name: 'Versions' });
 		await expect(versions).toContainText('simpler');

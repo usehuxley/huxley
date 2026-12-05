@@ -152,7 +152,10 @@ async fn install_snippets(tx: &mut sqlx::PgConnection, org: Uuid, pack_key: &str
             serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap()).unwrap();
         file["key"] = json!(key);
         let input: huxley_snippets::NewSnippet = serde_json::from_value(file).unwrap();
-        huxley_snippets::create(&mut *tx, &ctx, org, &input)
+        let made = huxley_snippets::create(&mut *tx, &ctx, org, &input)
+            .await
+            .unwrap();
+        huxley_snippets::publish(&mut *tx, &ctx, made.summary.id, None)
             .await
             .unwrap();
     }

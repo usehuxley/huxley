@@ -1,6 +1,7 @@
 //! Snippets: reusable text that workflows read with `snippet('<key>')`:
-//! JSON, HTML, Markdown, YAML, XML, AI prompts or plain text. Each change is
-//! a new immutable version. A library at an organization is shared with the
+//! JSON, HTML, Markdown, YAML, XML, AI prompts or plain text. Like a
+//! workflow, a snippet has a draft that's saved at will; publishing makes
+//! it the next immutable version, which is what `snippet()` reads (ADR-122). A library at an organization is shared with the
 //! organizations below it (`find`). Nothing here evaluates the text: the
 //! expression engine renders it when a workflow asks to.
 
@@ -29,6 +30,12 @@ pub enum SnippetError {
     Invalid(String, String),
     #[error("the snippet is archived")]
     Archived,
+    /// The draft changed since it was loaded: the revision it's at now.
+    #[error("the draft changed meanwhile (it's at revision {0}): reload it and try again")]
+    RevisionConflict(i32),
+    /// The draft is the published version: there's nothing to publish.
+    #[error("nothing to publish: the draft is version {0}")]
+    Unchanged(i32),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -106,7 +113,12 @@ pub struct SnippetSummary {
     pub description: Option<String>,
     #[sqlx(try_from = "String")]
     pub format: SnippetFormat,
-    pub current_version: i32,
+    /// The published version (none: never published).
+    pub current_version: Option<i32>,
+    /// The draft's revision, for saving it (it changes with each save).
+    pub revision: i32,
+    /// The draft differs from the published version (or nothing is).
+    pub draft_changed: bool,
     pub archived: bool,
     /// Its folder (none: unfiled).
     pub folder_id: Option<Uuid>,
@@ -116,13 +128,15 @@ pub struct SnippetSummary {
     pub updated_at: OffsetDateTime,
 }
 
-/// A snippet with its current version's content.
+/// A snippet with its published content and its draft.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Snippet {
     #[serde(flatten)]
     pub summary: SnippetSummary,
-    pub content: String,
+    /// The published version's content (none: never published).
+    pub content: Option<String>,
+    pub draft: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -160,17 +174,14 @@ pub struct SnippetDetails {
     pub format: SnippetFormat,
 }
 
-/// The next version of a snippet.
+/// A snippet's draft.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NewSnippetVersion {
-    pub content: String,
-    #[serde(default)]
-    pub notes: Option<String>,
-    /// The version this edit started from: if the snippet has moved on
+pub struct SnippetDraft {
+    /// The revision the edit started from: if the draft has been saved
     /// since, nothing is saved (409).
-    #[serde(default)]
-    pub base_version: Option<i32>,
+    pub revision: i32,
+    pub content: String,
 }
 
 pub fn valid_key(key: &str) -> bool {
@@ -226,8 +237,10 @@ fn clean(description: Option<&str>) -> Option<&str> {
     description.map(str::trim).filter(|d| !d.is_empty())
 }
 
-const SUMMARY: &str = "id, org_id, key, name, description, format, current_version, archived, \
-                       folder_id, system, updated_at";
+const SUMMARY: &str = "id, org_id, key, name, description, format, current_version, revision, \
+     (current_version IS NULL OR draft IS DISTINCT FROM (SELECT v.content FROM snippet_versions v \
+       WHERE v.snippet_id = snippets.id AND v.version = snippets.current_version)) AS draft_changed, \
+     archived, folder_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,
@@ -245,8 +258,8 @@ pub async fn create(
     check_content(input.format, &input.content)?;
     let id = huxley_core::new_id();
     let inserted = sqlx::query(
-        "INSERT INTO snippets (id, org_id, key, name, description, format, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id, key) DO NOTHING",
+        "INSERT INTO snippets (id, org_id, key, name, description, format, draft, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (org_id, key) DO NOTHING",
     )
     .bind(id)
     .bind(org_id)
@@ -254,13 +267,13 @@ pub async fn create(
     .bind(input.name.trim())
     .bind(clean(input.description.as_deref()))
     .bind(input.format.as_str())
+    .bind(&input.content)
     .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
     if inserted.rows_affected() == 0 {
         return Err(SnippetError::KeyTaken(input.key.clone()));
     }
-    insert_version(conn, ctx, id, 1, org_id, &input.content, None).await?;
     audit::record(
         &mut *conn,
         ctx,
@@ -274,15 +287,70 @@ pub async fn create(
     get(conn, id).await
 }
 
-async fn insert_version(
+/// Saves the draft, if it's still at `revision`. Nothing is published.
+pub async fn save_draft(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
-    version: i32,
-    org_id: Uuid,
-    content: &str,
+    input: &SnippetDraft,
+) -> SnippetResult<Snippet> {
+    let snippet = summary(&mut *conn, id).await?;
+    if snippet.archived {
+        return Err(SnippetError::Archived);
+    }
+    check_content(snippet.format, &input.content)?;
+    let saved = sqlx::query(
+        "UPDATE snippets SET draft = $3, revision = revision + 1, updated_at = now() \
+          WHERE id = $1 AND revision = $2",
+    )
+    .bind(id)
+    .bind(input.revision)
+    .bind(&input.content)
+    .execute(&mut *conn)
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(SnippetError::RevisionConflict(snippet.revision));
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("snippet.draft_saved")
+            .org(snippet.org_id)
+            .target("snippet", id)
+            .details(json!({ "revision": input.revision + 1 })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
+}
+
+/// Publishes the draft as the next version, which `snippet()` reads from
+/// then on. A draft that is the published version is refused.
+pub async fn publish(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
     notes: Option<&str>,
-) -> SnippetResult<()> {
+) -> SnippetResult<Snippet> {
+    let row: Option<(Uuid, Option<i32>, bool, String, String)> = sqlx::query_as(
+        "SELECT org_id, current_version, archived, format, draft FROM snippets \
+          WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (org_id, current, archived, format, draft) = row.ok_or(SnippetError::NotFound)?;
+    if archived {
+        return Err(SnippetError::Archived);
+    }
+    let format = SnippetFormat::try_from(format).unwrap_or(SnippetFormat::Text);
+    check_content(format, &draft)?;
+    if let Some(current) = current
+        && version_content(&mut *conn, id, current).await? == draft
+    {
+        return Err(SnippetError::Unchanged(current));
+    }
+    let version = current.unwrap_or(0) + 1;
     sqlx::query(
         "INSERT INTO snippet_versions (snippet_id, version, org_id, content, notes, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -290,53 +358,10 @@ async fn insert_version(
     .bind(id)
     .bind(version)
     .bind(org_id)
-    .bind(content)
+    .bind(&draft)
     .bind(clean(notes))
     .bind(ctx.actor.id())
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// Saves the next version and makes it current. Content identical to the
-/// current version saves nothing.
-pub async fn save_version(
-    conn: &mut PgConnection,
-    ctx: &RequestContext,
-    id: Uuid,
-    input: &NewSnippetVersion,
-) -> SnippetResult<Snippet> {
-    let row: Option<(Uuid, i32, bool, String)> = sqlx::query_as(
-        "SELECT org_id, current_version, archived, format FROM snippets WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    let (org_id, current, archived, format) = row.ok_or(SnippetError::NotFound)?;
-    if archived {
-        return Err(SnippetError::Archived);
-    }
-    let format = SnippetFormat::try_from(format).unwrap_or(SnippetFormat::Text);
-    check_content(format, &input.content)?;
-    if input.base_version.is_some_and(|base| base != current) {
-        return Err(invalid(
-            "baseVersion",
-            format!("the snippet is now at version {current}: reload it and try again"),
-        ));
-    }
-    if version_content(&mut *conn, id, current).await? == input.content {
-        return get(conn, id).await;
-    }
-    let version = current + 1;
-    insert_version(
-        conn,
-        ctx,
-        id,
-        version,
-        org_id,
-        &input.content,
-        input.notes.as_deref(),
-    )
+    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE snippets SET current_version = $2, updated_at = now() WHERE id = $1")
         .bind(id)
@@ -346,7 +371,7 @@ pub async fn save_version(
     audit::record(
         &mut *conn,
         ctx,
-        AuditRecord::new("snippet.version_saved")
+        AuditRecord::new("snippet.published")
             .org(org_id)
             .target("snippet", id)
             .details(json!({ "version": version })),
@@ -356,8 +381,29 @@ pub async fn save_version(
     get(conn, id).await
 }
 
-/// Renames a snippet, or changes its description or format. The format
-/// must suit the current content.
+/// Makes `content` the draft and publishes it, unless it's the published
+/// version already (packs and file sync, which carry published content).
+pub async fn publish_content(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    content: &str,
+    notes: Option<&str>,
+) -> SnippetResult<Snippet> {
+    let snippet = get(&mut *conn, id).await?;
+    if snippet.content.as_deref() == Some(content) {
+        return Ok(snippet);
+    }
+    let draft = SnippetDraft {
+        revision: snippet.summary.revision,
+        content: content.to_owned(),
+    };
+    save_draft(&mut *conn, ctx, id, &draft).await?;
+    publish(conn, ctx, id, notes).await
+}
+
+/// Renames a snippet, or changes its description or format (at once, not
+/// with the next version). The format must suit the draft.
 pub async fn update_details(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -367,7 +413,7 @@ pub async fn update_details(
     check_details(&input.name, input.description.as_deref())?;
     let snippet = get(&mut *conn, id).await?;
     if input.format != snippet.summary.format {
-        check_content(input.format, &snippet.content)?;
+        check_content(input.format, &snippet.draft)?;
     }
     sqlx::query(
         "UPDATE snippets SET name = $2, description = $3, format = $4, updated_at = now() \
@@ -430,11 +476,22 @@ pub async fn summary(conn: &mut PgConnection, id: Uuid) -> SnippetResult<Snippet
     .ok_or(SnippetError::NotFound)
 }
 
-/// A snippet with its current version's content.
+/// A snippet with its published content and its draft.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> SnippetResult<Snippet> {
     let summary = summary(&mut *conn, id).await?;
-    let content = version_content(conn, id, summary.current_version).await?;
-    Ok(Snippet { summary, content })
+    let draft: String = sqlx::query_scalar("SELECT draft FROM snippets WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    let content = match summary.current_version {
+        Some(version) => Some(version_content(conn, id, version).await?),
+        None => None,
+    };
+    Ok(Snippet {
+        summary,
+        content,
+        draft,
+    })
 }
 
 /// One version's content.
@@ -474,8 +531,8 @@ pub async fn list(conn: &mut PgConnection) -> SnippetResult<Vec<SnippetSummary>>
 }
 
 /// The snippet `key` refers to from `org_id`: its own or the nearest
-/// organization above it that has one (not archived), with its current
-/// content.
+/// organization above it that has one (published, not archived), with its
+/// published content.
 pub async fn find(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -483,7 +540,7 @@ pub async fn find(
 ) -> SnippetResult<Option<Snippet>> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT s.id FROM snippets s JOIN organizations o ON o.id = s.org_id \
-          WHERE s.key = $1 AND NOT s.archived \
+          WHERE s.key = $1 AND NOT s.archived AND s.current_version IS NOT NULL \
             AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
           ORDER BY nlevel(o.path) DESC LIMIT 1",
     )
