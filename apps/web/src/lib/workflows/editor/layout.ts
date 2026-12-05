@@ -35,6 +35,8 @@ interface Axes {
 	nodeAcross: number;
 	gapAlong: number;
 	gapAcross: number;
+	/** Between a step and its lanes: room for a lane's label and its "+". */
+	laneGap: number;
 }
 
 const AXES: Record<Direction, Axes> = {
@@ -43,14 +45,18 @@ const AXES: Record<Direction, Axes> = {
 		nodeAlong: NODE_HEIGHT,
 		nodeAcross: NODE_WIDTH,
 		gapAlong: GAP_Y,
-		gapAcross: GAP_X
+		gapAcross: GAP_X,
+		// The label sits at the top of the edge and the "+" at the bottom.
+		laneGap: GAP_Y + 24
 	},
 	right: {
 		direction: 'right',
 		nodeAlong: NODE_WIDTH,
 		nodeAcross: NODE_HEIGHT,
 		gapAlong: 120,
-		gapAcross: GAP_X
+		gapAcross: GAP_X,
+		// Label and "+" share the last stretch, the label above the line.
+		laneGap: 120
 	}
 };
 
@@ -153,7 +159,7 @@ function measureStep(step: Step, path: Path, selectedKey: string | null, axes: A
 	const lanesAlong = Math.max(...sizes.map((s) => s.along));
 	return {
 		across: Math.max(axes.nodeAcross, lanesAcross),
-		along: axes.nodeAlong + axes.gapAlong + lanesAlong + axes.gapAlong + MARKER
+		along: axes.nodeAlong + axes.laneGap + lanesAlong + axes.gapAlong + MARKER
 	};
 }
 
@@ -247,7 +253,7 @@ class Builder {
 	/** Places a step (and its lanes); returns its bottom edge. */
 	step(step: Step, path: Path, centre: number, top: number): number {
 		const id = pathKey(path);
-		const { nodeAlong, nodeAcross, gapAlong, gapAcross } = this.axes;
+		const { nodeAlong, nodeAcross, gapAlong, gapAcross, laneGap } = this.axes;
 		this.nodes.push({ id, kind: 'step', ...this.at(top, centre - nodeAcross / 2), path, step });
 		const lanes = lanesOf(step, path, id === this.selectedKey);
 		if (lanes.length === 0) return top + nodeAlong;
@@ -256,7 +262,7 @@ class Builder {
 			measureList(lane.steps, lane.path, this.selectedKey, this.axes)
 		);
 		const total = sizes.reduce((sum, s) => sum + s.across, 0) + gapAcross * (sizes.length - 1);
-		const lanesTop = top + nodeAlong + gapAlong;
+		const lanesTop = top + nodeAlong + laneGap;
 		const lanesBottom = lanesTop + Math.max(...sizes.map((s) => s.along));
 		const join = `${id}:join`;
 		const joinTop = lanesBottom + gapAlong;
