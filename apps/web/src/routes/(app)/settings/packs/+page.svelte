@@ -438,7 +438,7 @@
 										{pack.installed} installed · {newest.version} available
 									</Badge>
 								{:else if pack.installed}
-									<Badge>{pack.installed} installed</Badge>
+									<Badge>Installed</Badge>
 								{/if}
 								<Badge tone={pack.trusted ? 'success' : newest?.signedBy ? 'warning' : 'neutral'}>
 									{pack.trusted
