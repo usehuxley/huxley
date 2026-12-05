@@ -99,7 +99,7 @@ Folders organize the Workflows page. A folder's subfolders are the first rows of
   - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
   - They hold only built-in workflows, and those stay where they are.
   - They can still be edited, published and archived as usual.
-- **Other packs:** a pack's new workflows go into **Packs / <pack name>**, so installed packs don't crowd the top level. You can rename, move or delete those folders like any other.
+- **Other packs:** a pack's new workflows go into **Packs** / *pack name*, so installed packs don't crowd the top level. You can rename, move or delete those folders like any other.
 
 The API is `/api/v1/folders` with `kind` `workflow` (forms, scripts and datasets have folders too: see [Folders](folders.md)). Each workflow has a `folderId`, and `GET /api/v1/workflows?folderId=` lists one folder's workflows.
 
