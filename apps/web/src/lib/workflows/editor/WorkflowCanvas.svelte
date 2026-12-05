@@ -139,6 +139,7 @@
 				label: e.label,
 				insert: e.insert,
 				active: same(e.insert, picking),
+				join: e.join ?? false,
 				direction,
 				onpick
 			}
