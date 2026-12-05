@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-054, the Phase 9 exit criterion): a high-risk normal
 // change shows its impacted assets, is refused in a freeze window, then
@@ -94,7 +95,7 @@ async function setUp(api: APIRequestContext, stamp: string) {
 		})
 	);
 	for (const id of Object.values(installed.items.workflows)) {
-		await json(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+		await switchOnTriggers(api, id);
 	}
 	return { clientId: client.id, server: server.id, app: app.id, email };
 }

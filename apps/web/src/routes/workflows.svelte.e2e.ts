@@ -474,6 +474,8 @@ test.describe('workflows', () => {
 	});
 
 	test('build steps with the visual editor', async ({ browser }) => {
+		// A long one: steps, branches, outputs, both directions, a test run.
+		test.setTimeout(90_000);
 		const page = await signIn(browser);
 		const key = `visual-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
