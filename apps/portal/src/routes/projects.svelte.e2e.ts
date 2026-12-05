@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-056, the Phase 9 exit criterion): a client onboarding
 // project created from a template assigns its tasks across technicians,
@@ -221,7 +222,7 @@ test.describe('projects', () => {
 			})
 		);
 		for (const id of Object.values(installed.items.workflows)) {
-			await json(owner.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+			await switchOnTriggers(owner, id);
 		}
 		const scope = await json<{ id: string }>(
 			owner.post(`/api/v1/projects/${project.id}/scope-changes`, {

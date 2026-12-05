@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack with real email: with the customer experience module and the
 // built-in Satisfaction surveys pack, resolving a ticket emails its
@@ -38,8 +39,7 @@ async function installCsat(api: APIRequestContext, orgId: string) {
 	expect(installed.status(), await installed.text()).toBe(201);
 	const { items } = (await installed.json()) as { items: { workflows: Record<string, string> } };
 	for (const id of Object.values(items.workflows)) {
-		const published = await api.post(`/api/v1/workflows/${id}/publish`, { data: {} });
-		expect(published.status(), await published.text()).toBe(200);
+		await switchOnTriggers(api, id);
 	}
 }
 
