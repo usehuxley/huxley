@@ -17855,6 +17855,11 @@ export interface components {
 		InstallRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description On an upgrade, integrations (by key) whose overlay to replace with
+			 *     the pack's. The rest keep the overlay they have.
+			 */
+			replaceOverlays?: string[];
 			/** @description The version you reviewed: installing fails if the upload isn't it. */
 			version: string;
 		};
@@ -19678,6 +19683,14 @@ export interface components {
 				[key: string]: components['schemas']['ActionOverlay'];
 			};
 			rateLimit?: components['schemas']['RateLimit'] | null;
+		};
+		/**
+		 * @description The overlay installed for an integration a pack upgrades, to compare
+		 *     with the pack's (`integrations/<key>.overlay.json` in its files).
+		 */
+		OverlayChoice: {
+			/** @description The installed overlay, as JSON (`{}` when it has no edits). */
+			installed: string;
 		};
 		/** @description The pack a version came from. */
 		PackOrigin: {
@@ -21927,6 +21940,7 @@ export interface components {
 			files: components['schemas']['ReviewFile'][];
 			key: string;
 			kind: string;
+			overlayChoice?: components['schemas']['OverlayChoice'] | null;
 		};
 		ReviewRecord: {
 			comment?: string | null;

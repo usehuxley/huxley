@@ -122,19 +122,21 @@ export const actions: Actions = {
 		const id = formString(form, 'uploadId');
 		const orgId = formString(form, 'orgId');
 		const version = formString(form, 'version');
+		// Integrations whose installed overlay the upgrade replaces.
+		const replaceOverlays = form.getAll('replaceOverlays').map(String);
 		const {
 			data,
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/packs/uploads/{id}/install', {
 			params: { path: { id } },
-			body: { orgId, version }
+			body: { orgId, version, replaceOverlays }
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not install it.') });
 		}
 		return {
-			message: `Installed ${data.key} ${data.version}. Its workflows are drafts: review and publish them.`
+			message: `Installed ${data.key} ${data.version}. Its workflows are published with their triggers off: switch them on when you're ready.`
 		};
 	}
 };

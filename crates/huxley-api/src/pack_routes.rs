@@ -198,6 +198,10 @@ pub struct InstallRequest {
     pub org_id: Uuid,
     /// The version you reviewed: installing fails if the upload isn't it.
     pub version: String,
+    /// On an upgrade, integrations (by key) whose overlay to replace with
+    /// the pack's. The rest keep the overlay they have.
+    #[serde(default)]
+    pub replace_overlays: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -248,6 +252,7 @@ pub async fn install(
         &pack,
         body.org_id,
         &trust,
+        &body.replace_overlays.iter().cloned().collect(),
     )
     .await
     .map_err(install_err)?;

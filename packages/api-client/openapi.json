@@ -47146,6 +47146,13 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"replaceOverlays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "On an upgrade, integrations (by key) whose overlay to replace with\nthe pack's. The rest keep the overlay they have."
+					},
 					"version": {
 						"type": "string",
 						"description": "The version you reviewed: installing fails if the upload isn't it."
@@ -51519,6 +51526,17 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"OverlayChoice": {
+				"type": "object",
+				"description": "The overlay installed for an integration a pack upgrades, to compare\nwith the pack's (`integrations/<key>.overlay.json` in its files).",
+				"required": ["installed"],
+				"properties": {
+					"installed": {
+						"type": "string",
+						"description": "The installed overlay, as JSON (`{}` when it has no edits)."
+					}
+				}
 			},
 			"PackOrigin": {
 				"type": "object",
@@ -57184,6 +57202,17 @@
 					},
 					"kind": {
 						"type": "string"
+					},
+					"overlayChoice": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/OverlayChoice",
+								"description": "An integration this upgrades whose pack brings an overlay different\nfrom the one installed: the installer chooses to replace it\n(`replaceOverlays` when installing) or keep it (the default)."
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				}
 			},
