@@ -30,6 +30,9 @@
 		) => { from: number; to?: number; options: CodeCompletion[] } | null;
 		/** One or a few lines with no gutters, e.g. an expression field. */
 		compact?: boolean;
+		/** Fills its container's height (which must have one), scrolling
+		 * inside, instead of growing to `lines`. */
+		fill?: boolean;
 		/** Takes focus once it has loaded (e.g. opened in a dialog). */
 		autofocus?: boolean;
 		/** Called when the person edits it (not when the page sets the value). */
@@ -52,6 +55,7 @@
 		lint,
 		complete,
 		compact = false,
+		fill = false,
 		autofocus = false,
 		onchange,
 		onblur,
@@ -139,6 +143,7 @@
 	{id}
 	data-language={language}
 	data-compact={compact ? '' : undefined}
+	data-fill={fill ? '' : undefined}
 >
 	<!-- The form's field, always: the editor writes it as you type. -->
 	{#if name}<input type="hidden" {name} {value} bind:this={field} />{/if}
@@ -170,6 +175,23 @@
 	}
 	.code-editor[data-compact] :global(.cm-scroller) {
 		min-height: 0;
+	}
+	/* Filling a container: the editor takes its height and scrolls inside. */
+	.code-editor[data-fill] {
+		display: flex;
+		height: 100%;
+		flex-direction: column;
+	}
+	.code-editor[data-fill] > div:last-child {
+		min-height: 0;
+		flex: 1;
+	}
+	.code-editor[data-fill] :global(.cm-editor) {
+		box-sizing: border-box;
+		height: 100%;
+	}
+	.code-editor[data-fill] :global(.cm-scroller) {
+		max-height: none;
 	}
 	.code-editor[data-compact] :global(.cm-content) {
 		padding: 0.25rem 0.25rem;

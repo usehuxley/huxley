@@ -221,6 +221,24 @@ export type Controller = {
 	destroy: () => void;
 };
 
+/**
+ * Where the editors' tooltips go: outside any dialog or scroller (so
+ * nothing clips them), in one fixed, zero-sized box. Appended to the body
+ * itself, their container sat after the page and added to its height,
+ * which shows on pages that fill the window exactly (the workflow editor).
+ */
+function tooltipHost(): HTMLElement {
+	let host = document.getElementById('hx-code-tooltips');
+	if (!host) {
+		host = document.createElement('div');
+		host.id = 'hx-code-tooltips';
+		// Above dialogs (z-50), like the body was.
+		host.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 60;';
+		document.body.append(host);
+	}
+	return host;
+}
+
 export async function create(parent: HTMLElement, options: CodeEditorOptions): Promise<Controller> {
 	const language = new Compartment();
 	const editable = new Compartment();
@@ -241,7 +259,7 @@ export async function create(parent: HTMLElement, options: CodeEditorOptions): P
 		theme,
 		// Completion lists and lint messages on the page itself, so a card or
 		// panel that clips its overflow can't cut them off.
-		tooltips({ parent: document.body }),
+		tooltips({ parent: tooltipHost() }),
 		EditorView.lineWrapping,
 		EditorView.contentAttributes.of({ 'aria-label': options.label }),
 		// Tab indents; Escape then Tab leaves the editor (CodeMirror's own rule).
