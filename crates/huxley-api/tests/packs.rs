@@ -710,6 +710,45 @@ async fn upgrades_keep_what_was_changed_here_unless_chosen() {
         review["removed"],
         json!([{ "kind": "snippets", "key": "greeting", "archivable": true }])
     );
+    // What would change, file by file: only real changes (the integration's
+    // spec is the same, only its overlay differs).
+    let changed = |kind: &str, key: &str| -> Vec<String> {
+        item(kind, key)["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        changed("integrations", "widgets"),
+        ["integrations/widgets.overlay.json"]
+    );
+    assert_eq!(changed("scripts", "hello"), ["scripts/hello.py"]);
+    let script_change = &item("scripts", "hello")["changes"][0];
+    assert!(
+        script_change["installed"]
+            .as_str()
+            .unwrap()
+            .contains(r#"= "hello""#),
+        "{script_change}"
+    );
+    assert!(
+        script_change["pack"]
+            .as_str()
+            .unwrap()
+            .contains("hello two"),
+        "{script_change}"
+    );
+    assert_eq!(changed("workflows", "greet"), ["workflows/greet.yaml"]);
+    // Its inputs and outputs are the same: nothing breaks.
+    let impact = &item("workflows", "greet")["workflowImpact"];
+    assert_eq!(
+        (&impact["breaking"], &impact["changes"]),
+        (&json!(false), &json!([])),
+        "{impact}"
+    );
+    assert!(item("integrations", "widgets")["integrationImpact"].is_null());
 
     // Upgraded with the defaults: the draft, the name and the snippet stay.
     let (status, upgraded) = s.install(&s.owner, &review, "2.0.0").await;

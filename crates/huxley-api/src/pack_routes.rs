@@ -124,9 +124,16 @@ async fn review_for(state: &AppState, id: Uuid, pack: &Pack, org_id: Uuid) -> Ap
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let review = crate::packs::review(&mut tx, id, pack, org_id, &state.trusted_pack_keys)
-        .await
-        .map_err(install_err)?;
+    let review = crate::packs::review(
+        &mut tx,
+        state.engine.expr(),
+        id,
+        pack,
+        org_id,
+        &state.trusted_pack_keys,
+    )
+    .await
+    .map_err(install_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(review)
 }

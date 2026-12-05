@@ -17031,6 +17031,16 @@ export interface components {
 		FieldValue: components['schemas']['FieldDef'] & {
 			value: Record<string, never>;
 		};
+		/** @description One of an item's files as installed and as the pack has it. */
+		FileChange: {
+			/** @description As installed (empty: there's no such file installed). */
+			installed: string;
+			/** @description For highlighting (structured files are compared as YAML). */
+			language: string;
+			/** @description As the pack has it (empty: the pack doesn't have it). */
+			pack: string;
+			path: string;
+		};
 		/** @description A scanned upload, for the admin page. */
 		FileScan: {
 			/** Format: int32 */
@@ -21974,6 +21984,11 @@ export interface components {
 			 */
 			changedHere: boolean;
 			/**
+			 * @description For an update: the item's files that would change, installed and
+			 *     pack versions side by side (normalized, so only real changes show).
+			 */
+			changes: components['schemas']['FileChange'][];
+			/**
 			 * @description An item this upgrades that has unpublished changes (a draft): kept,
 			 *     and the item not upgraded, unless the installer picks the pack's
 			 *     version (`replaceDrafts`, as `kind/key`).
@@ -21981,10 +21996,12 @@ export interface components {
 			draftChoice: boolean;
 			/** @description The item's files in the pack, to read before installing. */
 			files: components['schemas']['ReviewFile'][];
+			integrationImpact?: components['schemas']['UpdatePreview'] | null;
 			key: string;
 			kind: string;
 			overlayChoice?: components['schemas']['OverlayChoice'] | null;
 			settingsChoice?: components['schemas']['SettingsChoice'] | null;
+			workflowImpact?: components['schemas']['Impact'] | null;
 		};
 		ReviewRecord: {
 			comment?: string | null;

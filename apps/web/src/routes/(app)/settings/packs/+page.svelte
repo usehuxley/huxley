@@ -180,6 +180,16 @@
 									{/if}
 								</span>
 								<span class="flex shrink-0 items-center gap-2">
+									{#if item.workflowImpact?.breaking || item.integrationImpact?.diff.breaking}
+										<Badge tone="danger">Breaking</Badge>
+									{/if}
+									{#if item.action === 'update'}
+										<span class="text-xs text-fg-muted">
+											{item.changes.length === 0
+												? 'No changes'
+												: `${item.changes.length} file${item.changes.length === 1 ? '' : 's'} changed`}
+										</span>
+									{/if}
 									{#if item.files.length > 0}
 										<Button
 											type="button"
@@ -505,6 +515,9 @@
 	>
 		<PackItemViewer
 			kind={viewing.kind}
+			changes={viewing.changes}
+			workflowImpact={viewing.workflowImpact ?? null}
+			integrationImpact={viewing.integrationImpact ?? null}
 			files={[
 				...viewing.files,
 				...(viewing.overlayChoice

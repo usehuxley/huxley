@@ -57,6 +57,28 @@ pub struct ReviewItem {
     /// where it's offered differ from the pack's: kept unless the installer
     /// picks the pack's (`replaceSettings`, as `kind/key`).
     pub settings_choice: Option<SettingsChoice>,
+    /// For an update: the item's files that would change, installed and
+    /// pack versions side by side (normalized, so only real changes show).
+    pub changes: Vec<FileChange>,
+    /// For a workflow update: what the pack's version changes in its inputs
+    /// and outputs, and whom that breaks.
+    pub workflow_impact: Option<huxley_workflows::Impact>,
+    /// For an integration update: what the pack's spec changes, and the
+    /// published workflows it would break.
+    pub integration_impact: Option<huxley_integrations::store::UpdatePreview>,
+}
+
+/// One of an item's files as installed and as the pack has it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChange {
+    pub path: String,
+    /// For highlighting (structured files are compared as YAML).
+    pub language: String,
+    /// As installed (empty: there's no such file installed).
+    pub installed: String,
+    /// As the pack has it (empty: the pack doesn't have it).
+    pub pack: String,
 }
 
 /// The settings installed for an item a pack upgrades, to compare with the
@@ -438,6 +460,7 @@ fn script_meta(pack: &Pack, key: &str) -> Result<(ScriptMeta, String), InstallEr
 /// checks access to `org_id`).
 pub async fn review(
     conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
     upload_id: Uuid,
     pack: &Pack,
     org_id: Uuid,
@@ -468,28 +491,20 @@ pub async fn review(
                 }
                 None => "add",
             };
-            let overlay_choice = match (kind, action, ours) {
-                ("integrations", "update", Some(id)) => {
-                    overlay_choice(&mut *conn, pack, key, id).await?
-                }
-                _ => None,
-            };
-            let (draft_choice, settings_choice) = match (action, ours) {
-                ("update", Some(id)) => (
-                    unpublished_draft(&mut *conn, kind, id).await?,
-                    settings_choice(&mut *conn, pack, kind, key, id).await?,
-                ),
-                _ => (false, None),
-            };
+            let extras =
+                item_extras(&mut *conn, expr, pack, org_id, kind, key, action, ours).await?;
             items.push(ReviewItem {
                 kind: kind.to_owned(),
                 key: key.clone(),
                 action: action.to_owned(),
                 changed_here,
                 files: item_files(pack, kind, key),
-                overlay_choice,
-                draft_choice,
-                settings_choice,
+                overlay_choice: extras.overlay,
+                draft_choice: extras.draft,
+                settings_choice: extras.settings,
+                changes: extras.preview.changes,
+                workflow_impact: extras.preview.workflow,
+                integration_impact: extras.preview.integration,
             });
         }
     }
@@ -1765,6 +1780,249 @@ async fn changed_since_install(
                 .map_err(|e| content_error(kind, key, e))?
         }
         _ => false,
+    })
+}
+
+/// What a review says about an item beyond its action: choices and preview
+/// (only for an update).
+#[derive(Default)]
+struct ItemExtras {
+    overlay: Option<OverlayChoice>,
+    draft: bool,
+    settings: Option<SettingsChoice>,
+    preview: UpgradePreview,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn item_extras(
+    conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
+    pack: &Pack,
+    org_id: Uuid,
+    kind: &str,
+    key: &str,
+    action: &str,
+    ours: Option<Uuid>,
+) -> Result<ItemExtras, InstallError> {
+    let Some(id) = ours.filter(|_| action == "update") else {
+        return Ok(ItemExtras::default());
+    };
+    Ok(ItemExtras {
+        overlay: if kind == "integrations" {
+            overlay_choice(&mut *conn, pack, key, id).await?
+        } else {
+            None
+        },
+        draft: unpublished_draft(&mut *conn, kind, id).await?,
+        settings: settings_choice(&mut *conn, pack, kind, key, id).await?,
+        preview: upgrade_preview(&mut *conn, expr, pack, org_id, kind, key, id).await?,
+    })
+}
+
+/// What an upgrade would change in one item: its files, and (workflows,
+/// integrations) whom it affects.
+#[derive(Default)]
+struct UpgradePreview {
+    changes: Vec<FileChange>,
+    workflow: Option<huxley_workflows::Impact>,
+    integration: Option<huxley_integrations::store::UpdatePreview>,
+}
+
+/// Removes null fields, which a pack file and an export may differ in
+/// writing out or leaving out.
+fn drop_nulls(value: &mut Json) {
+    match value {
+        Json::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(drop_nulls);
+        }
+        Json::Array(items) => items.iter_mut().for_each(drop_nulls),
+        _ => {}
+    }
+}
+
+/// What installing fills in when a pack file leaves it out, so leaving it
+/// out isn't a change.
+fn fill_defaults(path: &str, value: &mut Json) {
+    let Some(map) = value.as_object_mut() else {
+        return;
+    };
+    let json = std::path::Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if path.starts_with("scripts/") && json {
+        map.entry("parameters")
+            .or_insert_with(|| json!({ "type": "object", "properties": {} }));
+    }
+    if path.starts_with("forms/") {
+        map.entry("ui").or_insert_with(|| json!({}));
+    }
+}
+
+/// A pack file's text in a form that compares fairly: structured files as
+/// YAML with sorted keys (a workflow in its usual order), others as they are.
+fn normalized(path: &str, text: &str) -> (String, String) {
+    let structured = |mut value: Json| {
+        fill_defaults(path, &mut value);
+        drop_nulls(&mut value);
+        let yaml = if path.starts_with("workflows/") {
+            huxley_hwf::yaml::to_yaml(&value)
+        } else {
+            huxley_hwf::yaml::to_yaml_with(&value, &["name", "description"])
+        };
+        yaml.unwrap_or_else(|_| text.to_owned())
+    };
+    match path.rsplit('.').next().unwrap_or_default() {
+        "yaml" | "yml" => match serde_saphyr::from_str::<Json>(text) {
+            Ok(value) => ("yaml".to_owned(), structured(value)),
+            Err(_) => ("yaml".to_owned(), text.to_owned()),
+        },
+        "json" => match serde_json::from_str::<Json>(text) {
+            Ok(value) => ("yaml".to_owned(), structured(value)),
+            Err(_) => ("json".to_owned(), text.to_owned()),
+        },
+        "ps1" => ("powershell".to_owned(), text.to_owned()),
+        "py" => ("python".to_owned(), text.to_owned()),
+        "js" => ("javascript".to_owned(), text.to_owned()),
+        "md" => ("markdown".to_owned(), text.to_owned()),
+        _ => ("text".to_owned(), text.to_owned()),
+    }
+}
+
+/// The item as installed, written as an export writes it (none for kinds
+/// exports don't carry).
+async fn installed_files(
+    conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
+    org_id: Uuid,
+    kind: &str,
+    id: Uuid,
+) -> Result<BTreeMap<String, String>, InstallError> {
+    let mut request = ExportRequest {
+        org_id,
+        key: "huxley/review".into(),
+        name: "Review".into(),
+        version: "0.0.0".into(),
+        description: String::new(),
+        publisher: String::new(),
+        integrations: Vec::new(),
+        workflows: Vec::new(),
+        forms: Vec::new(),
+        scripts: Vec::new(),
+        snippets: Vec::new(),
+        kb_templates: Vec::new(),
+    };
+    match kind {
+        "integrations" => request.integrations.push(id),
+        "workflows" => request.workflows.push(id),
+        "forms" => request.forms.push(id),
+        "scripts" => request.scripts.push(id),
+        "snippets" => request.snippets.push(id),
+        "kb_templates" => request.kb_templates.push(id),
+        _ => return Ok(BTreeMap::new()),
+    }
+    let bytes = export(conn, expr, &request).await?;
+    let pack = Pack::read(&bytes).map_err(|e| InstallError::Content(e.to_string()))?;
+    Ok(pack
+        .files()
+        .iter()
+        .filter_map(|(path, bytes)| Some((path.clone(), String::from_utf8(bytes.clone()).ok()?)))
+        .collect())
+}
+
+/// What upgrading the installed item `id` to the pack's would change.
+async fn upgrade_preview(
+    conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
+    pack: &Pack,
+    org_id: Uuid,
+    kind: &str,
+    key: &str,
+    id: Uuid,
+) -> Result<UpgradePreview, InstallError> {
+    let installed = installed_files(&mut *conn, expr, org_id, kind, id).await?;
+    if installed.is_empty() {
+        return Ok(UpgradePreview::default());
+    }
+    // The pack's files as the upgrade would install them: a workflow with
+    // its triggers switched as they'll be.
+    let mut theirs: BTreeMap<String, String> = item_files(pack, kind, key)
+        .into_iter()
+        .map(|f| (f.path, f.text))
+        .collect();
+    let mut workflow_doc = None;
+    if kind == "workflows"
+        && let Some(text) = theirs.get(&format!("workflows/{key}.yaml"))
+        && let Ok(mut document) = serde_saphyr::from_str::<Json>(text)
+    {
+        document["metadata"]["key"] = json!(key);
+        let live = live_triggers(&mut *conn, id).await?;
+        switch_off_triggers(&mut document, &live);
+        // The installed copy carries its tags; compare like with like.
+        let tags = document["metadata"]["tags"].take();
+        if let Some(metadata) = document["metadata"].as_object_mut() {
+            metadata.remove("tags");
+            if !tags.is_null() {
+                metadata.insert("tags".into(), tags);
+            }
+        }
+        theirs.insert(
+            format!("workflows/{key}.yaml"),
+            serde_json::to_string(&document).unwrap_or_default(),
+        );
+        workflow_doc = Some(document);
+    }
+    let paths: BTreeSet<&String> = installed.keys().chain(theirs.keys()).collect();
+    let mut changes = Vec::new();
+    for path in paths {
+        let (language, before) = installed
+            .get(path)
+            .map_or_else(|| (String::new(), String::new()), |t| normalized(path, t));
+        let (pack_language, after) = theirs
+            .get(path)
+            .map_or_else(|| (String::new(), String::new()), |t| normalized(path, t));
+        if before != after {
+            changes.push(FileChange {
+                path: path.clone(),
+                language: if pack_language.is_empty() {
+                    language
+                } else {
+                    pack_language
+                },
+                installed: before,
+                pack: after,
+            });
+        }
+    }
+    let workflow = match &workflow_doc {
+        Some(document) => match huxley_workflows::impact_of(&mut *conn, id, document).await {
+            Ok(impact) if impact.against.is_some() => Some(impact),
+            Ok(_) => None,
+            Err(huxley_workflows::WorkflowError::Db(e)) => return Err(e.into()),
+            Err(e) => return Err(content_error(kind, key, e)),
+        },
+        None => None,
+    };
+    let integration = if kind == "integrations" {
+        let spec = pack
+            .text(&format!("integrations/{key}.yaml"))
+            .unwrap_or_default();
+        huxley_integrations::store::preview(&mut *conn, id, spec)
+            .await
+            .ok()
+            .filter(|p| {
+                !(p.diff.added.is_empty()
+                    && p.diff.removed.is_empty()
+                    && p.diff.renamed.is_empty()
+                    && p.diff.changed.is_empty())
+            })
+    } else {
+        None
+    };
+    Ok(UpgradePreview {
+        changes,
+        workflow,
+        integration,
     })
 }
 

@@ -45289,6 +45289,28 @@
 				],
 				"description": "A field that applies to an entity, with its value (null when unset)."
 			},
+			"FileChange": {
+				"type": "object",
+				"description": "One of an item's files as installed and as the pack has it.",
+				"required": ["path", "language", "installed", "pack"],
+				"properties": {
+					"installed": {
+						"type": "string",
+						"description": "As installed (empty: there's no such file installed)."
+					},
+					"language": {
+						"type": "string",
+						"description": "For highlighting (structured files are compared as YAML)."
+					},
+					"pack": {
+						"type": "string",
+						"description": "As the pack has it (empty: the pack doesn't have it)."
+					},
+					"path": {
+						"type": "string"
+					}
+				}
+			},
 			"FileScan": {
 				"type": "object",
 				"description": "A scanned upload, for the admin page.",
@@ -57234,7 +57256,7 @@
 			"ReviewItem": {
 				"type": "object",
 				"description": "What installing would do to one item.",
-				"required": ["kind", "key", "action", "changedHere", "files", "draftChoice"],
+				"required": ["kind", "key", "action", "changedHere", "files", "draftChoice", "changes"],
 				"properties": {
 					"action": {
 						"type": "string",
@@ -57243,6 +57265,13 @@
 					"changedHere": {
 						"type": "boolean",
 						"description": "An update replaces changes made here since the pack installed it\n(they stay in the item's version history)."
+					},
+					"changes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FileChange"
+						},
+						"description": "For an update: the item's files that would change, installed and\npack versions side by side (normalized, so only real changes show)."
 					},
 					"draftChoice": {
 						"type": "boolean",
@@ -57254,6 +57283,17 @@
 							"$ref": "#/components/schemas/ReviewFile"
 						},
 						"description": "The item's files in the pack, to read before installing."
+					},
+					"integrationImpact": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/UpdatePreview",
+								"description": "For an integration update: what the pack's spec changes, and the\npublished workflows it would break."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"key": {
 						"type": "string"
@@ -57277,6 +57317,17 @@
 							{
 								"$ref": "#/components/schemas/SettingsChoice",
 								"description": "A form or snippet this upgrades whose name, description or (a form)\nwhere it's offered differ from the pack's: kept unless the installer\npicks the pack's (`replaceSettings`, as `kind/key`)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"workflowImpact": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Impact",
+								"description": "For a workflow update: what the pack's version changes in its inputs\nand outputs, and whom that breaks."
 							},
 							{
 								"type": "null"
