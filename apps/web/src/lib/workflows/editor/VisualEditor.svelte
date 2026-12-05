@@ -115,7 +115,9 @@
 	};
 </script>
 
-<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
+<div
+	class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
+>
 	<div class="relative h-[62vh] min-h-[24rem] min-w-0 lg:h-auto lg:min-h-0">
 		<WorkflowCanvas
 			{editor}
