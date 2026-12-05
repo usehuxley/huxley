@@ -74,6 +74,9 @@ export interface CanvasEdge {
 	label?: string;
 	/** Set unless read-only. */
 	insert?: Insert;
+	/** Into a join marker: it bends just before the join, so a short lane
+	 * doesn't cut across a longer one, and its "+" sits under the lane. */
+	join?: boolean;
 }
 
 export interface Layout {
@@ -116,9 +119,10 @@ export function lanesOf(step: Step, path: Path, selected: boolean): Lane[] {
 		});
 	}
 	for (const block of spec?.blocks ?? []) {
-		// Optional blocks (else, finally) show once they have steps, or
-		// while their step is selected (to add the first one).
-		if (!Array.isArray(step[block.path]) && !selected) continue;
+		// Every block shows (an if's else, a switch's otherwise), even
+		// without its key; a try's `finally` is rarely wanted, so it shows
+		// once it has steps or while the try is selected.
+		if (block.path === 'finally' && !Array.isArray(step[block.path]) && !selected) continue;
 		lanes.push({
 			label: block.label,
 			path: [...path, block.path],
@@ -179,13 +183,14 @@ class Builder {
 		this.nodes.push({ id, kind, ...this.at(along, centre - MARKER / 2) });
 	}
 
-	edge(source: string, target: string, insert: Insert | undefined, label?: string) {
+	edge(source: string, target: string, insert: Insert | undefined, label?: string, join = false) {
 		this.edges.push({
 			id: `${source}->${target}`,
 			source,
 			target,
 			...(label ? { label } : {}),
-			...(insert && !this.readonly ? { insert } : {})
+			...(insert && !this.readonly ? { insert } : {}),
+			...(join ? { join } : {})
 		});
 	}
 
@@ -268,7 +273,7 @@ class Builder {
 			exits.push({ exit: empty });
 		});
 		this.marker(join, 'join', joinTop, centre);
-		for (const { exit, insert } of exits) this.edge(exit, join, insert);
+		for (const { exit, insert } of exits) this.edge(exit, join, insert, undefined, true);
 		return joinTop + MARKER;
 	}
 }

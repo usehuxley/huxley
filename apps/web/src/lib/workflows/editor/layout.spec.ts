@@ -146,12 +146,45 @@ describe('canvas layout', () => {
 		expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(NODE_WIDTH + GAP_X);
 	});
 
-	it('shows optional blocks once they have steps or their step is selected', () => {
+	it("always shows an if's else and a switch's otherwise; a try's afterwards once selected", () => {
+		const labels = (step: Record<string, unknown>, selected: string | null = null) =>
+			layout(doc([step]), selected).edges.flatMap((e) => (e.label ? [e.label] : []));
+		// Without an `else` key at all (as YAML often has it).
+		expect(labels({ id: 'i', type: 'if', condition: '{{ x }}', then: [] })).toEqual([
+			'Then',
+			'Else'
+		]);
+		expect(
+			labels({ id: 's', type: 'switch', value: '{{ x }}', cases: [{ when: 'a', steps: [] }] })
+		).toEqual(['When a', 'Otherwise']);
 		const tryStep = { id: 't', type: 'try', steps: [], catch: [] };
-		const labels = (selected: string | null) =>
-			layout(doc([tryStep]), selected).edges.flatMap((e) => (e.label ? [e.label] : []));
-		expect(labels(null)).toEqual(['Try', 'If it fails']);
-		expect(labels('spec.steps[0]')).toEqual(['Try', 'If it fails', 'Afterwards']);
+		expect(labels(tryStep)).toEqual(['Try', 'If it fails']);
+		expect(labels(tryStep, 'spec.steps[0]')).toEqual(['Try', 'If it fails', 'Afterwards']);
+	});
+
+	it('marks the edges into a join, so they bend just above it', () => {
+		const l = layout(
+			doc([
+				{
+					id: 'c',
+					type: 'if',
+					condition: '{{ x }}',
+					then: [
+						{ id: 'a', type: 'transform' },
+						{ id: 'b', type: 'transform' }
+					]
+				}
+			]),
+			null
+		);
+		const join = 'spec.steps[0]:join';
+		const into = l.edges.filter((e) => e.target === join);
+		expect(into.map((e) => e.source).sort()).toEqual([
+			'spec.steps[0].else:empty',
+			'spec.steps[0].then[1]'
+		]);
+		expect(into.every((e) => e.join)).toBe(true);
+		expect(l.edges.filter((e) => e.target !== join).some((e) => e.join)).toBe(false);
 	});
 
 	it('an empty workflow still offers a first step, and read-only offers none', () => {

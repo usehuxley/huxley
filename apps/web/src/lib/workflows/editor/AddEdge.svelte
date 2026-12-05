@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { BaseEdge, EdgeLabel, getSmoothStepPath, type EdgeProps } from '@xyflow/svelte';
 	import { Plus } from '@lucide/svelte';
-	import type { Direction, Insert } from './layout.ts';
+	import { GAP_Y, type Direction, type Insert } from './layout.ts';
+
+	/** How far before a join its incoming edges turn. */
+	const JOIN_BEND = GAP_Y / 2;
 
 	let {
 		sourceX,
@@ -17,6 +20,8 @@
 			label?: string;
 			insert?: Insert;
 			active?: boolean;
+			/** Into a join marker (see `CanvasEdge.join`). */
+			join?: boolean;
 			direction?: Direction;
 			onpick?: (insert: Insert) => void;
 		};
@@ -30,7 +35,14 @@
 			targetY,
 			sourcePosition,
 			targetPosition,
-			borderRadius: 12
+			borderRadius: 12,
+			// Into a join: turn just before it, not halfway, so a short lane's
+			// line runs down its own column instead of across a longer lane.
+			...(data?.join
+				? data.direction === 'right'
+					? { centerX: targetX - JOIN_BEND }
+					: { centerY: targetY - JOIN_BEND }
+				: {})
 		})
 	);
 	// Top to bottom: lane labels near the top of their edge, the "+" just
@@ -40,7 +52,17 @@
 	let label = $derived(
 		across ? { x: targetX - 64, y: targetY - 22 } : { x: targetX, y: sourceY + 22 }
 	);
-	let plus = $derived(across ? { x: targetX - 22, y: targetY } : { x: targetX, y: targetY - 22 });
+	// Into a join, the "+" sits just after the lane's last step, in the
+	// lane's column: lanes meeting at one join never share a place.
+	let plus = $derived(
+		data?.join
+			? across
+				? { x: sourceX + 26, y: sourceY }
+				: { x: sourceX, y: sourceY + 22 }
+			: across
+				? { x: targetX - 22, y: targetY }
+				: { x: targetX, y: targetY - 22 }
+	);
 </script>
 
 <BaseEdge path={path[0]} {markerEnd} class="!stroke-border" style="stroke-width: 1.5" />
