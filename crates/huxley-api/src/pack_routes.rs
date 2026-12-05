@@ -202,6 +202,18 @@ pub struct InstallRequest {
     /// the pack's. The rest keep the overlay they have.
     #[serde(default)]
     pub replace_overlays: Vec<String>,
+    /// Items (`kind/key`) with unpublished changes to replace with the
+    /// pack's version; the rest keep their draft and aren't upgraded.
+    #[serde(default)]
+    pub replace_drafts: Vec<String>,
+    /// Forms and snippets (`kind/key`) whose name, description and (a form)
+    /// where it's offered take the pack's; the rest keep theirs.
+    #[serde(default)]
+    pub replace_settings: Vec<String>,
+    /// Items (`kind/key`) this version no longer has, to archive; the rest
+    /// stay as they are.
+    #[serde(default)]
+    pub archive_removed: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -252,7 +264,12 @@ pub async fn install(
         &pack,
         body.org_id,
         &trust,
-        &body.replace_overlays.iter().cloned().collect(),
+        &crate::packs::InstallChoices {
+            replace_overlays: body.replace_overlays.iter().cloned().collect(),
+            replace_drafts: body.replace_drafts.iter().cloned().collect(),
+            replace_settings: body.replace_settings.iter().cloned().collect(),
+            archive_removed: body.archive_removed.iter().cloned().collect(),
+        },
     )
     .await
     .map_err(install_err)?;

@@ -93,9 +93,26 @@
 					{#if review.publisher}<span>by {review.publisher}</span>{/if}
 					<Badge tone={trustTone(review.trust.status)}>{trustLabel(review.trust.status)}</Badge>
 					{#if review.installedVersion}
-						<Badge tone="info">Upgrades {review.installedVersion}</Badge>
+						{#if review.versionChange === 'downgrade'}
+							<Badge tone="danger">Older than the installed {review.installedVersion}</Badge>
+						{:else if review.versionChange === 'same'}
+							<Badge tone="neutral">Reinstalls {review.installedVersion}</Badge>
+						{:else}
+							<Badge tone="info">Upgrades {review.installedVersion}</Badge>
+						{/if}
 					{/if}
 				</p>
+				{#if review.versionChange === 'downgrade'}
+					<p class="rounded-control bg-warning-soft p-3 text-warning" role="alert">
+						This is an older version than the one installed ({review.installedVersion}). Installing
+						it goes back to what this version has.
+					</p>
+				{/if}
+				{#if review.trustChange}
+					<p class="rounded-control bg-warning-soft p-3 text-warning" role="alert">
+						{review.trustChange} Check with the publisher that this upgrade is theirs.
+					</p>
+				{/if}
 				{#if review.trust.status !== 'trusted' && review.trust.status !== 'built_in'}
 					<p class="rounded-control bg-warning-soft p-3 text-warning" role="alert">
 						{#if review.trust.status === 'unsigned'}
@@ -123,6 +140,31 @@
 													? 'Changed here since it was installed: the update replaces your changes (its category stays).'
 													: 'Changed here since it was installed: the update saves a new version over yours (yours stays in its history).'}
 										</span>
+									{/if}
+									{#if item.draftChoice}
+										<label class="mt-1 flex items-center gap-2 text-xs text-fg">
+											<input
+												type="checkbox"
+												name="replaceDrafts"
+												value="{item.kind}/{item.key}"
+												form="install-form"
+											/>
+											Has unpublished changes here. Replace them with the pack's version (unticked: they're
+											kept, and this item isn't upgraded)
+										</label>
+									{/if}
+									{#if item.settingsChoice}
+										<label class="mt-1 flex items-center gap-2 text-xs text-fg">
+											<input
+												type="checkbox"
+												name="replaceSettings"
+												value="{item.kind}/{item.key}"
+												form="install-form"
+											/>
+											{item.kind === 'forms'
+												? "Use the pack's name, description and where it's offered (unticked: yours stay)"
+												: "Use the pack's name and description (unticked: yours stay)"}
+										</label>
 									{/if}
 									{#if item.overlayChoice}
 										<label class="mt-1 flex items-center gap-2 text-xs text-fg">
@@ -166,6 +208,42 @@
 						{/each}
 					</ul>
 				</div>
+
+				{#if review.removed.length > 0}
+					<div>
+						<h3 class="font-medium text-fg">No longer in the pack</h3>
+						<p class="text-xs text-fg-muted">
+							The installed version added these and this one doesn't. They stay as they are unless
+							you archive them.
+						</p>
+						<ul
+							class="mt-1 flex flex-col divide-y divide-border"
+							aria-label="Removed from the pack"
+						>
+							{#each review.removed as removed (`${removed.kind}/${removed.key}`)}
+								<li class="flex items-center justify-between gap-4 py-2">
+									<span>
+										{kinds[removed.kind] ?? removed.kind}
+										<code class="font-mono text-xs">{removed.key}</code>
+									</span>
+									{#if removed.archivable}
+										<label class="flex items-center gap-2 text-xs text-fg">
+											<input
+												type="checkbox"
+												name="archiveRemoved"
+												value="{removed.kind}/{removed.key}"
+												form="install-form"
+											/>
+											Archive it
+										</label>
+									{:else}
+										<span class="text-xs text-fg-muted">Stays</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
 
 				<div>
 					<h3 class="font-medium text-fg">Where it connects</h3>
@@ -427,17 +505,35 @@
 	>
 		<PackItemViewer
 			kind={viewing.kind}
-			files={viewing.overlayChoice
-				? [
-						...viewing.files,
-						{
-							path: 'Your overlay (installed)',
-							language: 'json',
-							text: viewing.overlayChoice.installed,
-							truncated: false
-						}
-					]
-				: viewing.files}
+			files={[
+				...viewing.files,
+				...(viewing.overlayChoice
+					? [
+							{
+								path: 'Your overlay (installed)',
+								language: 'json',
+								text: viewing.overlayChoice.installed,
+								truncated: false
+							}
+						]
+					: []),
+				...(viewing.settingsChoice
+					? [
+							{
+								path: 'Your settings (installed)',
+								language: 'json',
+								text: viewing.settingsChoice.installed,
+								truncated: false
+							},
+							{
+								path: "The pack's settings",
+								language: 'json',
+								text: viewing.settingsChoice.pack,
+								truncated: false
+							}
+						]
+					: [])
+			]}
 		/>
 	</Dialog>
 {/if}

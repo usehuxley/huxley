@@ -222,7 +222,7 @@ impl Setup {
 
     #[allow(clippy::too_many_lines)] // a file for each kind of content
     fn pack(&self, version: &str, greeting: &str, signed: bool) -> Vec<u8> {
-        let manifest = Manifest {
+        let mut manifest = Manifest {
             api_version: "usehuxley.io/v1".into(),
             kind: "Pack".into(),
             key: "contoso/widgets".into(),
@@ -269,7 +269,7 @@ impl Setup {
         if version != "1.0.0" {
             columns.push(json!({ "name": "colour", "type": "text" }));
         }
-        let files: BTreeMap<String, Vec<u8>> = [
+        let mut files: BTreeMap<String, Vec<u8>> = [
             ("integrations/widgets.yaml", SPEC.as_bytes().to_vec()),
             (
                 "datasets/widget-counts.json",
@@ -343,6 +343,18 @@ impl Setup {
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
+        // 2.x drops the snippet, and the form's Intake tag.
+        if version.starts_with("2.") {
+            manifest.contents.snippets.clear();
+            files.remove("snippets/greeting.yaml");
+            files.insert(
+                "forms/greet.json".into(),
+                json!({ "name": "Greet", "tags": ["Widgets"],
+                        "schema": { "type": "object", "properties": {} } })
+                .to_string()
+                .into_bytes(),
+            );
+        }
         huxley_packs::build(manifest, &files, signed.then_some((&self.key, "Contoso"))).unwrap()
     }
 }
@@ -624,6 +636,144 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     .unwrap();
     // 1.0.0, 1.1.0, and 1.1.0 again with the pack's overlay.
     assert_eq!(audited, 3);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one upgrade, start to finish
+async fn upgrades_keep_what_was_changed_here_unless_chosen() {
+    let Some(s) = setup().await else { return };
+    let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
+    assert_eq!(review["versionChange"], "new");
+    let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let id = |kind: &str, key: &str| installed["items"][kind][key].as_str().unwrap().to_owned();
+    let (snippet, form) = (id("snippets", "greeting"), id("forms", "greet"));
+
+    // Here: an unpublished draft of the script, the form renamed.
+    let script = id("scripts", "hello");
+    let (_, current) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    let body = json!({ "source": "result = 'mine'\n", "revision": current["revision"] });
+    let (status, saved) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/scripts/{script}/draft"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let body = json!({ "name": "Our greeting form" });
+    let (status, renamed) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/forms/{form}"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+
+    // 2.0.0, unsigned: the review says what an upgrade would change here.
+    let (_, review) = s
+        .upload(&s.owner, s.pack("2.0.0", "hello two", false))
+        .await;
+    assert_eq!(review["versionChange"], "upgrade");
+    assert!(
+        review["trustChange"]
+            .as_str()
+            .unwrap()
+            .contains("isn't signed"),
+        "{review}"
+    );
+    let item = |kind: &str, key: &str| {
+        review["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["kind"] == kind && i["key"] == key)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(item("scripts", "hello")["draftChoice"], true);
+    assert_eq!(item("workflows", "greet")["draftChoice"], false);
+    let settings = &item("forms", "greet")["settingsChoice"];
+    assert!(
+        settings["installed"]
+            .as_str()
+            .unwrap()
+            .contains("Our greeting form"),
+        "{settings}"
+    );
+    assert_eq!(
+        review["removed"],
+        json!([{ "kind": "snippets", "key": "greeting", "archivable": true }])
+    );
+
+    // Upgraded with the defaults: the draft, the name and the snippet stay.
+    let (status, upgraded) = s.install(&s.owner, &review, "2.0.0").await;
+    assert_eq!(status, StatusCode::CREATED, "{upgraded}");
+    let (_, kept) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    assert_eq!(kept["currentVersion"], 1, "{kept}");
+    assert_eq!(kept["draft"]["source"], "result = 'mine'\n");
+    let (_, form_now) = s.get(&format!("/api/v1/forms/{form}")).await;
+    assert_eq!(form_now["name"], "Our greeting form");
+    let (_, snippet_now) = s.get(&format!("/api/v1/snippets/{snippet}")).await;
+    assert_eq!(snippet_now["archived"], false);
+    // The tag 2.0.0 no longer gives the form came off; the other stayed.
+    let (_, applied) = s.get("/api/v1/folders/tags?kind=form").await;
+    let (_, tags) = s.get("/api/v1/tags").await;
+    let names: Vec<String> = applied
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["itemId"] == json!(form))
+        .filter_map(|t| {
+            tags.as_array()?
+                .iter()
+                .find(|tag| tag["id"] == t["tagId"])
+                .and_then(|tag| tag["name"].as_str().map(str::to_owned))
+        })
+        .collect();
+    assert!(
+        names.contains(&"Widgets".to_owned()) && !names.contains(&"Intake".to_owned()),
+        "{tags}"
+    );
+
+    // Again, choosing the pack's: the script upgraded, the form renamed back,
+    // the dropped snippet archived. Same version: the review says so.
+    let (_, again) = s
+        .upload(&s.owner, s.pack("2.0.0", "hello two", false))
+        .await;
+    assert_eq!(again["versionChange"], "same");
+    let uri = format!(
+        "/api/v1/packs/uploads/{}/install",
+        again["uploadId"].as_str().unwrap()
+    );
+    let body = json!({ "orgId": s.org, "version": "2.0.0", "replaceDrafts": ["scripts/hello"],
+                       "replaceSettings": ["forms/greet"], "archiveRemoved": ["snippets/greeting"] });
+    let (status, done) = s
+        .send(
+            &s.owner,
+            "POST",
+            &uri,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{done}");
+    let (_, replaced) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    assert_eq!(replaced["currentVersion"], 2, "{replaced}");
+    assert!(replaced["source"].as_str().unwrap().contains("hello two"));
+    let (_, form_now) = s.get(&format!("/api/v1/forms/{form}")).await;
+    assert_eq!(form_now["name"], "Greet");
+    let (_, snippet_now) = s.get(&format!("/api/v1/snippets/{snippet}")).await;
+    assert_eq!(snippet_now["archived"], true);
+
+    // An older version is a downgrade.
+    let (_, older) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
+    assert_eq!(older["versionChange"], "downgrade");
 }
 
 #[tokio::test]

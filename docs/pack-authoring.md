@@ -62,7 +62,9 @@ Installing a newer version upgrades in place:
 - **Integration specs** are updated. The overlay is the installer's choice: theirs stays unless they pick yours (see above).
 - **Datasets** gain columns, and their rows are kept.
 - **Knowledge templates** are updated, keeping the category the installer chose.
-- **Removed items** (in the old version, not the new one) are left alone, never deleted. If something should go, say so in your release notes.
+- **Removed items** (in the old version, not the new one) are never deleted. Installers see them listed and can archive them; say in your release notes what should go.
+- **Tags** your new version no longer gives an item come off it.
+- **What installers changed is theirs:** unpublished drafts aren't overwritten, and a form's or snippet's name, description and placement stay, unless they choose yours. Don't rely on renaming things in an upgrade.
 
 ## Test it
 

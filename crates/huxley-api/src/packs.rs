@@ -49,6 +49,46 @@ pub struct ReviewItem {
     /// from the one installed: the installer chooses to replace it
     /// (`replaceOverlays` when installing) or keep it (the default).
     pub overlay_choice: Option<OverlayChoice>,
+    /// An item this upgrades that has unpublished changes (a draft): kept,
+    /// and the item not upgraded, unless the installer picks the pack's
+    /// version (`replaceDrafts`, as `kind/key`).
+    pub draft_choice: bool,
+    /// A form or snippet this upgrades whose name, description or (a form)
+    /// where it's offered differ from the pack's: kept unless the installer
+    /// picks the pack's (`replaceSettings`, as `kind/key`).
+    pub settings_choice: Option<SettingsChoice>,
+}
+
+/// The settings installed for an item a pack upgrades, to compare with the
+/// pack's.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsChoice {
+    /// The installed settings, as JSON.
+    pub installed: String,
+    /// The pack's, as JSON.
+    pub pack: String,
+}
+
+/// Something the installed version added that the new one doesn't have.
+/// It stays (never deleted); the installer may archive it
+/// (`archiveRemoved`, as `kind/key`) where it can be archived.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedItem {
+    pub kind: String,
+    pub key: String,
+    pub archivable: bool,
+}
+
+/// What the installer chose for an upgrade (items as `kind/key`, overlays
+/// by integration key). Anything not listed keeps what's installed.
+#[derive(Debug, Clone, Default)]
+pub struct InstallChoices {
+    pub replace_overlays: BTreeSet<String>,
+    pub replace_drafts: BTreeSet<String>,
+    pub replace_settings: BTreeSet<String>,
+    pub archive_removed: BTreeSet<String>,
 }
 
 /// The overlay installed for an integration a pack upgrades, to compare
@@ -130,7 +170,15 @@ pub struct Review {
     pub trust: Trust,
     /// The version already installed in this organization, if any.
     pub installed_version: Option<String>,
+    /// `new` (not installed here), `upgrade`, `same` (reinstalling the
+    /// installed version) or `downgrade` (older than the installed one).
+    pub version_change: String,
+    /// How who vouches for it changed since the installed version, when
+    /// that's worth a warning (another signing key, no longer signed…).
+    pub trust_change: Option<String>,
     pub items: Vec<ReviewItem>,
+    /// What the installed version added that this one doesn't.
+    pub removed: Vec<RemovedItem>,
     /// Hosts its integrations and HTTP steps call.
     pub egress: Vec<String>,
     pub scripts: Vec<ReviewScript>,
@@ -193,6 +241,40 @@ pub(crate) async fn existing(
 }
 
 /// The pack's earlier install in `org_id`: its version and items.
+/// The installed version's record: its version, items, trust, signing key
+/// and the tags it gave each item.
+struct PreviousInstall {
+    version: String,
+    items: Items,
+    trust: String,
+    signer: Option<String>,
+    item_tags: BTreeMap<String, Vec<String>>,
+}
+
+async fn previous_install(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    pack_key: &str,
+) -> sqlx::Result<Option<PreviousInstall>> {
+    let row: Option<(String, Json, String, Option<String>, Json)> = sqlx::query_as(
+        "SELECT version, items, trust, signer, item_tags FROM pack_installs \
+          WHERE org_id = $1 AND pack_key = $2",
+    )
+    .bind(org_id)
+    .bind(pack_key)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(
+        |(version, items, trust, signer, item_tags)| PreviousInstall {
+            version,
+            items: serde_json::from_value(items).unwrap_or_default(),
+            trust,
+            signer,
+            item_tags: serde_json::from_value(item_tags).unwrap_or_default(),
+        },
+    ))
+}
+
 async fn installed(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -373,41 +455,9 @@ pub async fn review(
             let mut changed_here = false;
             let action = match existing(&mut *conn, org_id, kind, key).await? {
                 Some(id) if Some(id) == ours => {
-                    let pack_key = &pack.manifest.key;
-                    changed_here = match kind {
-                        "forms" => {
-                            Versioned::Form
-                                .changed_since_install(&mut *conn, id, pack_key)
-                                .await?
-                        }
-                        "scripts" => {
-                            Versioned::Script
-                                .changed_since_install(&mut *conn, id, pack_key)
-                                .await?
-                        }
-                        "snippets" => {
-                            Versioned::Snippet
-                                .changed_since_install(&mut *conn, id, pack_key)
-                                .await?
-                        }
-                        "integrations" => {
-                            Versioned::Integration
-                                .changed_since_install(&mut *conn, id, pack_key)
-                                .await?
-                        }
-                        "workflows" => {
-                            huxley_db::origin::workflow_changed_since_install(
-                                &mut *conn, id, pack_key,
-                            )
-                            .await?
-                        }
-                        "kb_templates" => huxley_knowledge::templates::changed_since_install(
-                            &mut *conn, id, pack_key,
-                        )
-                        .await
-                        .map_err(|e| content_error(kind, key, e))?,
-                        _ => false,
-                    };
+                    changed_here =
+                        changed_since_install(&mut *conn, &pack.manifest.key, kind, key, id)
+                            .await?;
                     "update"
                 }
                 Some(_) => "conflict",
@@ -424,6 +474,13 @@ pub async fn review(
                 }
                 _ => None,
             };
+            let (draft_choice, settings_choice) = match (action, ours) {
+                ("update", Some(id)) => (
+                    unpublished_draft(&mut *conn, kind, id).await?,
+                    settings_choice(&mut *conn, pack, kind, key, id).await?,
+                ),
+                _ => (false, None),
+            };
             items.push(ReviewItem {
                 kind: kind.to_owned(),
                 key: key.clone(),
@@ -431,6 +488,8 @@ pub async fn review(
                 changed_here,
                 files: item_files(pack, kind, key),
                 overlay_choice,
+                draft_choice,
+                settings_choice,
             });
         }
     }
@@ -446,6 +505,23 @@ pub async fn review(
         });
     }
     let m = &pack.manifest;
+    let before = previous_install(&mut *conn, org_id, &m.key).await?;
+    let trust = pack.trust(trusted);
+    let version_change = match &before {
+        None => "new",
+        Some(b) => match compare_versions(&m.version, &b.version) {
+            std::cmp::Ordering::Greater => "upgrade",
+            std::cmp::Ordering::Equal => "same",
+            std::cmp::Ordering::Less => "downgrade",
+        },
+    };
+    let trust_change = before
+        .as_ref()
+        .and_then(|b| trust_change(&b.trust, b.signer.as_deref(), &trust));
+    let removed = before
+        .as_ref()
+        .map(|b| removed_items(pack, &b.items))
+        .unwrap_or_default();
     Ok(Review {
         upload_id,
         key: m.key.clone(),
@@ -453,9 +529,12 @@ pub async fn review(
         version: m.version.clone(),
         description: m.description.clone(),
         publisher: m.publisher.clone(),
-        trust: pack.trust(trusted),
+        trust,
         installed_version: previous.map(|(v, _)| v),
+        version_change: version_change.to_owned(),
+        trust_change,
         items,
+        removed,
         egress: egress(pack),
         scripts,
     })
@@ -471,9 +550,8 @@ struct Target<'a> {
     conn: &'a mut PgConnection,
     ctx: &'a RequestContext,
     org_id: Uuid,
-    /// Integrations (by key) whose installed overlay an upgrade replaces with
-    /// the pack's; others keep theirs.
-    replace_overlays: &'a BTreeSet<String>,
+    /// What the installer chose for an upgrade.
+    choices: &'a InstallChoices,
 }
 
 impl Target<'_> {
@@ -524,7 +602,7 @@ impl Target<'_> {
         // On an upgrade the installed overlay stays, unless the installer
         // chose the pack's.
         if let Some(overlay) = overlay
-            && self.replace_overlays.contains(key)
+            && self.choices.replace_overlays.contains(key)
         {
             huxley_integrations::store::set_overlay(&mut *self.conn, self.ctx, id, overlay)
                 .await
@@ -596,6 +674,16 @@ impl Target<'_> {
         )
         .await
         .map_err(bad)?;
+        // On an upgrade its name, description and where it's offered stay as
+        // they are here, unless the installer chose the pack's.
+        if current.is_some()
+            && !self
+                .choices
+                .replace_settings
+                .contains(&format!("forms/{key}"))
+        {
+            return Ok(id);
+        }
         let details = huxley_forms::FormDetails {
             name: input.name,
             description: input.description,
@@ -738,10 +826,27 @@ impl Target<'_> {
         // A pack's snippets arrive published (ADR-122).
         let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
         let snippet = if let Some(id) = current {
-            let details = huxley_snippets::SnippetDetails {
-                name: file.name,
-                description: file.description,
-                format: file.format,
+            // Its name and description stay as they are here, unless the
+            // installer chose the pack's; the format follows the content.
+            let details = if self
+                .choices
+                .replace_settings
+                .contains(&format!("snippets/{key}"))
+            {
+                huxley_snippets::SnippetDetails {
+                    name: file.name,
+                    description: file.description,
+                    format: file.format,
+                }
+            } else {
+                let here = huxley_snippets::summary(&mut *self.conn, id)
+                    .await
+                    .map_err(|e| bad(&e))?;
+                huxley_snippets::SnippetDetails {
+                    name: here.name,
+                    description: here.description,
+                    format: file.format,
+                }
             };
             // The content first: the new format may need it.
             huxley_snippets::publish_content(
@@ -955,12 +1060,12 @@ pub async fn install(
     pack: &Pack,
     org_id: Uuid,
     trust: &Trust,
-    replace_overlays: &BTreeSet<String>,
+    choices: &InstallChoices,
 ) -> Result<Items, InstallError> {
-    let previous = installed(&mut *conn, org_id, &pack.manifest.key)
-        .await?
-        .map(|(_, items)| items)
-        .unwrap_or_default();
+    let before = previous_install(&mut *conn, org_id, &pack.manifest.key).await?;
+    let previous = before.as_ref().map(|b| b.items.clone()).unwrap_or_default();
+    let previous_tags = before.map(|b| b.item_tags).unwrap_or_default();
+    let mut item_tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let current = current_ids(&mut *conn, pack, org_id, &previous).await?;
     let id_of = |kind: &str, key: &str| current.get(kind).and_then(|m| m.get(key)).copied();
     let mut items = previous.clone();
@@ -975,7 +1080,7 @@ pub async fn install(
         conn: &mut *conn,
         ctx,
         org_id,
-        replace_overlays,
+        choices,
     };
     // Frameworks (kept as imported) and standards belong to the whole
     // instance.
@@ -1006,6 +1111,18 @@ pub async fn install(
     ] {
         for key in keys(pack, kind) {
             let at = id_of(kind, key);
+            let item = format!("{kind}/{key}");
+            // Unpublished changes here are kept (the item isn't upgraded)
+            // unless the installer chose the pack's version.
+            if let Some(id) = at
+                && !choices.replace_drafts.contains(&item)
+                && unpublished_draft(&mut *target.conn, kind, id).await?
+            {
+                if let Some(tags) = previous_tags.get(&item) {
+                    item_tags.insert(item, tags.clone());
+                }
+                continue;
+            }
             let versioned = match kind {
                 "forms" => Some(Versioned::Form),
                 "scripts" => Some(Versioned::Script),
@@ -1033,6 +1150,34 @@ pub async fn install(
                         .await
                         .map_err(|e| content_error(kind, key, e))?;
                 }
+                // Tags the installed version gave that this one doesn't come
+                // off (tags added here stay).
+                if let Some(old) = previous_tags.get(&item) {
+                    let dropped: Vec<&String> = old
+                        .iter()
+                        .filter(|o| !names.iter().any(|n| n.eq_ignore_ascii_case(o)))
+                        .collect();
+                    if !dropped.is_empty() {
+                        let on = huxley_entity::tags::of_entity(&mut *target.conn, entity_type, id)
+                            .await
+                            .map_err(|e| content_error(kind, key, e))?;
+                        for tag in on
+                            .iter()
+                            .filter(|t| dropped.iter().any(|d| d.eq_ignore_ascii_case(&t.name)))
+                        {
+                            huxley_entity::tags::remove(
+                                &mut *target.conn,
+                                ctx,
+                                entity_type,
+                                id,
+                                tag.id,
+                            )
+                            .await
+                            .map_err(|e| content_error(kind, key, e))?;
+                        }
+                    }
+                }
+                item_tags.insert(item.clone(), names);
             }
             // Record where the new version (or the workflow's draft) came
             // from. An upgrade that changed nothing saves no version.
@@ -1075,24 +1220,38 @@ pub async fn install(
                 .insert(key.clone(), id);
         }
     }
+    // What the installer chose to archive among what this version dropped.
+    for removed in removed_items(pack, &previous) {
+        let item = format!("{}/{}", removed.kind, removed.key);
+        if !removed.archivable || !choices.archive_removed.contains(&item) {
+            continue;
+        }
+        let Some(id) = previous
+            .get(&removed.kind)
+            .and_then(|m| m.get(&removed.key))
+            .copied()
+        else {
+            continue;
+        };
+        archive(&mut *target.conn, ctx, &removed.kind, id)
+            .await
+            .map_err(|e| content_error(&removed.kind, &removed.key, e))?;
+    }
     let templates = target.templates(pack, previous.get("templates")).await?;
     if !templates.is_empty() {
         items.insert("templates".to_owned(), templates);
     }
 
     let m = &pack.manifest;
-    let trust_label = match trust {
-        Trust::BuiltIn { .. } => "built_in",
-        Trust::Trusted { .. } => "trusted",
-        Trust::UnknownSigner { .. } => "unknown_signer",
-        Trust::Unsigned => "unsigned",
-    };
+    let (trust_label, signer) = trust_record(trust);
     sqlx::query(
-        "INSERT INTO pack_installs (id, org_id, pack_key, name, version, publisher, trust, items, installed_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+        "INSERT INTO pack_installs (id, org_id, pack_key, name, version, publisher, trust, items, installed_by, \
+                signer, item_tags) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
          ON CONFLICT (org_id, pack_key) DO UPDATE SET name = EXCLUDED.name, version = EXCLUDED.version, \
              publisher = EXCLUDED.publisher, trust = EXCLUDED.trust, items = EXCLUDED.items, \
-             installed_by = EXCLUDED.installed_by, installed_at = now()",
+             installed_by = EXCLUDED.installed_by, installed_at = now(), signer = EXCLUDED.signer, \
+             item_tags = EXCLUDED.item_tags",
     )
     .bind(huxley_core::new_id())
     .bind(org_id)
@@ -1103,6 +1262,8 @@ pub async fn install(
     .bind(trust_label)
     .bind(serde_json::to_value(&items).unwrap_or_default())
     .bind(ctx.actor.id())
+    .bind(signer)
+    .bind(serde_json::to_value(&item_tags).unwrap_or_default())
     .execute(&mut *conn)
     .await?;
     huxley_db::audit::record(
@@ -1330,6 +1491,281 @@ async fn overlay_choice(
     Ok(Some(OverlayChoice {
         installed: serde_json::to_string_pretty(&detail.overlay).unwrap_or_default(),
     }))
+}
+
+/// Orders two pack versions (`major.minor.patch`, then any `-pre` part,
+/// which comes before the release). What doesn't parse compares as text.
+fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    fn parts(v: &str) -> Option<(Vec<u64>, Option<&str>)> {
+        let (core, pre) = match v.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (v.split('+').next().unwrap_or(v), None),
+        };
+        let numbers = core
+            .split('.')
+            .map(|n| n.parse::<u64>().ok())
+            .collect::<Option<Vec<_>>>()?;
+        Some((numbers, pre))
+    }
+    match (parts(a.trim()), parts(b.trim())) {
+        (Some((na, pa)), Some((nb, pb))) => na.cmp(&nb).then_with(|| match (pa, pb) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (Some(x), Some(y)) => x.cmp(y),
+        }),
+        _ => a.cmp(b),
+    }
+}
+
+/// The trust label and signing key a pack install records.
+fn trust_record(trust: &Trust) -> (&'static str, Option<&str>) {
+    match trust {
+        Trust::BuiltIn { .. } => ("built_in", None),
+        Trust::Trusted { key, .. } => ("trusted", Some(key.as_str())),
+        Trust::UnknownSigner { key, .. } => ("unknown_signer", Some(key.as_str())),
+        Trust::Unsigned => ("unsigned", None),
+    }
+}
+
+/// A warning when who vouches for an upgrade isn't who vouched for the
+/// installed version: another key, no signature, or not built in.
+fn trust_change(installed: &str, signer: Option<&str>, now: &Trust) -> Option<String> {
+    let (label, key) = trust_record(now);
+    match (installed, label) {
+        ("built_in", "built_in") => None,
+        ("built_in", _) => Some(
+            "The installed version is the built-in pack; this one isn't built in, though it has the same key."
+                .to_owned(),
+        ),
+        ("trusted" | "unknown_signer", "unsigned") => {
+            Some("This version isn't signed, but the installed version was.".to_owned())
+        }
+        ("trusted" | "unknown_signer", "trusted" | "unknown_signer") => match (signer, key) {
+            (Some(was), Some(is)) if was != is => Some(format!(
+                "This version is signed by another key ({is}) than the installed version ({was})."
+            )),
+            _ if installed == "trusted" && label == "unknown_signer" => Some(
+                "The installed version was signed by a key this instance trusts; this one isn't."
+                    .to_owned(),
+            ),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Kinds whose items an upgrade may archive when the pack drops them.
+const ARCHIVABLE: &[&str] = &["workflows", "forms", "scripts", "snippets"];
+
+/// What the installed version added (`installed`) that `pack` no longer has.
+fn removed_items(pack: &Pack, installed: &Items) -> Vec<RemovedItem> {
+    let mut removed = Vec::new();
+    for (kind, items) in installed {
+        if !KINDS.contains(&kind.as_str()) || kind == "templates" {
+            continue;
+        }
+        let still: BTreeSet<&String> = keys(pack, kind).iter().collect();
+        for key in items.keys() {
+            if !still.contains(key) {
+                removed.push(RemovedItem {
+                    kind: kind.clone(),
+                    key: key.clone(),
+                    archivable: ARCHIVABLE.contains(&kind.as_str()),
+                });
+            }
+        }
+    }
+    removed
+}
+
+/// Whether an item has changes saved here that aren't published (a draft an
+/// upgrade would overwrite, and drafts keep no history).
+async fn unpublished_draft(
+    conn: &mut PgConnection,
+    kind: &str,
+    id: Uuid,
+) -> Result<bool, InstallError> {
+    let query = match kind {
+        // Edited here (not the pack's own draft), and not what's published.
+        "workflows" => {
+            "SELECT COALESCE((w.draft_pack ->> 'edited')::boolean, false) \
+                    AND (w.current_version IS NULL OR w.draft IS DISTINCT FROM v.document) \
+               FROM workflows w \
+               LEFT JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
+              WHERE w.id = $1"
+        }
+        "forms" => {
+            "SELECT f.current_version IS NOT NULL \
+                    AND (f.draft_schema IS DISTINCT FROM v.schema OR f.draft_ui IS DISTINCT FROM v.ui) \
+               FROM forms f \
+               LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.current_version \
+              WHERE f.id = $1"
+        }
+        "scripts" => {
+            "SELECT s.current_version IS NOT NULL \
+                    AND (s.draft_source IS DISTINCT FROM v.source \
+                         OR s.draft_parameters IS DISTINCT FROM v.parameters) \
+               FROM scripts s \
+               LEFT JOIN script_versions v ON v.script_id = s.id AND v.version = s.current_version \
+              WHERE s.id = $1"
+        }
+        "snippets" => {
+            "SELECT s.current_version IS NOT NULL AND s.draft IS DISTINCT FROM v.content \
+               FROM snippets s \
+               LEFT JOIN snippet_versions v ON v.snippet_id = s.id AND v.version = s.current_version \
+              WHERE s.id = $1"
+        }
+        _ => return Ok(false),
+    };
+    let found: Option<bool> = sqlx::query_scalar(query)
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// A form's or snippet's settings, as an upgrade compares them.
+fn form_settings(file: &Json) -> Json {
+    let text = |v: &Json| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    json!({
+        "name": text(&file["name"]),
+        "description": text(&file["description"]),
+        "actionFor": text(&file["actionFor"]),
+        "portal": file["portal"].as_bool().unwrap_or(false),
+        "portalCategory": text(&file["portalCategory"]),
+    })
+}
+
+fn snippet_settings(file: &Json) -> Json {
+    let text = |v: &Json| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    json!({ "name": text(&file["name"]), "description": text(&file["description"]) })
+}
+
+/// The installed and pack settings of a form or snippet an upgrade would
+/// change (none when they're the same, or the kind has none to keep).
+async fn settings_choice(
+    conn: &mut PgConnection,
+    pack: &Pack,
+    kind: &str,
+    key: &str,
+    id: Uuid,
+) -> Result<Option<SettingsChoice>, InstallError> {
+    let (installed, theirs) = match kind {
+        "forms" => {
+            let file: Json =
+                serde_json::from_str(pack.text(&format!("forms/{key}.json")).unwrap_or("{}"))
+                    .map_err(|e| content_error(kind, key, e))?;
+            let form = huxley_forms::get(conn, id)
+                .await
+                .map_err(|e| content_error(kind, key, e))?;
+            let installed = form_settings(&json!({
+                "name": form.name, "description": form.description, "actionFor": form.action_for,
+                "portal": form.portal, "portalCategory": form.portal_category,
+            }));
+            (installed, form_settings(&file))
+        }
+        "snippets" => {
+            let file: Json =
+                serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap_or("{}"))
+                    .map_err(|e| content_error(kind, key, e))?;
+            let snippet = huxley_snippets::summary(conn, id)
+                .await
+                .map_err(|e| content_error(kind, key, e))?;
+            let installed = snippet_settings(
+                &json!({ "name": snippet.name, "description": snippet.description }),
+            );
+            (installed, snippet_settings(&file))
+        }
+        _ => return Ok(None),
+    };
+    if installed == theirs {
+        return Ok(None);
+    }
+    Ok(Some(SettingsChoice {
+        installed: serde_json::to_string_pretty(&installed).unwrap_or_default(),
+        pack: serde_json::to_string_pretty(&theirs).unwrap_or_default(),
+    }))
+}
+
+/// Archives an item an upgrade's pack no longer has (the installer's
+/// choice).
+async fn archive(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    kind: &str,
+    id: Uuid,
+) -> Result<(), String> {
+    match kind {
+        "workflows" => huxley_workflows::set_archived(conn, ctx, id, true)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "forms" => huxley_forms::set_archived(conn, ctx, id, true)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "scripts" => huxley_scripts::set_archived(conn, ctx, id, true)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "snippets" => huxley_snippets::set_archived(conn, ctx, id, true)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// Whether an item a pack installed was changed here since.
+async fn changed_since_install(
+    conn: &mut PgConnection,
+    pack_key: &str,
+    kind: &str,
+    key: &str,
+    id: Uuid,
+) -> Result<bool, InstallError> {
+    Ok(match kind {
+        "forms" => {
+            Versioned::Form
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "scripts" => {
+            Versioned::Script
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "snippets" => {
+            Versioned::Snippet
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "integrations" => {
+            Versioned::Integration
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "workflows" => {
+            huxley_db::origin::workflow_changed_since_install(&mut *conn, id, pack_key).await?
+        }
+        "kb_templates" => {
+            huxley_knowledge::templates::changed_since_install(&mut *conn, id, pack_key)
+                .await
+                .map_err(|e| content_error(kind, key, e))?
+        }
+        _ => false,
+    })
 }
 
 /// What identifies a trigger in a document: its `id`, or else its type.

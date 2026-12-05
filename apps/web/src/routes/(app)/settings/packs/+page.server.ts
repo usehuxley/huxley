@@ -124,13 +124,16 @@ export const actions: Actions = {
 		const version = formString(form, 'version');
 		// Integrations whose installed overlay the upgrade replaces.
 		const replaceOverlays = form.getAll('replaceOverlays').map(String);
+		const replaceDrafts = form.getAll('replaceDrafts').map(String);
+		const replaceSettings = form.getAll('replaceSettings').map(String);
+		const archiveRemoved = form.getAll('archiveRemoved').map(String);
 		const {
 			data,
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/packs/uploads/{id}/install', {
 			params: { path: { id } },
-			body: { orgId, version, replaceOverlays }
+			body: { orgId, version, replaceOverlays, replaceDrafts, replaceSettings, archiveRemoved }
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not install it.') });

@@ -1381,6 +1381,8 @@ use crate::workforce_routes;
         crate::packs::ReviewItem,
         crate::packs::ReviewFile,
         crate::packs::OverlayChoice,
+        crate::packs::SettingsChoice,
+        crate::packs::RemovedItem,
         crate::packs::ReviewScript,
         huxley_packs::Trust,
         crate::pack_routes::InstallRequest,
