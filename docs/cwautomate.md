@@ -14,7 +14,7 @@ The **ConnectWise Automate** pack (`huxley/cwautomate`), published by Huxley in 
 
 1. **An integrator login.** In Automate, under **System → Integrator Logins**, make a login for Huxley with only the rights it needs.
 2. **A ClientID** from the ConnectWise developer portal ([developer.connectwise.com/ClientID](https://developer.connectwise.com/ClientID)). Automate 2020 Patch 11 and later require one on every API call.
-3. **Install the pack** under **Settings → Packs**, and publish the workflow.
+3. **Install the pack** under **Settings → Packs**, and switch on the workflow's trigger.
 4. **Make a connection** on the integration's page with the key **`automate`** (the workflow uses that key) and the scheme **integrator**:
    - **server**: your Automate host, e.g. `automate.example.com`
    - **Username** and **Password**: the integrator login

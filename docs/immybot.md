@@ -25,7 +25,7 @@ The integration covers the operations the pack uses. ImmyBot's full API, over 50
    - In Entra, under **Enterprise applications**, open the app and copy its **object ID**. This is not the application ID.
    - In ImmyBot, under **People**, add a person with that object ID as their **AD External ID**.
    - Create a user from that person and give it admin rights.
-3. **Install the pack** under **Settings → Packs**, and publish the workflows.
+3. **Install the pack** under **Settings → Packs**, and switch on the workflows' triggers.
 4. **Make a connection** on the integration's page with the key **`immybot`** (the workflows use it) and the scheme **entra**:
    - **instance**: your ImmyBot subdomain, `acme` for `acme.immy.bot`
    - **tenant**: your Entra tenant's ID or primary domain

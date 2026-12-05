@@ -11,6 +11,7 @@
 	import { ArrowDown, ArrowRight } from '@lucide/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import AddEdge from './AddEdge.svelte';
+	import LoopEdge from './LoopEdge.svelte';
 	import MarkerNode from './MarkerNode.svelte';
 	import Follow from './Follow.svelte';
 	import Opening from './Opening.svelte';
@@ -38,7 +39,7 @@
 	} = $props();
 
 	const nodeTypes = { step: StepNode, marker: MarkerNode };
-	const edgeTypes = { add: AddEdge };
+	const edgeTypes = { add: AddEdge, loop: LoopEdge };
 
 	// Top to bottom or left to right: this browser's choice, not part of
 	// the workflow.
@@ -76,7 +77,8 @@
 	});
 	// The workflow's extent, for the opening view.
 	let bounds = $derived.by(() => {
-		const big = (n: (typeof placed.nodes)[number]) => n.kind === 'step' || n.kind === 'start';
+		const big = (n: (typeof placed.nodes)[number]) =>
+			n.kind === 'step' || n.kind === 'start' || n.kind === 'finish';
 		return {
 			left: Math.min(...placed.nodes.map((n) => n.x)),
 			top: Math.min(...placed.nodes.map((n) => n.y)),
@@ -106,7 +108,7 @@
 					data: { step: n.step, path: n.path, editor, direction }
 				};
 			}
-			const big = n.kind === 'start';
+			const big = n.kind === 'start' || n.kind === 'finish';
 			return {
 				...common,
 				type: 'marker',
@@ -123,7 +125,9 @@
 								// The workflow's start opens its triggers.
 								editor: n.id === 'start' ? editor : undefined
 							}
-						: { kind: n.kind, direction }
+						: n.kind === 'finish'
+							? { kind: 'finish', title: n.title, detail: n.detail, direction, editor }
+							: { kind: n.kind, direction, loop: 'loop' in n && n.loop === true }
 			};
 		});
 	}
@@ -133,9 +137,10 @@
 			id: e.id,
 			source: e.source,
 			target: e.target,
-			type: 'add',
+			type: e.loop ? 'loop' : 'add',
 			selectable: false,
 			data: {
+				loop: e.loop,
 				label: e.label,
 				insert: e.insert,
 				active: same(e.insert, picking),

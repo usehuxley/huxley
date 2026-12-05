@@ -1,5 +1,7 @@
 /** Where the triggers are, as a selection's path key. */
 export const TRIGGERS_KEY = 'spec.triggers';
+/** Where the outputs are (the Finish node), as a selection's path key. */
+export const OUTPUTS_KEY = 'spec.outputs';
 
 /** Blocks that hold steps directly (a `[n]` after one of these is a step). */
 const BLOCKS = new Set(['steps', 'then', 'else', 'default', 'catch', 'finally', 'on_error']);
@@ -13,6 +15,8 @@ const BLOCKS = new Set(['steps', 'then', 'else', 'default', 'catch', 'finally', 
 export function ownerOf(path: string): string | undefined {
 	// The triggers' problems show on the start node and its panel.
 	if (path === 'spec.triggers' || path.startsWith('spec.triggers[')) return TRIGGERS_KEY;
+	// The outputs' problems show on the Finish node and its panel.
+	if (path === OUTPUTS_KEY || path.startsWith(`${OUTPUTS_KEY}.`)) return OUTPUTS_KEY;
 	const pattern = /(?:^|\.)([a-z_]+)\[(\d+)\]/g;
 	let owner: string | undefined;
 	for (let match = pattern.exec(path); match; match = pattern.exec(path)) {

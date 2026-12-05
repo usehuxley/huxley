@@ -25,7 +25,7 @@ An opportunity's **Open scoping** opens a workspace where the work is scoped bef
 
 1. **Start** with the kind of engagement: a project, a managed services onboarding, a migration or an assessment. Each has its own sections, for example objectives, in scope, out of scope, deliverables, assumptions, client responsibilities, acceptance criteria, timeline and change control.
 2. **Discovery:** add meeting notes, call transcripts, and documents' text, such as an RFP or a site survey.
-3. **Draft with AI** writes each section nobody has edited, using your AI provider through the **Presales scoping** pack (install it from **Packs** and publish its workflow). It reads:
+3. **Draft with AI** writes each section nobody has edited, using your AI provider through the **Presales scoping** pack (install it from **Packs** and switch on its workflow's trigger). It reads:
    - the discovery;
    - the client's people, sites and devices in Huxley, and its agreements;
    - approved scopes of past won work of the same kind, for structure only.
@@ -71,7 +71,7 @@ A sent quote shows in the client portal under **Quotes** for its contact, and fo
 
 Review rules (below) decide which quotes need a second look before they go out: every quote, a margin below a percent, a first year above an amount, a line discounted more than a percent, a client's first quote, a product category, or an expression over the quote. A quote that matches one shows **Needs review** and why, and **Mark sent** gives way to **Submit for review** (ADR-066).
 
-- **Submit for review** sends it to the rule's reviewers through the **Quote review** pack (install it from **Packs**, then publish its workflow). Reviewers approve, **request changes** or reject on the quote page or under **Approvals**, with a comment; the quote's owner is told.
+- **Submit for review** sends it to the rule's reviewers through the **Quote review** pack (install it from **Packs**, then switch on its workflow's trigger). Reviewers approve, **request changes** or reject on the quote page or under **Approvals**, with a comment; the quote's owner is told.
 - **Changed since the last review** lists the lines added, removed and changed, and the totals, so reviewers see only what's new.
 - Once approved, it can be sent. Changing it afterwards needs a new review.
 - **Send without approval** (administrators, `sales:review:override`) sends it anyway; the quote and the audit log record that.
@@ -90,7 +90,7 @@ Open tasks sit at the top until they're marked **Done**. **Sales → Activities*
 
 ### Logging email
 
-Set a mailbox's **What it's for** to *Sales email* (**Settings → Mailboxes**), install the **Sales email logging** pack, and publish its workflow. Then:
+Set a mailbox's **What it's for** to *Sales email* (**Settings → Mailboxes**), install the **Sales email logging** pack, and switch on its workflow's trigger. Then:
 
 - **BCC the mailbox's address** on mail to clients and prospects, or point an IMAP or Microsoft 365 mailbox at it to sync.
 - Each message is filed as an email activity on every contact it's from or to, on the contact's client's most recently changed open opportunity, and on open leads with those addresses.

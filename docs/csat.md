@@ -5,7 +5,7 @@ The **Customer experience** module asks requesters how it went when their ticket
 ## Turning it on
 
 1. Turn on the **Customer experience** module (Settings → Modules).
-2. Install the built-in **Satisfaction surveys** pack (Settings → Packs) and publish its two workflows:
+2. Install the built-in **Satisfaction surveys** pack (Settings → Packs) and switch on its two workflows' triggers:
    - **Ask how it went** runs when a ticket is resolved.
    - **Tell the technician about a poor rating** runs when someone answers 1 or 2, or thumbs down.
 3. Emails need email set up and the portal's address: the company's portal domain, or `HUXLEY_HTTP__PORTAL_PUBLIC_URL`.
@@ -44,7 +44,7 @@ To ask only about some tickets (a queue, a type, after a delay…), edit the **A
 Every so often, ask your clients' people how likely they are to recommend you, from 0 to 10.
 
 - **Answers:** promoters answer 9 or 10, passives 7 or 8, and detractors 0 to 6. The **NPS** is promoters' share minus detractors', from −100 to 100.
-- **Turning it on:** install the built-in **Net promoter surveys** pack and publish its workflows.
+- **Turning it on:** install the built-in **Net promoter surveys** pack and switch on its workflows' triggers.
   - **Ask the net promoter question** runs on the first day of each quarter (or by hand).
   - **Tell account managers about a detractor** notifies administrators when someone answers 0 to 6.
 - **Who's asked:** contacts with an email address who raised a ticket lately (*Ask people who raised a ticket within*, default 180 days), and weren't asked lately (*Ask the same person at most every*, default 90 days), unless their company turned off *Net promoter surveys*. These are Customer experience settings, inherited down the organization tree.

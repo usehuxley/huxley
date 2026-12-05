@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack email to ticket and back: needs the API (with a worker, so the
 // pack's workflows run), sending to Mailpit (MAILPIT_URL), and the
@@ -51,11 +52,10 @@ async function installPack(api: APIRequestContext, orgId: string) {
 		data: { orgId, version }
 	});
 	expect(installed.status(), await installed.text()).toBe(201);
-	// Pack workflows arrive as drafts: publish them, as an admin would.
+	// Pack workflows arrive with their triggers off: switch them on.
 	const { items } = (await installed.json()) as { items: { workflows: Record<string, string> } };
 	for (const id of Object.values(items.workflows)) {
-		const published = await api.post(`/api/v1/workflows/${id}/publish`, { data: {} });
-		expect(published.status(), await published.text()).toBe(200);
+		await switchOnTriggers(api, id);
 	}
 }
 

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-046): with the built-in AI sentiment pack at a client and
 // a stand-in AI provider, a ticket raised in the portal and a reply are
@@ -99,8 +100,7 @@ async function setUp(api: APIRequestContext, stamp: string, port: number) {
 	expect(installed.status(), await installed.text()).toBe(201);
 	const { items } = (await installed.json()) as { items: { workflows: Record<string, string> } };
 	for (const id of Object.values(items.workflows)) {
-		const published = await api.post(`/api/v1/workflows/${id}/publish`, { data: {} });
-		expect(published.status(), await published.text()).toBe(200);
+		await switchOnTriggers(api, id);
 	}
 	const email = `rowan-${stamp}@example.com`;
 	const contact = await api.post(`/api/v1/orgs/${clientId}/contacts`, {

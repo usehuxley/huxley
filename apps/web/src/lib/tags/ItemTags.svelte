@@ -15,7 +15,8 @@
 		allTags,
 		canEdit,
 		canManageTags,
-		action = '?/tag'
+		action = '?/tag',
+		class: className = 'mt-3'
 	}: {
 		/** The tags on the record. */
 		tags: Tag[];
@@ -25,6 +26,8 @@
 		/** May make new tags. */
 		canManageTags: boolean;
 		action?: string;
+		/** Spacing from what's above it (default: a gap below a heading). */
+		class?: string;
 	} = $props();
 
 	let untagged = $derived(allTags.filter((t) => !tags.some((on) => on.id === t.id)));
@@ -60,7 +63,7 @@
 </script>
 
 {#if tags.length > 0 || canAdd}
-	<div class="mt-3 flex flex-wrap items-center gap-2">
+	<div class="flex flex-wrap items-center gap-2 {className}">
 		<ul class="flex flex-wrap items-center gap-2" aria-label="Tags">
 			{#each tags as tag (tag.id)}
 				<li class="inline-flex items-center gap-1">

@@ -234,8 +234,8 @@
 				<h2 class="text-lg font-semibold text-fg">Built-in packs</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					Workflows and content that ship with Huxley, installed at your company. Their workflows
-					arrive as drafts in the System folder: publish them when you're ready. More are under
-					Settings → Packs.
+					arrive in the System folder, published with their triggers off: switch them on when you're
+					ready. More are under Settings → Packs.
 				</p>
 				<form method="POST" action="?/packs" use:enhance={pending} class="flex flex-col gap-4">
 					<ul class="flex flex-col divide-y divide-border" aria-label="Built-in packs">

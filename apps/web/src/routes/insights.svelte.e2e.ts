@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIResponse } from '@playwright/test';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack (ADR-050): with the AI ticket insights pack at a client and a
 // stand-in AI provider, Refresh on a ticket shows its summary, the things
@@ -105,7 +106,7 @@ test.describe('ticket insights', () => {
 				})
 			)) as { items: { workflows: Record<string, string> } };
 			for (const id of Object.values(installed.items.workflows)) {
-				await ok(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+				await switchOnTriggers(api, id);
 			}
 			const ticket = (await ok(
 				api.post('/api/v1/tickets', {

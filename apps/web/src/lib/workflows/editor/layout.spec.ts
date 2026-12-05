@@ -187,6 +187,43 @@ describe('canvas layout', () => {
 		expect(l.edges.filter((e) => e.target !== join).some((e) => e.join)).toBe(false);
 	});
 
+	it('ends in a Finish node that sums up the outputs', () => {
+		const document = doc([{ id: 'a', type: 'transform' }]);
+		(document.spec as Record<string, unknown>).outputs = { greeting: '{{ x }}', count: 1 };
+		const finish = layout(document, null).nodes.find((n) => n.id === 'end');
+		expect(finish).toMatchObject({
+			kind: 'finish',
+			title: 'Finish',
+			detail: 'Returns greeting, count'
+		});
+		const none = layout(doc([]), null).nodes.find((n) => n.id === 'end');
+		expect(none).toMatchObject({ kind: 'finish', detail: 'No outputs' });
+	});
+
+	it("loops a for each's end back to it, beside its body", () => {
+		const l = layout(
+			doc([
+				{ id: 'each', type: 'foreach', items: '{{ x }}', steps: [{ id: 'a', type: 'transform' }] }
+			]),
+			null
+		);
+		const join = l.nodes.find((n) => n.id === 'spec.steps[0]:join');
+		expect(join).toMatchObject({ kind: 'join', loop: true });
+		const loop = l.edges.find((e) => e.loop);
+		expect(loop).toMatchObject({
+			source: 'spec.steps[0]:join',
+			target: 'spec.steps[0]',
+			label: 'Next item'
+		});
+		// Left of the step and its body, so it never crosses them.
+		const step = l.nodes.find((n) => n.id === 'spec.steps[0]')!;
+		const body = l.nodes.find((n) => n.id === 'spec.steps[0].steps[0]')!;
+		expect(loop!.loop!.across).toBeLessThan(Math.min(step.x, body.x));
+		// An if's join doesn't loop.
+		const branches = layout(doc([{ id: 'c', type: 'if', condition: '{{ x }}', then: [] }]), null);
+		expect(branches.edges.some((e) => e.loop)).toBe(false);
+	});
+
 	it('an empty workflow still offers a first step, and read-only offers none', () => {
 		const empty = layout(doc([]), null);
 		expect(edge(empty, 'start', 'end')?.insert?.label).toBe('Add a step at the start of Steps');

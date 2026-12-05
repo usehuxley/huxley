@@ -52,7 +52,7 @@ huxley pack build ./my-pack --out my-pack-1.0.0.hxpack
 huxley pack inspect my-pack-1.0.0.hxpack
 ```
 
-Then install it into a test organization, connect the integration, publish the workflows and run them. Check the review screen reads the way you'd want an installer to see it. Then install the next version over it, to check the upgrade.
+Then install it into a test organization, connect the integration, switch on the workflows' triggers and run them. Check the review screen reads the way you'd want an installer to see it. Then install the next version over it, to check the upgrade.
 
 ## Sign it
 

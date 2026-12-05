@@ -1,5 +1,6 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { openFromMenu } from '../lib/testing/nav.ts';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API and the service-desk preset (crm). The contracts
 // and sales modules are optional: the test turns them on.
@@ -231,7 +232,7 @@ test.describe('quotes', () => {
 			})
 		);
 		for (const id of Object.values(installed.items.workflows)) {
-			await json(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+			await switchOnTriggers(api, id);
 		}
 		const quote = await json<{ id: string }>(
 			api.post('/api/v1/quotes', {

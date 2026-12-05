@@ -1,5 +1,6 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { openFromMenu } from '../lib/testing/nav.ts';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack dispatch: needs the API (with a worker, so the pack's workflow
 // runs) and the servicedesk module on (the e2e job's service-desk preset).
@@ -48,8 +49,7 @@ async function installPack(api: APIRequestContext, key: string): Promise<void> {
 	expect(installed.status(), await installed.text()).toBe(201);
 	const { items } = (await installed.json()) as { items: { workflows: Record<string, string> } };
 	for (const id of Object.values(items.workflows)) {
-		const published = await api.post(`/api/v1/workflows/${id}/publish`, { data: {} });
-		expect(published.status(), await published.text()).toBe(200);
+		await switchOnTriggers(api, id);
 	}
 }
 

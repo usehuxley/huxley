@@ -10,6 +10,7 @@
  * same, and nothing about positions is saved.
  */
 import { isStep, pathKey, stepSpec, type Path, type Step } from './catalog.ts';
+import { outputsSummary } from './outputs.ts';
 import { triggerSummary } from './triggers.ts';
 
 export const NODE_WIDTH = 248;
@@ -63,8 +64,9 @@ export interface Insert {
 
 export type CanvasNode =
 	| { id: string; kind: 'step'; x: number; y: number; path: Path; step: Step }
-	| { id: string; kind: 'start'; x: number; y: number; title: string; detail: string }
-	| { id: string; kind: 'end' | 'join' | 'empty'; x: number; y: number };
+	| { id: string; kind: 'start' | 'finish'; x: number; y: number; title: string; detail: string }
+	/** `loop`: a for each's join, where the next item starts over. */
+	| { id: string; kind: 'end' | 'join' | 'empty'; x: number; y: number; loop?: boolean };
 
 export interface CanvasEdge {
 	id: string;
@@ -77,6 +79,9 @@ export interface CanvasEdge {
 	/** Into a join marker: it bends just before the join, so a short lane
 	 * doesn't cut across a longer one, and its "+" sits under the lane. */
 	join?: boolean;
+	/** A for each's way back from its join to the step, running beside the
+	 * step and its body at `across` (x top to bottom, y left to right). */
+	loop?: { across: number };
 }
 
 export interface Layout {
@@ -179,8 +184,13 @@ class Builder {
 	}
 
 	/** A marker (start/end/join/empty) centred on `centre` across the flow. */
-	marker(id: string, kind: 'end' | 'join' | 'empty', along: number, centre: number) {
-		this.nodes.push({ id, kind, ...this.at(along, centre - MARKER / 2) });
+	marker(id: string, kind: 'end' | 'join' | 'empty', along: number, centre: number, loop = false) {
+		this.nodes.push({
+			id,
+			kind,
+			...this.at(along, centre - MARKER / 2),
+			...(loop ? { loop } : {})
+		});
 	}
 
 	edge(source: string, target: string, insert: Insert | undefined, label?: string, join = false) {
@@ -272,8 +282,20 @@ class Builder {
 			);
 			exits.push({ exit: empty });
 		});
-		this.marker(join, 'join', joinTop, centre);
+		// A for each's join is where the next item starts over: it loops back.
+		const loops = step.type === 'foreach';
+		this.marker(join, 'join', joinTop, centre, loops);
 		for (const { exit, insert } of exits) this.edge(exit, join, insert, undefined, true);
+		if (loops) {
+			const leftmost = Math.min(centre - total / 2, centre - nodeAcross / 2);
+			this.edges.push({
+				id: `${join}->${id}:loop`,
+				source: join,
+				target: id,
+				label: 'Next item',
+				loop: { across: leftmost - gapAcross / 2 }
+			});
+		}
 		return joinTop + MARKER;
 	}
 }
@@ -307,7 +329,14 @@ export function layout(
 	});
 	const placed = builder.list(main, centre, nodeAlong + gapAlong, 'start');
 	const endTop = (placed.exit === 'start' ? nodeAlong : placed.bottom) + gapAlong;
-	builder.marker('end', 'end', endTop, centre);
+	// Finish: selecting it edits the outputs.
+	builder.nodes.push({
+		id: 'end',
+		kind: 'finish',
+		...builder.at(endTop, centre - nodeAcross / 2),
+		title: 'Finish',
+		detail: outputsSummary(document)
+	});
 	builder.edge(placed.exit, 'end', placed.exitInsert);
 
 	const failure: Lane = {

@@ -54,6 +54,8 @@ The **Visual** tab shows the workflow as a flow chart, from **Start** at the top
 - **If the run fails:** these steps sit in their own column.
 - **Adding steps:** select **+** on any connection, find a step type in the side panel (type to filter), and it's inserted there.
 - **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move up**, **Move down** and **Delete step** are at the bottom.
+- **Outputs:** select **Finish** to name what the workflow returns and set each one's value (usually an expression). Workflows that run this one read them as `steps.<id>.output.<name>`.
+- **Loops:** a for each's body ends at a loop marker, with a dashed **Next item** line back to the step: the next item starts over from there.
 - **Triggers:** select **Start** to add, change, switch off or remove what starts the workflow. Start lists them, with switched-off ones marked *(off)*.
 - **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
 - **Problems:** shown as a badge on the step they belong to.

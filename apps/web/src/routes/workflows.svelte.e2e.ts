@@ -474,6 +474,8 @@ test.describe('workflows', () => {
 	});
 
 	test('build steps with the visual editor', async ({ browser }) => {
+		// A long one: steps, branches, outputs, both directions, a test run.
+		test.setTimeout(90_000);
 		const page = await signIn(browser);
 		const key = `visual-${Date.now().toString(36)}`;
 		await page.goto('/workflows');
@@ -538,11 +540,31 @@ test.describe('workflows', () => {
 		await expect(page.getByRole('button', { name: 'Step cheer, Transform' })).toBeAttached();
 		await page.getByRole('radio', { name: 'Top to bottom' }).click();
 
+		// Finish edits what the workflow returns.
+		const finish = page.getByRole('button', { name: /^Finish: .*Edit outputs$/ });
+		await finish.click();
+		const outputs = page.getByLabel('Outputs');
+		await outputs.getByRole('button', { name: 'Add output' }).click();
+		// Its value editor has loaded before the rename (it must follow it).
+		await expect(outputs.getByRole('textbox', { name: 'Output output_2' })).toBeVisible();
+		const name = outputs.getByLabel('Output 2 name');
+		await name.fill('loud');
+		await name.blur();
+		const value = outputs.getByRole('textbox', { name: 'Output loud' });
+		await value.click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.type('{{ steps.greet.output | upper }}');
+		await value.blur();
+		await expect(finish).toHaveAccessibleName(/loud/);
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+
 		// The YAML view shows the same document.
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText('type: if');
 		await expect(yaml).toContainText('id: cheer');
+		await expect(yaml).toContainText('loud: "{{ steps.greet.output | upper }}"');
 
 		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });

@@ -1,7 +1,9 @@
 //! Installing packs (ADR-028): what a pack would add to an organization
 //! (the review), and adding it. Upgrading a pack replaces only what it
 //! installed; anything else with the same key is a conflict, never
-//! overwritten. Workflows arrive as drafts: nothing is published.
+//! overwritten. Workflows arrive published, with their triggers (but
+//! `manual`) switched off: nothing runs on its own until someone switches
+//! a trigger on. On an upgrade, triggers on in the live version stay on.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -766,6 +768,11 @@ impl Target<'_> {
         if let Some(metadata) = document["metadata"].as_object_mut() {
             metadata.remove("tags");
         }
+        let live = match current {
+            Some(id) => live_triggers(&mut *self.conn, id).await?,
+            None => BTreeSet::new(),
+        };
+        switch_off_triggers(&mut document, &live);
         let workflow = match current {
             Some(id) => {
                 let summary = huxley_workflows::summary(&mut *self.conn, id)
@@ -952,6 +959,7 @@ pub async fn install(
                     .bind(sqlx::types::Json(&origin))
                     .execute(&mut *target.conn)
                     .await?;
+                publish_installed(&mut *target.conn, ctx, expr, id, &origin).await?;
             }
             let folder_kind = match kind {
                 "forms" => Some(FolderKind::Form),
@@ -1211,6 +1219,104 @@ pub async fn export(
         files: BTreeMap::new(),
     };
     huxley_packs::build(manifest, &files, None).map_err(|e| InstallError::Content(e.to_string()))
+}
+
+/// What identifies a trigger in a document: its `id`, or else its type.
+fn trigger_id(trigger: &Json) -> Option<&str> {
+    trigger["id"].as_str().or_else(|| trigger["type"].as_str())
+}
+
+/// The triggers switched on in a workflow's published version (none if
+/// it was never published).
+async fn live_triggers(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<BTreeSet<String>, InstallError> {
+    let document: Option<Json> = sqlx::query_scalar(
+        "SELECT v.document FROM workflows w \
+           JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
+          WHERE w.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(document
+        .iter()
+        .flat_map(|d| {
+            d["spec"]["triggers"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter(|t| t["disabled"] != json!(true))
+        .filter_map(|t| trigger_id(&t).map(str::to_owned))
+        .collect())
+}
+
+/// Switches off a pack workflow's triggers, but `manual` ones and those on
+/// in the live version (`live`), so nothing new runs on its own.
+fn switch_off_triggers(document: &mut Json, live: &BTreeSet<String>) {
+    let Some(triggers) = document["spec"]["triggers"].as_array_mut() else {
+        return;
+    };
+    for trigger in triggers {
+        if trigger["type"] == "manual" {
+            continue;
+        }
+        let on = trigger_id(trigger).is_some_and(|id| live.contains(id));
+        if let Some(fields) = trigger.as_object_mut() {
+            if on {
+                fields.remove("disabled");
+            } else {
+                fields.insert("disabled".into(), json!(true));
+            }
+        }
+    }
+}
+
+/// Publishes a pack workflow's draft (just saved, with the pack as its
+/// origin), unless it's the live version already, or it has problems
+/// (then it stays a draft, for someone to fix).
+async fn publish_installed(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    expr: &huxley_expr::Engine,
+    id: Uuid,
+    origin: &PackOrigin,
+) -> Result<(), InstallError> {
+    let detail = match huxley_workflows::get(&mut *conn, expr, id).await {
+        Ok(detail) => detail,
+        Err(huxley_workflows::WorkflowError::Db(e)) => return Err(e.into()),
+        Err(_) => return Ok(()),
+    };
+    if !detail.diagnostics.is_empty() {
+        return Ok(());
+    }
+    if let Some(current) = detail.summary.current_version {
+        match huxley_workflows::version(&mut *conn, id, current).await {
+            Ok(live) if live.document == detail.draft => return Ok(()),
+            Err(huxley_workflows::WorkflowError::Db(e)) => return Err(e.into()),
+            _ => {}
+        }
+    }
+    // Integration actions it calls must be there (as publishing checks).
+    if let Ok(workflow) = serde_json::from_value::<huxley_hwf::Workflow>(detail.draft.clone()) {
+        let problems =
+            huxley_integrations::usage::check_actions(&mut *conn, detail.summary.org_id, &workflow)
+                .await?;
+        if !problems.is_empty() {
+            return Ok(());
+        }
+    }
+    let notes = format!("From pack {} {}", origin.key, origin.version);
+    match huxley_workflows::publish(conn, ctx, expr, id, Some(&notes)).await {
+        Ok(_) => Ok(()),
+        Err(huxley_workflows::WorkflowError::Db(e)) => Err(e.into()),
+        Err(e) => {
+            tracing::warn!(%id, error = %e, "a pack workflow stays a draft");
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
