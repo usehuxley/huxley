@@ -23,8 +23,12 @@ Things to know about installing:
   - integration specs are updated. When the pack's overlay differs from yours, the review shows both (under **View**) and you choose: tick **Replace this integration's overlay with the pack's**, or leave it unticked to keep yours. The API takes them as `replaceOverlays` (integration keys) when installing.
   - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
   - dataset definitions are changed to match (new columns added); their rows are kept
-  - items an older version had and the new one doesn't are left alone
-  - the review marks items **changed here** since the pack installed them: an edited workflow draft is replaced (published versions stay), a knowledge template's changes are replaced, and other items get a new version over yours (yours stays in the history)
+  - items an older version had and the new one doesn't are listed under **No longer in the pack**. They stay as they are; tick **Archive it** for a workflow, form, script or snippet you no longer want (`archiveRemoved`)
+  - **unpublished changes are kept:** a workflow, form, script or snippet with a draft that isn't published is left as it is, draft and all, and not upgraded. Tick **Replace them with the pack's version** to upgrade it anyway (`replaceDrafts`); drafts keep no history, so that draft is gone
+  - **your settings are kept:** a form's name, description and where it's offered (Action, portal), and a snippet's name and description, stay as you set them. Tick to take the pack's (`replaceSettings`); **View** shows both. A snippet's format always follows its content
+  - tags the installed version gave an item and the new one doesn't come off; tags you added stay
+  - the review marks items **changed here** since the pack installed them: published changes are replaced by a new version (yours stay in the history), and a knowledge template's changes are replaced
+- **Warnings before upgrading:** the review says when the version is **older** than the one installed or the **same** one, and when it's signed by **another key** than the installed version, or not signed when the installed one was (or isn't the built-in pack when the installed one was). Check with the publisher before going ahead.
 - **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
 - **Permissions:** installing needs `pack:install` *and* the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
 - Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.

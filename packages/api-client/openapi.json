@@ -47142,9 +47142,23 @@
 				"type": "object",
 				"required": ["orgId", "version"],
 				"properties": {
+					"archiveRemoved": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Items (`kind/key`) this version no longer has, to archive; the rest\nstay as they are."
+					},
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"replaceDrafts": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Items (`kind/key`) with unpublished changes to replace with the\npack's version; the rest keep their draft and aren't upgraded."
 					},
 					"replaceOverlays": {
 						"type": "array",
@@ -47152,6 +47166,13 @@
 							"type": "string"
 						},
 						"description": "On an upgrade, integrations (by key) whose overlay to replace with\nthe pack's. The rest keep the overlay they have."
+					},
+					"replaceSettings": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Forms and snippets (`kind/key`) whose name, description and (a form)\nwhere it's offered take the pack's; the rest keep theirs."
 					},
 					"version": {
 						"type": "string",
@@ -56554,6 +56575,22 @@
 					}
 				}
 			},
+			"RemovedItem": {
+				"type": "object",
+				"description": "Something the installed version added that the new one doesn't have.\nIt stays (never deleted); the installer may archive it\n(`archiveRemoved`, as `kind/key`) where it can be archived.",
+				"required": ["kind", "key", "archivable"],
+				"properties": {
+					"archivable": {
+						"type": "boolean"
+					},
+					"key": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string"
+					}
+				}
+			},
 			"Rename": {
 				"type": "object",
 				"description": "An action that seems to have been renamed: gone under one key, back\nunder another with the same method and path.",
@@ -57045,7 +57082,9 @@
 					"description",
 					"publisher",
 					"trust",
+					"versionChange",
 					"items",
+					"removed",
 					"egress",
 					"scripts"
 				],
@@ -57079,6 +57118,13 @@
 					"publisher": {
 						"type": "string"
 					},
+					"removed": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RemovedItem"
+						},
+						"description": "What the installed version added that this one doesn't."
+					},
 					"scripts": {
 						"type": "array",
 						"items": {
@@ -57088,12 +57134,20 @@
 					"trust": {
 						"$ref": "#/components/schemas/Trust"
 					},
+					"trustChange": {
+						"type": ["string", "null"],
+						"description": "How who vouches for it changed since the installed version, when\nthat's worth a warning (another signing key, no longer signed…)."
+					},
 					"uploadId": {
 						"type": "string",
 						"format": "uuid"
 					},
 					"version": {
 						"type": "string"
+					},
+					"versionChange": {
+						"type": "string",
+						"description": "`new` (not installed here), `upgrade`, `same` (reinstalling the\ninstalled version) or `downgrade` (older than the installed one)."
 					}
 				}
 			},
@@ -57180,7 +57234,7 @@
 			"ReviewItem": {
 				"type": "object",
 				"description": "What installing would do to one item.",
-				"required": ["kind", "key", "action", "changedHere", "files"],
+				"required": ["kind", "key", "action", "changedHere", "files", "draftChoice"],
 				"properties": {
 					"action": {
 						"type": "string",
@@ -57189,6 +57243,10 @@
 					"changedHere": {
 						"type": "boolean",
 						"description": "An update replaces changes made here since the pack installed it\n(they stay in the item's version history)."
+					},
+					"draftChoice": {
+						"type": "boolean",
+						"description": "An item this upgrades that has unpublished changes (a draft): kept,\nand the item not upgraded, unless the installer picks the pack's\nversion (`replaceDrafts`, as `kind/key`)."
 					},
 					"files": {
 						"type": "array",
@@ -57208,6 +57266,17 @@
 							{
 								"$ref": "#/components/schemas/OverlayChoice",
 								"description": "An integration this upgrades whose pack brings an overlay different\nfrom the one installed: the installer chooses to replace it\n(`replaceOverlays` when installing) or keep it (the default)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"settingsChoice": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SettingsChoice",
+								"description": "A form or snippet this upgrades whose name, description or (a form)\nwhere it's offered differ from the pack's: kept unless the installer\npicks the pack's (`replaceSettings`, as `kind/key`)."
 							},
 							{
 								"type": "null"
@@ -60508,6 +60577,21 @@
 					"percent",
 					"days"
 				]
+			},
+			"SettingsChoice": {
+				"type": "object",
+				"description": "The settings installed for an item a pack upgrades, to compare with the\npack's.",
+				"required": ["installed", "pack"],
+				"properties": {
+					"installed": {
+						"type": "string",
+						"description": "The installed settings, as JSON."
+					},
+					"pack": {
+						"type": "string",
+						"description": "The pack's, as JSON."
+					}
+				}
 			},
 			"SettingsRequest": {
 				"allOf": [

@@ -17853,13 +17853,28 @@ export interface components {
 		/** @enum {string} */
 		InitiativeStatus: 'proposed' | 'approved' | 'in_progress' | 'done' | 'deferred' | 'declined';
 		InstallRequest: {
+			/**
+			 * @description Items (`kind/key`) this version no longer has, to archive; the rest
+			 *     stay as they are.
+			 */
+			archiveRemoved?: string[];
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description Items (`kind/key`) with unpublished changes to replace with the
+			 *     pack's version; the rest keep their draft and aren't upgraded.
+			 */
+			replaceDrafts?: string[];
 			/**
 			 * @description On an upgrade, integrations (by key) whose overlay to replace with
 			 *     the pack's. The rest keep the overlay they have.
 			 */
 			replaceOverlays?: string[];
+			/**
+			 * @description Forms and snippets (`kind/key`) whose name, description and (a form)
+			 *     where it's offered take the pack's; the rest keep theirs.
+			 */
+			replaceSettings?: string[];
 			/** @description The version you reviewed: installing fails if the upload isn't it. */
 			version: string;
 		};
@@ -21676,6 +21691,16 @@ export interface components {
 			name: string;
 		};
 		/**
+		 * @description Something the installed version added that the new one doesn't have.
+		 *     It stays (never deleted); the installer may archive it
+		 *     (`archiveRemoved`, as `kind/key`) where it can be archived.
+		 */
+		RemovedItem: {
+			archivable: boolean;
+			key: string;
+			kind: string;
+		};
+		/**
 		 * @description An action that seems to have been renamed: gone under one key, back
 		 *     under another with the same method and path.
 		 */
@@ -21882,11 +21907,23 @@ export interface components {
 			key: string;
 			name: string;
 			publisher: string;
+			/** @description What the installed version added that this one doesn't. */
+			removed: components['schemas']['RemovedItem'][];
 			scripts: components['schemas']['ReviewScript'][];
 			trust: components['schemas']['Trust'];
+			/**
+			 * @description How who vouches for it changed since the installed version, when
+			 *     that's worth a warning (another signing key, no longer signed…).
+			 */
+			trustChange?: string | null;
 			/** Format: uuid */
 			uploadId: string;
 			version: string;
+			/**
+			 * @description `new` (not installed here), `upgrade`, `same` (reinstalling the
+			 *     installed version) or `downgrade` (older than the installed one).
+			 */
+			versionChange: string;
 		};
 		/** @enum {string} */
 		ReviewAudience: 'qbr' | 'ebr' | 'security';
@@ -21936,11 +21973,18 @@ export interface components {
 			 *     (they stay in the item's version history).
 			 */
 			changedHere: boolean;
+			/**
+			 * @description An item this upgrades that has unpublished changes (a draft): kept,
+			 *     and the item not upgraded, unless the installer picks the pack's
+			 *     version (`replaceDrafts`, as `kind/key`).
+			 */
+			draftChoice: boolean;
 			/** @description The item's files in the pack, to read before installing. */
 			files: components['schemas']['ReviewFile'][];
 			key: string;
 			kind: string;
 			overlayChoice?: components['schemas']['OverlayChoice'] | null;
+			settingsChoice?: components['schemas']['SettingsChoice'] | null;
 		};
 		ReviewRecord: {
 			comment?: string | null;
@@ -23216,6 +23260,16 @@ export interface components {
 			| 'toggle'
 			| 'percent'
 			| 'days';
+		/**
+		 * @description The settings installed for an item a pack upgrades, to compare with the
+		 *     pack's.
+		 */
+		SettingsChoice: {
+			/** @description The installed settings, as JSON. */
+			installed: string;
+			/** @description The pack's, as JSON. */
+			pack: string;
+		};
 		SettingsRequest: components['schemas']['BillingSettings'] & {
 			/** Format: uuid */
 			orgId: string;
