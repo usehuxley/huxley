@@ -398,7 +398,9 @@
 			/>
 		</form>
 	{:else}
-		<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]">
+		<div
+			class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
+		>
 			<form
 				bind:this={saveForm}
 				method="POST"
