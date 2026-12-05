@@ -169,6 +169,15 @@ test.describe('packs', () => {
 		await expect(changes.getByRole('row').filter({ hasText: 'example.net/ping' })).toContainText(
 			'−'
 		);
+		await page.keyboard.press('Escape');
+
+		// Upgraded, it can be rolled back: 1.0.0 is reviewed again, as older.
+		await page.getByRole('button', { name: 'Upgrade' }).click();
+		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.1.0`)).toBeVisible();
+		await page.getByRole('button', { name: 'Roll back to 1.0.0' }).click();
+		await expect(page.getByTestId('pack-review')).toContainText('Older than the installed 1.1.0');
+		await page.getByRole('button', { name: 'Roll back', exact: true }).click();
+		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.0.0`)).toBeVisible();
 	});
 
 	test('items are exported as a pack', async ({ browser }) => {

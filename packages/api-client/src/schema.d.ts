@@ -8146,6 +8146,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/packs/history': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The versions of packs installed in an organization that are kept (the
+		 *     five most recent of each), newest first.
+		 */
+		get: operations['list_pack_history'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/packs/history/{id}/review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reviews a version installed here before, to roll back to it: it's read
+		 *     and checked again, and installing it is an install like any other (the
+		 *     review says it's older than what's installed).
+		 */
+		post: operations['review_pack_from_history'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/packs/registry': {
 		parameters: {
 			query?: never;
@@ -19716,6 +19757,15 @@ export interface components {
 		OverlayChoice: {
 			/** @description The installed overlay, as JSON (`{}` when it has no edits). */
 			installed: string;
+		};
+		/** @description A version of a pack installed here before, kept to roll back to. */
+		PackHistoryEntry: {
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			installedAt: string;
+			key: string;
+			version: string;
 		};
 		/** @description The pack a version came from. */
 		PackOrigin: {
@@ -41280,6 +41330,58 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_pack_history: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PackHistoryEntry'][];
+				};
+			};
+		};
+	};
+	review_pack_from_history: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Review'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

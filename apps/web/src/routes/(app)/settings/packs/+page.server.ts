@@ -21,17 +21,27 @@ export const load: PageServerLoad = async (event) => {
 	}
 	if (!data) error(503, 'Could not load packs.');
 	// What can be exported from here (lists you can't see come back empty).
-	const [builtin, registries, integrations, workflows, forms, scripts, snippets, kbTemplates] =
-		await Promise.all([
-			client.GET('/api/v1/packs/builtin'),
-			client.GET('/api/v1/packs/registry', { params: { query: { orgId } } }),
-			client.GET('/api/v1/integrations'),
-			client.GET('/api/v1/workflows'),
-			client.GET('/api/v1/forms'),
-			client.GET('/api/v1/scripts'),
-			client.GET('/api/v1/snippets'),
-			client.GET('/api/v1/kb/templates')
-		]);
+	const [
+		builtin,
+		registries,
+		integrations,
+		workflows,
+		forms,
+		scripts,
+		snippets,
+		kbTemplates,
+		history
+	] = await Promise.all([
+		client.GET('/api/v1/packs/builtin'),
+		client.GET('/api/v1/packs/registry', { params: { query: { orgId } } }),
+		client.GET('/api/v1/integrations'),
+		client.GET('/api/v1/workflows'),
+		client.GET('/api/v1/forms'),
+		client.GET('/api/v1/scripts'),
+		client.GET('/api/v1/snippets'),
+		client.GET('/api/v1/kb/templates'),
+		client.GET('/api/v1/packs/history', { params: { query: { orgId } } })
+	]);
 	const here = <T extends { orgId: string; id: string; key: string; name: string }>(items?: T[]) =>
 		(items ?? [])
 			.filter((i) => i.orgId === orgId)
@@ -40,6 +50,8 @@ export const load: PageServerLoad = async (event) => {
 		installed: data,
 		builtin: builtin.data ?? [],
 		registries: registries.data ?? [],
+		// Versions installed before, to roll back to.
+		history: history.data ?? [],
 		orgId,
 		orgs: orgs.map((o) => ({ id: o.id, name: o.name })),
 		exportable: {
@@ -80,6 +92,21 @@ export const actions: Actions = {
 			});
 		}
 		return { review: body as Review, orgId };
+	},
+	rollback: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/packs/history/{id}/review', {
+			params: { path: { id: formString(form, 'historyId') }, query: { orgId } }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not review it.') });
+		}
+		return { review: data, orgId };
 	},
 	reviewBuiltin: async (event) => {
 		const form = await event.request.formData();

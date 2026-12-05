@@ -4,6 +4,7 @@
 	import { Badge, Button, Card, Dialog, EmptyState, Field, Input } from '@usehuxley/ui';
 	import { Eye, Package } from '@lucide/svelte';
 	import PackItemViewer from '#lib/packs/PackItemViewer.svelte';
+	import { compareVersions, newest as newestOf } from '#lib/packs/versions.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -40,6 +41,28 @@
 	const trustTone = (status: string) =>
 		status === 'trusted' || status === 'built_in' ? 'success' : 'warning';
 	let installedKeys = $derived(new Set(data.installed.map((p) => p.key)));
+	let installedVersions = $derived<Record<string, string>>(
+		Object.fromEntries(data.installed.map((p) => [p.key, p.version]))
+	);
+	// The newest version offered for each pack: built in, or in a registry.
+	let available = $derived.by(() => {
+		const offered: Record<string, string> = {};
+		const offer = (key: string, version: string | undefined) => {
+			const best = newestOf([offered[key], version]);
+			if (best) offered[key] = best;
+		};
+		for (const pack of data.builtin) offer(pack.key, pack.version);
+		for (const registry of data.registries) {
+			for (const pack of registry.packs) offer(pack.key, pack.versions[0]?.version);
+		}
+		return offered;
+	});
+	/** A newer version than the one installed, if one's offered. */
+	const updateFor = (key: string): string | undefined => {
+		const have = installedVersions[key];
+		const offered = available[key];
+		return have && offered && compareVersions(offered, have) > 0 ? offered : undefined;
+	};
 	const exportKinds = [
 		['integrations', 'Integrations'],
 		['workflows', 'Workflows (their drafts)'],
@@ -295,7 +318,13 @@
 					<input type="hidden" name="orgId" value={data.orgId} />
 					<input type="hidden" name="version" value={review.version} />
 					<Button type="submit" disabled={conflicts.length > 0}>
-						{review.installedVersion ? 'Upgrade' : 'Install'}
+						{review.versionChange === 'downgrade'
+							? 'Roll back'
+							: review.versionChange === 'same'
+								? 'Reinstall'
+								: review.installedVersion
+									? 'Upgrade'
+									: 'Install'}
 					</Button>
 				</form>
 			</div>
@@ -319,7 +348,28 @@
 								· installed {new Date(pack.installedAt).toLocaleString()}
 							</p>
 						</div>
-						<Badge tone={trustTone(pack.trust)}>{trustLabel(pack.trust)}</Badge>
+						<span class="flex flex-wrap items-center justify-end gap-2">
+							{#each data.history.filter((h) => h.key === pack.key && h.version !== pack.version) as earlier (earlier.id)}
+								<form method="POST" action="?/rollback" use:enhance>
+									<input type="hidden" name="historyId" value={earlier.id} />
+									<input type="hidden" name="orgId" value={data.orgId} />
+									<Button
+										type="submit"
+										variant="ghost"
+										size="sm"
+										title="Installed {new Date(
+											earlier.installedAt
+										).toLocaleString()}: review it, then install it again"
+									>
+										Roll back to {earlier.version}
+									</Button>
+								</form>
+							{/each}
+							{#if updateFor(pack.key)}
+								<Badge tone="info">Update available: {updateFor(pack.key)}</Badge>
+							{/if}
+							<Badge tone={trustTone(pack.trust)}>{trustLabel(pack.trust)}</Badge>
+						</span>
 					</li>
 				{/each}
 			</ul>
@@ -339,7 +389,11 @@
 							<input type="hidden" name="orgId" value={data.orgId} />
 							<input type="hidden" name="key" value={pack.key} />
 							<Button type="submit" variant="secondary" size="sm" aria-label="Review {pack.name}">
-								{installedKeys.has(pack.key) ? 'Review again' : 'Review'}
+								{installedKeys.has(pack.key)
+									? compareVersions(pack.version, installedVersions[pack.key] ?? pack.version) > 0
+										? `Review the update to ${pack.version}`
+										: 'Review again'
+									: 'Review'}
 							</Button>
 						</form>
 					</li>
@@ -379,12 +433,12 @@
 									</p>{/if}
 							</div>
 							<div class="flex flex-wrap items-center gap-2">
-								{#if pack.installed === newest?.version}
-									<Badge>Installed</Badge>
-								{:else if pack.installed}
+								{#if pack.installed && newest && compareVersions(newest.version, pack.installed) > 0}
 									<Badge tone="info">
-										{pack.installed} installed · {newest?.version} available
+										{pack.installed} installed · {newest.version} available
 									</Badge>
+								{:else if pack.installed}
+									<Badge>Installed</Badge>
 								{/if}
 								<Badge tone={pack.trusted ? 'success' : newest?.signedBy ? 'warning' : 'neutral'}>
 									{pack.trusted

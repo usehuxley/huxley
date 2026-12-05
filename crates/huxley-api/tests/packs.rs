@@ -810,9 +810,39 @@ async fn upgrades_keep_what_was_changed_here_unless_chosen() {
     let (_, snippet_now) = s.get(&format!("/api/v1/snippets/{snippet}")).await;
     assert_eq!(snippet_now["archived"], true);
 
-    // An older version is a downgrade.
-    let (_, older) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
+    // Each version installed is kept (once): roll back to 1.0.0 by
+    // reviewing it from the history, a downgrade like any other.
+    let (_, history) = s
+        .get(&format!("/api/v1/packs/history?orgId={}", s.org))
+        .await;
+    let versions: Vec<&str> = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(versions, ["2.0.0", "1.0.0"], "{history}");
+    let first = history[1]["id"].as_str().unwrap();
+    let (status, older) = s
+        .send(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/packs/history/{first}/review?orgId={}", s.org),
+            "application/json",
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{older}");
     assert_eq!(older["versionChange"], "downgrade");
+    assert_eq!(older["version"], "1.0.0");
+    // Signed again, as 1.0.0 was: no warning about who signed it.
+    assert!(older["trustChange"].is_null(), "{older}");
+    let (status, rolled) = s.install_with(&s.owner, &older, "1.0.0", &[]).await;
+    assert_eq!(status, StatusCode::CREATED, "{rolled}");
+    let (_, back) = s.get(&format!("/api/v1/scripts/{script}")).await;
+    assert!(back["source"].as_str().unwrap().contains("hello"), "{back}");
+    let (_, installed) = s.get(&format!("/api/v1/packs?orgId={}", s.org)).await;
+    assert_eq!(installed[0]["version"], "1.0.0");
 }
 
 #[tokio::test]
