@@ -17,7 +17,7 @@ Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be orga
 - **Moving items:** drag a row onto a folder row or the breadcrumb, or tick several and press **Move to…** in the bar that appears.
 - **Search and filters** list every match in the folder you're in and below it, each labelled with its folder.
 - **The System folder** of each kind holds the items installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made the first time a built-in pack installs something of that kind in an organization. It and its pack folders can't be renamed, moved or deleted, and you can't add folders or other items to them. Built-in items stay where they are, but can still be edited as usual.
-- **Other packs:** what a pack installs goes into a top-level folder named after the pack, in each kind's tree. You can rename, move or delete it like any other folder.
+- **Other packs:** what a pack installs goes into **Packs / <pack name>**, in each kind's tree, so the top level isn't crowded by installed packs. Both are ordinary folders: rename, move or delete them like any other (a later install makes them again if needed). Folders made at the top level by earlier installs were moved under Packs.
 - **Counts include subfolders:** a folder row's number counts everything below it.
 
 ## Tags

@@ -936,8 +936,14 @@ async fn installed_workflows_are_filed_and_the_system_folder_stays() {
         (&json!(PACK_NAME), &json!(true), &json!(2))
     );
     let pack_folder_id = pack_folder["id"].as_str().unwrap().to_owned();
+    // Another pack's: in Packs / <pack name>, not at the top level.
     let widgets = folders.iter().find(|f| f["name"] == "Widgets").unwrap();
     assert_eq!(widgets["items"], 1);
+    let packs = folders
+        .iter()
+        .find(|f| f["name"] == "Packs" && f["parentId"].is_null())
+        .unwrap();
+    assert_eq!(widgets["parentId"], packs["id"], "{widgets}");
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{run_command}")).await;
     assert_eq!(
         (&workflow["system"], &workflow["folderId"]),
@@ -1125,8 +1131,8 @@ async fn folder_rules(s: &Setup, greet: &str) {
 #[tokio::test]
 async fn forms_scripts_and_datasets_have_folders() {
     let Some(s) = setup().await else { return };
-    // A pack's new form and script go into a folder named after the pack, in
-    // their own kind's tree.
+    // A pack's new form and script go into Packs / <pack name>, in their own
+    // kind's tree.
     let (_, review) = s.upload(&s.owner, s.pack("1.0.0", "hello", true)).await;
     let (status, installed) = s.install(&s.owner, &review, "1.0.0").await;
     assert_eq!(status, StatusCode::CREATED, "{installed}");
@@ -1147,21 +1153,26 @@ async fn forms_scripts_and_datasets_have_folders() {
         ("script", format!("/api/v1/scripts/{script}")),
     ] {
         let folders = s.folders_of(kind).await;
-        assert_eq!(folders.len(), 1, "{folders:?}");
+        assert_eq!(folders.len(), 2, "{folders:?}");
+        let packs = folders.iter().find(|f| f["name"] == "Packs").unwrap();
+        assert!(packs["parentId"].is_null(), "{packs}");
+        let widgets = folders.iter().find(|f| f["name"] == "Widgets").unwrap();
         assert_eq!(
-            (
-                &folders[0]["name"],
-                &folders[0]["kind"],
-                &folders[0]["items"]
-            ),
-            (&json!("Widgets"), &json!(kind), &json!(1))
+            (&widgets["parentId"], &widgets["kind"], &widgets["items"]),
+            (&packs["id"], &json!(kind), &json!(1))
         );
         let (_, item) = s.get(&uri).await;
-        assert_eq!(item["folderId"], folders[0]["id"], "{item}");
+        assert_eq!(item["folderId"], widgets["id"], "{item}");
     }
 
     // Making a script folder inside it and moving the script there.
-    let widgets = s.folders_of("script").await[0]["id"].clone();
+    let widgets = s
+        .folders_of("script")
+        .await
+        .into_iter()
+        .find(|f| f["name"] == "Widgets")
+        .unwrap()["id"]
+        .clone();
     let (status, daily) = s
         .call(
             "POST",

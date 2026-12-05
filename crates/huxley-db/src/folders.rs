@@ -532,9 +532,13 @@ async fn folder_named(
     Ok(id)
 }
 
+/// The top-level folder other packs' items go into (each in a folder named
+/// after its pack), so they don't crowd the top level.
+pub const PACKS_FOLDER: &str = "Packs";
+
 /// Files an item a pack installed: a built-in pack's in System / <pack name>
-/// (for good); another pack's, when it's new, in a top-level folder named
-/// after the pack, made if needed.
+/// (for good); another pack's, when it's new, in Packs / <pack name>, made if
+/// needed.
 pub async fn file_installed(
     conn: &mut PgConnection,
     kind: FolderKind,
@@ -549,7 +553,8 @@ pub async fn file_installed(
         let system = system_folder(&mut *conn, kind, org_id).await?;
         folder_named(&mut *conn, kind, org_id, Some(system), &name, true).await?
     } else if new {
-        folder_named(&mut *conn, kind, org_id, None, &name, false).await?
+        let packs = folder_named(&mut *conn, kind, org_id, None, PACKS_FOLDER, false).await?;
+        folder_named(&mut *conn, kind, org_id, Some(packs), &name, false).await?
     } else {
         return Ok(());
     };
