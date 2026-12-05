@@ -5,9 +5,10 @@
 	import type { Insert } from './layout.ts';
 	import StepPanel from './StepPanel.svelte';
 	import TriggerPanel from './TriggerPanel.svelte';
+	import OutputsPanel from './OutputsPanel.svelte';
 	import { pathKey, type Path } from './catalog.ts';
 	import type { Snippet } from 'svelte';
-	import { TRIGGERS_KEY, keyPath, ownerOf } from './problems.ts';
+	import { OUTPUTS_KEY, TRIGGERS_KEY, keyPath, ownerOf } from './problems.ts';
 	import type { ActionChoice, EditorContext, PreviewResult, Problem } from './context.ts';
 
 	let {
@@ -68,6 +69,7 @@
 	}
 	function stepName(at: Path): string {
 		if (pathKey(at) === TRIGGERS_KEY) return 'Start';
+		if (pathKey(at) === OUTPUTS_KEY) return 'Finish';
 		let node: unknown = doc;
 		for (const part of at) node = (node as Record<string | number, unknown> | undefined)?.[part];
 		const step = node as Record<string, unknown> | undefined;
@@ -147,6 +149,8 @@
 			/>
 		{:else if selected && pathKey(selected) === TRIGGERS_KEY}
 			<TriggerPanel {editor} />
+		{:else if selected && pathKey(selected) === OUTPUTS_KEY}
+			<OutputsPanel {editor} />
 		{:else if selected}
 			<StepPanel {editor} />
 		{:else}

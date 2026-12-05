@@ -230,6 +230,7 @@
 					allTags={data.tagging.allTags}
 					canEdit={canWrite}
 					canManageTags={granted.includes('tag:manage')}
+					class=""
 				/>
 			</div>
 		</div>

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API. A client gets its own stand-in AI provider (on
 // 127.0.0.1, which the e2e server may call) and the Presales scoping pack.
@@ -118,7 +119,7 @@ test.describe('presales scoping', () => {
 				})
 			);
 			for (const id of Object.values(installed.items.workflows)) {
-				await ok(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+				await switchOnTriggers(api, id);
 			}
 			const opp = await ok<{ id: string }>(
 				api.post('/api/v1/opportunities', {

@@ -236,7 +236,11 @@ impl Setup {
             "apiVersion": "usehuxley.io/v1",
             "kind": "Workflow",
             "metadata": { "key": "greet", "name": "Greet", "tags": ["Widgets"] },
-            "spec": { "steps": [
+            "spec": { "triggers": [
+                { "type": "manual" },
+                { "id": "nightly", "type": "schedule", "cron": "0 2 * * *" },
+                { "id": "hook", "type": "webhook" }
+            ], "steps": [
                 { "id": "greet", "type": "transform", "output": greeting },
                 { "id": "ping", "type": "http.request",
                   "with": { "method": "GET", "url": "https://hooks.example.net/ping" } }
@@ -389,9 +393,61 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     let (status, _) = s.install(&s.owner, &review, "1.0.0").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Workflows arrive as drafts.
+    // Workflows arrive published, with their triggers (but manual) off.
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{workflow_id}")).await;
-    assert_eq!(workflow["publishedVersion"], Value::Null, "{workflow}");
+    assert_eq!(workflow["currentVersion"], 1, "{workflow}");
+    let off = |document: &Value| -> Vec<(String, bool)> {
+        document["spec"]["triggers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                let id = t["id"].as_str().or(t["type"].as_str()).unwrap().to_owned();
+                (id, t["disabled"] == true)
+            })
+            .collect()
+    };
+    let (_, v1) = s
+        .get(&format!("/api/v1/workflows/{workflow_id}/versions/1"))
+        .await;
+    assert_eq!(
+        off(&v1["document"]),
+        [
+            ("manual".to_owned(), false),
+            ("nightly".to_owned(), true),
+            ("hook".to_owned(), true)
+        ],
+        "{v1}"
+    );
+    assert_eq!(v1["notes"], "From pack contoso/widgets 1.0.0");
+
+    // Someone switches the schedule on; an upgrade keeps it on.
+    let mut document = workflow["draft"].clone();
+    document["spec"]["triggers"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("disabled");
+    let body = json!({ "revision": workflow["revision"], "document": document });
+    let (status, saved) = s
+        .send(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/workflows/{workflow_id}/draft"),
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = s
+        .send(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/workflows/{workflow_id}/publish"),
+            "application/json",
+            b"{}".to_vec(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
     let (_, list) = s.get(&format!("/api/v1/packs?orgId={}", s.org)).await;
     assert_eq!(list[0]["key"], "contoso/widgets");
     assert_eq!(list[0]["trust"], "trusted");
@@ -419,6 +475,20 @@ async fn packs_are_reviewed_installed_and_upgraded() {
     assert_eq!(upgraded["items"]["scripts"]["hello"], script_id.as_str());
     let (_, workflow) = s.get(&format!("/api/v1/workflows/{workflow_id}")).await;
     assert!(workflow.to_string().contains("hello again"), "{workflow}");
+    assert_eq!(workflow["currentVersion"], 3, "{workflow}");
+    let (_, v3) = s
+        .get(&format!("/api/v1/workflows/{workflow_id}/versions/3"))
+        .await;
+    assert!(v3.to_string().contains("hello again"), "{v3}");
+    assert_eq!(
+        off(&v3["document"]),
+        [
+            ("manual".to_owned(), false),
+            ("nightly".to_owned(), false),
+            ("hook".to_owned(), true)
+        ],
+        "{v3}"
+    );
     let (_, script) = s.get(&format!("/api/v1/scripts/{script_id}")).await;
     assert!(script.to_string().contains("hello again"), "{script}");
     // Its snippet got a new version.

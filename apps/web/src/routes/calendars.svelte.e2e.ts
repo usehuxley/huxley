@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack (ADR-061): a person's calendar feed is synced by the Calendar
 // sync pack, and their busy time shows on the dispatch board. The feed is
@@ -64,7 +65,7 @@ async function calendarPack(api: APIRequestContext, root: string): Promise<strin
 		201
 	);
 	const id = Object.values(installed.items.workflows)[0];
-	await json(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }));
+	await switchOnTriggers(api, id);
 	return id;
 }
 

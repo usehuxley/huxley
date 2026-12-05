@@ -538,11 +538,29 @@ test.describe('workflows', () => {
 		await expect(page.getByRole('button', { name: 'Step cheer, Transform' })).toBeAttached();
 		await page.getByRole('radio', { name: 'Top to bottom' }).click();
 
+		// Finish edits what the workflow returns.
+		const finish = page.getByRole('button', { name: /^Finish: .*Edit outputs$/ });
+		await finish.click();
+		const outputs = page.getByLabel('Outputs');
+		await outputs.getByRole('button', { name: 'Add output' }).click();
+		const name = outputs.getByLabel('Output 2 name');
+		await name.fill('loud');
+		await name.blur();
+		const value = outputs.getByRole('textbox', { name: 'Output loud' });
+		await value.click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.type('{{ steps.greet.output | upper }}');
+		await value.blur();
+		await expect(finish).toHaveAccessibleName(/loud/);
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+
 		// The YAML view shows the same document.
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText('type: if');
 		await expect(yaml).toContainText('id: cheer');
+		await expect(yaml).toContainText('loud: "{{ steps.greet.output | upper }}"');
 
 		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });

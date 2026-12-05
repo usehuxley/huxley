@@ -202,7 +202,7 @@ A queue's **dispatch** setting says how its new tickets are assigned:
 
 The candidates are the queue's members: its people, and the people in its teams. With the Workforce module on, dispatch skips anyone missing a certification the work requires, on approved time off that day, or outside their working hours, whatever the setting. When nobody can take a ticket, it stays unassigned.
 
-Dispatch runs as a workflow, so it can be followed, changed or replaced like any other. The built-in **Service desk dispatch** pack (`huxley/servicedesk-dispatch`) adds *Dispatch tickets*. It runs when a ticket is created in a queue, or moved to another queue, without an assignee. Install it under **Settings → Packs → Built-in packs** and publish its workflow. Its step, `core.ticket.dispatch`, can also be used in your own workflows, for example to dispatch by another strategy or to reassign.
+Dispatch runs as a workflow, so it can be followed, changed or replaced like any other. The built-in **Service desk dispatch** pack (`huxley/servicedesk-dispatch`) adds *Dispatch tickets*. It runs when a ticket is created in a queue, or moved to another queue, without an assignee. Install it under **Settings → Packs → Built-in packs** and switch on its workflow's trigger. Its step, `core.ticket.dispatch`, can also be used in your own workflows, for example to dispatch by another strategy or to reassign.
 
 Each dispatch run's output says who was chosen, or why nobody was, and what was considered about each member: their open tickets, skill match, and why anyone was skipped.
 
@@ -249,7 +249,7 @@ The built-in **Service desk notifications** pack (`huxley/servicedesk-notificati
 | *Notify on requester replies* | The requester replies by email. | `ticket.replied` |
 | *Notify on SLA warnings and breaches* | A ticket is close to an SLA target, or misses one. | `ticket.sla` |
 
-Install it under **Settings → Packs → Built-in packs** and publish its workflows. They're ordinary workflows, so they can be changed: for example, to also post to a Teams or Slack channel. Each person chooses how they hear about each kind (in the app, by email, or neither) under **Notifications**.
+Install it under **Settings → Packs → Built-in packs** and switch on its workflows' triggers. They're ordinary workflows, so they can be changed: for example, to also post to a Teams or Slack channel. Each person chooses how they hear about each kind (in the app, by email, or neither) under **Notifications**.
 
 **Chat alerts.** The built-in **Service desk chat alerts** pack (`huxley/servicedesk-chat`) posts **urgent** (P1 and P2) new tickets, and tickets that **missed an SLA target**, to a team channel:
 
@@ -315,7 +315,7 @@ Posting needs `mailbox:ingest`, so give that to a service account used only for 
 Set it up in four steps:
 
 1. Install the built-in pack **Service desk email** at your MSP, under **Settings → Packs → Built-in packs**.
-2. Publish its workflows. Like any pack's workflows, they arrive as drafts.
+2. Switch on its workflows' triggers. Like any pack's workflows, they arrive published with their triggers off.
 3. Add a mailbox under **Settings → Mailboxes**.
 4. Send it an email.
 

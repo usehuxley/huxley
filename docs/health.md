@@ -5,7 +5,7 @@ Each client company gets a daily health score from 0 to 100, with the reasons be
 ## Turning it on
 
 1. Turn on the **Customer experience** module.
-2. Install the built-in **Client health** pack and publish its workflows:
+2. Install the built-in **Client health** pack and switch on its workflows' triggers:
    - **Score client health** scores each client every morning at 06:00 (or when run by hand).
    - **Tell account managers about a declining client** notifies administrators when a client's score drops 10 points or more in a week.
 

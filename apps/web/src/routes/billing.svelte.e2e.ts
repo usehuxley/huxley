@@ -8,6 +8,7 @@ import {
 	type Page
 } from '@playwright/test';
 import { openFromMenu } from '../lib/testing/nav.ts';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets and time).
 // The contracts and billing modules are turned on here.
@@ -173,7 +174,7 @@ test.describe('billing', () => {
 			})
 		);
 		for (const id of Object.values(installed.items.workflows)) {
-			await ok(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }));
+			await switchOnTriggers(api, id);
 		}
 		const ticket = await ok<{ id: string }>(
 			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `Backups ${stamp}` } })

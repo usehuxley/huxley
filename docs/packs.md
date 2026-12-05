@@ -13,11 +13,12 @@ In **Settings → Packs**, choose the organization, then upload a `.hxpack`. Bef
 
 Things to know about installing:
 
-- **Workflows arrive as drafts.** Nothing is published until someone reviews it.
+- **Workflows arrive published, with their triggers switched off.** Only `manual` triggers stay on, so nothing runs on its own: switch a trigger on (select **Start** on the canvas, then **Starts runs**) and publish to put it to work. A workflow with problems, or one that calls an integration action the organization doesn't have, stays a draft to fix. Each version installed is noted "From pack …".
 - **Where they go:** a built-in pack's workflows go into a folder named after the pack inside the organization's System folder, and another pack's into a top-level folder named after the pack (see [Folders](folders.md)). Their forms, scripts, snippets and datasets are filed the same way, in each kind's own folders.
 - **Packs never overwrite** what they didn't install. A conflict blocks the install until you rename or remove the other item.
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
-  - scripts and snippets get a new version and workflows a new draft
+  - forms, scripts and snippets get a new published version, unless they're unchanged
+  - workflows get a new published version: triggers that are on in the live version stay on, and new ones arrive off
   - integration specs are updated, and your own overlay edits stay
   - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
   - dataset definitions are changed to match (new columns added); their rows are kept

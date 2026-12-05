@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack (ADR-047): at a client with two queues, a stand-in AI provider
 // and the built-in AI triage pack, an accuracy evaluation runs the pack's
@@ -102,7 +103,7 @@ async function setUp(api: APIRequestContext, stamp: string, port: number) {
 		})
 	)) as { items: { workflows: Record<string, string> } };
 	for (const id of Object.values(installed.items.workflows)) {
-		await ok(api.post(`/api/v1/workflows/${id}/publish`, { data: {} }), 200);
+		await switchOnTriggers(api, id);
 	}
 	return { clientId: client.id, hardware, network };
 }
