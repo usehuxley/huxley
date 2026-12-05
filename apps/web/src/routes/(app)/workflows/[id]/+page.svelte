@@ -153,10 +153,6 @@
 		confirmed = false;
 	});
 
-	// The YAML editor fills its pane.
-	let yamlHeight = $state(0);
-	let yamlLines = $derived(Math.max(12, Math.floor((yamlHeight - 40) / 18.6)));
-
 	function when(value: string | null | undefined): string {
 		return value ? new Date(value).toLocaleString() : '';
 	}
@@ -409,13 +405,14 @@
 				use:enhance={notify}
 			>
 				<input type="hidden" name="revision" value={workflow.revision} />
-				<div class="min-h-0 flex-1 p-3" bind:clientHeight={yamlHeight}>
+				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
 					<CodeEditor
 						id="yaml"
 						name="yaml"
 						label="Workflow YAML"
 						language="yaml"
-						lines={yamlLines}
+						lines={40}
+						fill
 						bind:value={yaml}
 						onchange={() => (edited = true)}
 						readonly={!editable}

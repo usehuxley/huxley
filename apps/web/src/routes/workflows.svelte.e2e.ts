@@ -141,6 +141,34 @@ test.describe('workflows', () => {
 		await expect(yaml).not.toContainText('type: schedule');
 	});
 
+	test('a long workflow scrolls inside the YAML editor, not the page', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `long-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Long ${key}`);
+		await page.getByLabel('Key').fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long ${key}`);
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		const steps = Array.from(
+			{ length: 80 },
+			(_, i) => `    - id: step_${i}\n      type: transform\n      output: "{{ inputs.name }}"`
+		).join('\n');
+		const editor = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await editor.fill(
+			`apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: ${key}, name: Long ${key} }\nspec:\n  steps:\n${steps}\n`
+		);
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+		// The editor ends on screen; the page itself doesn't grow or scroll.
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+			.toBeLessThanOrEqual(0);
+		const box = await page.locator('.code-editor').first().boundingBox();
+		expect(box!.y + box!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+	});
+
 	test('build, publish and run a workflow', async ({ browser }) => {
 		const page = await signIn(browser);
 		await openFromMenu(page, 'Workflows');
