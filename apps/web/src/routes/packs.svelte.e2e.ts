@@ -68,7 +68,7 @@ function zip(entries: [string, string][]): Buffer {
 }
 
 /** An unsigned pack with one workflow that calls hooks.example.net. */
-function pack(suffix: string, tamper = false): Buffer {
+function pack(suffix: string, tamper = false, version = '1.0.0', target = 'ping'): Buffer {
 	const workflow = JSON.stringify({
 		apiVersion: 'usehuxley.io/v1',
 		kind: 'Workflow',
@@ -78,7 +78,7 @@ function pack(suffix: string, tamper = false): Buffer {
 				{
 					id: 'ping',
 					type: 'http.request',
-					with: { method: 'GET', url: 'https://hooks.example.net/ping' }
+					with: { method: 'GET', url: `https://hooks.example.net/${target}` }
 				}
 			]
 		}
@@ -89,7 +89,7 @@ function pack(suffix: string, tamper = false): Buffer {
 		kind: 'Pack',
 		key: `e2e/ping-${suffix}`,
 		name: `Ping pack ${suffix}`,
-		version: '1.0.0',
+		version,
 		publisher: 'E2E',
 		contents: { workflows: [`ping-${suffix}`] },
 		files: { [path]: createHash('sha256').update(workflow).digest('hex') }
@@ -148,6 +148,26 @@ test.describe('packs', () => {
 		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.0.0`)).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Installed packs' })).toContainText(
 			`Ping pack ${suffix} 1.0.0`
+		);
+
+		// A newer version: the review says what would change, line by line.
+		await page.getByLabel('Pack file').setInputFiles({
+			name: 'ping.hxpack',
+			mimeType: 'application/octet-stream',
+			buffer: pack(suffix, false, '1.1.0', 'pong')
+		});
+		await page.getByRole('button', { name: 'Review', exact: true }).click();
+		await expect(page.getByTestId('pack-review')).toContainText('Upgrades 1.0.0');
+		await expect(page.getByRole('list', { name: 'Pack contents' })).toContainText('1 file changed');
+		await page
+			.getByRole('button', { name: `View Workflow (published, triggers off) ping-${suffix}` })
+			.click();
+		const changes = page
+			.getByRole('dialog')
+			.getByRole('table', { name: `Changes to workflows/ping-${suffix}.yaml` });
+		await expect(changes.getByRole('row').filter({ hasText: 'pong' })).toContainText('+');
+		await expect(changes.getByRole('row').filter({ hasText: 'example.net/ping' })).toContainText(
+			'−'
 		);
 	});
 

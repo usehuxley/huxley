@@ -1383,6 +1383,7 @@ use crate::workforce_routes;
         crate::packs::OverlayChoice,
         crate::packs::SettingsChoice,
         crate::packs::RemovedItem,
+        crate::packs::FileChange,
         crate::packs::ReviewScript,
         huxley_packs::Trust,
         crate::pack_routes::InstallRequest,

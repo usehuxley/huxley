@@ -424,6 +424,22 @@ pub struct Impact {
 
 /// What publishing the draft of `id` would change, and for whom.
 pub async fn impact(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Impact> {
+    let draft: Json = sqlx::query_scalar("SELECT draft FROM workflows WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(WorkflowError::NotFound)?;
+    impact_of(conn, id, &draft).await
+}
+
+/// What publishing `document` as the workflow's next version would change
+/// in its inputs and outputs, and whom it breaks (a pack upgrade's review
+/// asks this of the pack's document).
+pub async fn impact_of(
+    conn: &mut PgConnection,
+    id: Uuid,
+    document: &Json,
+) -> WorkflowResult<Impact> {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: Uuid,
@@ -434,14 +450,15 @@ pub async fn impact(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Impact>
         version: i32,
         document: Json,
     }
-    let (org_id, key, draft, current): (Uuid, String, Json, Option<i32>) =
-        sqlx::query_as("SELECT org_id, key, draft, current_version FROM workflows WHERE id = $1")
+    let draft = document;
+    let (org_id, key, current): (Uuid, String, Option<i32>) =
+        sqlx::query_as("SELECT org_id, key, current_version FROM workflows WHERE id = $1")
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?
             .ok_or(WorkflowError::NotFound)?;
     let changes = match current {
-        Some(v) => interface::compare(&version(&mut *conn, id, v).await?.document, &draft),
+        Some(v) => interface::compare(&version(&mut *conn, id, v).await?.document, draft),
         None => Vec::new(),
     };
     let breaking = interface::breaking(&changes);
@@ -470,7 +487,7 @@ pub async fn impact(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Impact>
         .filter(|r| !interface::calls(&r.document, &key).is_empty())
         .map(|r| Caller {
             problems: if breaking {
-                interface::problems(&r.document, &key, &breaking_changes, &draft)
+                interface::problems(&r.document, &key, &breaking_changes, draft)
             } else {
                 Vec::new()
             },
