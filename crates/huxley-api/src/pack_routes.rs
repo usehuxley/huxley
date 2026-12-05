@@ -33,6 +33,8 @@ pub fn routes() -> Router<AppState> {
         .route("/uploads/{id}/install", post(install))
         .route("/registry", get(browse_registries))
         .route("/registry/review", post(review_from_registry))
+        .route("/history", get(list_history))
+        .route("/history/{id}/review", post(review_from_history))
         .layer(DefaultBodyLimit::max(huxley_packs::MAX_BYTES + 1024))
 }
 
@@ -280,6 +282,32 @@ pub async fn install(
     )
     .await
     .map_err(install_err)?;
+    // Kept, to roll back to later: this version (the five most recent).
+    sqlx::query(
+        "INSERT INTO pack_install_history (id, org_id, pack_key, version, bytes, installed_by) \
+         SELECT $1, $2, $3, $4, bytes, $5 FROM pack_uploads WHERE id = $6 \
+         ON CONFLICT (org_id, pack_key, version) DO UPDATE \
+             SET bytes = EXCLUDED.bytes, installed_by = EXCLUDED.installed_by, installed_at = now()",
+    )
+    .bind(huxley_core::new_id())
+    .bind(body.org_id)
+    .bind(&pack.manifest.key)
+    .bind(&pack.manifest.version)
+    .bind(authed.user.ctx.actor.id())
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "DELETE FROM pack_install_history WHERE org_id = $1 AND pack_key = $2 AND id NOT IN ( \
+           SELECT id FROM pack_install_history WHERE org_id = $1 AND pack_key = $2 \
+            ORDER BY installed_at DESC LIMIT 5)",
+    )
+    .bind(body.org_id)
+    .bind(&pack.manifest.key)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
     sqlx::query("DELETE FROM pack_uploads WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -591,5 +619,76 @@ pub async fn review_from_registry(
     }
     let id = store_upload(&state, &authed, &bytes).await?;
     let review = review_for(&state, id, &pack, query.org_id).await?;
+    Ok((StatusCode::CREATED, Json(review)))
+}
+
+/// A version of a pack installed here before, kept to roll back to.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PackHistoryEntry {
+    pub id: Uuid,
+    pub key: String,
+    pub version: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub installed_at: time::OffsetDateTime,
+}
+
+/// The versions of packs installed in an organization that are kept (the
+/// five most recent of each), newest first.
+#[utoipa::path(get, path = "/api/v1/packs/history", operation_id = "list_pack_history", tag = "packs",
+    params(OrgQuery), responses((status = 200, body = Vec<PackHistoryEntry>)))]
+pub async fn list_history(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<OrgQuery>,
+) -> ApiResult<Json<Vec<PackHistoryEntry>>> {
+    authed
+        .require_at(&state, permissions::PACK_INSTALL, query.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let rows: Vec<PackHistoryEntry> = sqlx::query_as(
+        "SELECT id, pack_key AS key, version, installed_at FROM pack_install_history \
+          WHERE org_id = $1 ORDER BY pack_key, installed_at DESC",
+    )
+    .bind(query.org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(rows))
+}
+
+/// Reviews a version installed here before, to roll back to it: it's read
+/// and checked again, and installing it is an install like any other (the
+/// review says it's older than what's installed).
+#[utoipa::path(post, path = "/api/v1/packs/history/{id}/review", operation_id = "review_pack_from_history", tag = "packs",
+    params(("id" = Uuid, Path), OrgQuery),
+    responses((status = 201, body = Review), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn review_from_history(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Query(query): Query<OrgQuery>,
+) -> ApiResult<(StatusCode, Json<Review>)> {
+    authed
+        .require_at(&state, permissions::PACK_INSTALL, query.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let bytes: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT bytes FROM pack_install_history WHERE id = $1 AND org_id = $2")
+            .bind(id)
+            .bind(query.org_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let bytes = bytes.ok_or_else(ApiError::not_found)?;
+    let pack = Pack::read(&bytes).map_err(pack_err)?;
+    let upload = store_upload(&state, &authed, &bytes).await?;
+    let review = review_for(&state, upload, &pack, query.org_id).await?;
     Ok((StatusCode::CREATED, Json(review)))
 }
