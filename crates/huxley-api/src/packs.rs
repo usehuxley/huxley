@@ -1847,7 +1847,10 @@ fn fill_defaults(path: &str, value: &mut Json) {
     let Some(map) = value.as_object_mut() else {
         return;
     };
-    if path.starts_with("scripts/") && path.ends_with(".json") {
+    let json = std::path::Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if path.starts_with("scripts/") && json {
         map.entry("parameters")
             .or_insert_with(|| json!({ "type": "object", "properties": {} }));
     }

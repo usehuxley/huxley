@@ -131,7 +131,12 @@
 									<p class="mt-1 font-medium text-danger">Published workflows it would break</p>
 									<ul class="ml-4 list-disc" aria-label="Affected workflows">
 										{#each integrationImpact.affected as w (w.workflowId)}
-											<li>{w.name}: {w.steps.join(', ')}</li>
+											<li>
+												{w.name}:
+												{w.steps
+													.map((step) => `${step.stepId} (${step.action}): ${step.problem}`)
+													.join('; ')}
+											</li>
 										{/each}
 									</ul>
 								{/if}
