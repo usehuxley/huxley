@@ -1,12 +1,12 @@
 <!--
 	One record's tags, for its page's header: chips, and for those who may
-	change the record, removing them and adding one (or a new tag, with
-	tag:manage). Posts to the page's `tag` action (itemTagAction).
+	change the record, removing them and adding one in a dialog (or a new
+	tag, with tag:manage). Posts to the page's `tag` action (itemTagAction).
 -->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus, X } from '@lucide/svelte';
-	import { Badge, Button, Input, Select, toast, type BadgeTone } from '@usehuxley/ui';
+	import { Badge, Button, Dialog, Input, Select, toast, type BadgeTone } from '@usehuxley/ui';
 
 	type Tag = { id: string; name: string; color: string };
 
@@ -38,6 +38,8 @@
 	let canAdd = $derived(canEdit && options.length > 0);
 	let adding = $state(false);
 	let choice = $state('');
+	const uid = $props.id();
+	const formId = `add-tag-${uid}`;
 
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
@@ -86,37 +88,41 @@
 			{/each}
 		</ul>
 		{#if canAdd}
-			{#if adding}
-				<form method="POST" {action} use:enhance={notify} class="flex flex-wrap items-center gap-2">
-					<Select
-						name="tagId"
-						aria-label="Tag to add"
-						class="h-8 w-48"
-						placeholder="Choose a tag…"
-						bind:value={choice}
-						{options}
-					/>
-					{#if choice === 'new'}
-						<Input
-							name="newTag"
-							aria-label="New tag name"
-							placeholder="New tag name"
-							class="h-8 w-48"
-							required
-							maxlength={50}
-						/>
-					{/if}
-					<Button type="submit" size="sm" disabled={!choice}>Add</Button>
-					<Button type="button" size="sm" variant="ghost" onclick={() => (adding = false)}>
-						Cancel
-					</Button>
-				</form>
-			{:else}
-				<Button type="button" size="sm" variant="ghost" onclick={() => (adding = true)}>
-					<Plus size={14} />
-					{tags.length === 0 ? 'Add a tag' : 'Add tag'}
-				</Button>
-			{/if}
+			<Button type="button" size="sm" variant="ghost" onclick={() => (adding = true)}>
+				<Plus size={14} />
+				{tags.length === 0 ? 'Add a tag' : 'Add tag'}
+			</Button>
 		{/if}
 	</div>
 {/if}
+
+<Dialog
+	bind:open={adding}
+	title="Add a tag"
+	description={canManageTags
+		? 'Choose a tag, or make a new one.'
+		: 'Choose a tag. Ask someone who manages tags for a new one.'}
+>
+	<form id={formId} method="POST" {action} use:enhance={notify} class="flex flex-col gap-3">
+		<Select
+			name="tagId"
+			aria-label="Tag to add"
+			placeholder="Choose a tag…"
+			bind:value={choice}
+			{options}
+		/>
+		{#if choice === 'new'}
+			<Input
+				name="newTag"
+				aria-label="New tag name"
+				placeholder="New tag name"
+				required
+				maxlength={50}
+			/>
+		{/if}
+	</form>
+	{#snippet footer()}
+		<Button type="button" variant="ghost" onclick={() => (adding = false)}>Cancel</Button>
+		<Button type="submit" variant="primary" form={formId} disabled={!choice}>Add</Button>
+	{/snippet}
+</Dialog>
