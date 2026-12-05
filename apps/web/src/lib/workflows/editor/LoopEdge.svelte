@@ -38,9 +38,11 @@
 		const joinLeft = sourceX - MARKER / 2;
 		const stepY = targetY + NODE_HEIGHT / 2;
 		const stepLeft = targetX - NODE_WIDTH / 2;
+		// The label goes on the stretch along the bottom, out of the join:
+		// nothing else is there. (Up the side, it'd sit over the steps.)
 		return {
 			path: `M ${joinLeft} ${joinY} H ${across} V ${stepY} H ${stepLeft}`,
-			label: { x: across, y: (joinY + stepY) / 2 }
+			label: { x: (across + joinLeft) / 2, y: joinY }
 		};
 	});
 </script>

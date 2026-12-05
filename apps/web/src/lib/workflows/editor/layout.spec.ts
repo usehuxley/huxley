@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAP_X, NODE_HEIGHT, NODE_WIDTH, layout, type CanvasNode } from './layout.ts';
+import { GAP_X, GAP_Y, NODE_HEIGHT, NODE_WIDTH, layout, type CanvasNode } from './layout.ts';
 
 const doc = (steps: unknown[], extra: Record<string, unknown> = {}) => ({
 	spec: { triggers: [{ type: 'manual' }], steps, ...extra }
@@ -185,6 +185,18 @@ describe('canvas layout', () => {
 		]);
 		expect(into.every((e) => e.join)).toBe(true);
 		expect(l.edges.filter((e) => e.target !== join).some((e) => e.join)).toBe(false);
+	});
+
+	it('leaves room on an edge into a lane for its label and its "+"', () => {
+		const l = layout(
+			doc([{ id: 'c', type: 'if', condition: '{{ x }}', then: [{ id: 'a', type: 'transform' }] }]),
+			null
+		);
+		const step = l.nodes.find((n) => n.id === 'spec.steps[0]')!;
+		const first = l.nodes.find((n) => n.id === 'spec.steps[0].then[0]')!;
+		// The label sits 22 below the step and the "+" 22 above the lane: at
+		// least a label's height between them.
+		expect(first.y - (step.y + NODE_HEIGHT)).toBeGreaterThanOrEqual(GAP_Y + 20);
 	});
 
 	it('ends in a Finish node that sums up the outputs', () => {
