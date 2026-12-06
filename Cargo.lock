@@ -2352,6 +2352,7 @@ dependencies = [
 name = "huxley-agent-gateway"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "aws-lc-rs",
  "base64 0.23.1",
  "futures-util",
@@ -3229,6 +3230,7 @@ dependencies = [
  "figment",
  "futures-util",
  "getrandom 0.4.3",
+ "huxley-agent-gateway",
  "huxley-api",
  "huxley-auth",
  "huxley-authz",
@@ -3271,6 +3273,7 @@ dependencies = [
  "tonic",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

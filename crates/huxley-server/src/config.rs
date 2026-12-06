@@ -44,6 +44,9 @@ pub struct Config {
     pub engine: EngineConfig,
     #[serde(default)]
     pub runners: RunnersConfig,
+    /// The Huxley agent (design §6.10). Off by default.
+    #[serde(default)]
+    pub agents: AgentsConfig,
     /// Packs (ADR-028).
     #[serde(default)]
     pub packs: PacksConfig,
@@ -57,6 +60,44 @@ pub struct Config {
     /// deployments run `huxley migrate` as a separate step before rollout.
     #[serde(default)]
     pub migrate_on_start: bool,
+}
+
+/// The Huxley agent (design §6.10, ADR-117, ADR-123).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AgentsConfig {
+    /// Turns the agent on: the server makes the agent CA, forwards gateway
+    /// events to the audit log, and serves the agent API. Off by default.
+    pub enabled: bool,
+    pub gateway: AgentGatewayConfig,
+}
+
+/// `huxley agent-gateway`, a separate process and container.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct AgentGatewayConfig {
+    /// Where the gateway listens.
+    pub bind: SocketAddr,
+    /// Names (or IPs) agents use to reach the gateway: its certificate
+    /// covers them.
+    pub hosts: Vec<String>,
+    /// A login that is a member of `huxley_agent_gateway` and nothing else
+    /// (`huxley admin agent-gateway-login`). Supports `_FILE`. The gateway
+    /// refuses to start with the server's own database login.
+    pub database_url: Option<secrecy::SecretString>,
+    /// Connections the gateway keeps to the database.
+    pub max_connections: u32,
+}
+
+impl Default for AgentGatewayConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from(([0, 0, 0, 0], 8444)),
+            hosts: vec!["localhost".into()],
+            database_url: None,
+            max_connections: 10,
+        }
+    }
 }
 
 /// Uploaded files (ADR-094).
@@ -349,6 +390,35 @@ mod tests {
                 config.crypto.key_ring().unwrap().active_id(),
                 "vault:transit/huxley"
             );
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn agent_settings_come_from_env_and_files_and_default_off() {
+        figment::Jail::expect_with(|jail| {
+            let config = Config::from_figment(&figment(None, std::iter::empty()).unwrap()).unwrap();
+            assert!(!config.agents.enabled);
+            assert_eq!(config.agents.gateway.bind.port(), 8444);
+            assert!(config.agents.gateway.database_url.is_none());
+
+            jail.create_file("gw-url", "postgres://huxley_gateway:pw@db/huxley\n")?;
+            let path = jail.directory().join("gw-url");
+            jail.set_env("HUXLEY_AGENTS__ENABLED", "true");
+            jail.set_env("HUXLEY_AGENTS__GATEWAY__HOSTS", "[agents.example.com]");
+            let env = [(
+                "HUXLEY_AGENTS__GATEWAY__DATABASE_URL_FILE".to_owned(),
+                path.display().to_string(),
+            )];
+            let config = Config::from_figment(&figment(None, env.into_iter()).unwrap()).unwrap();
+            assert!(config.agents.enabled);
+            assert_eq!(config.agents.gateway.hosts, ["agents.example.com"]);
+            let url = config.agents.gateway.database_url.as_ref().unwrap();
+            assert_eq!(
+                url.expose_secret(),
+                "postgres://huxley_gateway:pw@db/huxley"
+            );
+            assert!(!format!("{:?}", config.agents).contains("pw@"));
             Ok(())
         });
     }

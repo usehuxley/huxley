@@ -70,6 +70,7 @@ export default defineConfig({
 					{ text: 'Observability', link: '/observability' },
 					{ text: 'Security', link: '/security' },
 					{ text: 'Malware scanning', link: '/attachment-scanning' },
+					{ text: 'Huxley agent', link: '/agents' },
 					{ text: 'Provisioning (SCIM)', link: '/scim' }
 				]
 			},

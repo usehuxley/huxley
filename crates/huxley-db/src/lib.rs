@@ -175,6 +175,29 @@ pub fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
         .connect_lazy_with(self::options(config)?))
 }
 
+/// A pool whose connections run as `role` instead of [`APP_ROLE`]: for
+/// services with their own least-privilege role, such as the agent gateway
+/// (`huxley_agent_gateway`). The login in `config.url` should be a member of
+/// that role and nothing else; `SET ROLE` is then only a formality. Not for
+/// pooled connections.
+pub fn connect_as_role(config: &DatabaseConfig, role: &'static str) -> Result<PgPool, DbError> {
+    assert!(
+        role.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+        "role names are fixed identifiers"
+    );
+    let set_role: &'static str = Box::leak(format!("SET ROLE {role}").into_boxed_str());
+    Ok(PgPoolOptions::new()
+        .max_connections(config.max_connections)
+        .acquire_timeout(Duration::from_secs(config.acquire_timeout_secs))
+        .after_connect(move |conn, _meta| {
+            Box::pin(async move {
+                conn.execute(set_role).await?;
+                Ok(())
+            })
+        })
+        .connect_lazy_with(self::options(config)?))
+}
+
 /// The read replica's pool, when `read_url` is set: like [`connect`], for
 /// read-only reporting queries.
 pub fn connect_read(config: &DatabaseConfig) -> Result<Option<PgPool>, DbError> {

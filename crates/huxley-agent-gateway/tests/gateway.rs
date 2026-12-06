@@ -72,10 +72,11 @@ async fn start(pools: &TestPools) -> Running {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let stop = CancellationToken::new();
+    let (_config_tx, config_rx) = tokio::sync::watch::channel(config);
     tokio::spawn(service::serve(
         service::Gateway::new(db, cas),
         listener,
-        config,
+        config_rx,
         stop.clone(),
     ));
     Running {
@@ -467,4 +468,85 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         .await;
     assert!(extend.is_err());
     sp.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let app_crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::ensure_ca(&mut tx, &app_crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let token = token(&pools, org, new_token(1, None, None)).await;
+
+    // The whole process, as `huxley agent-gateway` runs it.
+    let db = gateway_pool();
+    let crypto = Crypto::new(db.clone(), huxley_crypto::testing::key_ring());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let stop = CancellationToken::new();
+    tokio::spawn(huxley_agent_gateway::run::run(
+        db.clone(),
+        crypto.clone(),
+        vec!["localhost".into()],
+        listener,
+        stop.clone(),
+    ));
+    let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
+    let bundle = registry::cas(&mut tx, &crypto).await.unwrap().bundle_pem;
+    tx.commit().await.unwrap();
+    let mut anon = None;
+    for _ in 0..50 {
+        if let Ok(c) = client::connect(
+            &address,
+            "localhost",
+            tls::client_config(&bundle, None).unwrap(),
+        )
+        .await
+        {
+            anon = Some(c);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let enrolled = anon
+        .expect("the gateway came up")
+        .enroll(enroll_request(
+            &token,
+            &csr,
+            "ws-audit",
+            &Uuid::now_v7().to_string(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    stop.cancel();
+
+    // The server's upkeep forwards the gateway's event to the audit log.
+    loop {
+        if huxley_agent_gateway::run::forward_events(&pools.app)
+            .await
+            .unwrap()
+            == 0
+        {
+            break;
+        }
+    }
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = $1 ORDER BY id")
+            .bind(enrolled.device_id.parse::<Uuid>().unwrap())
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(actions, ["agent.device_enrolled"]);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_device_events WHERE device_id = $1 AND forwarded_at IS NULL",
+    )
+    .bind(enrolled.device_id.parse::<Uuid>().unwrap())
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 }

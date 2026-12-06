@@ -1,0 +1,154 @@
+{{- if .Values.agents.enabled }}
+{{- $name := printf "%s-agent-gateway" (include "huxley.fullname" .) }}
+{{- $gw := .Values.agents.gateway }}
+{{- if not $gw.database.existingSecret }}
+{{- fail "agents.gateway.database.existingSecret: a Secret with the gateway's database password" }}
+{{- end }}
+{{- if not $gw.hosts }}
+{{- fail "agents.gateway.hosts: the names agents use to reach the gateway" }}
+{{- end }}
+# The agent gateway (design §6.10.5.1): its own Deployment, database login
+# and network policy. It never gets the server's database login.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "huxley.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-gateway
+spec:
+  replicas: {{ $gw.replicas }}
+  selector:
+    matchLabels:
+      {{- include "huxley.selector" (dict "ctx" . "component" "agent-gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "huxley.selector" (dict "ctx" . "component" "agent-gateway") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: agent-gateway
+          image: {{ include "huxley.image" (dict "ctx" . "name" "huxley") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["agent-gateway"]
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - { name: agents, containerPort: 8444 }
+          env:
+            - name: GATEWAY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $gw.database.existingSecret }}, key: {{ $gw.database.passwordKey }} }
+            - name: HUXLEY_AGENTS__ENABLED
+              value: "true"
+            - name: HUXLEY_AGENTS__GATEWAY__DATABASE_URL
+              value: {{ printf "postgres://%s:$(GATEWAY_DB_PASSWORD)@%s:%v/%s?sslmode=%s" $gw.database.user .Values.database.host .Values.database.port .Values.database.name .Values.database.sslmode | quote }}
+            - name: HUXLEY_AGENTS__GATEWAY__MAX_CONNECTIONS
+              value: {{ $gw.database.maxConnections | quote }}
+            - name: HUXLEY_AGENTS__GATEWAY__HOSTS
+              value: {{ printf "[%s]" (join "," $gw.hosts) | quote }}
+            - name: HUXLEY_CRYPTO__KEK
+              valueFrom:
+                secretKeyRef: { name: {{ include "huxley.kekSecret" . }}, key: {{ .Values.kek.key }} }
+            - name: HUXLEY_TELEMETRY__LOG_FORMAT
+              value: json
+          readinessProbe:
+            tcpSocket: { port: agents }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: agents }
+            periodSeconds: 30
+          resources: {{ toYaml $gw.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "huxley.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-gateway
+  {{- with $gw.service.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $gw.service.type }}
+  selector:
+    {{- include "huxley.selector" (dict "ctx" . "component" "agent-gateway") | nindent 4 }}
+  ports:
+    - { name: agents, port: {{ $gw.service.port }}, targetPort: agents }
+{{- if $gw.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "huxley.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "huxley.selector" (dict "ctx" . "component" "agent-gateway") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8444, protocol: TCP }]
+  egress:
+    - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: {{ $gw.networkPolicy.databaseCidr }} } }]
+      ports: [{ port: {{ .Values.database.port }}, protocol: TCP }]
+    {{- with $gw.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+---
+# Creates (or resets) the gateway's database login after each install or
+# upgrade, as the schema owner.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-login
+  labels:
+    {{- include "huxley.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-gateway-login
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "huxley.selector" (dict "ctx" . "component" "agent-gateway-login") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: login
+          image: {{ include "huxley.image" (dict "ctx" . "name" "huxley") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["admin", "agent-gateway-login", "--name", {{ $gw.database.user | quote }},
+                 "--password-file", "/secret/password"]
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          env: {{ include "huxley.env" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: password, mountPath: /secret, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - name: password
+          secret:
+            secretName: {{ $gw.database.existingSecret }}
+            items: [{ key: {{ $gw.database.passwordKey }}, path: password }]
+{{- end }}

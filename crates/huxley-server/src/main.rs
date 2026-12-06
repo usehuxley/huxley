@@ -4,6 +4,7 @@
 //! large installs run each role as its own deployment and scale it separately.
 
 mod admin;
+mod agent_gateway;
 mod codegen;
 mod config;
 mod mcp_cli;
@@ -81,6 +82,9 @@ enum Command {
         #[command(subcommand)]
         command: workflow_cli::WorkflowCommand,
     },
+    /// Run the Huxley agent gateway (its own process and container; needs
+    /// `agents.enabled` and `agents.gateway.database_url`).
+    AgentGateway,
     /// Run a script runner (enrol it first).
     Runner {
         #[command(subcommand)]
@@ -129,6 +133,13 @@ async fn main() -> anyhow::Result<()> {
                 None => println!("{json}"),
             }
             Ok(())
+        }
+        Command::AgentGateway => {
+            let config = Config::load(cli.config.as_deref())?;
+            let telemetry = huxley_telemetry::init(&config.telemetry, "agent-gateway")?;
+            let result = agent_gateway::run(config).await;
+            telemetry.shutdown();
+            result
         }
         Command::Migrate => {
             let config = Config::load(cli.config.as_deref())?;

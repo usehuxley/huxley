@@ -9,6 +9,8 @@
 #   --profile observability  OpenTelemetry Collector (set HUXLEY_OTLP_ENDPOINT too)
 #   --profile clamav         ClamAV, to scan uploads for malware (set
 #                            HUXLEY_SCAN_PROVIDER=clamav too; docs/attachment-scanning.md)
+#   --profile agents         The Huxley agent gateway on port 8444 (set
+#                            HUXLEY_AGENTS_ENABLED=true too; docs/agents.md)
 
 name: huxley
 
@@ -41,6 +43,9 @@ x-huxley-env: &huxley-env
   HUXLEY_UPLOADS__SCAN__CLAMAV__ADDRESS: ${HUXLEY_CLAMAV_ADDRESS:-tcp://clamav:3310}
   HUXLEY_UPLOADS__SCAN__METADEFENDER__URL: ${HUXLEY_METADEFENDER_URL:-https://api.metadefender.com/v4}
   HUXLEY_UPLOADS__SCAN__METADEFENDER__API_KEY: ${HUXLEY_METADEFENDER_API_KEY:-}
+  # The Huxley agent (docs/agents.md): off unless enabled, with the gateway
+  # started by --profile agents.
+  HUXLEY_AGENTS__ENABLED: ${HUXLEY_AGENTS_ENABLED:-false}
   # Pack registries to browse, and publisher keys to trust (docs/packs.md).
   HUXLEY_PACKS__REGISTRIES: ${HUXLEY_PACK_REGISTRIES:-[]}
   HUXLEY_PACKS__TRUSTED_KEYS: ${HUXLEY_PACK_TRUSTED_KEYS:-[]}
@@ -54,6 +59,7 @@ services:
       POSTGRES_DB: huxley
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
+    networks: [default, agents]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -166,6 +172,43 @@ services:
     volumes:
       - clamav-db:/var/lib/clamav
 
+  # Creates the agent gateway's own database login (a member of
+  # huxley_agent_gateway only), then exits.
+  agent-gateway-login:
+    image: ghcr.io/usehuxley/huxley:${HUXLEY_VERSION:-latest}
+    profiles: [agents]
+    command: ["admin", "agent-gateway-login", "--name", "huxley_gateway",
+              "--password-file", "/run/secrets/agent_gateway_db_password"]
+    environment: *huxley-env
+    secrets: [db_url, kek, agent_gateway_db_password]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  # The agent gateway: agents on endpoints connect here, outbound, with
+  # mutual TLS 1.3 and post-quantum key exchange only. Published directly
+  # (not through Caddy), since TLS ends here. It gets only its own database
+  # login and the KEK, never the server's login, and sits on its own network
+  # with PostgreSQL.
+  agent-gateway:
+    image: ghcr.io/usehuxley/huxley:${HUXLEY_VERSION:-latest}
+    profiles: [agents]
+    restart: unless-stopped
+    command: ["agent-gateway"]
+    environment:
+      HUXLEY_AGENTS__ENABLED: "true"
+      HUXLEY_AGENTS__GATEWAY__DATABASE_URL_FILE: /run/secrets/agent_gateway_db_url
+      HUXLEY_AGENTS__GATEWAY__HOSTS: "[${HUXLEY_AGENT_DOMAIN:-agents.localhost}]"
+      HUXLEY_CRYPTO__KEK_FILE: /run/secrets/kek
+      HUXLEY_TELEMETRY__LOG_FORMAT: json
+      HUXLEY_TELEMETRY__ENVIRONMENT: ${HUXLEY_ENVIRONMENT:-production}
+    secrets: [kek, agent_gateway_db_url]
+    ports:
+      - "8444:8444"
+    networks: [agents]
+    depends_on:
+      agent-gateway-login: { condition: service_completed_successfully }
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:latest
     profiles: [observability]
@@ -183,6 +226,16 @@ secrets:
   # without it, encrypted data cannot be recovered.
   kek:
     file: ./secrets/kek
+  # The agent gateway's own database login (--profile agents).
+  agent_gateway_db_password:
+    file: ./secrets/agent_gateway_db_password
+  agent_gateway_db_url:
+    file: ./secrets/agent_gateway_db_url
+
+networks:
+  default:
+  # PostgreSQL and the agent gateway only.
+  agents:
 
 volumes:
   postgres-data:

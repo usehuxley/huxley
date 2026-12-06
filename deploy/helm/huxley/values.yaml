@@ -77,6 +77,38 @@ storage:
     size: 20Gi
 
 # Malware scanning of uploads (ADR-094, docs/attachment-scanning.md).
+# The Huxley agent (docs/agents.md, ADR-117, ADR-123). Off by default. When
+# on, the server makes the agent CA and serves the agent API, and the
+# gateway runs as its own Deployment with its own database login.
+agents:
+  enabled: false
+  gateway:
+    replicas: 2
+    # Names agents use to reach the gateway (its certificate covers them).
+    hosts: []
+    # TLS ends at the gateway (mutual TLS, post-quantum key exchange only),
+    # so expose it with a TCP load balancer, not the HTTP ingress.
+    service:
+      type: LoadBalancer
+      port: 8444
+      annotations: {}
+    # The gateway's own login: a member of huxley_agent_gateway only. A
+    # post-install Job creates it with this password.
+    database:
+      user: huxley_gateway
+      existingSecret: ""
+      passwordKey: password
+      maxConnections: 10
+    # Only DNS and PostgreSQL are allowed out. Add rules here if the KEK is
+    # in a key service (Vault, Azure Key Vault, AWS KMS).
+    networkPolicy:
+      enabled: true
+      databaseCidr: 0.0.0.0/0
+      extraEgress: []
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 512Mi }
+
 scan:
   # "off", "clamav" or "metadefender". Quote it: YAML reads a bare off as false.
   provider: "off"

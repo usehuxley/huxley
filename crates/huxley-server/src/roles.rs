@@ -130,6 +130,13 @@ fn spawn_scheduler(
         huxley_cmdb::warranties::run_sweeper(cmdb_db, cmdb_stop).await;
         Ok(())
     });
+    if config.agents.enabled {
+        let (agent_db, agent_crypto, agent_stop) = (db.clone(), crypto.clone(), shutdown.clone());
+        tasks.spawn(async move {
+            huxley_agent_gateway::run::run_upkeep(agent_db, agent_crypto, agent_stop).await;
+            Ok(())
+        });
+    }
     let (contracts_db, contracts_stop) = (db.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_contracts::renewals::run_sweeper(contracts_db, contracts_stop).await;

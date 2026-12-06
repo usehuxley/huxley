@@ -1,0 +1,80 @@
+# The Huxley agent
+
+The Huxley agent is an optional endpoint agent for Windows, macOS and Linux (design §6.10, ADR-117, ADR-123). It's **being built** and is **off by default**. This page covers what exists so far: the gateway that agents connect to, enrolment, and device certificates. Inventory and signed scripts follow.
+
+The rule the agent is built around: **compromising the Huxley server alone can't run code on an endpoint.** The threat model and wire formats are in [`agent-threat-model.md`](./agent-threat-model.md).
+
+## How it fits together
+
+- **The agent gateway** is its own process, `huxley agent-gateway`, in its own container. It's the only part agents talk to. Agents connect outbound to it on port 8444 with mutual TLS 1.3, and **post-quantum key exchange (X25519MLKEM768) is the only kind it accepts**. A client that can only do classical key exchange can't connect.
+- **Its own database login**, a member of the `huxley_agent_gateway` role and nothing else. That role reaches only the agent tables, plus the one data key that seals the agent CA. It can't read users, the vault, workflows or the audit log. It also can't approve devices or extend enrolment tokens.
+- **The Huxley server** creates the agent CA (ECDSA P-384, separate from the runner CA) when agents are enabled, and rotates it yearly. It also copies what the gateway records into the audit log.
+
+## Turning it on
+
+### Docker Compose
+
+1. Re-run `./install.sh`. It generates `secrets/agent_gateway_db_password` and `secrets/agent_gateway_db_url`, and never overwrites existing files.
+2. In `.env`, set `HUXLEY_AGENTS_ENABLED=true`, and set `HUXLEY_AGENT_DOMAIN` to the name agents will use, e.g. `agents.example.com`.
+3. Start the gateway:
+
+   ```sh
+   docker compose --profile agents up -d
+   ```
+
+   A one-off `agent-gateway-login` service creates the gateway's database login first.
+4. Point DNS for `HUXLEY_AGENT_DOMAIN` at the host, and open TCP 8444. TLS ends at the gateway, so don't put it behind Caddy or an HTTP proxy.
+
+The gateway gets only its own login and the KEK, never the server's database login. It sits on its own network with PostgreSQL.
+
+### Kubernetes (Helm)
+
+```yaml
+agents:
+  enabled: true
+  gateway:
+    hosts: [agents.example.com]
+    database:
+      existingSecret: huxley-agent-gateway-db   # key: password
+```
+
+The chart adds:
+- a Deployment and a `LoadBalancer` Service on 8444 (use a TCP load balancer, not the HTTP ingress);
+- a NetworkPolicy that allows only DNS and PostgreSQL out;
+- a post-install Job that creates the gateway's login.
+
+If the KEK lives in a key service (Vault, Azure Key Vault or AWS KMS), add that destination to `agents.gateway.networkPolicy.extraEgress`.
+
+### Elsewhere
+
+Create the login yourself, as the schema owner:
+
+```sh
+huxley admin agent-gateway-login --name huxley_gateway --password-file ./gateway-password
+```
+
+Then run the gateway with:
+
+| Setting | Value |
+|---|---|
+| `HUXLEY_AGENTS__ENABLED` | `true` (on the server too) |
+| `HUXLEY_AGENTS__GATEWAY__DATABASE_URL` (or `_FILE`) | a URL for that login |
+| `HUXLEY_AGENTS__GATEWAY__HOSTS` | the names agents use, e.g. `[agents.example.com]` |
+| `HUXLEY_AGENTS__GATEWAY__BIND` | default `0.0.0.0:8444` |
+| `HUXLEY_CRYPTO__*` | the same KEK settings as the server |
+
+The gateway refuses to start with the server's own database login. If the agent CA doesn't exist yet, it waits until the server has made it.
+
+## Enrolment
+
+1. An admin creates an **enrolment token** for a client organization. A token has an expiry, a use limit, and optionally auto-approval for its first N devices whose hostname matches a pattern such as `ACME-*`.
+2. The agent sends a certificate request for its identity key (hardware-backed where possible), its post-quantum KEM public key and some device facts.
+3. The device is **pending** until an admin approves it, unless the token's auto-approval matches. A device whose key, hardware facts or TPM endorsement key match one already enrolled in the organization is **quarantined** (a clone or a re-image) until an admin decides.
+4. Once approved, the agent receives a 7-day certificate binding its device and organization. It renews the certificate with the same key, and the old one stops working.
+5. Revoking a device takes effect on its next call.
+
+Every enrolment, approval, certificate and revocation is in the audit log.
+
+## Backups
+
+The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dump` doesn't carry it. After a restore, run `huxley admin prepare-restore` (it creates the `huxley_agent_gateway` role), then recreate the login as [backup.md](./backup.md) describes.

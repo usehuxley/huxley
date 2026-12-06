@@ -229,16 +229,17 @@ impl AgentGateway for Gateway {
     }
 }
 
-/// Serves the gateway on `listener` with `config` until `shutdown`.
-/// Handshakes run concurrently (bounded, with a timeout), so one slow
-/// client can't hold up the others.
+/// Serves the gateway on `listener` until `shutdown`. Each new connection
+/// uses the latest configuration in `config`, so a refreshed server
+/// certificate or CA bundle takes effect without a restart. Handshakes run
+/// concurrently (bounded, with a timeout), so one slow client can't hold up
+/// the others.
 pub async fn serve(
     gateway: Gateway,
     listener: tokio::net::TcpListener,
-    config: Arc<rustls::ServerConfig>,
+    config: tokio::sync::watch::Receiver<Arc<rustls::ServerConfig>>,
     shutdown: CancellationToken,
 ) -> Result<(), tonic::transport::Error> {
-    let acceptor = tokio_rustls::TlsAcceptor::from(config);
     let (tx, rx) = tokio::sync::mpsc::channel(256);
     let permits = Arc::new(Semaphore::new(MAX_HANDSHAKES));
     let stop = shutdown.clone();
@@ -252,7 +253,7 @@ pub async fn serve(
             let Ok(permit) = permits.clone().acquire_owned().await else {
                 break;
             };
-            let acceptor = acceptor.clone();
+            let acceptor = tokio_rustls::TlsAcceptor::from(config.borrow().clone());
             let tx = tx.clone();
             tokio::spawn(async move {
                 let _permit = permit;
