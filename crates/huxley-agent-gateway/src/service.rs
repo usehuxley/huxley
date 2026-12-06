@@ -1,0 +1,278 @@
+//! The gRPC service and its listener.
+
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use huxley_db::{OrgScope, begin_scoped};
+use sqlx::PgPool;
+use tokio::sync::{RwLock, Semaphore};
+use tokio_util::sync::CancellationToken;
+use tonic::transport::Server;
+use tonic::{Request, Response, Status};
+use uuid::Uuid;
+
+use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
+use crate::proto::{
+    EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
+    HeartbeatRequest, HeartbeatResponse, RenewRequest, RenewResponse,
+};
+use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
+
+/// Largest request accepted. Inventory, which is bigger, comes later with
+/// its own cap.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// Handshakes in progress at once; more wait, so a flood of slow
+/// handshakes can't starve the accept loop.
+const MAX_HANDSHAKES: usize = 1024;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Serves the agent protocol.
+#[derive(Clone)]
+pub struct Gateway {
+    db: PgPool,
+    cas: Arc<RwLock<Arc<Cas>>>,
+}
+
+impl std::fmt::Debug for Gateway {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gateway").finish_non_exhaustive()
+    }
+}
+
+fn status(e: RegistryError) -> Status {
+    match e {
+        RegistryError::BadToken | RegistryError::BadPoll => {
+            Status::permission_denied(e.to_string())
+        }
+        RegistryError::Invalid(_) | RegistryError::Ca(_) => Status::invalid_argument(e.to_string()),
+        RegistryError::NotFound => Status::not_found(e.to_string()),
+        other => {
+            tracing::error!(error = %other, "agent gateway");
+            Status::internal("internal error")
+        }
+    }
+}
+
+fn db_status(e: impl std::fmt::Display) -> Status {
+    tracing::error!(error = %e, "agent gateway database");
+    Status::unavailable("try again later")
+}
+
+fn ip<T>(request: &Request<T>) -> Option<IpAddr> {
+    request.remote_addr().map(|a| a.ip())
+}
+
+impl Gateway {
+    pub fn new(db: PgPool, cas: Cas) -> Self {
+        Self {
+            db,
+            cas: Arc::new(RwLock::new(Arc::new(cas))),
+        }
+    }
+
+    /// Swaps in freshly loaded CAs (after a rotation).
+    pub async fn set_cas(&self, cas: Cas) {
+        *self.cas.write().await = Arc::new(cas);
+    }
+
+    async fn cas(&self) -> Arc<Cas> {
+        self.cas.read().await.clone()
+    }
+
+    /// The device calling, from its client certificate.
+    async fn device<T>(&self, request: &Request<T>) -> Result<DeviceIdentity, Status> {
+        let cert = request
+            .peer_certs()
+            .and_then(|c| c.first().cloned())
+            .ok_or_else(|| Status::unauthenticated("a device certificate is required"))?;
+        let mut tx = begin_scoped(&self.db, &OrgScope::System)
+            .await
+            .map_err(db_status)?;
+        let found = registry::identify(&mut tx, cert.as_ref())
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        found.ok_or_else(|| Status::permission_denied("this device is unknown, pending or revoked"))
+    }
+
+    /// A transaction scoped to the device's own organization.
+    async fn scoped(
+        &self,
+        device: &DeviceIdentity,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, Status> {
+        begin_scoped(&self.db, &OrgScope::Orgs(vec![device.org_id]))
+            .await
+            .map_err(db_status)
+    }
+}
+
+#[tonic::async_trait]
+impl AgentGateway for Gateway {
+    async fn enroll(
+        &self,
+        request: Request<EnrollRequest>,
+    ) -> Result<Response<EnrollResponse>, Status> {
+        let ip = ip(&request);
+        let r = request.into_inner();
+        let input = registry::EnrollInput {
+            token: r.token,
+            csr_pem: r.csr_pem,
+            kem_public: r.kem_public,
+            hostname: r.hostname,
+            os: r.os,
+            os_version: r.os_version,
+            arch: r.arch,
+            serial: r.serial,
+            hardware: r.hardware.into_iter().collect::<BTreeMap<_, _>>(),
+            tpm_ek: r.tpm_ek,
+            agent_version: r.agent_version,
+            ceiling: r.ceiling,
+            suites: r.suites,
+        };
+        let mut tx = begin_scoped(&self.db, &OrgScope::System)
+            .await
+            .map_err(db_status)?;
+        let enrolled = registry::enroll(&mut tx, &input, ip)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(EnrollResponse {
+            device_id: enrolled.device_id.to_string(),
+            poll_secret: enrolled.poll_secret,
+            status: enrolled.status.as_str().to_owned(),
+        }))
+    }
+
+    async fn enrollment_status(
+        &self,
+        request: Request<EnrollmentStatusRequest>,
+    ) -> Result<Response<EnrollmentStatusResponse>, Status> {
+        let r = request.into_inner();
+        let device_id: Uuid = r
+            .device_id
+            .parse()
+            .map_err(|_| status(RegistryError::BadPoll))?;
+        let cas = self.cas().await;
+        let mut tx = begin_scoped(&self.db, &OrgScope::System)
+            .await
+            .map_err(db_status)?;
+        let found = registry::enrollment_status(&mut tx, &cas, device_id, &r.poll_secret)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        let (certificate_pem, expires_at) = found.certificate.map_or((String::new(), 0), |c| {
+            (c.cert_pem, c.expires_at.unix_timestamp())
+        });
+        Ok(Response::new(EnrollmentStatusResponse {
+            status: found.status.as_str().to_owned(),
+            ca_pem: if certificate_pem.is_empty() {
+                String::new()
+            } else {
+                cas.bundle_pem.clone()
+            },
+            certificate_pem,
+            expires_at,
+            org_id: found.org_id.to_string(),
+        }))
+    }
+
+    async fn renew(
+        &self,
+        request: Request<RenewRequest>,
+    ) -> Result<Response<RenewResponse>, Status> {
+        let device = self.device(&request).await?;
+        let cas = self.cas().await;
+        let mut tx = self.scoped(&device).await?;
+        let issued = registry::renew(&mut tx, &cas, &device, &request.get_ref().csr_pem)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(RenewResponse {
+            certificate_pem: issued.cert_pem,
+            expires_at: issued.expires_at.unix_timestamp(),
+            ca_pem: cas.bundle_pem.clone(),
+        }))
+    }
+
+    async fn heartbeat(
+        &self,
+        request: Request<HeartbeatRequest>,
+    ) -> Result<Response<HeartbeatResponse>, Status> {
+        let device = self.device(&request).await?;
+        let ip = ip(&request);
+        let r = request.into_inner();
+        let mut tx = self.scoped(&device).await?;
+        registry::heartbeat(
+            &mut tx,
+            &device,
+            &registry::Heartbeat {
+                agent_version: r.agent_version,
+                ceiling: r.ceiling,
+                suites: r.suites,
+                hostname: r.hostname,
+                os_version: r.os_version,
+            },
+            ip,
+        )
+        .await
+        .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(HeartbeatResponse {
+            device_id: device.id.to_string(),
+            org_id: device.org_id.to_string(),
+            certificate_expires_at: device
+                .cert_expires_at
+                .map_or(0, time::OffsetDateTime::unix_timestamp),
+        }))
+    }
+}
+
+/// Serves the gateway on `listener` with `config` until `shutdown`.
+/// Handshakes run concurrently (bounded, with a timeout), so one slow
+/// client can't hold up the others.
+pub async fn serve(
+    gateway: Gateway,
+    listener: tokio::net::TcpListener,
+    config: Arc<rustls::ServerConfig>,
+    shutdown: CancellationToken,
+) -> Result<(), tonic::transport::Error> {
+    let acceptor = tokio_rustls::TlsAcceptor::from(config);
+    let (tx, rx) = tokio::sync::mpsc::channel(256);
+    let permits = Arc::new(Semaphore::new(MAX_HANDSHAKES));
+    let stop = shutdown.clone();
+    tokio::spawn(async move {
+        loop {
+            let accepted = tokio::select! {
+                () = stop.cancelled() => break,
+                accepted = listener.accept() => accepted,
+            };
+            let Ok((stream, _)) = accepted else { continue };
+            let Ok(permit) = permits.clone().acquire_owned().await else {
+                break;
+            };
+            let acceptor = acceptor.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                if let Ok(Ok(tls)) =
+                    tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await
+                {
+                    let _ = tx.send(tls).await;
+                }
+            });
+        }
+    });
+    let incoming = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|s| (Ok::<_, std::io::Error>(s), rx))
+    });
+    Server::builder()
+        .add_service(
+            AgentGatewayServer::new(gateway)
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES),
+        )
+        .serve_with_incoming_shutdown(incoming, shutdown.cancelled_owned())
+        .await
+}

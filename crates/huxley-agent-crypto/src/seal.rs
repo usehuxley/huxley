@@ -36,6 +36,12 @@ pub struct DeviceKemKey {
     ml_kem_public: Vec<u8>,
 }
 
+impl std::fmt::Debug for DeviceKemKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceKemKey").finish_non_exhaustive()
+    }
+}
+
 impl DeviceKemKey {
     pub fn generate() -> CryptoResult<Self> {
         let x25519 = Zeroizing::new(random::<X25519_LEN>()?);

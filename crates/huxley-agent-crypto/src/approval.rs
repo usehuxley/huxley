@@ -69,6 +69,12 @@ pub struct Approval {
 /// An approver's ML-DSA-87 key, unlocked for one signature.
 pub struct ApproverPqKey(PqdsaKeyPair);
 
+impl std::fmt::Debug for ApproverPqKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApproverPqKey").finish_non_exhaustive()
+    }
+}
+
 impl ApproverPqKey {
     /// A new key; returns it and its 32-byte seed to wrap ([`crate::wrap`]).
     pub fn generate() -> CryptoResult<(Self, Zeroizing<[u8; 32]>)> {
@@ -100,6 +106,7 @@ impl ApproverPqKey {
 }
 
 /// What to check an approval against.
+#[derive(Debug)]
 pub struct Check<'a> {
     pub rp_id: &'a str,
     pub origins: &'a [&'a str],

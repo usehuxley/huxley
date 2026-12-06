@@ -85,6 +85,7 @@ tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["std", "io"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tower = { version = "0.5", features = ["util"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "limit", "sensitive-headers", "catch-panic", "util"] }
 http = "1.5"
 # Outbound HTTP (KMS providers). Same TLS stack object_store already uses.

@@ -49,7 +49,11 @@ impl Fingerprint {
 
     /// Hex in groups of four, for reading aloud or comparing by eye.
     pub fn grouped_hex(&self) -> String {
-        let hex: String = self.0.iter().map(|b| format!("{b:02x}")).collect();
+        let hex = self.0.iter().fold(String::with_capacity(96), |mut out, b| {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{b:02x}");
+            out
+        });
         hex.as_bytes()
             .chunks(4)
             .map(|c| std::str::from_utf8(c).expect("hex is ASCII"))

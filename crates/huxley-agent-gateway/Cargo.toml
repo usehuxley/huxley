@@ -1,0 +1,49 @@
+[package]
+name = "huxley-agent-gateway"
+description = "The Huxley agent gateway: enrolment, device certificates and the agent protocol (design §6.10.5, ADR-117, ADR-123)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+futures-util.workspace = true
+huxley-agent-crypto = { path = "../huxley-agent-crypto" }
+huxley-core.workspace = true
+huxley-crypto.workspace = true
+huxley-db.workspace = true
+prost.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+tonic = { workspace = true, features = ["tls-connect-info"] }
+tonic-prost.workspace = true
+tower.workspace = true
+hyper-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+x509-parser.workspace = true
+aws-lc-rs.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+secrecy.workspace = true
+huxley-crypto = { workspace = true, features = ["testing"] }
+huxley-db = { workspace = true, features = ["testing"] }
+
+[build-dependencies]
+protox.workspace = true
+tonic-prost-build.workspace = true
+
+[lints]
+workspace = true
