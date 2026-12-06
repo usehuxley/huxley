@@ -6726,7 +6726,7 @@
 		"/api/v1/audit": {
 			"get": {
 				"tags": ["audit"],
-				"summary": "Lists audit events, newest first.",
+				"summary": "Lists audit events, newest first: every event with `audit:read` at the\nroot, or the events of the organizations where you hold it.",
 				"operationId": "list_audit_events",
 				"parameters": [
 					{
