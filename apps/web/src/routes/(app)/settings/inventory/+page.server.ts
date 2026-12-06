@@ -25,7 +25,12 @@ export const load: PageServerLoad = async (event) => {
 					const { data } = await client.GET('/api/v1/purchase-orders/settings', {
 						params: { query: { orgId: o.id } }
 					});
-					return { orgId: o.id, name: o.name, approvalAbove: data?.approvalAbove ?? '' };
+					return {
+						orgId: o.id,
+						name: o.name,
+						approvalAbove: data?.approvalAbove ?? '',
+						submitterMayApprove: data?.submitterMayApprove ?? true
+					};
 				})
 			)
 		: [];
@@ -89,7 +94,11 @@ export const actions: Actions = {
 			error: problem,
 			response
 		} = await api(event).PUT('/api/v1/purchase-orders/settings', {
-			body: { orgId, approvalAbove: formString(form, 'approvalAbove').trim() || null }
+			body: {
+				orgId,
+				approvalAbove: formString(form, 'approvalAbove').trim() || null,
+				submitterMayApprove: form.get('submitterMayApprove') === 'on'
+			}
 		});
 		if (!data) return failed(response.status, problem, 'Could not save the threshold.');
 		return { saved: 'threshold' };

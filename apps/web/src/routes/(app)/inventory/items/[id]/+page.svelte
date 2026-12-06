@@ -300,7 +300,7 @@
 				<Input id="move-lot" name="lot" required maxlength={100} />
 			</Field>
 		{/if}
-		{#if kind === 'receive'}
+		{#if kind === 'receive' && data.user.grantedPermissions.includes('cost:read')}
 			<Field label="Unit cost" for="move-cost">
 				<Input id="move-cost" name="unitCost" inputmode="decimal" />
 			</Field>

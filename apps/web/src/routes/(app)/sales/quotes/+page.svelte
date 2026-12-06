@@ -6,6 +6,8 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// Margins come only to those who may see costs (cost:read).
+	let showMargins = $derived(data.quotes.some((q) => q.totals.firstYearCost !== undefined));
 </script>
 
 <svelte:head>
@@ -52,7 +54,7 @@
 						<th scope="col" class="px-4 py-2.5">Status</th>
 						<th scope="col" class="px-4 py-2.5 text-right">One-time</th>
 						<th scope="col" class="px-4 py-2.5 text-right">Monthly</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Margin</th>
+						{#if showMargins}<th scope="col" class="px-4 py-2.5 text-right">Margin</th>{/if}
 						<th scope="col" class="px-4 py-2.5 text-right">Updated</th>
 					</tr>
 				</thead>
@@ -80,9 +82,11 @@
 							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
 								{money(q.totals.monthly, q.currency)}
 							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{q.totals.marginPct != null ? `${q.totals.marginPct}%` : ''}
-							</td>
+							{#if showMargins}
+								<td class="px-4 py-2.5 text-right font-mono tabular-nums">
+									{q.totals.marginPct != null ? `${q.totals.marginPct}%` : ''}
+								</td>
+							{/if}
 							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
 								{new Date(q.updatedAt).toLocaleDateString()}
 							</td>

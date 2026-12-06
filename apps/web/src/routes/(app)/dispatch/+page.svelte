@@ -117,7 +117,9 @@
 								{@const c = cell(person, day)}
 								<td class="px-2 py-2 {c.away || c.off ? 'bg-surface-sunken' : ''}">
 									{#if c.away}
-										<p class="text-xs text-fg-muted">Away ({c.away})</p>
+										<p class="text-xs text-fg-muted">
+											{c.away === 'private' ? 'Away' : `Away (${c.away})`}
+										</p>
 									{:else if c.off}
 										<p class="text-xs text-fg-subtle">Off</p>
 									{:else if c.hours}

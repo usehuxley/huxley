@@ -744,6 +744,90 @@ async fn a_quote_is_priced_from_the_catalog_sent_revised_and_accepted() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // three people, one quote
+async fn costs_and_margins_need_their_own_permission() {
+    let Some(s) = setup().await else { return };
+    let firewall = s.product("FG-COST", "800", "1000", "one_time").await;
+    let q = s
+        .quote(json!({ "orgId": s.acme, "quote": { "title": "Costs", "lines": [
+            { "productId": firewall, "quantity": 1 },
+            { "name": "Managed firewall", "billing": "monthly", "unitCost": "15", "unitPrice": "25" }
+        ] } }))
+        .await;
+    let id = q["id"].as_str().unwrap();
+    let url = format!("/api/v1/quotes/{id}");
+
+    // Read-only: the quote, the list and the product, without costs or margins.
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (status, seen) = s.call(&viewer, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(seen["lines"][0].get("unitCost").is_none(), "{seen}");
+    assert!(seen["totals"].get("marginPct").is_none(), "{seen}");
+    assert!(seen["totals"].get("firstYearCost").is_none(), "{seen}");
+    assert_eq!(seen["totals"]["firstYear"], "1300", "prices stay");
+    let (_, list) = s.call(&viewer, "GET", "/api/v1/quotes", None).await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["totals"].get("marginPct").is_none())
+    );
+    let (status, product) = s
+        .call(
+            &viewer,
+            "GET",
+            &format!("/api/v1/catalog/products/{firewall}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{product}");
+    assert!(product.get("cost").is_none(), "{product}");
+    assert_eq!(product["price"], "1000");
+
+    // Sales see them.
+    let (_, rep) = user(&s.pools, Some(("sales", s.provider))).await;
+    let rep = login(&s.app, &rep).await;
+    let (_, seen) = s.call(&rep, "GET", &url, None).await;
+    assert_eq!(seen["lines"][1]["unitCost"], "15", "{seen}");
+    assert!(seen["totals"]["marginPct"].is_string(), "{seen}");
+
+    // Someone who edits quotes but can't see costs keeps them as they are.
+    let (_, role) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/roles",
+            Some(json!({ "name": unique("Quoter"), "permissions": ["sales:read", "sales:write", "org:read"] })),
+        )
+        .await;
+    let (quoter_id, quoter) = user(&s.pools, Some(("technician", s.provider))).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(json!({ "userId": quoter_id, "roleId": role["id"], "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let quoter = login(&s.app, &quoter).await;
+    let (_, mine) = s.call(&quoter, "GET", &url, None).await;
+    let body = json!({ "title": "Costs, revised", "version": mine["version"],
+        "lines": mine["lines"].as_array().unwrap().iter().map(|l| json!({
+            "id": l["id"], "kind": l["kind"], "name": l["name"], "productId": l["productId"],
+            "billing": l["billing"], "quantity": l["quantity"], "unitPrice": l["unitPrice"],
+            "unitCost": "0" })).collect::<Vec<_>>() });
+    let (status, saved) = s.call(&quoter, "PUT", &url, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(saved["lines"][0].get("unitCost").is_none());
+    let (_, kept) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(kept["title"], "Costs, revised");
+    assert_eq!(kept["lines"][0]["unitCost"], "800", "{kept}");
+    assert_eq!(kept["lines"][1]["unitCost"], "15", "{kept}");
+}
+
+#[tokio::test]
 async fn a_quote_is_declined_and_printed() {
     let Some(s) = setup().await else { return };
     let q = s

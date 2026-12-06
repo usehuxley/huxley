@@ -21,6 +21,9 @@
 
 	let { data, form }: PageProps = $props();
 	let canManage = $derived(data.user.grantedPermissions.includes('catalog:manage'));
+	// Costs come only to those who may see them (cost:read); others neither
+	// see nor set them (the server keeps a product's cost as it is).
+	let seesCosts = $derived(data.user.grantedPermissions.includes('cost:read'));
 	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
 	let manyOrgs = $derived(new Set(data.products.map((p) => p.orgId)).size > 1);
 
@@ -226,7 +229,7 @@
 							<th class="py-2 pr-3 font-medium">Name</th>
 							<th class="py-2 pr-3 font-medium">SKU</th>
 							<th class="py-2 pr-3 font-medium">Kind</th>
-							<th class="py-2 pr-3 text-right font-medium">Cost</th>
+							{#if seesCosts}<th class="py-2 pr-3 text-right font-medium">Cost</th>{/if}
 							<th class="py-2 pr-3 text-right font-medium">Price</th>
 							<th class="py-2 font-medium">Billing</th>
 						</tr>
@@ -260,7 +263,9 @@
 								</td>
 								<td class="py-2 pr-3 font-mono text-xs">{p.sku}</td>
 								<td class="py-2 pr-3 capitalize">{p.kind}</td>
-								<td class="py-2 pr-3 text-right tabular-nums">{money(p.cost, p.currency)}</td>
+								{#if seesCosts}
+									<td class="py-2 pr-3 text-right tabular-nums">{money(p.cost, p.currency)}</td>
+								{/if}
 								<td class="py-2 pr-3 text-right tabular-nums">
 									{#if p.price}
 										{money(p.price, p.currency)}
@@ -322,7 +327,7 @@
 			<Field label="Unit" for="p-unit" hint="each, hour, month, user, device…" error={errors.unit}>
 				<Input id="p-unit" bind:value={unit} maxlength={32} />
 			</Field>
-			<Field label="Cost" for="p-cost" error={errors.cost}>
+			<Field label="Cost" for="p-cost" error={errors.cost} class={seesCosts ? '' : 'hidden'}>
 				<Input id="p-cost" bind:value={cost} inputmode="decimal" placeholder="0.00" />
 			</Field>
 			<Field

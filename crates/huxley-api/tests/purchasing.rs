@@ -320,6 +320,50 @@ impl Setup {
 }
 
 #[tokio::test]
+async fn submitters_approve_their_own_orders_only_if_allowed() {
+    let Some(s) = setup().await else { return };
+    let vendor = s.vendor(&unique("Pax")).await;
+    let main = s.location("Main", "warehouse", json!({})).await;
+    let settings = s
+        .ok(
+            &s.owner,
+            "PUT",
+            "/api/v1/purchase-orders/settings",
+            json!({ "orgId": s.provider, "approvalAbove": "10", "submitterMayApprove": false }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(settings["submitterMayApprove"], false);
+    let o = s
+        .order(json!({ "vendorId": vendor, "shipTo": main, "lines": [
+            { "name": "Switch", "quantity": 1, "unitCost": "500" }
+        ] }))
+        .await;
+    let (_, sub) = s.step(&s.owner, &o, "submit", None).await;
+    assert_eq!(sub["status"], "submitted");
+    // The owner submitted it: someone else approves.
+    let (status, problem) = s.step(&s.owner, &o, "approve", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    let (_, other) = user(&s.pools, None).await;
+    let other = login(&s.app, &other).await;
+    let (status, ok) = s.step(&other, &o, "approve", None).await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["status"], "approved");
+    // Saving the threshold alone leaves the setting as it was.
+    let kept = s
+        .ok(
+            &s.owner,
+            "PUT",
+            "/api/v1/purchase-orders/settings",
+            json!({ "orgId": s.provider, "approvalAbove": "20" }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(kept["submitterMayApprove"], false);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one order, start to finish
 async fn an_order_over_the_threshold_is_approved_ordered_and_received_in_parts() {
     let Some(s) = setup().await else { return };
     let vendor = s.vendor(&unique("Ingram")).await;
@@ -352,6 +396,20 @@ async fn an_order_over_the_threshold_is_approved_ordered_and_received_in_parts()
     let tech = login(&s.app, &tech).await;
     let (status, _) = s.step(&tech, &o, "approve", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // They see what's on order, not what it costs: every amount is a cost.
+    let (status, seen) = s
+        .call(
+            &tech,
+            "GET",
+            &format!("/api/v1/purchase-orders/{}", o["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(seen.get("total").is_none(), "{seen}");
+    assert!(seen["lines"][0].get("unitCost").is_none(), "{seen}");
+    assert!(seen["lines"][0].get("total").is_none(), "{seen}");
+    assert_eq!(seen["lines"][0]["quantity"], o["lines"][0]["quantity"]);
     let (status, _) = s.step(&s.owner, &o, "reject", None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (_, ok) = s.step(&s.owner, &o, "approve", None).await;

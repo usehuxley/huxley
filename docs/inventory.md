@@ -65,5 +65,6 @@ For example, a workflow can tell purchasing when stock runs low, or bill used pa
 | Permission | What it allows |
 | --- | --- |
 | `inventory:read` | See locations, items, stock, serial numbers and movements. Technicians, sales and read-only users have it. |
+| `cost:read` | See what received stock cost (movements' unit cost), and record it when receiving. |
 | `inventory:write` | Receive, move, adjust, return and send back stock, and take parts for tickets and projects. Technicians have it. |
 | `inventory:configure` | Keep locations, which products are stocked, and reorder points. Administrators have it. |

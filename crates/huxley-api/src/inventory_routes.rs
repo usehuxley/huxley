@@ -27,7 +27,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use serde_json::Value;
+
 use crate::authz::Authed;
+use crate::costs::{CostView, costed};
 use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
@@ -428,14 +431,13 @@ pub async fn list_movements(
     State(state): State<AppState>,
     authed: Authed,
     Query(filter): Query<MovementFilter>,
-) -> ApiResult<Json<Vec<Movement>>> {
+) -> ApiResult<Json<Value>> {
     let scope = reading(&state, &authed).await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            stock::movements(tx, &filter).await
-        })
-        .await?,
-    ))
+    let list = scoped(&state, &scope, async |tx| {
+        stock::movements(tx, &filter).await
+    })
+    .await?;
+    costed(&state, &authed, &list).await
 }
 
 /// Receives, transfers, adjusts, returns or sends back (RMA) stock.
@@ -447,17 +449,22 @@ pub async fn create_movement(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<MovementInput>,
-) -> ApiResult<(StatusCode, Json<Movement>)> {
-    let (_, scope) = access(&state, &authed, permissions::INVENTORY_WRITE, async |tx| {
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let (org, scope) = access(&state, &authed, permissions::INVENTORY_WRITE, async |tx| {
         items::org_of(tx, body.item_id).await
     })
     .await?;
+    // A received cost is recorded only by someone who may see costs there.
+    let mut input = body;
+    if !CostView::load(&state, &authed).await?.sees(org) {
+        input.unit_cost = None;
+    }
     let ctx = authed.user.ctx.clone();
     let m = scoped(&state, &scope, async |tx| {
-        stock::movement(tx, &ctx, &body).await
+        stock::movement(tx, &ctx, &input).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(m)))
+    Ok((StatusCode::CREATED, costed(&state, &authed, &m).await?))
 }
 
 // ---- allocations ----

@@ -102,7 +102,7 @@
 							<td class="px-4 py-2.5"><Badge tone={poTone(o.status)}>{label(o.status)}</Badge></td>
 							<td class="px-4 py-2.5 text-fg-muted">{o.shipToName ?? ''}</td>
 							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.total, o.currency)}
+								{o.total === undefined ? '—' : money(o.total, o.currency)}
 							</td>
 							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
 								{new Date(o.updatedAt).toLocaleDateString()}

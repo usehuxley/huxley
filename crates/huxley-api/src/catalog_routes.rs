@@ -16,6 +16,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::costs::CostView;
 use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
@@ -88,13 +89,14 @@ pub async fn list_products(
     State(state): State<AppState>,
     authed: Authed,
     Query(filter): Query<Filter>,
-) -> ApiResult<Json<Vec<Product>>> {
+) -> ApiResult<Json<serde_json::Value>> {
     require_module(&state, MODULE).await?;
     let scope = authed
         .module_scope(&state, permissions::CATALOG_READ, MODULE)
         .await?;
+    let products = scoped(&state, &scope, async |tx| catalog::list(tx, &filter).await).await?;
     Ok(Json(
-        scoped(&state, &scope, async |tx| catalog::list(tx, &filter).await).await?,
+        CostView::load(&state, &authed).await?.each(&products)?,
     ))
 }
 
@@ -105,11 +107,11 @@ pub async fn get_product(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Product>> {
+) -> ApiResult<Json<serde_json::Value>> {
     let scope = product_access(&state, &authed, id, permissions::CATALOG_READ).await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| catalog::get(tx, id).await).await?,
-    ))
+    let product = scoped(&state, &scope, async |tx| catalog::get(tx, id).await).await?;
+    let costs = CostView::load(&state, &authed).await?;
+    Ok(Json(costs.one(product.org_id, &product)?))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -131,18 +133,27 @@ pub async fn create_product(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<CreateProductRequest>,
-) -> ApiResult<(StatusCode, Json<Product>)> {
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     require_module_at(&state, MODULE, body.org_id).await?;
     authed
         .require_at(&state, permissions::CATALOG_MANAGE, body.org_id)
         .await?;
     let scope = authed.scope(&state).await?;
     let ctx = authed.user.ctx.clone();
+    let costs = CostView::load(&state, &authed).await?;
+    let mut input = body.product;
+    // A cost is set only by someone who may see costs there.
+    if !costs.sees(body.org_id) {
+        input.cost = None;
+    }
     let product = scoped(&state, &scope, async |tx| {
-        catalog::create(tx, &ctx, body.org_id, &body.product).await
+        catalog::create(tx, &ctx, body.org_id, &input).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(product)))
+    Ok((
+        StatusCode::CREATED,
+        Json(costs.one(product.org_id, &product)?),
+    ))
 }
 
 /// Changes a product (send the version you read). Retire one with
@@ -159,15 +170,21 @@ pub async fn update_product(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<ProductInput>,
-) -> ApiResult<Json<Product>> {
+) -> ApiResult<Json<serde_json::Value>> {
     let scope = product_access(&state, &authed, id, permissions::CATALOG_MANAGE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            catalog::update(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let costs = CostView::load(&state, &authed).await?;
+    let mut input = body;
+    let product = scoped(&state, &scope, async |tx| {
+        // Someone who can't see costs keeps the cost as it is.
+        let current = catalog::get(tx, id).await?;
+        if !costs.sees(current.org_id) {
+            input.cost = current.cost;
+        }
+        catalog::update(tx, &ctx, id, &input).await
+    })
+    .await?;
+    Ok(Json(costs.one(product.org_id, &product)?))
 }
 
 /// Deletes a product no bundle uses.
