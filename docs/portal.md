@@ -53,7 +53,7 @@ Client admins manage their own organization's portal access under **People**: no
 |---|---|
 | **Client user** | Their own tickets: see, raise, reply. The service catalog and help articles. |
 | **Client approver** | As a client user, and approve what's sent to them. They also see the company's projects, quotes, invoices and compliance programs, and sign off a program's responsibility matrix. |
-| **Client admin** | As a client approver, and also every ticket of their company, its devices, and their colleagues' portal access. |
+| **Client admin** | As a client approver, and also every ticket of their company, its devices (and which have the Huxley agent), and their colleagues' portal access. |
 
 ## Tickets
 
@@ -99,6 +99,15 @@ Client admins manage their own organization's portal access under **People**: no
 - **Shown:** name, type, serial number, hostname, make and model, site, who it's assigned to, and the warranty end date. Notes, custom fields, outside ids and sync details stay with staff.
 - **Raise a ticket about it:** from a device's page. The new ticket is linked to the device, so staff see it on the ticket's Assets card.
 - **The CMDB module** must be on for the company.
+
+## Huxley agent
+
+When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley agent** page:
+- Which of their company's devices have the agent, each one's status, version and last check-in.
+- Each device's **capability ceiling**: inventory only (no code can run), approved scripts, or approved and one-off scripts. The ceiling is set on the device: their provider can lower it, but can't raise it.
+- The SHA-384 fingerprints of the CA the agent pins. On any device, `huxley-agent status` prints the pinned CA, so a client can check it out of band.
+
+Lowering ceilings, the history of scripts run, and requiring their own approval come with signed scripts.
 
 ## Approvals
 

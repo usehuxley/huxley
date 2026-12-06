@@ -100,6 +100,9 @@ pub enum Perm {
     Compliance,
     /// See the company's technology roadmap and decide recommendations.
     Plans,
+    /// See which of the company's devices have the Huxley agent, their
+    /// capability ceilings and check-ins (design §6.10.8).
+    Agents,
 }
 
 impl Role {
@@ -114,9 +117,11 @@ impl Role {
             | Perm::Plans => {
                 matches!(self, Self::ClientApprover | Self::ClientAdmin)
             }
-            Perm::TicketsCompany | Perm::Assets | Perm::ManageContacts | Perm::Dashboards => {
-                self == Self::ClientAdmin
-            }
+            Perm::TicketsCompany
+            | Perm::Assets
+            | Perm::ManageContacts
+            | Perm::Dashboards
+            | Perm::Agents => self == Self::ClientAdmin,
         }
     }
 
@@ -134,6 +139,7 @@ impl Role {
             (Perm::Invoices, "portal.invoice:read"),
             (Perm::Compliance, "portal.compliance:read"),
             (Perm::Plans, "portal.plan:read"),
+            (Perm::Agents, "portal.agent:read"),
         ]
         .into_iter()
         .filter(|(p, _)| self.can(*p))
@@ -178,6 +184,8 @@ mod tests {
         assert!(!Role::ClientUser.can(Perm::Approve));
         assert!(Role::ClientApprover.can(Perm::Approve));
         assert!(!Role::ClientApprover.can(Perm::ManageContacts));
+        assert!(!Role::ClientApprover.can(Perm::Agents));
+        assert!(!Role::ClientUser.can(Perm::Agents));
         assert_eq!(
             Role::ClientAdmin.permissions(),
             [
@@ -191,7 +199,8 @@ mod tests {
                 "portal.quote:read",
                 "portal.invoice:read",
                 "portal.compliance:read",
-                "portal.plan:read"
+                "portal.plan:read",
+                "portal.agent:read"
             ]
         );
         assert!(Role::ClientApprover.can(Perm::Compliance));

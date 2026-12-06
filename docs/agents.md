@@ -75,7 +75,7 @@ Everything below is in **Settings → Huxley agent**. Seeing it needs `agent:rea
 4. Once approved, the agent receives a 7-day certificate binding its device and organization. It renews the certificate with the same key, and the old one stops working.
 5. Revoking a device takes effect on its next call.
 
-Every enrolment, approval, certificate and revocation is in the audit log.
+Every enrolment, approval, certificate and revocation is in the audit log. Client admins see their company's devices, ceilings and check-ins in the [portal](./portal.md#huxley-agent).
 
 ### The install config
 
