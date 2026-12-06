@@ -18,10 +18,7 @@ use crate::desk_routes;
 use crate::entity_routes::{self, ArchiveRequest, SetValuesRequest};
 use crate::health::{self, HealthStatus};
 use crate::kb_routes;
-use crate::mfa_routes::{
-    self, ConfirmTotpRequest, MfaStatusView, PasswordConfirmation, RecoveryCodesView,
-    TotpEnrollmentView,
-};
+use crate::mfa_routes::{self, MfaStatusView, PasswordConfirmation, RecoveryCodesView};
 use crate::module_routes::{self, SetModuleRequest, SetModuleResponse};
 use crate::notification_routes::{self, NotificationPage, UnreadCount};
 use crate::oauth_routes::{
@@ -83,9 +80,6 @@ use crate::workforce_routes;
         passkey_routes::rename,
         passkey_routes::remove,
         mfa_routes::status,
-        mfa_routes::begin_totp,
-        mfa_routes::confirm_totp,
-        mfa_routes::disable_totp,
         mfa_routes::regenerate_recovery_codes,
         auth_routes::logout,
         auth_routes::me,
@@ -377,6 +371,11 @@ use crate::workforce_routes;
         crate::portal_routes::confirm_totp,
         crate::portal_routes::disable_totp,
         crate::portal_routes::regenerate_recovery_codes,
+        crate::portal_routes::mfa_passkey_options,
+        crate::portal_routes::list_passkeys,
+        crate::portal_routes::begin_passkey,
+        crate::portal_routes::finish_passkey,
+        crate::portal_routes::remove_passkey,
         crate::portal_access_routes::reset_portal_mfa,
         crate::portal_routes::request_link,
         crate::portal_routes::redeem_link,
@@ -1055,8 +1054,6 @@ use crate::workforce_routes;
         MfaMethodView,
         MfaStatusView,
         PasswordConfirmation,
-        TotpEnrollmentView,
-        ConfirmTotpRequest,
         RecoveryCodesView,
         huxley_orgs::Organization,
         huxley_orgs::OrgKind,
@@ -1549,6 +1546,7 @@ const PUBLIC: &[&str] = &[
     "portal_redeem_link",
     "portal_password_sign_in",
     "portal_complete_mfa",
+    "portal_mfa_passkey_options",
     "portal_sign_out",
     "portal_sso_start",
     "portal_sso_callback",

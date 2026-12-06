@@ -699,6 +699,7 @@ impl AuthService {
                     session_id: grant_id,
                     user,
                     session_mfa: false,
+                    session_local: false,
                     token: Some(TokenGrant {
                         id: grant_id,
                         scopes,

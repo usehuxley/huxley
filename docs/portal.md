@@ -144,14 +144,15 @@ When you ask the company for evidence, it shows at the top of **Compliance** as 
 
 ## Two-factor sign-in
 
-Contacts can add a code from an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others) to signing in with a link or password: **Profile**, **Manage two-factor sign-in**.
+Signing in with a link or password always needs a second step (ADR-124). Contacts choose a **passkey** (their fingerprint, face, device PIN or a security key) or an **authenticator app** (Microsoft Authenticator, Google Authenticator, 1Password and others), or both: **Profile**, **Manage two-factor sign-in**.
 
-- **Recovery codes:** ten, shown once when they turn it on. Each signs in once without the app. They can replace them from the same page.
-- **Requiring it:** turn on **Require two-factor sign-in** in the organization's settings (Portal group). It's inherited by the organizations below and can be locked. Someone without an authenticator can then only reach the setup page after signing in, until they've set one up.
-- **Signing in with their organization's account** isn't asked for a code: their organization's sign-in decides that.
-- **A lost phone:** on the contact's page, **Reset two-factor sign-in**. Their sessions end, and they set it up again if it's required.
-- **Wrong codes** count toward the same lockout as wrong passwords. A sign-in allows five tries at the code within five minutes.
-- **Turning it off** needs a current code, and isn't possible while their organization requires it.
+- **The first sign-in** goes straight to that page. Nothing else in the portal works until one is set up.
+- **Recovery codes:** ten, shown once with the first second step. Each signs in once without the device. They can replace them from the same page.
+- **Passkeys** are bound to the portal's address (`HUXLEY_HTTP__PORTAL_PUBLIC_URL`), so they need it set.
+- **Signing in with their organization's account** isn't asked for a second step: their organization's sign-in decides that.
+- **A lost device:** on the contact's page, **Reset two-factor sign-in**. It removes their passkeys and app, their sessions end, and they set one up again at their next sign-in.
+- **Wrong codes** count toward the same lockout as wrong passwords. A sign-in allows five tries within five minutes.
+- **The last second step** can't be removed: add another first. Removing the app needs a current code.
 
 ## Signing in with their organization
 

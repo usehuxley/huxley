@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-109): staff propose a recommendation on a client's
 // roadmap; their approver approves it in the portal. Needs the
@@ -53,9 +54,7 @@ test.describe('the technology plan in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/advisory', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -94,8 +93,7 @@ test.describe('the technology plan in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Technology plan' }).click();
 		const waiting = page.getByRole('list', { name: 'For your decision' });
 		await expect(waiting).toContainText(`New Wi-Fi ${stamp}`);
@@ -120,9 +118,7 @@ test.describe('the technology plan in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/advisory', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -170,8 +166,7 @@ test.describe('the technology plan in the portal', () => {
 		await json(owner.post(`/api/v1/advisory/business-reviews/${review.id}/deliver`), 200);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Business reviews' }).click();
 		await page.getByRole('link', { name: `EBR ${stamp}` }).click();
 		await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Steady service');

@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a workflow at a client asks the client's
 // approvers; a client approver is emailed, approves in the portal, and the
@@ -38,7 +39,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 
@@ -119,8 +120,7 @@ test.describe('portal approvals', () => {
 		const api = await staff();
 		const { email, workflowId } = await setUp(api, stamp);
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Fay?');
 
 		const started = await api.post(`/api/v1/workflows/${workflowId}/runs`, { data: {} });

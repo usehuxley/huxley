@@ -1,10 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
+import { expect, request, test, type Page } from '@playwright/test';
 
-// Full-stack with real email: a client requires two-factor sign-in, so the
-// contact sets up an authenticator before anything else, and their next
-// sign-in asks for a code. Needs the service-desk preset, MAILPIT_URL and
-// the API's portal URL set to this preview server.
+// Full-stack with real email. A link or password sign-in always needs a
+// second step (ADR-124): the contact sets up an authenticator app or a
+// passkey before anything else, and their next sign-in asks for it. Needs
+// the service-desk preset, MAILPIT_URL and the API's portal URL set to this
+// preview server.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -52,11 +54,11 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 
-/** A client requiring two-factor sign-in, with an invited contact. */
+/** A client with an invited contact. */
 async function invite(stamp: string) {
 	const api = await staff();
 	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
@@ -71,10 +73,6 @@ async function invite(stamp: string) {
 		}
 	});
 	const { id: clientId } = (await client.json()) as { id: string };
-	const required = await api.put(`/api/v1/orgs/${clientId}/settings/portal.require_mfa`, {
-		data: { value: 'true', locked: false }
-	});
-	expect(required.status(), await required.text()).toBeLessThan(300);
 	const email = `bea-${stamp}@example.com`;
 	const contact = await api.post(`/api/v1/orgs/${clientId}/contacts`, {
 		data: { firstName: 'Bea', lastName: stamp, email }
@@ -96,7 +94,7 @@ test.describe('portal two-factor sign-in', () => {
 	);
 	test.skip(preset === 'automation', 'the portal is off in this run');
 
-	test('a required authenticator is set up, then asked for', async ({ page }) => {
+	test('an authenticator app is set up first, then asked for', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const { email, account } = await invite(stamp);
 		const first = await linkIn(email);
@@ -104,13 +102,13 @@ test.describe('portal two-factor sign-in', () => {
 		await page.goto(link.pathname + link.search);
 		await page.getByRole('button', { name: 'Sign in' }).click();
 
-		// Required: setting it up comes first, wherever they go.
+		// Setting up a second step comes first, wherever they go.
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two-factor sign-in');
 		await page.goto('/tickets');
 		await expect(page).toHaveURL(/\/profile\/security$/);
-		await expect(page.getByText('Your organization requires two-factor sign-in.')).toBeVisible();
+		await expect(page.getByTestId('mfa-required')).toBeVisible();
 		await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
-		const key = (await page.locator('code').textContent())!.trim();
+		const key = (await page.locator('code').first().textContent())!.trim();
 		await page.getByLabel('Code from the app').fill(totp(key));
 		await page.getByRole('button', { name: 'Turn on' }).click();
 		await expect(
@@ -129,7 +127,8 @@ test.describe('portal two-factor sign-in', () => {
 		const second = new URL(await linkIn(email, first));
 		await page.goto(second.pathname + second.search);
 		await page.getByRole('button', { name: 'Sign in' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
+		await expect(page.getByRole('button', { name: 'Use a passkey' })).toHaveCount(0);
 		await page.getByLabel('Code').fill('000000');
 		await page.getByRole('button', { name: 'Sign in' }).click();
 		await expect(page.getByText('That code didn’t work.', { exact: false })).toBeVisible();
@@ -138,4 +137,54 @@ test.describe('portal two-factor sign-in', () => {
 		await page.getByRole('button', { name: 'Sign in' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Bea?');
 	});
+
+	test('a passkey is added first, then asked for', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const { email, account } = await invite(stamp);
+		await addVirtualAuthenticator(page);
+		const first = await linkIn(email);
+		const link = new URL(first);
+		await page.goto(link.pathname + link.search);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(page).toHaveURL(/\/profile\/security$/);
+
+		await page.locator('#passkeyName').fill('Bea’s laptop');
+		await page.getByRole('button', { name: 'Add a passkey' }).click();
+		await expect(
+			page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')
+		).toHaveCount(10);
+		await expect(page.getByTestId('mfa-required')).toHaveCount(0);
+		await expect(page.getByRole('list', { name: 'Passkeys' })).toContainText('Bea’s laptop');
+		// The only second step stays.
+		await page.getByRole('button', { name: 'Remove Bea’s laptop' }).click();
+		await expect(page.getByRole('alert')).toContainText('last second factor');
+
+		await page.goto('/');
+		await page.getByRole('button', { name: 'Sign out' }).click();
+		const api = await staff();
+		await api.post(`/api/v1/portal-accounts/${account}/invitation`);
+		await api.dispose();
+		const second = new URL(await linkIn(email, first));
+		await page.goto(second.pathname + second.search);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
+		await page.getByRole('button', { name: 'Use a passkey' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(/How can we help, Bea/);
+	});
 });
+
+/** Gives the page a device with a fingerprint reader that always matches. */
+async function addVirtualAuthenticator(page: Page) {
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('WebAuthn.enable');
+	await cdp.send('WebAuthn.addVirtualAuthenticator', {
+		options: {
+			protocol: 'ctap2',
+			transport: 'internal',
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true
+		}
+	});
+}

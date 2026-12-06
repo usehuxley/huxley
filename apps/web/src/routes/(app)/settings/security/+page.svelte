@@ -33,13 +33,15 @@
 
 <div class="flex flex-col gap-6">
 	<p class="text-sm text-fg-muted">
-		People covered by a requirement who have no passkey or authenticator app can only set one up
-		until they do. That includes you, if you turn on a requirement that covers you.
+		Signing in with a password always needs a passkey. These requirements are for people who sign in
+		with single sign-on: when their identity provider doesn't report multi-factor sign-in, they must
+		add a passkey in Huxley, and can only do that until they have. That includes you, if you turn on
+		a requirement that covers you.
 	</p>
 
 	<Card
-		title="Require two-factor authentication for everyone"
-		description="Every user must have a passkey or an authenticator app."
+		title="Require multi-factor sign-in for everyone"
+		description="Single sign-on without the identity provider's multi-factor needs a passkey too."
 	>
 		{#snippet actions()}
 			<Badge tone={data.policy.everyone ? 'success' : 'neutral'}>

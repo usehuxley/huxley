@@ -6,7 +6,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated};
@@ -28,7 +28,7 @@ struct Setup {
 
 async fn setup(pools: &TestPools) -> Setup {
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -57,21 +57,7 @@ async fn setup(pools: &TestPools) -> Setup {
     let acme = client(&mut tx, "Acme").await;
     let globex = client(&mut tx, "Globex").await;
     tx.commit().await.unwrap();
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": "staff@example.com", "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let staff = res.headers()["set-cookie"]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned();
+    let staff = huxley_testkit::sign_in(&app, "staff@example.com", PASSWORD).await;
     Setup {
         pools: pools.clone(),
         app,
@@ -228,6 +214,13 @@ async fn contacts_sign_in_to_their_own_realm() {
     assert_eq!(status, StatusCode::OK, "{me}");
     let portal = cookie.unwrap();
     assert!(portal.starts_with("hx_portal_session=hxps_"), "{portal}");
+    // No second factor yet (ADR-124): only setting one up is open.
+    assert_eq!(me["mfaSetupRequired"], true);
+    let (status, _, _) = s
+        .call(&portal, "GET", "/api/portal/v1/tickets", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    huxley_testkit::portal_add_totp(&s.app, &portal, me["email"].as_str().unwrap()).await;
     assert_eq!(
         (&me["name"], &me["orgName"]),
         (&json!("Ada Client"), &json!("Acme"))
@@ -290,13 +283,8 @@ async fn one_account_per_address(s: &Setup) {
 impl Setup {
     /// Invites a contact with a role and signs them in: their portal cookie.
     async fn portal_user(&self, org: Uuid, first: &str, role: &str) -> (String, String) {
-        let contact = self
-            .contact(
-                org,
-                first,
-                &format!("{}@{}.example", first.to_lowercase(), org.simple()),
-            )
-            .await;
+        let email = format!("{}@{}.example", first.to_lowercase(), org.simple());
+        let contact = self.contact(org, first, &email).await;
         let (_, invited, _) = self
             .call(
                 &self.staff,
@@ -313,15 +301,8 @@ impl Setup {
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        let (_, _, cookie) = self
-            .call(
-                "",
-                "POST",
-                "/api/portal/v1/auth/redeem",
-                json!({ "token": secret }),
-            )
-            .await;
-        (cookie.unwrap(), contact)
+        let cookie = huxley_testkit::portal_redeem(&self.app, &email, &secret).await;
+        (cookie, contact)
     }
 }
 

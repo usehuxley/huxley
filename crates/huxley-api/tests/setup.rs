@@ -5,7 +5,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{ensure_root, isolated, unique};
@@ -44,19 +44,18 @@ async fn call(
     )
 }
 
+/// Signs in with a password and passkey, or `None` if the password is wrong.
 async fn login(app: &axum::Router, email: &str, password: &str) -> Option<String> {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": password }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    (res.status() == StatusCode::OK).then(|| {
-        let cookie = res.headers()["set-cookie"].to_str().unwrap();
-        cookie.split(';').next().unwrap().to_owned()
-    })
+    use huxley_testkit::Transport as _;
+    let check = app
+        .post(
+            "/api/v1/auth/login",
+            None,
+            json!({ "email": email, "password": password }),
+        )
+        .await;
+    (check.status == 200).then_some(())?;
+    Some(huxley_testkit::sign_in(app, email, password).await)
 }
 
 #[tokio::test]
@@ -67,7 +66,11 @@ async fn the_first_owner_sets_up_the_instance() {
     };
     let pools = &db.pools;
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()

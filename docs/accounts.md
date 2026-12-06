@@ -18,16 +18,20 @@ Organizations carry your own details too: **custom fields** (typed, optionally r
 
 ## Signing in
 
-### Passwords, passkeys and two-factor authentication
+### Passwords and passkeys
 
-From their profile, people can:
+Signing in with a password always needs a passkey too (ADR-124): a fingerprint, face, device PIN or security key. There's no way to turn this off.
 
-- **add passkeys.** A passkey works both as a second factor after a password, and on its own for passwordless sign-in. Passkeys need `HUXLEY_AUTH__PUBLIC_URL` set (see [Configuration](configuration.md#web-addresses-proxies-and-sessions)).
-- **turn on two-factor authentication** with an authenticator app. It comes with single-use recovery codes.
+- **The first sign-in** with a password goes straight to the profile, to add a passkey. Nothing else works until one is added, the first-run setup included. The first passkey comes with ten single-use **recovery codes**, for signing in if a device is lost.
+- **After that**, Huxley asks for the passkey after the password. A passkey also signs in on its own, without the password.
+- **Add a second passkey** (another device, or a security key) from the profile. The last one can't be removed while you sign in with a password.
+- Authenticator apps (six-digit codes) are only for [portal](portal.md) accounts.
 
-**Settings → Security** can require two-factor authentication for everyone, for particular roles, or for particular organizations. People it covers who haven't set it up can do nothing else until they have.
+Passkeys are bound to `HUXLEY_AUTH__PUBLIC_URL`, so the API won't start without it (see [Configuration](configuration.md#web-addresses-proxies-and-sessions)).
 
-If someone loses both their authenticator and their recovery codes, an administrator can remove it under **Settings → Users**. Only an owner can do that for another owner.
+People who sign in with [single sign-on](#single-sign-on) leave MFA to their identity provider. **Settings → Security** can require multi-factor sign-in for them anyway, for everyone, for particular roles or for particular organizations: when their provider doesn't report it, they must add a passkey in Huxley and can do nothing else until they have.
+
+If someone loses every passkey and every recovery code, an administrator removes them under **Settings → Users**, and the person adds a new passkey at their next sign-in. Only an owner can do that for another owner.
 
 ### Password resets
 

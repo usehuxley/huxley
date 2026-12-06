@@ -284,7 +284,7 @@ async fn register_then_sign_in_without_a_password() {
     ));
 
     let status = auth.mfa_status(user.id).await.unwrap();
-    assert_eq!((status.totp_enabled, status.passkeys), (false, 1));
+    assert_eq!(status.passkeys, 1);
 
     // Passwordless sign-in finds the user from the credential.
     assert_eq!(passwordless(&auth, &mut device).await.unwrap(), user.id);
@@ -309,22 +309,19 @@ async fn passwordless_sign_in_rejects_unknown_wrong_origin_and_disabled() {
     let mut device = Device::new();
     add_passkey(&auth, &user, &mut device, "Laptop").await;
 
-    // A device with no passkey for this site can't answer at all; one whose
-    // passkey was removed is rejected.
+    // A device whose passkey was removed is rejected. (The last passkey of
+    // someone with a password can't be removed, so add another first.)
     let id = auth.list_passkeys(user.id).await.unwrap()[0].id;
+    assert!(matches!(
+        auth.delete_passkey(&ctx(), user.id, id).await,
+        Err(AuthError::LastPasskey)
+    ));
+    add_passkey(&auth, &user, &mut Device::new(), "Phone").await;
     auth.delete_passkey(&ctx(), user.id, id).await.unwrap();
     assert!(matches!(
         passwordless(&auth, &mut device).await,
         Err(AuthError::InvalidPasskey)
     ));
-    // Removing the last factor removed the recovery codes too.
-    assert_eq!(
-        auth.mfa_status(user.id)
-            .await
-            .unwrap()
-            .recovery_codes_remaining,
-        0
-    );
 
     // A disabled user can't sign in with a passkey.
     let mut device = Device::new();

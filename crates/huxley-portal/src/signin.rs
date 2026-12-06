@@ -39,10 +39,11 @@ pub struct NewSession {
 #[derive(Debug)]
 pub enum SignedIn {
     Session(NewSession),
-    /// They have two-factor sign-in: finish with a code and this challenge
+    /// They have a second factor: finish with it and this challenge
     /// ([`crate::mfa::complete`]).
     MfaRequired {
         challenge: String,
+        methods: Vec<crate::mfa::Method>,
     },
 }
 
@@ -56,9 +57,8 @@ impl SignedIn {
     }
 }
 
-/// After the first factor: a code is asked for when the account has an
-/// authenticator; otherwise a session starts (limited to setting one up
-/// when the company requires it).
+/// After the first factor: the second is asked for when the account has
+/// one; otherwise a session starts that can only set one up (ADR-124).
 async fn finish(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -67,18 +67,12 @@ async fn finish(
     ip: Option<&str>,
     user_agent: Option<&str>,
 ) -> PortalResult<SignedIn> {
-    let (has_totp, org): (bool, Uuid) = sqlx::query_as(
-        "SELECT a.totp_confirmed_at IS NOT NULL, c.org_id FROM portal_accounts a \
-           JOIN crm_contacts c ON c.id = a.contact_id WHERE a.id = $1",
-    )
-    .bind(account)
-    .fetch_one(&mut *conn)
-    .await?;
-    if has_totp {
+    if crate::mfa::has_factor(&mut *conn, account).await? {
         let challenge = crate::mfa::challenge(&mut *conn, ctx, account, method).await?;
-        return Ok(SignedIn::MfaRequired { challenge });
+        let methods = crate::mfa::methods(&mut *conn, account).await?;
+        return Ok(SignedIn::MfaRequired { challenge, methods });
     }
-    let setup = crate::mfa::required(&mut *conn, org).await?;
+    let setup = true;
     let session = start_session(&mut *conn, account, ip, user_agent, setup).await?;
     audit::record(
         &mut *conn,

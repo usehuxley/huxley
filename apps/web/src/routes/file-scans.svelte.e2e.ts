@@ -1,4 +1,5 @@
 import { createServer, type Server, type Socket } from 'node:net';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { expect, request, test, type Page } from '@playwright/test';
 
 // Full-stack: the API runs with uploads.scan set to ClamAV at
@@ -47,10 +48,7 @@ function serve(socket: Socket) {
 }
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email!);
-	await page.getByLabel('Password').fill(password!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -74,7 +72,7 @@ test.describe('malware scanning', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email, password } });
+		await signInApi(api, email, password);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;

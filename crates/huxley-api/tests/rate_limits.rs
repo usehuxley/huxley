@@ -7,7 +7,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use huxley_api::rate_limit::RateLimiter;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, pools};
 use serde_json::json;
@@ -15,7 +15,11 @@ use tower::ServiceExt as _;
 
 fn replica(pools: &TestPools) -> axum::Router {
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 3,
         trust_forwarded_for: true,

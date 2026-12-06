@@ -1,6 +1,6 @@
 [package]
 name = "huxley-auth"
-description = "Authentication for Huxley: passwords, sessions, MFA (TOTP and passkeys), API tokens, OAuth for MCP clients, and email flows"
+description = "Authentication for Huxley: passwords, sessions, MFA (passkeys; TOTP for the portal), API tokens, OAuth for MCP clients, and email flows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -39,6 +39,8 @@ huxley-db = { workspace = true, features = ["testing"] }
 passkey = { version = "0.6", features = ["rust-crypto"] }
 async-trait = "0.1"
 public-suffix = "0.1"
+huxley-testkit.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [lints]

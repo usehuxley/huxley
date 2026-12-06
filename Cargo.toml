@@ -76,6 +76,7 @@ huxley-snippets = { path = "crates/huxley-snippets" }
 huxley-storage = { path = "crates/huxley-storage" }
 huxley-scan = { path = "crates/huxley-scan" }
 huxley-telemetry = { path = "crates/huxley-telemetry" }
+huxley-testkit = { path = "crates/huxley-testkit" }
 huxley-triggers = { path = "crates/huxley-triggers" }
 huxley-variables = { path = "crates/huxley-variables" }
 huxley-workflows = { path = "crates/huxley-workflows" }

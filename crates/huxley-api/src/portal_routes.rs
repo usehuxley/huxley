@@ -2,17 +2,17 @@
 //! only (cookie `hx_portal_session`); staff sessions and API tokens never
 //! authenticate here, and portal sessions never authenticate elsewhere.
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use http::request::Parts;
 use huxley_core::RequestContext;
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_portal::mfa;
 use huxley_portal::signin::{self, NewSession, SignedIn};
 use huxley_portal::{PortalError, PortalPrincipal};
+use huxley_portal::{mfa, passkey};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -32,6 +32,10 @@ pub fn routes() -> Router<AppState> {
         .route("/branding", get(branding))
         .route("/me/password", put(set_password))
         .route("/auth/mfa", post(complete_mfa))
+        .route("/auth/mfa/passkey", post(mfa_passkey_options))
+        .route("/me/mfa/passkeys", get(list_passkeys).post(finish_passkey))
+        .route("/me/mfa/passkeys/options", post(begin_passkey))
+        .route("/me/mfa/passkeys/{id}", delete(remove_passkey))
         .route("/me/mfa", get(mfa_status))
         .route("/me/mfa/totp", post(begin_totp))
         .route("/me/mfa/totp/confirm", post(confirm_totp))
@@ -148,7 +152,7 @@ impl FromRequestParts<AppState> for PortalAuthed {
                 "mfa-setup-required",
                 "Set up two-factor sign-in first",
             )
-            .with_detail("Your organization requires two-factor sign-in for the portal."));
+            .with_detail("Add a passkey or an authenticator app to use the portal."));
         }
         if !huxley_portal_module_on(state, principal.org_id).await? {
             return Err(ApiError::new(
@@ -386,22 +390,30 @@ pub async fn redeem_link(
     Ok(signed_in_or_challenge(&state, signed_in))
 }
 
-/// A code is needed: finish with `POST /api/portal/v1/auth/mfa`.
+/// A second factor is needed: finish with `POST /api/portal/v1/auth/mfa`.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PortalMfaRequired {
     pub challenge: String,
+    /// What the challenge accepts.
+    pub methods: Vec<mfa::Method>,
 }
 
 fn signed_in_or_challenge(state: &AppState, signed_in: SignedIn) -> Response {
     match signed_in {
         SignedIn::Session(session) => signed_in_response(state, session),
-        SignedIn::MfaRequired { challenge } => (
+        SignedIn::MfaRequired { challenge, methods } => (
             StatusCode::ACCEPTED,
             [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-            Json(PortalMfaRequired { challenge }),
+            Json(PortalMfaRequired { challenge, methods }),
         )
             .into_response(),
     }
+}
+
+fn portal_webauthn(state: &AppState) -> ApiResult<&webauthn_rs::prelude::Webauthn> {
+    state.portal_webauthn.as_deref().ok_or_else(|| {
+        ApiError::unavailable("Passkeys need the portal's public URL (http.api.portal_public_url).")
+    })
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -447,12 +459,52 @@ pub async fn password_sign_in(
 #[serde(deny_unknown_fields)]
 pub struct PortalMfaCode {
     pub challenge: String,
-    /// From the authenticator app, or a recovery code.
-    pub code: String,
+    /// From the authenticator app, or a recovery code. Send this or `passkey`.
+    pub code: Option<String>,
+    /// A passkey's answer to `/auth/mfa/passkey`.
+    pub passkey: Option<PortalPasskeyAnswer>,
 }
 
-/// Finishes signing in with a two-factor code. Sets the portal session
-/// cookie.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PortalPasskeyAnswer {
+    pub ceremony: uuid::Uuid,
+    /// `credential.toJSON()` from `navigator.credentials.get`.
+    #[schema(value_type = Object)]
+    pub credential: webauthn_rs::prelude::PublicKeyCredential,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PortalMfaChallenge {
+    pub challenge: String,
+}
+
+/// Options for answering a sign-in challenge with a passkey. Finish with
+/// `POST /api/portal/v1/auth/mfa` and a `passkey` answer.
+#[utoipa::path(post, path = "/api/portal/v1/auth/mfa/passkey", operation_id = "portal_mfa_passkey_options", tag = "portal",
+    request_body = PortalMfaChallenge,
+    responses((status = 200, body = passkey::Ceremony), (status = 401, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn mfa_passkey_options(
+    State(state): State<AppState>,
+    ClientInfo(ctx): ClientInfo,
+    Json(body): Json<PortalMfaChallenge>,
+) -> ApiResult<Response> {
+    crate::auth_routes::rate_limit(&state, &ctx).await?;
+    let webauthn = portal_webauthn(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let ceremony = mfa::begin_passkey(&mut tx, webauthn, &body.challenge)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(ceremony)).into_response())
+}
+
+/// Finishes signing in with a second factor: an authenticator or recovery
+/// code, or a passkey. Sets the portal session cookie.
 #[utoipa::path(post, path = "/api/portal/v1/auth/mfa", operation_id = "portal_complete_mfa", tag = "portal",
     request_body = PortalMfaCode,
     responses((status = 200, body = PortalMe), (status = 401, body = ApiError, content_type = "application/problem+json")))]
@@ -462,6 +514,18 @@ pub async fn complete_mfa(
     Json(body): Json<PortalMfaCode>,
 ) -> ApiResult<Response> {
     crate::auth_routes::rate_limit(&state, &ctx).await?;
+    let answer = match (body.code.as_deref(), body.passkey.as_ref()) {
+        (Some(code), None) => mfa::Answer::Code(code),
+        (None, Some(answer)) => mfa::Answer::Passkey {
+            webauthn: portal_webauthn(&state)?,
+            ceremony: answer.ceremony,
+            credential: &answer.credential,
+        },
+        _ => {
+            return Err(ApiError::validation()
+                .with_field_error("/code", "Send exactly one of `code` or `passkey`."));
+        }
+    };
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -471,7 +535,7 @@ pub async fn complete_mfa(
         &state.crypto,
         &ctx,
         &body.challenge,
-        &body.code,
+        answer,
         ip.as_deref(),
         ctx.user_agent.as_deref(),
     )
@@ -562,8 +626,8 @@ pub async fn confirm_totp(
     Ok(Json(PortalRecoveryCodes { recovery_codes }))
 }
 
-/// Turns off two-factor sign-in, with a current code (not while your
-/// organization requires it).
+/// Removes the authenticator app, with a current code. Not if it's your
+/// only second factor.
 #[utoipa::path(post, path = "/api/portal/v1/me/mfa/totp/disable", operation_id = "portal_disable_totp", tag = "portal",
     request_body = PortalTotpCode,
     responses((status = 204), (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -603,6 +667,105 @@ pub async fn regenerate_recovery_codes(
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(PortalRecoveryCodes { recovery_codes }))
+}
+
+/// Your passkeys.
+#[utoipa::path(get, path = "/api/portal/v1/me/mfa/passkeys", operation_id = "portal_list_passkeys", tag = "portal",
+    responses((status = 200, body = Vec<passkey::Info>)))]
+pub async fn list_passkeys(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<Vec<passkey::Info>>> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let list = passkey::list(&mut tx, authed.principal.account_id)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(list))
+}
+
+/// Starts adding a passkey. Finish with `POST /api/portal/v1/me/mfa/passkeys`.
+#[utoipa::path(post, path = "/api/portal/v1/me/mfa/passkeys/options", operation_id = "portal_begin_passkey", tag = "portal",
+    responses((status = 200, body = passkey::Ceremony), (status = 503, body = ApiError, content_type = "application/problem+json")))]
+pub async fn begin_passkey(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Response> {
+    let webauthn = portal_webauthn(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let ceremony = passkey::begin_registration(&mut tx, webauthn, &authed.principal)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(ceremony)).into_response())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PortalFinishPasskey {
+    pub ceremony: uuid::Uuid,
+    pub name: String,
+    /// `credential.toJSON()` from `navigator.credentials.create`.
+    #[schema(value_type = Object)]
+    pub credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+
+/// Finishes adding a passkey. The first second factor comes with recovery
+/// codes (shown once) and opens the rest of the portal.
+#[utoipa::path(post, path = "/api/portal/v1/me/mfa/passkeys", operation_id = "portal_finish_passkey", tag = "portal",
+    request_body = PortalFinishPasskey,
+    responses((status = 201, body = passkey::Registered), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn finish_passkey(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Json(body): Json<PortalFinishPasskey>,
+) -> ApiResult<Response> {
+    let webauthn = portal_webauthn(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let registered = passkey::finish_registration(
+        &mut tx,
+        webauthn,
+        &authed.ctx,
+        &authed.principal,
+        body.ceremony,
+        &body.name,
+        &body.credential,
+    )
+    .await
+    .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(registered),
+    )
+        .into_response())
+}
+
+/// Removes a passkey (not your last second factor).
+#[utoipa::path(delete, path = "/api/portal/v1/me/mfa/passkeys/{id}", operation_id = "portal_remove_passkey", tag = "portal",
+    params(("id" = uuid::Uuid, Path, description = "Passkey id")),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove_passkey(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<StatusCode> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    passkey::remove(&mut tx, &authed.ctx, &authed.principal, id)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Signs out of the portal.

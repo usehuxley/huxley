@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: staff invite a contact through the API, the
 // invitation arrives in Mailpit (MAILPIT_URL), and the contact signs in to
@@ -38,7 +39,7 @@ async function invite(stamp: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 		id: string;
 		parentId: string | null;
@@ -78,8 +79,7 @@ test.describe('portal tickets', () => {
 		const link = new URL(await linkIn(email));
 
 		// The link opens here and asks before signing in.
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Ada?');
 
 		await page.getByRole('link', { name: 'Raise a ticket' }).first().click();

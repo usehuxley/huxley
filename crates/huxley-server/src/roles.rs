@@ -318,6 +318,18 @@ async fn check_startup(
     Ok(())
 }
 
+/// Every password sign-in needs a passkey (ADR-124), and passkeys are bound
+/// to the public URL: without it no one could finish signing in.
+fn require_public_url(config: &Config, roles: &BTreeSet<Role>) -> anyhow::Result<()> {
+    if roles.contains(&Role::Api) && config.auth.public_url.is_none() {
+        anyhow::bail!(
+            "auth.public_url must be set (HUXLEY_AUTH__PUBLIC_URL): sign-ins need passkeys, \
+             which are bound to the URL people open Huxley at"
+        );
+    }
+    Ok(())
+}
+
 /// The instance's email, as saved in Settings (ADR-121): loaded now, then
 /// kept up to date when it's changed in this or another process.
 async fn start_mailer(
@@ -363,6 +375,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
         owner.close().await;
     }
     config.auth.validate()?;
+    require_public_url(&config, &roles)?;
     let db = huxley_db::connect(db_config)?;
     check_startup(&config, &db, db_config).await?;
     // LISTEN needs its own session: straight to PostgreSQL past any pooler.

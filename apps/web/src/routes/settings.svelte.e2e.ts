@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { signInPage } from '@usehuxley/e2e';
 import { expect, test, type Page } from '@playwright/test';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
@@ -6,10 +7,7 @@ const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email!);
-	await page.getByLabel('Password').fill(password!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);

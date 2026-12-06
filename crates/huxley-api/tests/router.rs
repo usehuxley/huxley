@@ -5,7 +5,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_crypto::{Crypto, KeyRing};
 use huxley_db::DatabaseConfig;
 use secrecy::SecretString;
@@ -24,7 +24,7 @@ fn app() -> axum::Router {
     let db = huxley_db::connect(&config).expect("lazy pool");
     let auth = AuthService::new(
         db.clone(),
-        AuthConfig::default(),
+        huxley_testkit::auth_config(),
         Crypto::new(db.clone(), KeyRing::ephemeral()),
     );
     let crypto = Crypto::new(db.clone(), KeyRing::ephemeral());

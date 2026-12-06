@@ -36,6 +36,8 @@ export const load: PageServerLoad = async (event) => {
 		redirect(303, '/login?next=/setup');
 	}
 	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
+	// The first owner adds a passkey before anything else (ADR-124).
+	if (me.data.mfaSetupRequired) redirect(303, '/profile');
 	if (!me.data.setupRequired) redirect(303, '/');
 	const [setupRes, emailRes] = await Promise.all([
 		client.GET('/api/v1/setup'),
