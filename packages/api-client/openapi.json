@@ -321,11 +321,7 @@
 						}
 					}
 				},
-				"security": [
-					{
-						"portalSession": []
-					}
-				]
+				"security": []
 			}
 		},
 		"/api/portal/v1/auth/password": {

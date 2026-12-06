@@ -1546,6 +1546,7 @@ const PUBLIC: &[&str] = &[
     "portal_redeem_link",
     "portal_password_sign_in",
     "portal_complete_mfa",
+    "portal_mfa_passkey_options",
     "portal_sign_out",
     "portal_sso_start",
     "portal_sso_callback",
