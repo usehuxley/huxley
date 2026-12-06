@@ -47,7 +47,7 @@ permissions! {
     ROLE_READ = "role:read", Instance, "View roles";
     ROLE_MANAGE = "role:manage", Instance, "Create, edit, and delete custom roles";
     ROLE_ASSIGN = "role_assignment:manage", Org, "Grant and remove roles at an organization";
-    AUDIT_READ = "audit:read", Instance, "View the audit log";
+    AUDIT_READ = "audit:read", Org, "View the audit log: everything, held at the root; an organization's own events (and those below it), held there";
     MODULES_MANAGE = "platform:modules:manage", Instance, "Turn feature modules on or off";
     CUSTOM_FIELD_MANAGE = "custom_field:manage", Instance, "Define custom fields";
     TAG_MANAGE = "tag:manage", Instance, "Create, rename, and delete tags";

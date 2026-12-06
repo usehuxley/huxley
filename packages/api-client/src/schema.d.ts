@@ -2589,7 +2589,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists audit events, newest first. */
+		/**
+		 * Lists audit events, newest first: every event with `audit:read` at the
+		 *     root, or the events of the organizations where you hold it.
+		 */
 		get: operations['list_audit_events'];
 		put?: never;
 		post?: never;

@@ -81,6 +81,8 @@ Every change is recorded in the audit log, which is a hash chain. Each record ca
 
 Records are chained ("sealed") about a second after their change commits, by the scheduler role (ADR-086). The audit list and verification seal anything waiting first.
 
+**Who reads it.** `audit:read` held at the root organization shows every record, instance-wide ones included (settings, roles, exports). Held at an organization, it shows that organization's records and, where it's inherited, those of the organizations below; records without an organization aren't included. The export (`GET /api/v1/audit/export`) follows the same rule. The built-in Read-only role has it, so a read-only user at a client sees that client's audit trail.
+
 ### Streaming it to a SIEM
 
 Settings → Audit streaming sends audit records to your SIEM as they're sealed, in order. You need `platform:audit_streams:manage`. There are two kinds of stream:

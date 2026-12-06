@@ -1826,6 +1826,77 @@ async fn granting_never_hands_out_more_than_you_hold() {
     assert_eq!(status, StatusCode::CREATED);
 }
 
+#[tokio::test]
+async fn the_audit_log_reads_per_organization() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools);
+    let owner = login(&app, &user(&pools, true).await).await;
+    let (_, org) = call(
+        &app,
+        "POST",
+        "/api/v1/orgs",
+        Some(&owner),
+        Some(json!({ "parentId": root, "kind": "client", "name": unique("Audited") })),
+    )
+    .await;
+    let org_id = org["id"].as_str().unwrap().to_owned();
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/orgs/{org_id}"),
+        Some(&owner),
+        Some(json!({ "name": unique("Audited again"), "version": org["version"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // A read-only user at that client: its events, and only its.
+    let reader = login(&app, &user(&pools, false).await).await;
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&reader), None).await;
+    let (_, roles) = call(&app, "GET", "/api/v1/roles", Some(&owner), None).await;
+    let read_only = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "read_only")
+        .unwrap()["id"]
+        .clone();
+    let grant = json!({ "userId": me["id"], "roleId": read_only, "orgId": org_id });
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/role-assignments",
+        Some(&owner),
+        Some(grant),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, page) = call(&app, "GET", "/api/v1/audit?limit=200", Some(&reader), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let items = page["items"].as_array().unwrap();
+    assert!(items.iter().any(|e| e["action"] == "org.renamed"), "{page}");
+    assert!(
+        items.iter().all(|e| e["orgId"] == org_id.as_str()),
+        "{page}"
+    );
+    let (status, _, body) = raw_get(&app, "/api/v1/audit/export", &reader).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.lines().all(|l| l.contains(&org_id)), "{body}");
+    // The owner reads everything, instance-wide events included.
+    let (_, page) = call(&app, "GET", "/api/v1/audit?limit=200", Some(&owner), None).await;
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["orgId"] != org_id.as_str())
+    );
+    // No grant anywhere: nothing.
+    let nobody = login(&app, &user(&pools, false).await).await;
+    let (status, _) = call(&app, "GET", "/api/v1/audit", Some(&nobody), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
 async fn raw_get(
     app: &axum::Router,
     uri: &str,

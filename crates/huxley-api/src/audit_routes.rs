@@ -61,7 +61,25 @@ pub struct AuditParams {
     pub target_id: Option<Uuid>,
 }
 
-/// Lists audit events, newest first.
+/// Whose events the caller may read: `None`, every event (`audit:read` at
+/// the root, instance-wide events included); otherwise the organizations
+/// where they hold it (and those below, where it's inherited).
+async fn readable(state: &AppState, authed: &Authed) -> ApiResult<Option<Vec<Uuid>>> {
+    if authed.principal.can_instance(permissions::AUDIT_READ) {
+        return Ok(None);
+    }
+    match authed
+        .permission_scope(state, permissions::AUDIT_READ, None)
+        .await?
+    {
+        OrgScope::System => Ok(None),
+        OrgScope::Orgs(orgs) if orgs.is_empty() => Err(ApiError::forbidden()),
+        OrgScope::Orgs(orgs) => Ok(Some(orgs)),
+    }
+}
+
+/// Lists audit events, newest first: every event with `audit:read` at the
+/// root, or the events of the organizations where you hold it.
 #[utoipa::path(get, path = "/api/v1/audit", operation_id = "list_audit_events", tag = "audit", params(AuditParams),
     responses((status = 200, body = AuditPage), (status = 403, body = ApiError, content_type = "application/problem+json")))]
 pub async fn list(
@@ -69,7 +87,7 @@ pub async fn list(
     authed: Authed,
     Query(params): Query<AuditParams>,
 ) -> ApiResult<Json<AuditPage>> {
-    authed.require_instance(permissions::AUDIT_READ)?;
+    let orgs = readable(&state, &authed).await?;
     let page = PageRequest {
         limit: params.limit,
         cursor: params.cursor.map(Cursor::from),
@@ -116,6 +134,11 @@ pub async fn list(
     }
     if let Some(target) = params.target_id {
         q.push(" AND e.target_id = ").push_bind(target);
+    }
+    if let Some(orgs) = &orgs {
+        q.push(" AND e.org_id = ANY(")
+            .push_bind(orgs.clone())
+            .push(")");
     }
     q.push(" ORDER BY e.seq DESC LIMIT ")
         .push_bind(i64::from(limit) + 1);
@@ -241,6 +264,7 @@ async fn export_batch(
     prefix: Option<&str>,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,
+    orgs: Option<&[Uuid]>,
 ) -> Result<Vec<ExportRow>, String> {
     let mut tx = begin_scoped(db, &OrgScope::System)
         .await
@@ -257,6 +281,7 @@ async fn export_batch(
             AND ($2::text IS NULL OR e.action LIKE $2 || '%') \
             AND ($3::timestamptz IS NULL OR e.occurred_at >= $3) \
             AND ($4::timestamptz IS NULL OR e.occurred_at < $4) \
+            AND ($6::uuid[] IS NULL OR e.org_id = ANY($6)) \
           ORDER BY e.seq LIMIT $5",
     )
     .bind(after)
@@ -264,6 +289,7 @@ async fn export_batch(
     .bind(from)
     .bind(to)
     .bind(EXPORT_BATCH)
+    .bind(orgs)
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
@@ -285,7 +311,7 @@ pub async fn export(
     use axum::http::header;
     use axum::response::IntoResponse as _;
     use futures_util::StreamExt as _;
-    authed.require_instance(permissions::AUDIT_READ)?;
+    let orgs = readable(&state, &authed).await?;
     let prefix = params.action.as_deref().map(|a| {
         a.replace('\\', "\\\\")
             .replace('%', "\\%")
@@ -329,10 +355,10 @@ pub async fn export(
     let header_chunk = matches!(format, ExportFormat::Csv)
         .then(|| Ok::<_, std::io::Error>(bytes::Bytes::from_static(CSV_HEADER.as_bytes())));
     let batches = futures_util::stream::unfold(Some(0_i64), move |after| {
-        let (db, prefix) = (db.clone(), prefix.clone());
+        let (db, prefix, orgs) = (db.clone(), prefix.clone(), orgs.clone());
         async move {
             let after = after?;
-            let rows = export_batch(&db, after, prefix.as_deref(), from, to).await;
+            let rows = export_batch(&db, after, prefix.as_deref(), from, to, orgs.as_deref()).await;
             match rows {
                 Err(e) => {
                     tracing::error!(error = %e, "audit export failed mid-stream");
