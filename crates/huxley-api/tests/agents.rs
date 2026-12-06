@@ -874,7 +874,7 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
     other.extend_from_slice(b" ");
     let (status, _) = call(&app, "POST", &path, &owner, Some(approve(other).await)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, approved) = call(
+    let (status, recorded) = call(
         &app,
         "POST",
         &path,
@@ -882,8 +882,8 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
         Some(approve(bytes.clone()).await),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{approved}");
-    assert_eq!(approved["postQuantum"], true);
+    assert_eq!(status, StatusCode::CREATED, "{recorded}");
+    assert_eq!(recorded["postQuantum"], true);
     let (status, _) = call(
         &app,
         "POST",
@@ -892,7 +892,7 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
         Some(approve(bytes.clone()).await),
     )
     .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "already approved");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "already recorded");
 
     // The owner wrote version 2: by default authors can't approve their own.
     let path2 = format!("/api/v1/agents/approvals/scripts/{script}/versions/2");
