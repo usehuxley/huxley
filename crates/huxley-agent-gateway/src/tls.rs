@@ -9,45 +9,15 @@
 
 use std::sync::Arc;
 
-use rustls::crypto::CryptoProvider;
+use rustls::ServerConfig;
+use rustls::pki_types::PrivateKeyDer;
 use rustls::pki_types::pem::PemObject as _;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
-use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use time::OffsetDateTime;
 
 use crate::registry::{self, RegistryError};
 
-#[derive(Debug, thiserror::Error)]
-pub enum TlsError {
-    #[error("bad PEM: {0}")]
-    Pem(String),
-    #[error(transparent)]
-    Rustls(#[from] rustls::Error),
-    #[error("client verifier: {0}")]
-    Verifier(String),
-}
-
-/// aws-lc-rs with only X25519MLKEM768 for key exchange.
-pub fn provider() -> Arc<CryptoProvider> {
-    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-    provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
-    Arc::new(provider)
-}
-
-fn certs(pem: &str) -> Result<Vec<CertificateDer<'static>>, TlsError> {
-    CertificateDer::pem_slice_iter(pem.as_bytes())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| TlsError::Pem(e.to_string()))
-}
-
-fn roots(pem: &str) -> Result<RootCertStore, TlsError> {
-    let mut store = RootCertStore::empty();
-    for cert in certs(pem)? {
-        store.add(cert)?;
-    }
-    Ok(store)
-}
+pub use huxley_agent_proto::tls::{TlsError, certs, client_config, provider, roots};
 
 /// The gateway's TLS material.
 pub struct GatewayTls {
@@ -93,27 +63,6 @@ pub fn server_config(tls: &GatewayTls) -> Result<Arc<ServerConfig>, TlsError> {
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(verifier)
         .with_single_cert(certs(&tls.server_cert_pem)?, key)?;
-    config.alpn_protocols = vec![b"h2".to_vec()];
-    Ok(Arc::new(config))
-}
-
-/// An agent's rustls configuration: trusts only the pinned agent CAs, and
-/// presents `identity` (certificate and key PEM) when it has one.
-pub fn client_config(
-    ca_pem: &str,
-    identity: Option<(&str, &str)>,
-) -> Result<Arc<ClientConfig>, TlsError> {
-    let builder = ClientConfig::builder_with_provider(provider())
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_root_certificates(roots(ca_pem)?);
-    let mut config = match identity {
-        Some((cert, key)) => builder.with_client_auth_cert(
-            certs(cert)?,
-            PrivateKeyDer::from_pem_slice(key.as_bytes())
-                .map_err(|e| TlsError::Pem(e.to_string()))?,
-        )?,
-        None => builder.with_no_client_auth(),
-    };
     config.alpn_protocols = vec![b"h2".to_vec()];
     Ok(Arc::new(config))
 }

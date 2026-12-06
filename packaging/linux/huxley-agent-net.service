@@ -1,0 +1,37 @@
+# The Huxley agent's network process (design §6.10.4.2): unprivileged, the
+# only part on the network, holding no keys (the core signs its TLS
+# handshakes).
+[Unit]
+Description=Huxley agent (network)
+Documentation=https://docs.usehuxley.io/agents
+Requires=huxley-agent-core.service
+After=huxley-agent-core.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/huxley-agent net --socket /run/huxley-agent/core.sock
+User=huxley-agent
+Group=huxley-agent
+Restart=always
+RestartSec=5
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -49,6 +49,6 @@ pub async fn connect(
         }))
         .await?;
     Ok(AgentGatewayClient::new(channel)
-        .max_decoding_message_size(crate::service::MAX_MESSAGE_BYTES)
-        .max_encoding_message_size(crate::service::MAX_MESSAGE_BYTES))
+        .max_decoding_message_size(crate::MAX_MESSAGE_BYTES)
+        .max_encoding_message_size(crate::MAX_MESSAGE_BYTES))
 }
