@@ -100,7 +100,7 @@ The API is under `/api/v1/agents` (tokens, devices, approve, revoke). It answers
 
 Scripts (coming next) run only if the device's **policy** allows them. The policy is signed by your organization's **root key** (design §6.10.3). The root's private key is **never on the Huxley server**: you keep it offline, and Huxley only stores its public key and the policies it signed. So a compromised Huxley server can't change what devices trust.
 
-1. **Make the root** offline. `huxley-root init` (coming next) wraps it under at least two hardware security keys. Register its public key under your provider organization: `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage`, and works once: after that, changing the root takes a rotation.
+1. **Make the root** offline, with `huxley-root init --org <provider org id> --keys 2 --out root.json` (below). It wraps the root under at least two hardware security keys. Register its public key under your provider organization: `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage`, and works once: after that, changing the root takes a rotation.
 2. **Install devices with the root pinned.** The install config in Settings → Huxley agent includes `root_key = "…"` once the root is registered. Deploy it through your own channel, and compare its fingerprint out of band (`huxley-agent status` prints it).
 3. **Sign the policy** offline. `GET /api/v1/agents/policy?orgId=…` returns the current policy and a **draft** of the next one. The draft lists the dispatch keys, approvers and their rules, revoked approvals, and per-client limits. Sign it offline and upload the result with `POST /api/v1/agents/policy`.
 
@@ -110,6 +110,23 @@ The server checks an uploaded policy exactly as devices do, and devices check it
 - it may list only suites the agent supports.
 
 Devices fetch new policies from the gateway every few minutes.
+
+### `huxley-root`
+
+`huxley-root` is a separate, small program for the machine that holds the root, ideally one that's never online. It makes **no network calls**: you carry files to and from it.
+
+- `huxley-root init --org <id> --keys 2 --out root.json` makes the root and wraps its seeds under each FIDO2 security key in turn (a YubiKey or similar, with `hmac-secret` and a PIN). It prints the public key to register and the fingerprint to compare. `root.json` is useless without one of those keys, so back it up anywhere. At least two keys are required, so losing one doesn't lose the root.
+- `huxley-root add-key --root root.json --label "spare"` wraps the root under one more key. It needs one already enrolled.
+- `huxley-root sign --root root.json --state policy.json --out upload.json` signs a policy:
+  1. Save the JSON from `GET /api/v1/agents/policy?orgId=…` as `policy.json`.
+  2. The tool checks the current policy against the root, then prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts turned on, and so on.
+  3. Type `sign` to confirm, then touch an enrolled key.
+  4. Post `upload.json` to `/api/v1/agents/policy`.
+
+  The signature covers exactly what you reviewed. The Huxley server never sees the root.
+- `huxley-root show --root root.json` prints the public key and fingerprint again.
+
+Security-key support needs hidapi (`cargo build -p huxley-root --features fido2`).
 
 To **rotate the root**, sign a policy that names the next root (`next_root`) with both the old root and the new one. Devices then pin the new root.
 
