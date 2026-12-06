@@ -1,6 +1,6 @@
 [package]
 name = "huxley-knowledge"
-description = "The knowledge module for Huxley: articles, revisions, review and search"
+description = "The knowledge module for Huxley: articles, revisions, review, templates and search"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

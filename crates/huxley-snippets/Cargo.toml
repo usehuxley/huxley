@@ -1,6 +1,6 @@
 [package]
 name = "huxley-snippets"
-description = "Snippets: reusable, versioned text (JSON, HTML, Markdown, AI prompts) for workflows"
+description = "Snippets: reusable text with drafts and published versions (plain text, Markdown, HTML, JSON, YAML, XML, AI prompts) for workflows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

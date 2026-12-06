@@ -1,6 +1,6 @@
 [package]
 name = "huxley-sales"
-description = "The sales module for Huxley: leads, opportunities and the pipeline"
+description = "The sales module for Huxley: leads, opportunities, activities, forecasts, quotes with review and signing, presales scoping and sales orders"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

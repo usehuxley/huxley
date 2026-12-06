@@ -1,6 +1,6 @@
 [package]
 name = "huxley-billing"
-description = "Invoicing for Huxley: billing runs, invoices, credit memos"
+description = "Invoicing for Huxley: billing runs, invoices with review and approval, credit memos, and accounting sync"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

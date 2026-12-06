@@ -1,6 +1,6 @@
 [package]
 name = "huxley-scripts"
-description = "The script library: versioned PowerShell and Python scripts (design doc §6.9)"
+description = "The script library: PowerShell, Python and JavaScript scripts with drafts and published versions (design doc §6.9, ADR-122)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

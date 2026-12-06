@@ -1,6 +1,6 @@
 [package]
 name = "huxley-packs"
-description = "The .hxpack format: reading, building, signing and verifying packs"
+description = "The .hxpack format: reading, building, signing and verifying packs, built-in packs and registries"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

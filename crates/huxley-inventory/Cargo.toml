@@ -1,6 +1,6 @@
 [package]
 name = "huxley-inventory"
-description = "The inventory module for Huxley: locations, stock, serials, movements and allocations"
+description = "The inventory module for Huxley: items, locations, stock, serials, movements, allocations, vendors and purchase orders"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

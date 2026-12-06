@@ -1,6 +1,6 @@
 [package]
 name = "huxley-servicedesk"
-description = "The servicedesk module for Huxley: tickets, queues and their configuration"
+description = "The servicedesk module for Huxley: tickets, queues, SLAs, dispatch, My work, changes, problems and projects"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

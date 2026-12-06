@@ -1,6 +1,6 @@
 [package]
 name = "huxley-analytics"
-description = "The semantic data layer for Huxley: a catalog of data sources and a structured query spec compiled to SQL"
+description = "Analytics for Huxley: the semantic data layer (data sources and a query spec compiled to SQL), dashboards, publishing and exports"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
