@@ -138,6 +138,25 @@ install -m 0644 agent.toml /etc/huxley-agent/agent.toml   # from Settings → Hu
 systemctl enable --now huxley-agent-core huxley-agent-net
 ```
 
+## Running the agent (macOS)
+
+The same binary and the same two processes, under launchd. The units are in `packaging/macos`; the signed, notarized `.pkg` comes later. The network process runs as `_huxleyagent`. The core runs as root under a launchd **sandbox profile that refuses IP traffic**, while its local socket to the network process stays open. Setting that profile from inside the process would need foreign-function calls the codebase forbids, so launchd applies it.
+
+On macOS the inventory comes from the system's own tools, run by absolute path with no shell:
+
+| Tool | Reports |
+|---|---|
+| `sw_vers` | The OS name and version |
+| `sysctl` | Model, CPU, memory, virtual machine, boot time |
+| `ioreg` | The serial number and platform UUID |
+| `df` | Disks |
+| `fdesetup` | FileVault on the system volume |
+| `ifconfig` | Network interfaces |
+| `system_profiler` | Applications in `/Applications` |
+| `dscl` | Members of the admin group |
+
+Some facts need privacy permissions that an MDM configuration profile (PPPC) can pre-grant. Without them, the agent reports less.
+
 On the device:
 - `huxley-agent status` shows the enrolment state, organization, certificate expiry, capability ceiling and the pinned CA's SHA-384 fingerprint. Compare the fingerprint out of band.
 - `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, each certificate stored or refused, status changes, and any signing request it refused.

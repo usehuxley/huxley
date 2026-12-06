@@ -55,6 +55,14 @@ struct Raw {
     net_user: Option<String>,
 }
 
+/// The network process's user by default (`_huxleyagent` on macOS, as
+/// system accounts are named there).
+const DEFAULT_NET_USER: &str = if cfg!(target_os = "macos") {
+    "_huxleyagent"
+} else {
+    "huxley-agent"
+};
+
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
     /// `host:port` of the agent gateway.
@@ -141,7 +149,7 @@ impl AgentConfig {
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE)),
             socket: raw.socket.unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET)),
             net_uid: raw.net_uid,
-            net_user: raw.net_user.unwrap_or_else(|| "huxley-agent".into()),
+            net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),
         })
     }
 }

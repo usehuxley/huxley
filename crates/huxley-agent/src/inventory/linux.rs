@@ -1,4 +1,4 @@
-//! Collecting the device's inventory (§6.10.4.7), in the core (it reads
+//! Linux inventory (§6.10.4.7), collected in the core (it reads
 //! root-only files such as the DMI serial). Linux first; Windows and macOS
 //! collectors come with their builds. Everything here only reads: the
 //! inventory ceiling allows no code execution, and this runs none from

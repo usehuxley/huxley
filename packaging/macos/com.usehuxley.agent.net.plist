@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Huxley agent's network process (design §6.10.4.2): unprivileged, the
+  only part on the network, holding no keys.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.usehuxley.agent.net</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/libexec/huxley-agent</string>
+    <string>net</string>
+    <string>--socket</string>
+    <string>/var/run/huxley-agent/core.sock</string>
+  </array>
+  <key>UserName</key>
+  <string>_huxleyagent</string>
+  <key>GroupName</key>
+  <string>_huxleyagent</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/var/log/huxley-agent/net.log</string>
+</dict>
+</plist>

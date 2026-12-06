@@ -3,8 +3,10 @@
 //! packet sockets (and `io_uring`, which could sidestep it), and Landlock,
 //! where the kernel has network rules (6.7+), refuses TCP connect and bind
 //! as well. systemd's `IPAddressDeny=any` in the unit is a third layer.
-//! Windows (a firewall rule for the service SID) and macOS (a sandbox
-//! profile) come with their builds.
+//! On macOS, launchd starts the core under a sandbox profile that refuses
+//! IP traffic (`packaging/macos`): setting one from inside the process
+//! needs FFI the workspace forbids. Windows (a firewall rule for the
+//! service SID) comes with its build.
 
 /// Applies the restrictions to every thread of the process, now and later.
 #[cfg(target_os = "linux")]
@@ -64,7 +66,13 @@ fn landlock_network() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub fn forbid_network() -> anyhow::Result<()> {
+    tracing::info!("network isolation comes from the launchd sandbox profile");
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn forbid_network() -> anyhow::Result<()> {
     tracing::warn!("the core's network isolation isn't implemented on this platform yet");
     Ok(())
