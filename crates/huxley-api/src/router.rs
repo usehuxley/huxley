@@ -204,6 +204,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::portal_catalog_routes::routes())
         .merge(crate::portal_kb_routes::routes())
         .merge(crate::portal_device_routes::routes())
+        .merge(crate::portal_agent_routes::routes())
         .merge(crate::portal_approval_routes::routes())
         .merge(crate::portal_people_routes::routes())
         .merge(crate::portal_dashboard_routes::routes())

@@ -826,6 +826,10 @@ pub async fn me(State(state): State<AppState>, authed: PortalAuthed) -> ApiResul
         }
     }
     tx.commit().await.map_err(db_err)?;
+    // Not a module: on for the whole instance or not at all.
+    if state.agents.is_some() {
+        modules.push("agents");
+    }
     let mut me = PortalMe::from(authed.principal);
     me.branding = Some(branding);
     me.modules = modules;

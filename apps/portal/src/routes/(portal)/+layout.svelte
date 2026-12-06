@@ -4,6 +4,7 @@
 	import {
 		BookOpen,
 		Boxes,
+		MonitorSmartphone,
 		ChartColumn,
 		CircleCheck,
 		ClipboardList,
@@ -32,6 +33,7 @@
 			{ href: '/tickets', label: 'Tickets', icon: Ticket, module: 'servicedesk' },
 			{ href: '/requests', label: 'Request something', icon: ClipboardList, module: null },
 			{ href: '/assets', label: 'Devices', icon: Boxes, module: 'cmdb' },
+			{ href: '/agent', label: 'Huxley agent', icon: MonitorSmartphone, module: 'agents' },
 			{ href: '/knowledge', label: 'Help articles', icon: BookOpen, module: 'knowledge' },
 			{ href: '/approvals', label: 'Approvals', icon: CircleCheck, module: 'approvals' },
 			{ href: '/people', label: 'People', icon: UsersRound, module: 'people' },
@@ -47,26 +49,29 @@
 			.filter((item) =>
 				item.module === 'approvals'
 					? data.me.permissions.includes('portal.approval:decide')
-					: item.module === 'people'
-						? data.me.permissions.includes('portal.contacts:manage')
-						: item.module === 'dashboards'
-							? data.me.permissions.includes('portal.dashboard:read')
-							: item.module === 'projects'
-								? data.me.permissions.includes('portal.project:read') &&
-									data.me.modules.includes('projects')
-								: item.module === 'quotes'
-									? data.me.permissions.includes('portal.quote:read') &&
-										data.me.modules.includes('sales')
-									: item.module === 'invoices'
-										? data.me.permissions.includes('portal.invoice:read') &&
-											data.me.modules.includes('billing')
-										: item.module === 'compliance'
-											? data.me.permissions.includes('portal.compliance:read') &&
-												data.me.modules.includes('grc')
-											: item.module === 'plan'
-												? data.me.permissions.includes('portal.plan:read') &&
-													data.me.modules.includes('advisory')
-												: item.module === null || data.me.modules.includes(item.module)
+					: item.module === 'agents'
+						? data.me.permissions.includes('portal.agent:read') &&
+							data.me.modules.includes('agents')
+						: item.module === 'people'
+							? data.me.permissions.includes('portal.contacts:manage')
+							: item.module === 'dashboards'
+								? data.me.permissions.includes('portal.dashboard:read')
+								: item.module === 'projects'
+									? data.me.permissions.includes('portal.project:read') &&
+										data.me.modules.includes('projects')
+									: item.module === 'quotes'
+										? data.me.permissions.includes('portal.quote:read') &&
+											data.me.modules.includes('sales')
+										: item.module === 'invoices'
+											? data.me.permissions.includes('portal.invoice:read') &&
+												data.me.modules.includes('billing')
+											: item.module === 'compliance'
+												? data.me.permissions.includes('portal.compliance:read') &&
+													data.me.modules.includes('grc')
+												: item.module === 'plan'
+													? data.me.permissions.includes('portal.plan:read') &&
+														data.me.modules.includes('advisory')
+													: item.module === null || data.me.modules.includes(item.module)
 			)
 			.map((item) => ({ href: item.href, label: item.label, icon: item.icon }))
 	);

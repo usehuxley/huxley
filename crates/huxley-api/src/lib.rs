@@ -69,6 +69,7 @@ pub mod packs;
 pub mod passkey_routes;
 pub mod portal_access_routes;
 mod portal_advisory_routes;
+pub mod portal_agent_routes;
 pub mod portal_approval_routes;
 pub mod portal_catalog_routes;
 mod portal_compliance_routes;

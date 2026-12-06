@@ -10,6 +10,47 @@
 		"version": "0.1.0"
 	},
 	"paths": {
+		"/api/portal/v1/agents": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your company's devices with the Huxley agent (client admins).",
+				"operationId": "portal_agents",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalAgents"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/approvals": {
 			"get": {
 				"tags": ["portal"],
@@ -53086,6 +53127,64 @@
 			"PortalAccountStatus": {
 				"type": "string",
 				"enum": ["invited", "active", "disabled"]
+			},
+			"PortalAgentDevice": {
+				"type": "object",
+				"description": "One of the company's devices with the agent.",
+				"required": ["id", "hostname", "os", "status"],
+				"properties": {
+					"agentVersion": {
+						"type": ["string", "null"]
+					},
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The device's entry under Devices, if it has one."
+					},
+					"ceiling": {
+						"type": ["string", "null"],
+						"description": "What the agent may do there: `inventory` (no code can run),\n`scripts` or `scripts+adhoc`, as the device reports it."
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastSeenAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"os": {
+						"type": "string"
+					},
+					"osVersion": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/DeviceStatus"
+					}
+				}
+			},
+			"PortalAgents": {
+				"type": "object",
+				"required": ["devices", "caFingerprints"],
+				"properties": {
+					"caFingerprints": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "SHA-384 of each CA certificate the agent pins for the gateway, as\n`huxley-agent status` prints them on a device."
+					},
+					"devices": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalAgentDevice"
+						}
+					}
+				}
 			},
 			"PortalAnswer": {
 				"type": "object",

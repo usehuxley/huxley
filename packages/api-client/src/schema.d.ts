@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+	'/api/portal/v1/agents': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your company's devices with the Huxley agent (client admins). */
+		get: operations['portal_agents'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/approvals': {
 		parameters: {
 			query?: never;
@@ -20359,6 +20376,36 @@ export interface components {
 		};
 		/** @enum {string} */
 		PortalAccountStatus: 'invited' | 'active' | 'disabled';
+		/** @description One of the company's devices with the agent. */
+		PortalAgentDevice: {
+			agentVersion?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The device's entry under Devices, if it has one.
+			 */
+			assetId?: string | null;
+			/**
+			 * @description What the agent may do there: `inventory` (no code can run),
+			 *     `scripts` or `scripts+adhoc`, as the device reports it.
+			 */
+			ceiling?: string | null;
+			hostname: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastSeenAt?: string | null;
+			os: string;
+			osVersion?: string | null;
+			status: components['schemas']['DeviceStatus'];
+		};
+		PortalAgents: {
+			/**
+			 * @description SHA-384 of each CA certificate the agent pins for the gateway, as
+			 *     `huxley-agent status` prints them on a device.
+			 */
+			caFingerprints: string[];
+			devices: components['schemas']['PortalAgentDevice'][];
+		};
 		/** @description The client's answer from the portal. */
 		PortalAnswer: {
 			accept: boolean;
@@ -25815,6 +25862,41 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	portal_agents: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgents'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	portal_approvals: {
 		parameters: {
 			query?: never;

@@ -2511,6 +2511,7 @@ dependencies = [
  "huxley-advisory",
  "huxley-agent-crypto",
  "huxley-agent-gateway",
+ "huxley-agent-proto",
  "huxley-ai",
  "huxley-analytics",
  "huxley-auth",

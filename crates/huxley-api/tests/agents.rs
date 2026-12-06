@@ -336,3 +336,140 @@ async fn bad_tokens_are_refused_and_everything_404s_while_off() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
     }
 }
+
+/// A portal account for a new contact at `org` with `role`, signed in.
+async fn portal_user(
+    app: &axum::Router,
+    pools: &TestPools,
+    staff: &str,
+    org: Uuid,
+    role: &str,
+) -> String {
+    let email = format!(
+        "{}@{}.example",
+        unique(role).replace(' ', "."),
+        org.simple()
+    );
+    let (status, contact) = call(
+        app,
+        "POST",
+        &format!("/api/v1/orgs/{org}/contacts"),
+        staff,
+        Some(json!({ "firstName": "Pat", "lastName": "Client", "email": email })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{contact}");
+    let (status, invited) = call(
+        app,
+        "POST",
+        &format!(
+            "/api/v1/contacts/{}/portal-access",
+            contact["id"].as_str().unwrap()
+        ),
+        staff,
+        Some(json!({ "role": role })),
+    )
+    .await;
+    assert!(status.is_success(), "{invited}");
+    let account: Uuid = invited["account"]["id"].as_str().unwrap().parse().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let secret = huxley_portal::signin::issue_link(&mut tx, account)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    huxley_testkit::portal_redeem(app, &email, &secret).await
+}
+
+#[tokio::test]
+async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
+    let Some(db) = huxley_db::testing::isolated("agent_portal").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "portal", "cmdb"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let app = app(&pools, true);
+    let acme = org(&pools, root, "Acme").await;
+    let globex = org(&pools, root, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+
+    let mut secrets = Vec::new();
+    for org in [acme, globex] {
+        let (_, created) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/tokens",
+            &owner,
+            Some(json!({ "orgId": org, "name": "t", "expiresInDays": 1, "maxUses": 5 })),
+        )
+        .await;
+        secrets.push(created["secret"].as_str().unwrap().to_owned());
+    }
+    let acme_device = enrol(&pools, &secrets[0], "ACME-01").await;
+    let globex_device = enrol(&pools, &secrets[1], "GLOBEX-01").await;
+
+    let admin = portal_user(&app, &pools, &owner, acme, "client_admin").await;
+    let (status, me) = call(&app, "GET", "/api/portal/v1/me", &admin, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        me["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "portal.agent:read")
+    );
+    assert!(
+        me["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "agents")
+    );
+
+    let (status, agents) = call(&app, "GET", "/api/portal/v1/agents", &admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{agents}");
+    let ids: Vec<&str> = agents["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [acme_device.to_string().as_str()]);
+    assert_ne!(ids[0], globex_device.to_string());
+    assert_eq!(agents["devices"][0]["status"], "pending");
+    assert!(
+        agents["caFingerprints"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("sha384:")
+    );
+    // Nothing about keys or enrolment secrets reaches the portal.
+    let text = agents.to_string();
+    for secret in ["kemFingerprint", "pollSecret", "identityKey", "hxae_"] {
+        assert!(!text.contains(secret), "{secret} leaked to the portal");
+    }
+
+    // A client user can't see it; with agents off, it isn't there.
+    let user_cookie = portal_user(&app, &pools, &owner, acme, "client_user").await;
+    let (status, _) = call(&app, "GET", "/api/portal/v1/agents", &user_cookie, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let off = self::app(&pools, false);
+    let (status, _) = call(&off, "GET", "/api/portal/v1/agents", &admin, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, me) = call(&off, "GET", "/api/portal/v1/me", &admin, None).await;
+    assert!(
+        !me["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "agents")
+    );
+}
