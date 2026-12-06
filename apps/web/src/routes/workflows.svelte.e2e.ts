@@ -224,6 +224,50 @@ test.describe('workflows', () => {
 		await expect(page.getByText('No differences.')).toBeVisible();
 	});
 
+	test('a workflow is renamed and described from the editor', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `details-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Details ${key}`);
+		await page.getByLabel('Key').fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Details ${key}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
+		// From the title: a new name and a description, saved to the draft.
+		await page.getByRole('button', { name: 'Rename or describe the workflow' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Name and description' });
+		await dialog.getByLabel('Name').fill(`Retitled ${key}`);
+		await dialog.getByLabel('Description').fill('Says hello.');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Details saved to the draft.')).toBeVisible();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Retitled ${key}`);
+		await expect(page.getByText('Says hello.')).toBeVisible();
+
+		// From the title again, with an unsaved YAML edit: the edit is saved with it.
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText(`name: Retitled ${key}`);
+		await yaml.fill(`apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: ${key}
+  name: Retitled ${key}
+  description: Says hello.
+spec:
+  steps:
+    - { id: kept, type: transform, output: x }
+`);
+		await page.getByRole('button', { name: 'Rename or describe the workflow' }).click();
+		await dialog.getByLabel('Description').fill('');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(yaml).toContainText('id: kept');
+		await expect(yaml).not.toContainText('description');
+	});
+
 	test('workflows are organized in folders', async ({ browser }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({

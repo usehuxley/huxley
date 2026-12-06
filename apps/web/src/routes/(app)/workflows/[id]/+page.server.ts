@@ -93,6 +93,55 @@ export const actions: Actions = {
 					: `Draft saved, with ${data.diagnostics.length} problem${data.diagnostics.length === 1 ? '' : 's'} to fix before publishing.`
 		};
 	},
+	// The name and description live in the draft's metadata: they're set
+	// there and the draft saved (with any other unsaved edits sent along).
+	details: async (event) => {
+		const form = await event.request.formData();
+		const name = formString(form, 'name').trim();
+		const description = formString(form, 'description').trim();
+		if (!name) return fail(400, { message: 'Give the workflow a name.' });
+		let document: unknown;
+		const yaml = form.get('yaml');
+		if (typeof yaml === 'string') {
+			const parsed = fromYaml(yaml);
+			if ('error' in parsed) {
+				return fail(400, { message: `Fix the YAML first: ${parsed.error}` });
+			}
+			document = parsed.document;
+		} else {
+			try {
+				document = JSON.parse(formString(form, 'document'));
+			} catch {
+				document = undefined;
+			}
+		}
+		if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+			return fail(400, { message: 'The workflow could not be read.' });
+		}
+		const doc = document as Record<string, unknown>;
+		const metadata =
+			typeof doc.metadata === 'object' && doc.metadata !== null && !Array.isArray(doc.metadata)
+				? (doc.metadata as Record<string, unknown>)
+				: {};
+		metadata.name = name;
+		if (description) metadata.description = description;
+		else delete metadata.description;
+		doc.metadata = metadata;
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/workflows/{id}/draft', {
+			params: { path: { id: event.params.id } },
+			body: { revision: Number(formString(form, 'revision')), document: doc }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the details.')
+			});
+		}
+		return { saved: true, message: 'Details saved to the draft.' };
+	},
 	saveDocument: async (event) => {
 		const form = await event.request.formData();
 		let document: unknown;

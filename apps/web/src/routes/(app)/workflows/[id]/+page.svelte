@@ -10,6 +10,7 @@
 		Copy,
 		Ellipsis,
 		History,
+		Pencil,
 		Play,
 		TriangleAlert,
 		UserRound
@@ -118,6 +119,7 @@
 	let runAsOpen = $state(false);
 	let templateOpen = $state(false);
 	let archiveOpen = $state(false);
+	let detailsOpen = $state(false);
 	let moreOpen = $state(false);
 
 	const notify: SubmitFunction = ({ action }) => {
@@ -131,6 +133,7 @@
 				if (action.search.includes('/runAs')) runAsOpen = false;
 				if (action.search.includes('/saveTemplate')) templateOpen = false;
 				if (action.search.includes('/archive')) archiveOpen = false;
+				if (action.search.includes('/details')) detailsOpen = false;
 			}
 			if ((result.type === 'success' || result.type === 'failure') && result.data?.message) {
 				toast.push({
@@ -200,6 +203,17 @@
 				<h1 class="mr-0.5 text-[21px] leading-tight font-extrabold tracking-tight text-fg">
 					{workflow.name}
 				</h1>
+				{#if editable}
+					<button
+						type="button"
+						class="grid size-7 place-items-center rounded-control text-fg-subtle hover:bg-surface-sunken hover:text-fg"
+						aria-label="Rename or describe the workflow"
+						title="Name and description"
+						onclick={() => (detailsOpen = true)}
+					>
+						<Pencil size={14} />
+					</button>
+				{/if}
 				<code class="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
 					{workflow.key}
 				</code>
@@ -479,6 +493,19 @@
 		{@render sectionTitle('About')}
 		{#if workflow.description}
 			<p class="text-[13.5px] text-fg-muted">{workflow.description}</p>
+		{:else if editable}
+			<p class="text-[13.5px] text-fg-subtle">No description.</p>
+		{/if}
+		{#if editable}
+			<div>
+				<button
+					type="button"
+					class="text-[13px] font-semibold text-accent hover:underline"
+					onclick={() => (detailsOpen = true)}
+				>
+					Edit name and description
+				</button>
+			</div>
 		{/if}
 		<dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-y-1.5 text-[13.5px]">
 			<dt class="text-fg-subtle">Runs as</dt>
@@ -871,6 +898,46 @@
 	{#snippet footer()}
 		<Button variant="secondary" onclick={() => (templateOpen = false)}>Cancel</Button>
 		<Button type="submit" form="template-form" variant="primary">Save as template</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog
+	bind:open={detailsOpen}
+	title="Name and description"
+	description={unsaved
+		? 'Saved to the draft, along with your other unsaved changes. Publish to make them part of the version that runs.'
+		: 'Saved to the draft. Publish to make them part of the version that runs.'}
+>
+	<form
+		method="POST"
+		action="?/details"
+		id="details-form"
+		class="flex flex-col gap-4"
+		use:enhance={notify}
+	>
+		<input type="hidden" name="revision" value={workflow.revision} />
+		{#if mode === 'visual'}
+			<input type="hidden" name="document" value={JSON.stringify(visualDocument ?? {})} />
+		{:else}
+			<input type="hidden" name="yaml" value={yaml} />
+		{/if}
+		<Field label="Name" for="details-name">
+			<Input id="details-name" name="name" required maxlength={200} value={workflow.name} />
+		</Field>
+		<Field label="Description" for="details-description" hint="Shown under About and in lists.">
+			<textarea
+				id="details-description"
+				name="description"
+				rows="3"
+				maxlength="2000"
+				class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+				>{workflow.description ?? ''}</textarea
+			>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button variant="secondary" onclick={() => (detailsOpen = false)}>Cancel</Button>
+		<Button type="submit" form="details-form" variant="primary">Save</Button>
 	{/snippet}
 </Dialog>
 
