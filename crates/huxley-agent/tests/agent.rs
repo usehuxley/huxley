@@ -1,0 +1,396 @@
+//! The agent end to end: a real gateway (as its own database role) and the
+//! agent's core and network process, talking over a Unix socket, through
+//! enrolment, approval, check-ins, renewal and revocation.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use huxley_agent::config::AgentConfig;
+use huxley_agent::core::{self, Core};
+use huxley_agent::ipc::{Request, Response};
+use huxley_agent::net::{self, Timing};
+use huxley_agent_gateway::registry::{self, NewToken};
+use huxley_agent_gateway::{service, tls};
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools};
+use huxley_db::{OrgScope, begin_scoped};
+use sqlx::Executor as _;
+use sqlx::postgres::PgPoolOptions;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+fn gateway_pool() -> sqlx::PgPool {
+    let url = std::env::var("HUXLEY_TEST_DATABASE_URL").expect("checked by pools()");
+    PgPoolOptions::new()
+        .max_connections(4)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                conn.execute("SET ROLE huxley_agent_gateway").await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(&url)
+        .unwrap()
+}
+
+/// Starts a gateway; returns its address and CA bundle.
+async fn gateway(pools: &TestPools, stop: &CancellationToken) -> (String, String) {
+    let app_crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::ensure_ca(&mut tx, &app_crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let db = gateway_pool();
+    let crypto = Crypto::new(db.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
+    let cas = registry::cas(&mut tx, &crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let material = tls::gateway_tls(&cas, &["localhost".to_owned()]).unwrap();
+    let (config_tx, config) = tokio::sync::watch::channel(tls::server_config(&material).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(service::serve(
+        service::Gateway::new(db, cas),
+        listener,
+        config,
+        stop.clone(),
+    ));
+    // Keep the sender for the test's life: dropping it is harmless, but
+    // this gateway never refreshes anyway.
+    std::mem::forget(config_tx);
+    (address, material.ca_bundle_pem)
+}
+
+async fn token(pools: &TestPools, org: Uuid) -> (Uuid, String) {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let (view, secret) = registry::create_token(
+        &mut tx,
+        &RequestContext::system(Via::System),
+        org,
+        &NewToken {
+            name: "agent e2e".into(),
+            expires_in: time::Duration::hours(1),
+            max_uses: 2,
+            auto_approve_max: None,
+            hostname_pattern: None,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (view.id, secret)
+}
+
+fn config(dir: &Path, gateway: &str, ca_pem: &str, token: &str) -> AgentConfig {
+    let text = format!(
+        "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
+         ceiling = \"inventory\"\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n",
+        dir.join("state").display(),
+        dir.join("run/core.sock").display(),
+    );
+    AgentConfig::parse(&text).unwrap()
+}
+
+fn fast(renew_before: Duration) -> Timing {
+    Timing {
+        poll: Duration::from_millis(150),
+        heartbeat: Duration::from_millis(150),
+        renew_before,
+        backoff_min: Duration::from_millis(100),
+        backoff_max: Duration::from_millis(500),
+    }
+}
+
+async fn wait_for<F, Fut, T>(what: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    for _ in 0..200 {
+        if let Some(v) = check().await {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// A device of its own, so test runs on one host don't look like clones.
+fn test_device() -> core::FactSource {
+    let id = Uuid::now_v7().to_string();
+    Box::new(move || huxley_agent::facts::Facts {
+        hostname: format!("test-{}", &id[24..]),
+        os: "linux".into(),
+        os_version: "Test Linux".into(),
+        arch: "x86_64".into(),
+        serial: String::new(),
+        hardware: [("machine_id".to_owned(), id.clone())].into(),
+    })
+}
+
+async fn device_of(pools: &TestPools, token_id: Uuid) -> Option<(Uuid, String, Option<String>)> {
+    sqlx::query_as(
+        "SELECT id, status::text, cert_serial FROM agent_devices WHERE enrollment_token_id = $1",
+    )
+    .bind(token_id)
+    .fetch_optional(&pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // one device's whole life, in order
+async fn enrol_approve_check_in_renew_revoke() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let stop = CancellationToken::new();
+    let (address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, org).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path(), &address, &ca_pem, &secret);
+    let socket = config.socket.clone();
+    let state_dir = config.state_dir.clone();
+
+    let core = Arc::new(Core::open(config).unwrap().with_facts(test_device()));
+    let listener = core::bind(&socket).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    let net_stop = stop.child_token();
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        net_stop.clone(),
+    ));
+
+    // It enrols and waits for approval.
+    let (device, status, _) =
+        wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
+    assert_eq!(status, "pending");
+
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &RequestContext::system(Via::System), device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // It picks up its certificate, which the core checked, and checks in.
+    let first_serial = wait_for("the certificate", || async {
+        let (_, _, serial) = device_of(&pools, token_id).await?;
+        serial
+    })
+    .await;
+    // The core checked and stored it...
+    wait_for("the core to store the certificate", || async {
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).ok()?).ok()?;
+        (state["status"] == "active").then_some(())
+    })
+    .await;
+    // ...and the device checks in with it (after the time issuing it set).
+    let last_seen = || async {
+        sqlx::query_scalar::<_, Option<time::OffsetDateTime>>(
+            "SELECT last_seen_at FROM agent_devices WHERE id = $1",
+        )
+        .bind(device)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+    };
+    let issued_at = last_seen().await;
+    wait_for("a heartbeat", || async {
+        (last_seen().await > issued_at).then_some(())
+    })
+    .await;
+    let state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).unwrap()).unwrap();
+    assert_eq!(state["status"], "active");
+    assert_eq!(state["deviceId"], serde_json::Value::Null); // snake_case on disk
+    assert_eq!(state["device_id"], device.to_string());
+    assert_eq!(state["org_id"], org.to_string());
+    assert_eq!(state["poll_secret"], serde_json::Value::Null);
+
+    // Renewal: a network process told to renew early gets a new serial,
+    // for the same key.
+    net_stop.cancel();
+    let renew_stop = stop.child_token();
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::from_secs(30 * 24 * 3600)),
+        renew_stop.clone(),
+    ));
+    wait_for("a renewed certificate", || async {
+        let (_, _, serial) = device_of(&pools, token_id).await?;
+        serial.filter(|s| *s != first_serial)
+    })
+    .await;
+    renew_stop.cancel();
+
+    // Revoked: the next check-in is refused and the core records it.
+    let net_stop = stop.child_token();
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        net_stop.clone(),
+    ));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::revoke_device(
+        &mut tx,
+        &RequestContext::system(Via::System),
+        device,
+        Some("test"),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    wait_for("the core to record the refusal", || async {
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).ok()?).ok()?;
+        (state["status"] == "rejected").then_some(())
+    })
+    .await;
+    net_stop.cancel();
+
+    // Everything is in the local audit log, and its chain holds.
+    let log = std::fs::read_to_string(state_dir.join("audit.log")).unwrap();
+    for kind in [
+        "core.started",
+        "enrolment.sent",
+        "certificate.stored",
+        "status.changed",
+    ] {
+        assert!(
+            log.contains(&format!("\"kind\":\"{kind}\"")),
+            "{kind} in the log"
+        );
+    }
+    assert!(huxley_agent::audit::verify(&state_dir.join("audit.log")).unwrap() >= 5);
+    stop.cancel();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // each forged input in turn
+async fn the_core_refuses_what_the_network_process_cannot_prove() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let stop = CancellationToken::new();
+    let (address, ca_pem) = gateway(&pools, &stop).await;
+    let (_, secret) = token(&pools, org).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(config(dir.path(), &address, &ca_pem, &secret))
+        .unwrap()
+        .with_facts(test_device());
+    let device = Uuid::now_v7();
+    assert!(matches!(
+        core.handle(Request::Enrolled {
+            device_id: device,
+            poll_secret: "hxap_x".into(),
+            status: "pending".into(),
+        })
+        .await,
+        Response::Ok
+    ));
+
+    // A certificate from the real CA, but for another key: refused.
+    let app_crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let cas = registry::cas(&mut tx, &app_crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let (_, other_csr) = huxley_agent_gateway::ca::device_key_and_csr().unwrap();
+    let foreign = cas
+        .issuer
+        .issue_device(
+            huxley_agent_gateway::ca::parse_csr(&other_csr).unwrap(),
+            org,
+            device,
+        )
+        .unwrap();
+    let refused = core
+        .handle(Request::Certificate {
+            cert_pem: foreign.cert_pem,
+            ca_pem: String::new(),
+            org_id: None,
+        })
+        .await;
+    assert!(
+        matches!(&refused, Response::Error { message } if message.contains("identity key")),
+        "{refused:?}"
+    );
+
+    // The core's own key, but a certificate naming another device: refused.
+    let key_pem = std::fs::read_to_string(dir.path().join("state/identity.key")).unwrap();
+    let csr = huxley_agent_gateway::ca::csr_for_key(&key_pem).unwrap();
+    let wrong = cas
+        .issuer
+        .issue_device(
+            huxley_agent_gateway::ca::parse_csr(&csr).unwrap(),
+            org,
+            Uuid::now_v7(),
+        )
+        .unwrap();
+    let refused = core
+        .handle(Request::Certificate {
+            cert_pem: wrong.cert_pem,
+            ca_pem: String::new(),
+            org_id: None,
+        })
+        .await;
+    assert!(
+        matches!(&refused, Response::Error { message } if message.contains("another device")),
+        "{refused:?}"
+    );
+
+    // A certificate from a CA the device never pinned: refused, even when
+    // the network process offers that CA as the new bundle.
+    let fake_key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::default();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let fake = params.self_signed(&fake_key).unwrap();
+    let refused = core
+        .handle(Request::Certificate {
+            cert_pem: fake.pem(),
+            ca_pem: fake.pem(),
+            org_id: None,
+        })
+        .await;
+    assert!(
+        matches!(&refused, Response::Error { message } if message.contains("trusted CA")),
+        "{refused:?}"
+    );
+
+    // The right certificate is accepted.
+    let right = cas
+        .issuer
+        .issue_device(
+            huxley_agent_gateway::ca::parse_csr(&csr).unwrap(),
+            org,
+            device,
+        )
+        .unwrap();
+    let accepted = core
+        .handle(Request::Certificate {
+            cert_pem: right.cert_pem,
+            ca_pem: String::new(),
+            org_id: Some(org),
+        })
+        .await;
+    assert!(matches!(accepted, Response::Ok), "{accepted:?}");
+
+    // It won't enrol twice, and signs nothing but a CertificateVerify.
+    assert!(matches!(
+        core.handle(Request::EnrollRequest).await,
+        Response::Error { .. }
+    ));
+    assert!(matches!(
+        core.handle(Request::Sign {
+            message: "aGVsbG8".into()
+        })
+        .await,
+        Response::Error { .. }
+    ));
+
+    let log = std::fs::read_to_string(dir.path().join("state/audit.log")).unwrap();
+    assert!(log.contains("certificate.refused"));
+    assert!(log.contains("signature.refused"));
+    assert!(log.contains("certificate.stored"));
+    stop.cancel();
+}

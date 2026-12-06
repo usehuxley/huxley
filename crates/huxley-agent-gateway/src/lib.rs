@@ -14,13 +14,9 @@
 //! - [`run`]: the gateway process, and the server's upkeep (CA, events).
 
 pub mod ca;
-pub mod client;
 pub mod registry;
 pub mod run;
 pub mod service;
 pub mod tls;
 
-pub mod proto {
-    #![allow(clippy::all, clippy::pedantic, clippy::nursery)]
-    tonic::include_proto!("huxley.agent.v1");
-}
+pub use huxley_agent_proto::{client, proto};

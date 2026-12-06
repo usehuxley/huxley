@@ -1,0 +1,37 @@
+# The Huxley agent's privileged core (design §6.10.4.2): keys, state and
+# checks. It has no network: the agent forbids IP sockets itself (seccomp,
+# and Landlock on Linux 6.7+); the settings below add a third layer.
+[Unit]
+Description=Huxley agent (core)
+Documentation=https://docs.usehuxley.io/agents
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/huxley-agent core --config /etc/huxley-agent/agent.toml
+User=root
+# The socket's group, so the network process (in this group) can reach it.
+Group=huxley-agent
+RuntimeDirectory=huxley-agent
+RuntimeDirectoryMode=0750
+StateDirectory=huxley-agent
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=5
+
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

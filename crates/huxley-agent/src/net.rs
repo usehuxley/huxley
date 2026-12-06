@@ -1,0 +1,311 @@
+//! `huxley-agent net`: the unprivileged half (§6.10.4.2). The only code
+//! that talks to the network, and it holds nothing worth stealing: the
+//! identity key stays in the core, which signs TLS handshakes for it.
+//!
+//! It asks the core what phase the device is in and acts on it: enrol,
+//! poll for approval, or check in (and renew the certificate before it
+//! expires). Reconnects back off with jitter, so a gateway restart doesn't
+//! bring every agent back at once.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
+use huxley_agent_proto::proto::{
+    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, RenewRequest,
+};
+use huxley_agent_proto::{client, tls};
+use tokio_util::sync::CancellationToken;
+use tonic::Code;
+use tonic::transport::Channel;
+
+use crate::ipc::{CoreClient, Phase, Request, Response};
+use crate::signer::CoreCertResolver;
+
+/// How often the agent does things. Shorter in tests.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub poll: Duration,
+    pub heartbeat: Duration,
+    /// Renew when the certificate has less than this left.
+    pub renew_before: Duration,
+    pub backoff_min: Duration,
+    pub backoff_max: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            poll: Duration::from_secs(30),
+            heartbeat: Duration::from_secs(60),
+            renew_before: Duration::from_secs(2 * 24 * 3600),
+            backoff_min: Duration::from_secs(5),
+            backoff_max: Duration::from_secs(300),
+        }
+    }
+}
+
+fn jitter(d: Duration) -> Duration {
+    use aws_lc_rs::rand::SecureRandom as _;
+    let mut b = [0u8; 2];
+    let _ = aws_lc_rs::rand::SystemRandom::new().fill(&mut b);
+    // 50% to 150%.
+    let factor = 0.5 + f64::from(u16::from_be_bytes(b)) / f64::from(u16::MAX);
+    d.mul_f64(factor)
+}
+
+async fn sleep_or_stop(d: Duration, stop: &CancellationToken) -> bool {
+    tokio::select! {
+        () = stop.cancelled() => true,
+        () = tokio::time::sleep(d) => false,
+    }
+}
+
+fn expect_ok(r: Response) -> anyhow::Result<()> {
+    match r {
+        Response::Ok => Ok(()),
+        Response::Error { message } => anyhow::bail!("the core refused: {message}"),
+        other => anyhow::bail!("unexpected answer from the core: {other:?}"),
+    }
+}
+
+struct Hello {
+    phase: Phase,
+    gateway: String,
+    server_name: String,
+    ca_pem: String,
+    cert_pem: Option<String>,
+    cert_expires_at: Option<i64>,
+}
+
+async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
+    match core.call(&Request::Hello).await? {
+        Response::Hello {
+            phase,
+            gateway,
+            server_name,
+            ca_pem,
+            cert_pem,
+            cert_expires_at,
+        } => Ok(Hello {
+            phase,
+            gateway,
+            server_name,
+            ca_pem,
+            cert_pem,
+            cert_expires_at,
+        }),
+        other => anyhow::bail!("unexpected answer from the core: {other:?}"),
+    }
+}
+
+async fn anonymous(h: &Hello) -> anyhow::Result<AgentGatewayClient<Channel>> {
+    Ok(client::connect(
+        &h.gateway,
+        &h.server_name,
+        tls::client_config(&h.ca_pem, None)?,
+    )
+    .await?)
+}
+
+async fn enrol(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
+    let Response::EnrollRequest {
+        token,
+        csr_pem,
+        kem_public,
+        hostname,
+        os,
+        os_version,
+        arch,
+        serial,
+        hardware,
+        agent_version,
+        ceiling,
+        suites,
+    } = core.call(&Request::EnrollRequest).await?
+    else {
+        anyhow::bail!("the core has nothing to enrol with");
+    };
+    let reply = anonymous(h)
+        .await?
+        .enroll(EnrollRequest {
+            token,
+            csr_pem,
+            kem_public: URL_SAFE_NO_PAD.decode(kem_public)?,
+            hostname,
+            os,
+            os_version,
+            arch,
+            serial,
+            hardware: hardware.into_iter().collect(),
+            tpm_ek: Vec::new(),
+            agent_version,
+            ceiling,
+            suites,
+        })
+        .await?
+        .into_inner();
+    tracing::info!(device = %reply.device_id, status = %reply.status, "enrolled");
+    expect_ok(
+        core.call(&Request::Enrolled {
+            device_id: reply.device_id.parse()?,
+            poll_secret: reply.poll_secret,
+            status: reply.status,
+        })
+        .await?,
+    )
+}
+
+async fn poll(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
+    let Response::PollInfo {
+        device_id,
+        poll_secret,
+    } = core.call(&Request::PollInfo).await?
+    else {
+        anyhow::bail!("the core has nothing to poll with");
+    };
+    let reply = anonymous(h)
+        .await?
+        .enrollment_status(EnrollmentStatusRequest {
+            device_id: device_id.to_string(),
+            poll_secret,
+        })
+        .await?
+        .into_inner();
+    if !reply.certificate_pem.is_empty() {
+        tracing::info!("approved; storing the certificate");
+        return expect_ok(
+            core.call(&Request::Certificate {
+                cert_pem: reply.certificate_pem,
+                ca_pem: reply.ca_pem,
+                org_id: reply.org_id.parse().ok(),
+            })
+            .await?,
+        );
+    }
+    if reply.status != "pending" {
+        return expect_ok(
+            core.call(&Request::StatusChanged {
+                status: reply.status,
+            })
+            .await?,
+        );
+    }
+    Ok(())
+}
+
+async fn device_client(
+    h: &Hello,
+    socket: &std::path::Path,
+) -> anyhow::Result<AgentGatewayClient<Channel>> {
+    let chain = tls::certs(h.cert_pem.as_deref().unwrap_or_default())?;
+    let resolver = Arc::new(CoreCertResolver::new(chain, socket.to_owned()));
+    let config = tls::client_config_with_resolver(&h.ca_pem, resolver)?;
+    Ok(client::connect(&h.gateway, &h.server_name, config).await?)
+}
+
+/// Checks in until something changes: the certificate is renewed (return
+/// to pick it up), or the gateway refuses the device.
+async fn check_in(
+    core: &mut CoreClient,
+    h: &Hello,
+    socket: &std::path::Path,
+    timing: Timing,
+    stop: &CancellationToken,
+) -> anyhow::Result<()> {
+    let mut gateway = device_client(h, socket).await?;
+    loop {
+        let expires = h.cert_expires_at.unwrap_or(0);
+        let left = expires - time::OffsetDateTime::now_utc().unix_timestamp();
+        if left < i64::try_from(timing.renew_before.as_secs()).unwrap_or(i64::MAX) {
+            let Response::RenewCsr { csr_pem } = core.call(&Request::RenewCsr).await? else {
+                anyhow::bail!("the core can't make a renewal request");
+            };
+            let renewed = gateway.renew(RenewRequest { csr_pem }).await?.into_inner();
+            tracing::info!("renewed the certificate");
+            return expect_ok(
+                core.call(&Request::Certificate {
+                    cert_pem: renewed.certificate_pem,
+                    ca_pem: renewed.ca_pem,
+                    org_id: None,
+                })
+                .await?,
+            );
+        }
+        let Response::HeartbeatInfo {
+            agent_version,
+            ceiling,
+            hostname,
+            os_version,
+            suites,
+        } = core.call(&Request::HeartbeatInfo).await?
+        else {
+            anyhow::bail!("the core has no heartbeat");
+        };
+        match gateway
+            .heartbeat(HeartbeatRequest {
+                agent_version,
+                ceiling,
+                suites,
+                hostname,
+                os_version,
+            })
+            .await
+        {
+            Ok(_) => {}
+            Err(status) if status.code() == Code::PermissionDenied => {
+                tracing::warn!("the gateway refused this device: revoked or quarantined");
+                return expect_ok(
+                    core.call(&Request::StatusChanged {
+                        status: "rejected".into(),
+                    })
+                    .await?,
+                );
+            }
+            Err(status) => return Err(status.into()),
+        }
+        if sleep_or_stop(jitter(timing.heartbeat), stop).await {
+            return Ok(());
+        }
+    }
+}
+
+/// Runs the network process until `stop`.
+pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> anyhow::Result<()> {
+    let mut backoff = timing.backoff_min;
+    while !stop.is_cancelled() {
+        let outcome = async {
+            let mut core = CoreClient::connect(&socket).await?;
+            let h = hello(&mut core).await?;
+            match h.phase {
+                Phase::NeedsEnrolment => enrol(&mut core, &h).await.map(|()| Duration::ZERO),
+                Phase::Pending => poll(&mut core, &h).await.map(|()| timing.poll),
+                Phase::Active => check_in(&mut core, &h, &socket, timing, &stop)
+                    .await
+                    .map(|()| Duration::ZERO),
+                // An administrator has to act; look again now and then.
+                Phase::Stopped => Ok(timing.poll * 10),
+            }
+        }
+        .await;
+        let wait = match outcome {
+            Ok(wait) => {
+                backoff = timing.backoff_min;
+                wait
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, retry_in = ?backoff, "agent step failed");
+                let wait = backoff;
+                backoff = (backoff * 2).min(timing.backoff_max);
+                wait
+            }
+        };
+        if !wait.is_zero() && sleep_or_stop(jitter(wait), &stop).await {
+            break;
+        }
+    }
+    Ok(())
+}

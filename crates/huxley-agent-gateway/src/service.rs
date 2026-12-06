@@ -20,9 +20,8 @@ use crate::proto::{
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
-/// Largest request accepted. Inventory, which is bigger, comes later with
-/// its own cap.
-pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// Largest request accepted.
+pub use huxley_agent_proto::MAX_MESSAGE_BYTES;
 /// Handshakes in progress at once; more wait, so a flood of slow
 /// handshakes can't starve the accept loop.
 const MAX_HANDSHAKES: usize = 1024;

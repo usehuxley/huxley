@@ -51,6 +51,8 @@ The trust boundaries are:
 | A network attacker downgrading key exchange | X25519MLKEM768 is the only group offered or accepted |
 | Recorded traffic decrypted later | ML-KEM in TLS, plus ML-KEM-1024 sealing for secrets inside envelopes |
 | Impersonating core on the local socket | Peer credentials checked on both ends (SID or uid) |
+| A compromised net using the identity key | The key stays in core; net presents the certificate, and core signs only TLS 1.3 client `CertificateVerify` messages (64 spaces, the client context string, a SHA-256 or SHA-384 transcript hash), refusing and logging anything else |
+| A compromised net feeding core a certificate or CA | Core accepts a certificate only if it chains to a CA trusted now, carries this device's identity key, and names this device and an organization; a new CA bundle only if it shares a CA with the current one |
 
 ### Agent gateway
 

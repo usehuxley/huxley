@@ -1,0 +1,218 @@
+//! The local channel between the network process and the core: a Unix
+//! socket, length-prefixed JSON frames. The core checks the peer's uid and
+//! trusts nothing the network process says (§6.10.4.2): it only answers
+//! questions and records what it's told, after checking it.
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use uuid::Uuid;
+
+/// Largest frame either side accepts.
+pub const MAX_FRAME: usize = 256 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// What phase the device is in, and how to reach the gateway.
+    Hello,
+    /// The enrolment request to send (the core builds it).
+    EnrollRequest,
+    /// The gateway accepted the enrolment.
+    Enrolled {
+        device_id: Uuid,
+        poll_secret: String,
+        status: String,
+    },
+    /// What to poll the enrolment with.
+    PollInfo,
+    /// A certificate from the gateway; the core checks it before storing.
+    Certificate {
+        cert_pem: String,
+        ca_pem: String,
+        org_id: Option<Uuid>,
+    },
+    /// The gateway reported a status (pending, quarantined, revoked) or
+    /// refused the device.
+    StatusChanged { status: String },
+    /// A CSR for the same identity key, to renew the certificate.
+    RenewCsr,
+    /// Sign a TLS 1.3 client `CertificateVerify` (and nothing else).
+    Sign { message: String },
+    /// What to report in a heartbeat.
+    HeartbeatInfo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// No enrolment yet: enrol with the token from the config.
+    NeedsEnrolment,
+    /// Enrolled, waiting for approval: poll.
+    Pending,
+    /// Has a certificate: check in.
+    Active,
+    /// Quarantined, revoked or refused: wait for an administrator.
+    Stopped,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Response {
+    Hello {
+        phase: Phase,
+        gateway: String,
+        server_name: String,
+        ca_pem: String,
+        cert_pem: Option<String>,
+        cert_expires_at: Option<i64>,
+    },
+    EnrollRequest {
+        token: String,
+        csr_pem: String,
+        /// base64url.
+        kem_public: String,
+        hostname: String,
+        os: String,
+        os_version: String,
+        arch: String,
+        serial: String,
+        hardware: std::collections::BTreeMap<String, String>,
+        agent_version: String,
+        ceiling: String,
+        suites: Vec<String>,
+    },
+    PollInfo {
+        device_id: Uuid,
+        poll_secret: String,
+    },
+    RenewCsr {
+        csr_pem: String,
+    },
+    /// base64url DER ECDSA signature.
+    Signature {
+        signature: String,
+    },
+    HeartbeatInfo {
+        agent_version: String,
+        ceiling: String,
+        hostname: String,
+        os_version: String,
+        suites: Vec<String>,
+    },
+    Ok,
+    Error {
+        message: String,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IpcError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("frame too large")]
+    TooLarge,
+    #[error("bad frame: {0}")]
+    Bad(#[from] serde_json::Error),
+}
+
+pub async fn read_frame<T: serde::de::DeserializeOwned>(
+    stream: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Result<T, IpcError> {
+    let len = stream.read_u32().await? as usize;
+    if len > MAX_FRAME {
+        return Err(IpcError::TooLarge);
+    }
+    let mut buf = vec![0u8; len];
+    stream.read_exact(&mut buf).await?;
+    Ok(serde_json::from_slice(&buf)?)
+}
+
+pub async fn write_frame<T: Serialize>(
+    stream: &mut (impl tokio::io::AsyncWrite + Unpin),
+    value: &T,
+) -> Result<(), IpcError> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() > MAX_FRAME {
+        return Err(IpcError::TooLarge);
+    }
+    stream
+        .write_u32(u32::try_from(bytes.len()).map_err(|_| IpcError::TooLarge)?)
+        .await?;
+    stream.write_all(&bytes).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
+/// The blocking form, for the TLS signer (rustls signs synchronously).
+pub fn call_blocking(
+    stream: &mut std::os::unix::net::UnixStream,
+    request: &Request,
+) -> Result<Response, IpcError> {
+    use std::io::{Read as _, Write as _};
+    let bytes = serde_json::to_vec(request)?;
+    stream.write_all(
+        &u32::try_from(bytes.len())
+            .map_err(|_| IpcError::TooLarge)?
+            .to_be_bytes(),
+    )?;
+    stream.write_all(&bytes)?;
+    let mut len = [0u8; 4];
+    stream.read_exact(&mut len)?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > MAX_FRAME {
+        return Err(IpcError::TooLarge);
+    }
+    let mut buf = vec![0u8; len];
+    stream.read_exact(&mut buf)?;
+    Ok(serde_json::from_slice(&buf)?)
+}
+
+/// A connection to the core, for the network process.
+#[derive(Debug)]
+pub struct CoreClient {
+    stream: tokio::net::UnixStream,
+}
+
+impl CoreClient {
+    pub async fn connect(path: &std::path::Path) -> Result<Self, IpcError> {
+        Ok(Self {
+            stream: tokio::net::UnixStream::connect(path).await?,
+        })
+    }
+
+    pub async fn call(&mut self, request: &Request) -> Result<Response, IpcError> {
+        write_frame(&mut self.stream, request).await?;
+        read_frame(&mut self.stream).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn frames_round_trip_and_oversized_ones_are_refused() {
+        let (mut a, mut b) = tokio::net::UnixStream::pair().unwrap();
+        write_frame(&mut a, &Request::Hello).await.unwrap();
+        assert!(matches!(
+            read_frame::<Request>(&mut b).await.unwrap(),
+            Request::Hello
+        ));
+        a.write_u32(u32::try_from(MAX_FRAME + 1).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(
+            read_frame::<Request>(&mut b).await,
+            Err(IpcError::TooLarge)
+        ));
+        let (mut a, mut b) = tokio::net::UnixStream::pair().unwrap();
+        // Requests the core doesn't know (say, from a newer or hostile net) fail.
+        write_frame(
+            &mut a,
+            &serde_json::json!({"type": "run_script", "script": "x"}),
+        )
+        .await
+        .unwrap();
+        assert!(read_frame::<Request>(&mut b).await.is_err());
+    }
+}
