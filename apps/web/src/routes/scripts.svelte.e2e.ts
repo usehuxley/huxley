@@ -53,11 +53,28 @@ test.describe('scripts', () => {
 		await publishVersion(page, 2, 'simpler');
 		await expect(page.getByText('Published version 2.')).toBeVisible();
 
+		// Versions: an earlier one opens read-only in the editor's place.
+		await page.getByRole('button', { name: 'Versions', exact: true }).click();
 		const versions = page.getByRole('list', { name: 'Versions' });
 		await expect(versions).toContainText('simpler');
 		await versions.getByRole('link', { name: 'Version 1' }).click();
 		await expect(page.getByLabel('Version 1 source')).toContainText('json.load');
+		await page.getByRole('link', { name: 'Back to the draft' }).click();
 		await expect(page.getByLabel('Script source')).toContainText('print("version two")');
+
+		// The parameters, in the editor's place too.
+		await page.getByRole('tab', { name: 'Parameters' }).click();
+		await expect(page.getByLabel('Parameters (JSON Schema)')).toContainText('"name"');
+
+		// Renamed from the title, at once.
+		await page.getByRole('button', { name: 'Rename or describe the script' }).click();
+		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		await rename.getByLabel('Name').fill(`${name} v2`);
+		await rename.getByLabel('Description').fill('Says hello.');
+		await rename.getByRole('button', { name: 'Save' }).click();
+		await expect(rename).toBeHidden();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${name} v2`);
+		await expect(page.getByLabel('Side panel')).toContainText('Says hello.');
 	});
 
 	test('the code editor highlights PowerShell and completes parameters', async ({ browser }) => {
@@ -93,12 +110,18 @@ test.describe('scripts', () => {
 		await option.click();
 		// "$Na" became the parameter, on the line after the greeting.
 		await expect(source).toContainText('"$name');
-		// Broken parameters JSON is flagged as you type.
+		// Broken parameters JSON is flagged as you type (in the Parameters tab;
+		// the source edit stays).
+		await page.getByRole('tab', { name: 'Parameters' }).click();
 		const params = page.locator('#parameters .cm-content');
 		await params.click();
 		await page.keyboard.press('ControlOrMeta+End');
 		await page.keyboard.type(',');
 		await expect(page.locator('#parameters .cm-lintRange-error')).toHaveCount(1);
+		await expect(page.getByLabel('Side panel')).toContainText("The parameters aren't valid JSON.");
+		await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+		await page.getByRole('tab', { name: 'Source' }).click();
+		await expect(source).toContainText('"$name');
 		expect(blocked).toEqual([]);
 	});
 

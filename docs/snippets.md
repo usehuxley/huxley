@@ -50,8 +50,10 @@ Like a workflow, a snippet has a **draft** and published **versions** ([ADR-122]
 
 - **Save draft** keeps your changes without affecting any workflow. If someone else saved the draft meanwhile, you're asked to reload rather than overwrite their work.
 - **Publish** makes the saved draft the next immutable version, with optional release notes. Workflows read the published version: a new snippet isn't found by `snippet()` until it's published.
-- Open any earlier version from the **Versions** list to read it. The list of snippets shows which have an unpublished draft.
-- Renaming a snippet or changing its description or format applies at once, without a version.
+- Open any earlier version from **Versions** to read it, in the editor's place. The list of snippets shows which have an unpublished draft.
+- Renaming a snippet or changing its description (the pencil by its name) or its format (in the side panel) applies at once, without a version.
+
+The editor is laid out like the workflow editor: the snippet's text where the canvas would be, and a side panel with how to use it in a workflow and its format.
 
 The API is `PUT /api/v1/snippets/{id}/draft` (with the `revision` you loaded) and `POST /api/v1/snippets/{id}/publish`. Creating with `"publish": true` publishes version 1 at once.
 

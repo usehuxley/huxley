@@ -51,6 +51,7 @@ test.describe('snippets', () => {
 		await expect(page.getByText('Draft not published')).toBeVisible();
 		await publishVersion(page, 2, 'Friendlier');
 		await expect(page.getByText('Published version 2.')).toBeVisible();
+		await page.getByRole('button', { name: 'Versions', exact: true }).click();
 		const versions = page.getByRole('list', { name: 'Versions' });
 		await expect(versions.getByRole('link')).toHaveText(['Version 2', 'Version 1']);
 		await expect(versions).toContainText('Friendlier');
@@ -59,10 +60,18 @@ test.describe('snippets', () => {
 		await versions.getByRole('link', { name: 'Version 1' }).click();
 		await expect(page.getByText('Version 1 (read-only)')).toBeVisible();
 
-		// Details: a new name, no new version.
-		await page.locator('#snippet-name').fill(`Welcome email ${stamp}`);
-		await page.getByRole('button', { name: 'Save details' }).click();
+		await page.getByRole('link', { name: 'Back to the draft' }).click();
+		await expect(page.getByRole('textbox', { name: 'Snippet content' })).toContainText(
+			'welcome aboard'
+		);
+
+		// A new name, from the title: no new version.
+		await page.getByRole('button', { name: 'Rename or describe the snippet' }).click();
+		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		await rename.getByLabel('Name').fill(`Welcome email ${stamp}`);
+		await rename.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Details saved.')).toBeVisible();
+		await expect(page.getByText('Version 2 published')).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(`Welcome email ${stamp}`);
 
 		// It's listed, and search finds it by key.

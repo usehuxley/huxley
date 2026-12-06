@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { loadFolders } from '#lib/server/folders.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import { formatOf } from '#lib/snippets/formats.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -9,10 +10,11 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [snippet, versions, tagging] = await Promise.all([
+	const [snippet, versions, tagging, folders] = await Promise.all([
 		client.GET('/api/v1/snippets/{id}', { params }),
 		client.GET('/api/v1/snippets/{id}/versions', { params }),
-		loadItemTags(event, 'snippet', event.params.id)
+		loadItemTags(event, 'snippet', event.params.id),
+		loadFolders(event, 'snippet')
 	]);
 	if (snippet.response.status === 404) error(404, 'Snippet not found.');
 	if (!snippet.data) error(503, 'Could not load the snippet.');
@@ -26,7 +28,13 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
-	return { snippet: snippet.data, versions: versions.data ?? [], old: old ?? null, tagging };
+	return {
+		snippet: snippet.data,
+		versions: versions.data ?? [],
+		old: old ?? null,
+		tagging,
+		folders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null }))
+	};
 };
 
 export const actions: Actions = {

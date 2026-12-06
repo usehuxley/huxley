@@ -10187,7 +10187,11 @@ export interface paths {
 		delete?: never;
 		options?: never;
 		head?: never;
-		patch?: never;
+		/**
+		 * Renames a script, or changes its description (not a new version: the
+		 *     source and parameters stay as they are).
+		 */
+		patch: operations['update_script'];
 		trace?: never;
 	};
 	'/api/v1/scripts/{id}/archive': {
@@ -23116,6 +23120,14 @@ export interface components {
 			} | null;
 			/** @description The published version's source (none: never published). */
 			source?: string | null;
+		};
+		/**
+		 * @description A script's name and description, which change at once (not with the
+		 *     next version).
+		 */
+		ScriptDetails: {
+			description?: string | null;
+			name: string;
 		};
 		/** @description A script's draft. */
 		ScriptDraft: {
@@ -45187,6 +45199,39 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_script: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ScriptDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Script'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
