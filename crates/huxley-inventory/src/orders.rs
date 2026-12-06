@@ -65,10 +65,10 @@ pub struct Line {
     #[schema(value_type = String)]
     pub quantity: Decimal,
     #[serde(serialize_with = "crate::plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub unit_cost: Decimal,
     #[serde(serialize_with = "crate::plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub total: Decimal,
     #[serde(serialize_with = "crate::plain")]
     #[schema(value_type = String)]
@@ -108,7 +108,7 @@ pub struct Order {
     #[serde(with = "time::serde::rfc3339::option")]
     pub closed_at: Option<OffsetDateTime>,
     #[serde(serialize_with = "crate::plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub total: Decimal,
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]

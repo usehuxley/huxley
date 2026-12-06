@@ -106,7 +106,7 @@ pub struct RoleTotal {
     #[schema(value_type = Option<String>)]
     pub rate: Option<Decimal>,
     #[serde(serialize_with = "crate::plain_opt")]
-    #[schema(value_type = Option<String>)]
+    #[schema(required = false, value_type = Option<String>)]
     pub cost: Option<Decimal>,
 }
 

@@ -25,6 +25,7 @@ Amounts are kept exactly, as decimals with up to four places, each with its curr
 
 - `catalog:read` at an organization: see its catalog. Technicians and read-only users have it.
 - `catalog:manage`: add, change, retire and delete items.
+- `cost:read` at an organization: see costs there. Without it, products come without their cost (in the app and the API), and saving a product keeps its cost as it is. The built-in **Sales** role has it; technicians and read-only users don't.
 
 Changes are audited (`catalog_product.created`, `.updated` with cost, price and offered changes, `.deleted`).
 

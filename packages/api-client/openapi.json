@@ -47845,6 +47845,7 @@
 				"type": "object",
 				"required": [
 					"id",
+					"orgId",
 					"itemId",
 					"sku",
 					"name",
@@ -47892,6 +47893,11 @@
 					},
 					"note": {
 						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The item's organization."
 					},
 					"quantity": {
 						"type": "string"
@@ -55139,7 +55145,6 @@
 					"vendorName",
 					"status",
 					"currency",
-					"total",
 					"version",
 					"createdAt",
 					"updatedAt",
@@ -55282,7 +55287,7 @@
 			},
 			"PurchaseOrderLine": {
 				"type": "object",
-				"required": ["id", "name", "quantity", "unitCost", "total", "received"],
+				"required": ["id", "name", "quantity", "received"],
 				"properties": {
 					"forRefId": {
 						"type": ["string", "null"],
@@ -56142,7 +56147,6 @@
 					"billing",
 					"quantity",
 					"unit",
-					"unitCost",
 					"unitPrice",
 					"discountPct",
 					"taxable",
@@ -56311,7 +56315,7 @@
 			},
 			"QuoteTotals": {
 				"type": "object",
-				"required": ["oneTime", "monthly", "firstYear", "firstYearCost", "discounts"],
+				"required": ["oneTime", "monthly", "firstYear", "discounts"],
 				"properties": {
 					"discounts": {
 						"type": "string",
@@ -59070,7 +59074,6 @@
 					"unit",
 					"unitPrice",
 					"discountPct",
-					"unitCost",
 					"total",
 					"fulfilled",
 					"allocated",

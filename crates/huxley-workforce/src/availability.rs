@@ -18,6 +18,9 @@ use crate::{WorkforceError, WorkforceResult, text};
 
 pub const KINDS: &[&str] = &["vacation", "sick", "training", "other"];
 
+/// The kind shown to someone who may not see why a person is away.
+pub const PRIVATE_KIND: &str = "private";
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Schedule {
@@ -107,6 +110,17 @@ pub struct TimeOff {
     pub status: String,
     pub decided_by: Option<String>,
     pub decision_note: String,
+}
+
+impl TimeOff {
+    /// For someone who may not see why the person is away
+    /// (`time_off_reason:read`): the dates and status stay; the kind becomes
+    /// `private` and the notes go.
+    pub fn hide_reason(&mut self) {
+        PRIVATE_KIND.clone_into(&mut self.kind);
+        self.note.clear();
+        self.decision_note.clear();
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

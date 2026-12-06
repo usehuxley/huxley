@@ -2,6 +2,8 @@
 
 Turn on **Sales and quoting** (Settings → Modules). It needs CRM and Contracts. **Pipeline** and **Leads** then appear in the **Sales** space for anyone with `sales:read`. The built-in **Sales** role works leads and opportunities; read-only users can look (ADR-063).
 
+**Costs and margins** need `cost:read`, which the Sales role has. Without it, quotes, sales orders and estimates come without line costs, the first year's cost or the margin, a review's margin reason says only that the margin is under the floor, and saving a quote keeps each line's cost as it is (a new line takes its catalog cost).
+
 ## Leads
 
 **Sales → Leads** holds people who may buy, before there's a deal: the company, a person, how to reach them, where they came from, and notes. Forms, workflows and the API can capture them too (`POST /api/v1/leads`).

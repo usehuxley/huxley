@@ -55,5 +55,6 @@ For example, a workflow can ask an approver in Teams, email the PDF to the vendo
 | Permission | What it allows |
 | --- | --- |
 | `procurement:read` | See vendors and orders. Technicians and read-only users have it. |
+| `cost:read` | See what orders cost. Every amount on a purchase order is a cost, so without it an order shows what's on it and what's arrived, but no unit costs or totals. Writing an order's lines needs it too. |
 | `procurement:write` | Keep vendors, draft, submit, send, cancel and close orders, and receive deliveries. |
 | `procurement:approve` | Approve or send back orders over the threshold, and set it. |

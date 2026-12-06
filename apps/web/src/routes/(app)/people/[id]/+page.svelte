@@ -286,7 +286,9 @@
 						<div class="min-w-0">
 							<p class="text-sm text-fg">
 								{t.startsOn === t.endsOn ? t.startsOn : `${t.startsOn} to ${t.endsOn}`} ·
-								{TIME_OFF_KINDS.find((k) => k.value === t.kind)?.label ?? t.kind}
+								{t.kind === 'private'
+									? 'Time off'
+									: (TIME_OFF_KINDS.find((k) => k.value === t.kind)?.label ?? t.kind)}
 							</p>
 							<p class="text-xs text-fg-muted">
 								{t.note}{t.decidedBy

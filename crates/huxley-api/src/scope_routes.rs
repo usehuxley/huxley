@@ -15,7 +15,10 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use serde_json::Value;
+
 use crate::authz::Authed;
+use crate::costs::CostView;
 use crate::module_routes::require_module;
 use crate::sales_routes::{access_at, org_of, scoped};
 use crate::{ApiResult, AppState};
@@ -332,6 +335,18 @@ pub async fn get_version(
     ))
 }
 
+/// An estimate, without costs (catalog costs of roles and items) unless the
+/// caller sees costs at the scope's organization.
+async fn estimate_json(
+    state: &AppState,
+    authed: &Authed,
+    scope: Uuid,
+    e: &Estimate,
+) -> ApiResult<Json<Value>> {
+    let org = org_of(state, async |tx| scoping::org_of(tx, scope).await).await?;
+    Ok(Json(CostView::load(state, authed).await?.one(org, e)?))
+}
+
 // ---- the estimate ----
 
 /// The scope's WBS and BOM, with totals, contingency and checks.
@@ -341,15 +356,14 @@ pub async fn get_estimate(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_READ).await?;
     // Rates and products are the providers' catalog's.
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::get(tx, id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::get(tx, id).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 /// Replaces the Work Breakdown Structure.
@@ -360,15 +374,14 @@ pub async fn set_tasks(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<Vec<TaskInput>>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::set_tasks(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::set_tasks(tx, &ctx, id, &body).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 /// Replaces the Bill of Materials.
@@ -379,15 +392,14 @@ pub async fn set_items(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<Vec<ItemInput>>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::set_items(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::set_items(tx, &ctx, id, &body).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -404,14 +416,13 @@ pub async fn set_risk(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<RiskBody>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_WRITE).await?;
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::set_risk(tx, id, body.risk).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::set_risk(tx, id, body.risk).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 /// Asks for an AI estimate (the Presales scoping pack drafts it).
@@ -421,15 +432,14 @@ pub async fn request_estimate(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::request(tx, &ctx, id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::request(tx, &ctx, id).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 #[utoipa::path(delete, path = "/api/v1/scopes/{id}/estimate", operation_id = "cancel_scope_estimate", tag = "sales",
@@ -438,14 +448,13 @@ pub async fn cancel_estimate(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Estimate>> {
+) -> ApiResult<Json<Value>> {
     at_scope(&state, &authed, id, permissions::SALES_WRITE).await?;
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            estimate::cancel(tx, id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        estimate::cancel(tx, id).await
+    })
+    .await?;
+    estimate_json(&state, &authed, id, &out).await
 }
 
 /// Builds a draft quote on the opportunity from the estimate, carrying the

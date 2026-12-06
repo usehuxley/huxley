@@ -158,6 +158,7 @@ The built-in **Skill gaps** pack sends administrators this summary every Monday 
 | Permission | Allows | Built-in roles |
 |---|---|---|
 | `workforce:read` | Seeing people's skills and certifications, and requirements (granted at the root or at a provider: a grant at a client organization isn't enough) | Technician, Read-only |
+| `time_off_reason:read` | Seeing why people are away: the kind of time off (e.g. sick) and its notes. Without it, others' time off shows its dates as **private**, here and on the dispatch board. People always see their own, and `workforce:manage` (who decides time off) sees everyone's | Owners and admins |
 | `workforce:manage` | Keeping the catalogs, verifying skills, keeping anyone's records, setting requirements (instance-wide); reviewing timesheets of people no one leads, timesheet settings, the payroll export | Owner, Admin |
 | `timesheet:submit` | Seeing and submitting your own timesheets | Technician |
 | `timesheet:approve` | Reviewing the timesheets of people in teams you lead | Owner, Admin |
