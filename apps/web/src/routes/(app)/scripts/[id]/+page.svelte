@@ -10,6 +10,7 @@
 	import { crumbsOf, toastMessages } from '#lib/library/editor.svelte.ts';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import ScriptApprovals from '#lib/agents/ScriptApprovals.svelte';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
 	import type { PageProps } from './$types';
 
@@ -318,6 +319,15 @@
 						</div>
 					{/if}
 				</section>
+
+				{#if data.agentApprovals}
+					<ScriptApprovals
+						state={data.agentApprovals}
+						scriptId={script.id}
+						userId={data.user.id}
+						canApprove={data.user.grantedPermissions.includes('agent:approve')}
+					/>
+				{/if}
 
 				<section class="flex flex-col gap-1.5 text-[13px]">
 					{@render sectionTitle('In workflows')}

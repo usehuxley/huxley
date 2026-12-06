@@ -625,3 +625,317 @@ async fn roots_and_policies_go_through_the_api() {
         "{actions:?}"
     );
 }
+
+/// The passkey on `email`'s test device asserts over `challenge`, shaped as
+/// the agent's [`huxley_agent_crypto::webauthn::Assertion`].
+async fn passkey_assertion(
+    email: &str,
+    credential_ids: &[Value],
+    challenge: &[u8],
+) -> huxley_agent_crypto::webauthn::Assertion {
+    use base64::Engine as _;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let options = json!({ "publicKey": {
+        "challenge": b64(challenge),
+        "rpId": "huxley.example.com",
+        "allowCredentials": credential_ids.iter().map(|id| json!({ "type": "public-key", "id": id })).collect::<Vec<_>>(),
+        "userVerification": "required",
+    }});
+    let signed = huxley_testkit::device_for(email)
+        .lock()
+        .await
+        .sign(&options)
+        .await;
+    huxley_agent_crypto::webauthn::Assertion {
+        credential_id: signed["id"].as_str().unwrap().to_owned(),
+        authenticator_data: signed["response"]["authenticatorData"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        client_data_json: signed["response"]["clientDataJSON"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        signature: signed["response"]["signature"].as_str().unwrap().to_owned(),
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story: enrol, approve, refuse, revoke
+async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, digest};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let unb64 = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .unwrap()
+    };
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let client = org(&pools, msp, "Client").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+    let tech_email = user(&pools, "technician", Some(msp)).await;
+    let tech = huxley_testkit::sign_in(&app, &tech_email, PASSWORD).await;
+    let id_of = |email: String| {
+        let pools = &pools;
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pools.app)
+                .await
+                .unwrap()
+        }
+    };
+    let (owner_id, tech_id) = (
+        id_of(owner_email.clone()).await,
+        id_of(tech_email.clone()).await,
+    );
+
+    // A script in the client organization, version 1 by the technician,
+    // version 2 by the owner.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters) VALUES ($1, $2, $3, 'Clear temp', 'pwsh', '', '{\"type\":\"object\"}')")
+        .bind(script).bind(client).bind(format!("clear-temp-{}", &script.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    for (version, author) in [(1, tech_id), (2, owner_id)] {
+        sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, created_by) VALUES ($1, $2, $3, $4, '{\"type\":\"object\"}', $5)")
+            .bind(script).bind(version).bind(client).bind(format!("Remove-Item $env:TEMP\\* # v{version}")).bind(author)
+            .execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // Technicians can't enrol; clients have no approvers of their own.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol",
+        &tech,
+        Some(json!({ "orgId": msp })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol",
+        &owner,
+        Some(json!({ "orgId": client })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Enrol: a new ML-DSA-87 key, one passkey assertion over the statement,
+    // the seed wrapped under the (here, made-up) PRF output.
+    let (status, challenge) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol",
+        &owner,
+        Some(json!({ "orgId": msp })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert_eq!(
+        challenge["prfSalt"],
+        b64(&wrap::prf_salt(Purpose::ApproverKey))
+    );
+    let ids = challenge["credentialIds"].as_array().unwrap().clone();
+    let (pq, seed) = ApproverPqKey::generate().unwrap();
+    let statement = serde_json::to_vec(&json!({
+        "kind": "approver-enrolment", "orgId": msp, "userId": owner_id,
+        "nonce": challenge["nonce"], "mlDsa87": pq.public(),
+    }))
+    .unwrap();
+    let approval = Approval {
+        statement: b64(&statement),
+        assertion: passkey_assertion(&owner_email, &ids, &digest(&statement)).await,
+        ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+    };
+    let cred = approval.assertion.credential_id.clone();
+    let prf = [5u8; 32];
+    let wrapped = wrap::wrap(&prf, Purpose::ApproverKey, &cred, &seed[..]).unwrap();
+    let finish = json!({ "orgId": msp, "name": "Owner's laptop", "approval": approval, "wrappedSeed": wrapped });
+    // Without the post-quantum half, refused.
+    let mut classical = finish.clone();
+    classical["approval"]
+        .as_object_mut()
+        .unwrap()
+        .remove("mlDsa87");
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol/finish",
+        &owner,
+        Some(classical),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, approver) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol/finish",
+        &owner,
+        Some(finish.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approver}");
+    assert_eq!(approver["inPolicy"], false);
+    // The nonce is single use.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/approvers/enrol/finish",
+        &owner,
+        Some(finish),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // The next policy draft lists the approver.
+    let key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(state["draft"]["approvers"][0]["name"], "Owner's laptop");
+    assert_eq!(
+        state["draft"]["approvers"][0]["key"]["mlDsa87"],
+        pq.public()
+    );
+
+    // Approving version 1: the browser gets the statement and the wrapped
+    // seed, unlocks the seed with the PRF, and signs twice.
+    let path = format!("/api/v1/agents/approvals/scripts/{script}/versions/1");
+    let (status, v1) = call(&app, "GET", &path, &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{v1}");
+    assert_eq!(v1["statement"]["providerOrgId"], json!(msp));
+    assert_eq!(v1["required"], 1);
+    let wrapped: wrap::Wrapped = serde_json::from_value(v1["me"]["wrappedSeed"].clone()).unwrap();
+    let seed = wrap::unwrap(&prf, Purpose::ApproverKey, &wrapped).unwrap();
+    let signer = ApproverPqKey::from_seed(&seed[..]).unwrap();
+    let bytes = unb64(v1["statementBytes"].as_str().unwrap());
+    assert_eq!(unb64(v1["digest"].as_str().unwrap()), digest(&bytes));
+    let approve = |bytes: Vec<u8>| {
+        let (owner_email, signer, cred) = (&owner_email, &signer, &cred);
+        async move {
+            json!({ "approval": Approval {
+                statement: b64(&bytes),
+                assertion: passkey_assertion(owner_email, &[json!(cred)], &digest(&bytes)).await,
+                ml_dsa_87: Some(signer.sign(&bytes).unwrap()),
+            }})
+        }
+    };
+    // Technicians can see, not approve.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &path,
+        &tech,
+        Some(approve(bytes.clone()).await),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A statement that isn't this version's is refused.
+    let mut other = bytes.clone();
+    other.extend_from_slice(b" ");
+    let (status, _) = call(&app, "POST", &path, &owner, Some(approve(other).await)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, recorded) = call(
+        &app,
+        "POST",
+        &path,
+        &owner,
+        Some(approve(bytes.clone()).await),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{recorded}");
+    assert_eq!(recorded["postQuantum"], true);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &path,
+        &owner,
+        Some(approve(bytes.clone()).await),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "already recorded");
+
+    // The owner wrote version 2: by default authors can't approve their own.
+    let path2 = format!("/api/v1/agents/approvals/scripts/{script}/versions/2");
+    let (_, v2) = call(&app, "GET", &path2, &owner, None).await;
+    let bytes2 = unb64(v2["statementBytes"].as_str().unwrap());
+    assert_ne!(bytes2, bytes);
+    let (status, body) = call(&app, "POST", &path2, &owner, Some(approve(bytes2).await)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Revoked: the approval shows as no longer counting.
+    let approver_id = approver["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvers/{approver_id}/revoke"),
+        &tech,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "someone else's needs agent:manage"
+    );
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvers/{approver_id}/revoke"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v1) = call(&app, "GET", &path, &owner, None).await;
+    assert_eq!(v1["approvals"][0]["revoked"], true);
+    assert!(v1["me"].is_null());
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(state["draft"]["approvers"], json!([]));
+}

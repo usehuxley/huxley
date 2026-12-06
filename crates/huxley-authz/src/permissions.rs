@@ -103,6 +103,7 @@ permissions! {
     ASSET_WRITE = "asset:write", Org, "Add, change, relate and delete assets";
     AGENT_READ = "agent:read", Org, "See Huxley agent devices and enrolment tokens";
     AGENT_MANAGE = "agent:manage", Org, "Create enrolment tokens, and approve and revoke Huxley agent devices";
+    AGENT_APPROVE = "agent:approve", Org, "Approve script versions to run on Huxley agent devices, signing each approval with your passkey";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";

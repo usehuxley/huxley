@@ -4,7 +4,7 @@
 //! 1. an admin of the provider organization registers the root's public
 //!    key once (`huxley-root init` prints it);
 //! 2. Huxley builds a **draft** policy from what it knows (dispatch keys,
-//!    approvers, rules), which the admin signs offline with `huxley-root`;
+//!    live approvers from [`crate::approvals`], rules), which the admin signs offline with `huxley-root`;
 //! 3. the signed policy is uploaded, verified against the registered root
 //!    and the current version, and handed to devices by the gateway.
 //!
@@ -149,7 +149,9 @@ pub async fn draft(
     let root = PublicKey::from_text(&root.public_key)
         .map_err(|e| RegistryError::Invalid(e.to_string()))?;
     let current = latest_policy(&mut *conn, org_id).await?;
-    // Keep the current policy's rules; only the version moves on.
+    let approvers = crate::approvals::policy_approvers(&mut *conn, org_id).await?;
+    // Keep the current policy's rules; the version moves on and the
+    // approvers are the live ones.
     if let Some((version, signed)) = current {
         let bytes = signed
             .unverified_payload()
@@ -159,6 +161,7 @@ pub async fn draft(
             policy.root = root;
             policy.next_root = None;
             policy.issued_at = OffsetDateTime::now_utc().unix_timestamp();
+            policy.approvers = approvers;
             return Ok(policy);
         }
     }
@@ -170,7 +173,7 @@ pub async fn draft(
         issued_at: OffsetDateTime::now_utc().unix_timestamp(),
         suites: huxley_agent_proto::policy::Suites::default(),
         dispatch_keys: Vec::new(),
-        approvers: Vec::new(),
+        approvers,
         approvals: ApprovalRules {
             require_post_quantum: true,
             origins,

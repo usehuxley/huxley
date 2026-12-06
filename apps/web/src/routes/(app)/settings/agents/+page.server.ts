@@ -13,15 +13,27 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
-		return { enabled: false as const, devices: [], tokens: [], orgs: [] };
+		return { enabled: false as const, devices: [], tokens: [], orgs: [], approvers: [] };
 	}
 	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley agent.');
 	if (!devices.data || !tokens.data) error(503, 'Could not load the Huxley agent.');
+	// Approvers belong to provider organizations (their policy lists them).
+	const providers = (orgs.data ?? []).filter((o) => o.kind === 'provider');
+	const approvers = await Promise.all(
+		providers.map(async (p) => ({
+			orgId: p.id,
+			name: p.name,
+			approvers:
+				(await client.GET('/api/v1/agents/approvers', { params: { query: { orgId: p.id } } }))
+					.data ?? []
+		}))
+	);
 	return {
 		enabled: true as const,
 		devices: devices.data,
 		tokens: tokens.data,
-		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name }))
+		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
+		approvers
 	};
 };
 
@@ -79,6 +91,18 @@ export const actions: Actions = {
 		return {
 			message: `Approved ${data.hostname}. It gets its certificate when it next checks in.`
 		};
+	},
+	revokeApprover: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/approvers/{id}/revoke', { params: { path: { id } } });
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
+		}
+		return { message: `Revoked the approver key ${data.name}.` };
 	},
 	revoke: async (event) => {
 		const form = await event.request.formData();

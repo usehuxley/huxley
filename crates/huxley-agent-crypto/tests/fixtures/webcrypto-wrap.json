@@ -1,0 +1,11 @@
+{
+  "note": "wrapped by apps/web/src/lib/agent-crypto.ts (WebCrypto): PRF [5;32], seed [7;32]",
+  "prf": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+  "salt": "koFE3q9WnffPuQb9Zn-6Gv-i-k4NeGcY52HoGIIY2dY",
+  "seed": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "wrapped": {
+    "credentialId": "cred-1",
+    "nonce": "SBuUA6EG48VWMAhf",
+    "ciphertext": "X45lelsIb-FBqmORvZRaCEuh3d-ucpcPFWdOMT5EdrGlwwEL9Hz0c0-HZontqIbE"
+  }
+}

@@ -572,3 +572,53 @@ impl AuthService {
         Ok(success)
     }
 }
+
+/// A passkey's public key in the form the Huxley agent's own assertion
+/// verifier takes (design §6.10.3.3): the agent checks approvals offline
+/// and doesn't link webauthn-rs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawPasskeyKey {
+    pub credential_id: Vec<u8>,
+    /// `ES256` (P-256, uncompressed SEC1) or `EdDSA` (Ed25519, 32 bytes).
+    pub algorithm: &'static str,
+    pub public_key: Vec<u8>,
+}
+
+/// The raw public key of one of `user_id`'s passkeys, or `None` if the
+/// credential isn't theirs or uses an algorithm agents don't verify.
+pub async fn raw_public_key(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    credential_id: &[u8],
+) -> AuthResult<Option<RawPasskeyKey>> {
+    use webauthn_rs::prelude::{COSEKeyType, ECDSACurve, EDDSACurve};
+    let row: Option<(sqlx::types::Json<Passkey>,)> = sqlx::query_as(
+        "SELECT passkey FROM user_passkeys WHERE user_id = $1 AND credential_id = $2",
+    )
+    .bind(user_id)
+    .bind(credential_id)
+    .fetch_optional(conn)
+    .await?;
+    let Some((passkey,)) = row else {
+        return Ok(None);
+    };
+    let key = passkey.0.get_public_key();
+    Ok(match &key.key {
+        COSEKeyType::EC_EC2(ec) if ec.curve == ECDSACurve::SECP256R1 => {
+            let mut raw = vec![0x04];
+            raw.extend_from_slice(&ec.x);
+            raw.extend_from_slice(&ec.y);
+            Some(RawPasskeyKey {
+                credential_id: credential_id.to_vec(),
+                algorithm: "ES256",
+                public_key: raw,
+            })
+        }
+        COSEKeyType::EC_OKP(okp) if okp.curve == EDDSACurve::ED25519 => Some(RawPasskeyKey {
+            credential_id: credential_id.to_vec(),
+            algorithm: "EdDSA",
+            public_key: okp.x.clone(),
+        }),
+        _ => None,
+    })
+}

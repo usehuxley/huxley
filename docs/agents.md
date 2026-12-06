@@ -132,6 +132,38 @@ To **rotate the root**, sign a policy that names the next root (`next_root`) wit
 
 Every policy a device accepts or refuses is recorded in its local audit log.
 
+## Approvers and approvals
+
+Devices run a script version only once enough **approvers** have approved that exact version, and only approvers the signed policy lists count. Each approval is **hybrid**: the approver's passkey signs it, and so does an ML-DSA-87 key the passkey unlocks. Both signatures must verify, unless the policy explicitly allows classical-only approvals. A future break of the passkey's elliptic-curve signature alone isn't enough to forge one.
+
+### Enrolling as an approver
+
+You need `agent:approve` at the provider organization, and a passkey that supports the **PRF** extension. Passkeys from password managers, iCloud Keychain, Google Password Manager and Windows Hello do; so do recent security keys.
+
+In **Settings → Huxley agent → Approvers**, name the key and choose **Enrol with my passkey**. One touch does three things:
+
+1. Your browser makes a new ML-DSA-87 key.
+2. Your passkey signs an enrolment statement naming that key and a one-time nonce, and returns its PRF output.
+3. The new key's seed is encrypted under the PRF output. The new key signs the statement too.
+
+Huxley checks both signatures and stores the public key and the **encrypted** seed. Huxley can't decrypt the seed: only your passkey can.
+
+The new approver appears in the next draft policy. Agents accept their approvals once the root holder signs and uploads it; `huxley-root sign` flags a new approver with `!`. Enrolling again replaces your previous approver key. Revoke a key from the same page: your own with `agent:read`, someone else's with `agent:manage`.
+
+### Approving a script version
+
+A published script version shows **Agent approvals** in its side panel:
+
+- who has approved this exact version;
+- how many approvals the policy asks for;
+- the SHA-384 of the source.
+
+**Approve version N** asks for one passkey touch. The passkey signs the version's statement: its organization, script, version, language, and the hashes of its source and parameter schema. The touch also unlocks your ML-DSA-87 key in the browser to sign the same statement, and the key is wiped straight after.
+
+Agents check the approvals again, offline, against the approvers in the policy and the source they're sent. By default authors can't approve their own versions; the policy's quorum rules decide.
+
+The API is under `/api/v1/agents/approvers` and `/api/v1/agents/approvals/scripts/{scriptId}/versions/{version}`.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:
