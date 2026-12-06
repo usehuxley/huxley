@@ -231,6 +231,7 @@ pub(crate) mod tests {
         assert_eq!(ids_in_passwd("huxley-agent", passwd), Some((987, 987)));
         assert_eq!(ids_in_passwd("root", passwd), Some((0, 0)));
         assert_eq!(ids_in_passwd("huxley", passwd), None);
+        #[cfg(unix)]
         assert_eq!(ids_of("root"), Some((0, 0)));
     }
 
