@@ -21254,6 +21254,11 @@ export interface components {
 			approvalAbove?: string | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description Whoever submitted an order may approve it too (default yes). Left out
+			 *     when saving: unchanged.
+			 */
+			submitterMayApprove?: boolean | null;
 		};
 		/**
 		 * @description Which rows: equality filters on columns, and optionally one

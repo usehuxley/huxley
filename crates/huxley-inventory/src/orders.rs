@@ -581,6 +581,43 @@ pub struct StepInput {
     pub comment: Option<String>,
 }
 
+/// Whether whoever submitted an order may approve it (default yes).
+pub async fn submitter_may_approve(conn: &mut PgConnection, org_id: Uuid) -> InventoryResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT submitter_may_approve FROM procurement_settings WHERE org_id = $1",
+    )
+    .bind(org_id)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(true))
+}
+
+/// Sets whether whoever submitted an order may approve it.
+pub async fn set_submitter_may_approve(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    allowed: bool,
+) -> InventoryResult<()> {
+    sqlx::query(
+        "INSERT INTO procurement_settings (org_id, submitter_may_approve) VALUES ($1, $2) \
+         ON CONFLICT (org_id) DO UPDATE SET submitter_may_approve = $2",
+    )
+    .bind(org_id)
+    .bind(allowed)
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        conn,
+        ctx,
+        AuditRecord::new("procurement.settings_updated")
+            .org(org_id)
+            .details(json!({ "submitterMayApprove": allowed })),
+    )
+    .await?;
+    Ok(())
+}
+
 /// The organization's approval threshold.
 pub async fn approval_above(
     conn: &mut PgConnection,
@@ -623,6 +660,28 @@ pub async fn set_approval_above(
             .details(json!({ "approvalAbove": above.map(|a| a.normalize().to_string()) })),
     )
     .await?;
+    Ok(())
+}
+
+/// Where submitters may not approve their own orders, refuses it.
+async fn not_self_approved(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    o: &Order,
+) -> InventoryResult<()> {
+    if submitter_may_approve(&mut *conn, o.org_id).await? {
+        return Ok(());
+    }
+    let submitted_by: Option<Uuid> =
+        sqlx::query_scalar("SELECT submitted_by FROM procurement_orders WHERE id = $1")
+            .bind(o.id)
+            .fetch_one(&mut *conn)
+            .await?;
+    if submitted_by.is_some() && submitted_by == ctx.actor.id() {
+        return Err(InventoryError::Conflict(
+            "someone else approves an order you submitted".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -669,11 +728,14 @@ pub async fn step(
                 )
             }
         }
-        Step::Approve => (
-            Approved,
-            "purchase_order.approved",
-            "approved_by = $3, approved_at = now()",
-        ),
+        Step::Approve => {
+            not_self_approved(&mut *conn, ctx, &o).await?;
+            (
+                Approved,
+                "purchase_order.approved",
+                "approved_by = $3, approved_at = now()",
+            )
+        }
         Step::Reject => {
             if comment.is_none() {
                 return Err(InventoryError::invalid("comment", "say why"));

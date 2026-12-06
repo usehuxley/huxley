@@ -533,6 +533,10 @@ pub struct PurchasingSettings {
     /// Orders over this total need approval; none: never.
     #[schema(value_type = Option<String>)]
     pub approval_above: Option<String>,
+    /// Whoever submitted an order may approve it too (default yes). Left out
+    /// when saving: unchanged.
+    #[serde(default)]
+    pub submitter_may_approve: Option<bool>,
 }
 
 #[utoipa::path(get, path = "/api/v1/purchase-orders/settings", operation_id = "get_purchasing_settings",
@@ -549,13 +553,18 @@ pub async fn get_settings(
         permissions::PROCUREMENT_READ,
     )
     .await?;
-    let above = scoped(&state, &scope, async |tx| {
-        orders::approval_above(tx, params.org_id).await
+    let (above, self_approval) = scoped(&state, &scope, async |tx| {
+        let above = orders::approval_above(tx, params.org_id).await?;
+        Ok::<_, InventoryError>((
+            above,
+            orders::submitter_may_approve(tx, params.org_id).await?,
+        ))
     })
     .await?;
     Ok(Json(PurchasingSettings {
         org_id: params.org_id,
         approval_above: above.map(|a| a.normalize().to_string()),
+        submitter_may_approve: Some(self_approval),
     }))
 }
 
@@ -585,12 +594,17 @@ pub async fn put_settings(
         None => None,
     };
     let ctx = authed.user.ctx.clone();
-    scoped(&state, &scope, async |tx| {
-        orders::set_approval_above(tx, &ctx, body.org_id, above).await
+    let self_approval = scoped(&state, &scope, async |tx| {
+        orders::set_approval_above(tx, &ctx, body.org_id, above).await?;
+        if let Some(allowed) = body.submitter_may_approve {
+            orders::set_submitter_may_approve(tx, &ctx, body.org_id, allowed).await?;
+        }
+        orders::submitter_may_approve(tx, body.org_id).await
     })
     .await?;
     Ok(Json(PurchasingSettings {
         org_id: body.org_id,
         approval_above: above.map(|a| a.normalize().to_string()),
+        submitter_may_approve: Some(self_approval),
     }))
 }
