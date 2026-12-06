@@ -14,7 +14,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rustls::pki_types::{CertificateDer, UnixTime};
 use rustls::server::WebPkiClientVerifier;
 use serde_json::json;
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -426,43 +425,32 @@ impl Core {
         }
     }
 
-    /// Whether `stream`'s peer may talk to the core: the configured network
-    /// uid, or (unset) only the core's own uid.
-    fn allowed(&self, stream: &UnixStream) -> bool {
-        let Ok(cred) = stream.peer_cred() else {
-            return false;
-        };
-        let me = rustix::process::geteuid().as_raw();
-        cred.uid() == me || self.net_uid.is_some_and(|uid| cred.uid() == uid)
+    /// The network process's uid (Unix), for the transport's peer check.
+    pub fn net_uid(&self) -> Option<u32> {
+        self.net_uid
     }
 }
 
-/// Binds the core's socket: the directory 0750 and the socket 0660, so only
-/// root and the network process's group can reach it. The peer's uid is
-/// checked on every connection as well.
-pub fn bind(path: &Path) -> std::io::Result<UnixListener> {
-    use std::os::unix::fs::PermissionsExt as _;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750))?;
-    }
-    let _ = std::fs::remove_file(path);
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
-    Ok(listener)
+/// Opens the core's local endpoint (see [`crate::transport`]).
+pub fn bind(path: &Path, net_uid: Option<u32>) -> std::io::Result<crate::transport::Listener> {
+    crate::transport::bind(path, net_uid)
 }
 
 /// Serves the network process (and the TLS signer) until `shutdown`.
-pub async fn serve(core: Arc<Core>, listener: UnixListener, shutdown: CancellationToken) {
+pub async fn serve(
+    core: Arc<Core>,
+    mut listener: crate::transport::Listener,
+    shutdown: CancellationToken,
+) {
     loop {
         let accepted = tokio::select! {
             () = shutdown.cancelled() => return,
             accepted = listener.accept() => accepted,
         };
-        let Ok((mut stream, _)) = accepted else {
+        let Ok((mut stream, allowed)) = accepted else {
             continue;
         };
-        if !core.allowed(&stream) {
+        if !allowed {
             tracing::warn!("refused a connection to the core from another user");
             continue;
         }

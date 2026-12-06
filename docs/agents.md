@@ -157,6 +157,27 @@ On macOS the inventory comes from the system's own tools, run by absolute path w
 
 Some facts need privacy permissions that an MDM configuration profile (PPPC) can pre-grant. Without them, the agent reports less.
 
+## Running the agent (Windows)
+
+Two services from the same `huxley-agent.exe`. The signed MSI comes later; for now `packaging/windows/install.ps1` sets everything up (run it as Administrator).
+
+| Service | Runs as | Does |
+|---|---|---|
+| `HuxleyAgentCore` | LocalSystem | Holds the keys, encrypted with DPAPI so only SYSTEM on this machine can read them, plus the state and local audit log in `C:\ProgramData\Huxley\Agent` (SYSTEM and Administrators only). **It has no network:** Windows Firewall rules block its service SID in both directions. |
+| `HuxleyAgentNet` | `NT SERVICE\HuxleyAgentNet`, its own virtual account | The only part on the network. It holds no keys. |
+
+They talk over the named pipe `\\.\pipe\huxley-agent-core`. Its access list admits only SYSTEM and the network service's SID. Network logons are refused, and so are remote clients.
+
+On Windows the inventory comes from WMI, plus the registry's uninstall keys for installed programs:
+- OS and edition (a Windows Server edition makes a Server asset);
+- manufacturer, model, BIOS serial, processor, memory, and whether it's a virtual machine;
+- fixed disks, with BitLocker protection status;
+- network adapters with their MAC and IP addresses;
+- installed programs;
+- members of the local Administrators group;
+- the last logged-on user;
+- uptime, and whether Windows Update is waiting for a reboot.
+
 On the device:
 - `huxley-agent status` shows the enrolment state, organization, certificate expiry, capability ceiling and the pinned CA's SHA-384 fingerprint. Compare the fingerprint out of band.
 - `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, each certificate stored or refused, status changes, and any signing request it refused.

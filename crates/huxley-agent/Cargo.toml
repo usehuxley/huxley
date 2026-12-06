@@ -39,6 +39,14 @@ zeroize.workspace = true
 libc.workspace = true
 rustix.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+interprocess = { workspace = true, features = ["tokio"] }
+widestring.workspace = true
+windows-service.workspace = true
+windows-dpapi.workspace = true
+wmi.workspace = true
+winreg.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock.workspace = true
 seccompiler.workspace = true

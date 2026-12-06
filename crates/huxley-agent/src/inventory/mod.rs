@@ -8,6 +8,8 @@ mod linux;
 mod macos;
 /// Parsers for macOS tools' output: pure, so they're tested everywhere.
 pub mod macos_parse;
+#[cfg(windows)]
+mod windows;
 
 /// The device's inventory now.
 #[cfg(target_os = "linux")]
@@ -24,10 +26,25 @@ pub fn collect(hostname: &str) -> huxley_agent_proto::inventory::Inventory {
     macos::collect(hostname)
 }
 
+#[cfg(windows)]
+pub(crate) use windows::platform as windows_platform;
+
+/// The device's inventory now.
+#[cfg(windows)]
+pub fn collect(hostname: &str) -> huxley_agent_proto::inventory::Inventory {
+    windows::collect(hostname)
+}
+
 /// The device's inventory now: only the basics until this platform's
 /// collector lands.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn collect(hostname: &str) -> huxley_agent_proto::inventory::Inventory {
+    basic(hostname)
+}
+
+/// The basics, when nothing better can be collected.
+#[allow(dead_code)]
+pub(crate) fn basic(hostname: &str) -> huxley_agent_proto::inventory::Inventory {
     use huxley_agent_proto::inventory::{Inventory, Os, VERSION};
     Inventory {
         version: VERSION,

@@ -8,20 +8,21 @@
 //! - **`huxley-agent net`** ([`net`]) runs unprivileged and is the only code
 //!   on the network. Its TLS client key stays in the core ([`signer`]).
 //!
-//! They talk over a Unix socket with peer credentials checked ([`ipc`]).
+//! They talk over a local channel only they can open ([`transport`],
+//! [`ipc`]): a Unix socket with peer credentials checked, or a Windows
+//! named pipe restricted to SYSTEM and the network service's SID.
 //! This slice (A1) enrols, checks in and renews; nothing runs code.
 
 pub mod audit;
 pub mod config;
-#[cfg(unix)]
 pub mod core;
 pub mod facts;
 pub mod inventory;
-#[cfg(unix)]
 pub mod ipc;
-#[cfg(unix)]
 pub mod net;
 pub mod sandbox;
-#[cfg(unix)]
 pub mod signer;
 pub mod state;
+pub mod transport;
+#[cfg(windows)]
+pub mod winsvc;

@@ -153,7 +153,7 @@ pub async fn write_frame<T: Serialize>(
 
 /// The blocking form, for the TLS signer (rustls signs synchronously).
 pub fn call_blocking(
-    stream: &mut std::os::unix::net::UnixStream,
+    stream: &mut crate::transport::BlockingStream,
     request: &Request,
 ) -> Result<Response, IpcError> {
     use std::io::{Read as _, Write as _};
@@ -178,13 +178,13 @@ pub fn call_blocking(
 /// A connection to the core, for the network process.
 #[derive(Debug)]
 pub struct CoreClient {
-    stream: tokio::net::UnixStream,
+    stream: crate::transport::Stream,
 }
 
 impl CoreClient {
     pub async fn connect(path: &std::path::Path) -> Result<Self, IpcError> {
         Ok(Self {
-            stream: tokio::net::UnixStream::connect(path).await?,
+            stream: crate::transport::connect(path).await?,
         })
     }
 
@@ -194,7 +194,7 @@ impl CoreClient {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Parser)]
 #[command(name = "huxley-agent", version, about = "The Huxley endpoint agent")]
@@ -13,16 +14,22 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// The privileged core (root): keys, state, checks. No network.
+    /// The privileged core (root or SYSTEM): keys, state, checks. No network.
     Core {
         #[arg(long, default_value = default_config())]
         config: PathBuf,
+        /// Run under the Windows service manager (as `HuxleyAgentCore`).
+        #[arg(long)]
+        service: bool,
     },
     /// The unprivileged network process.
     Net {
-        /// The core's socket.
-        #[arg(long, default_value = "/run/huxley-agent/core.sock")]
+        /// The core's socket (a named pipe on Windows).
+        #[arg(long, default_value = default_socket())]
         socket: PathBuf,
+        /// Run under the Windows service manager (as `HuxleyAgentNet`).
+        #[arg(long)]
+        service: bool,
     },
     /// What this device is: enrolment state, organization, certificate,
     /// ceiling, and the pinned CA's fingerprint, for checking out of band.
@@ -40,8 +47,20 @@ enum Command {
 const fn default_config() -> &'static str {
     if cfg!(target_os = "windows") {
         r"C:\ProgramData\Huxley\Agent\huxley-agent.toml"
+    } else if cfg!(target_os = "macos") {
+        "/Library/Application Support/Huxley Agent/agent.toml"
     } else {
         "/etc/huxley-agent/agent.toml"
+    }
+}
+
+const fn default_socket() -> &'static str {
+    if cfg!(target_os = "windows") {
+        r"\\.\pipe\huxley-agent-core"
+    } else if cfg!(target_os = "macos") {
+        "/var/run/huxley-agent/core.sock"
+    } else {
+        "/run/huxley-agent/core.sock"
     }
 }
 
@@ -53,8 +72,67 @@ fn logging() {
         .init();
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?)
+}
+
+async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()> {
+    let config = huxley_agent::config::AgentConfig::load(&config)?;
+    let socket = config.socket.clone();
+    let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
+    let listener = huxley_agent::core::bind(&socket, core.net_uid())?;
+    // Everything the core needs is open: from here, no network.
+    huxley_agent::sandbox::forbid_network()?;
+    huxley_agent::core::serve(core, listener, stop).await;
+    Ok(())
+}
+
+async fn run_net(socket: PathBuf, stop: CancellationToken) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    if rustix::process::geteuid().is_root() {
+        anyhow::bail!("the network process must not run as root");
+    }
+    huxley_agent::net::run(socket, huxley_agent::net::Timing::default(), stop).await
+}
+
+/// Runs `body` until Ctrl-C (or SIGINT), outside a service manager.
+fn interactive<F, Fut>(body: F) -> anyhow::Result<()>
+where
+    F: FnOnce(CancellationToken) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    runtime()?.block_on(async {
+        let stop = CancellationToken::new();
+        let on_signal = stop.clone();
+        tokio::spawn(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            on_signal.cancel();
+        });
+        body(stop).await
+    })
+}
+
+#[cfg(windows)]
+fn as_service<F, Fut>(name: &str, body: F) -> anyhow::Result<()>
+where
+    F: Fn(CancellationToken) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    huxley_agent::winsvc::run(name, Box::new(move |stop| runtime()?.block_on(body(stop))))
+}
+
+#[cfg(not(windows))]
+fn as_service<F, Fut>(_name: &str, _body: F) -> anyhow::Result<()>
+where
+    F: Fn(CancellationToken) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    anyhow::bail!("--service is for the Windows service manager; use systemd or launchd here")
+}
+
+fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Status { config } => status(&config),
@@ -65,41 +143,25 @@ async fn main() -> anyhow::Result<()> {
             println!("{}: {n} entries, chain intact", path.display());
             Ok(())
         }
-        #[cfg(unix)]
-        Command::Core { config } => {
+        Command::Core { config, service } => {
             logging();
-            let config = huxley_agent::config::AgentConfig::load(&config)?;
-            let socket = config.socket.clone();
-            let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
-            let listener = huxley_agent::core::bind(&socket)?;
-            // Everything the core needs is open: from here, no network.
-            huxley_agent::sandbox::forbid_network()?;
-            let stop = tokio_util::sync::CancellationToken::new();
-            let on_signal = stop.clone();
-            tokio::spawn(async move {
-                let _ = tokio::signal::ctrl_c().await;
-                on_signal.cancel();
-            });
-            huxley_agent::core::serve(core, listener, stop).await;
-            Ok(())
-        }
-        #[cfg(unix)]
-        Command::Net { socket } => {
-            logging();
-            if rustix::process::geteuid().is_root() {
-                anyhow::bail!("the network process must not run as root");
+            if service {
+                as_service(huxley_agent::transport::CORE_SERVICE, move |stop| {
+                    run_core(config.clone(), stop)
+                })
+            } else {
+                interactive(|stop| run_core(config, stop))
             }
-            let stop = tokio_util::sync::CancellationToken::new();
-            let on_signal = stop.clone();
-            tokio::spawn(async move {
-                let _ = tokio::signal::ctrl_c().await;
-                on_signal.cancel();
-            });
-            huxley_agent::net::run(socket, huxley_agent::net::Timing::default(), stop).await
         }
-        #[cfg(not(unix))]
-        Command::Core { .. } | Command::Net { .. } => {
-            anyhow::bail!("this build of the agent doesn't run on this platform yet")
+        Command::Net { socket, service } => {
+            logging();
+            if service {
+                as_service(huxley_agent::transport::NET_SERVICE, move |stop| {
+                    run_net(socket.clone(), stop)
+                })
+            } else {
+                interactive(|stop| run_net(socket, stop))
+            }
         }
     }
 }
