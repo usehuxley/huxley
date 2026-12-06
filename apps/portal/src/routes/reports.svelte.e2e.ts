@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a technician submits a dashboard for the
 // portal, the owner approves it, and a client admin sees it with their
@@ -39,7 +40,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 
@@ -61,7 +62,7 @@ async function technician(api: Awaited<ReturnType<typeof staff>>, stamp: string,
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await tech.post('/api/v1/auth/login', { data: { email, password } });
+	await signInApi(tech, email, password);
 	return tech;
 }
 

@@ -8,7 +8,7 @@
 	import { isCancelled, passkeysSupported, postJson, usePasskey } from '#lib/passkey.ts';
 	import type { PageProps } from './$types';
 
-	type Method = 'totp' | 'passkey' | 'recoveryCode';
+	type Method = 'passkey' | 'recoveryCode';
 
 	let { data, form }: PageProps = $props();
 	let submitting = $state(false);
@@ -120,7 +120,7 @@
 			{/if}
 
 			{#if methods}
-				<p class="mb-4 text-sm text-fg-muted">Confirm it's you with your second factor.</p>
+				<p class="mb-4 text-sm text-fg-muted">Confirm it's you with your passkey.</p>
 				<div class="flex flex-col gap-4">
 					{#if has('passkey') && supported && !useRecoveryCode}
 						<Button
@@ -132,51 +132,33 @@
 							Use a passkey
 						</Button>
 					{/if}
-					{#if useRecoveryCode || has('totp')}
+					{#if has('passkey') && !supported && !useRecoveryCode}
+						<p class="text-sm text-fg-muted">
+							This browser can't use passkeys. Sign in from one that can, or use a recovery code.
+						</p>
+					{/if}
+					{#if useRecoveryCode}
 						<form
 							method="POST"
 							action={action('mfa')}
 							class="flex flex-col gap-4"
 							use:enhance={withPending}
 						>
-							{#if useRecoveryCode}
-								<Field
-									label="Recovery code"
-									for="recoveryCode"
-									hint="One of the codes you saved when you set up two-factor authentication. Each works once."
-								>
-									<Input
-										id="recoveryCode"
-										name="recoveryCode"
-										autocomplete="off"
-										autocapitalize="characters"
-										spellcheck={false}
-										required
-									/>
-								</Field>
-							{:else}
-								<Field
-									label="Authentication code"
-									for="code"
-									hint="The six-digit code from your authenticator app."
-								>
-									<Input
-										id="code"
-										name="code"
-										inputmode="numeric"
-										autocomplete="one-time-code"
-										pattern="[0-9 ]*"
-										maxlength={7}
-										required
-									/>
-								</Field>
-							{/if}
-							<Button
-								type="submit"
-								variant={has('passkey') && supported && !useRecoveryCode ? 'secondary' : 'primary'}
-								block
-								disabled={submitting}
+							<Field
+								label="Recovery code"
+								for="recoveryCode"
+								hint="One of the codes you saved when you added your first passkey. Each works once."
 							>
+								<Input
+									id="recoveryCode"
+									name="recoveryCode"
+									autocomplete="off"
+									autocapitalize="characters"
+									spellcheck={false}
+									required
+								/>
+							</Field>
+							<Button type="submit" variant="primary" block disabled={submitting}>
 								{submitting ? 'Verifying…' : 'Verify'}
 							</Button>
 						</form>

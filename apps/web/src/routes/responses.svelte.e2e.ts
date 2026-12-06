@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset).
@@ -15,10 +16,7 @@ async function open(page: Page, url: string) {
 }
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -30,7 +28,7 @@ async function ticketFrom(firstName: string, stamp: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 		id: string;
 		parentId: string | null;

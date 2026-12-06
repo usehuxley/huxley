@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Turns SCIM on for a provider in the UI, then provisions a person with the
@@ -8,10 +9,7 @@ const password = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email!);
-	await page.getByLabel('Password').fill(password!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -26,7 +24,7 @@ test.describe('SCIM provisioning', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		expect((await api.post('/api/v1/auth/login', { data: { email, password } })).ok()).toBe(true);
+		expect((await signInApi(api, email, password)).ok()).toBe(true);
 		const created = await api.post('/api/v1/security/sso/providers', {
 			data: {
 				key: `entra-${suffix}`,

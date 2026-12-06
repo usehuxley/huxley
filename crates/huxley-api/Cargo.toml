@@ -94,6 +94,7 @@ huxley-packs.workspace = true
 zip.workspace = true
 huxley-db = { workspace = true, features = ["testing"] }
 huxley-auth.workspace = true
+huxley-testkit.workspace = true
 http-body-util = "0.1"
 sha2.workspace = true
 tokio-util.workspace = true

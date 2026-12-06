@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a contact sees the device assigned to them and
 // raises a ticket about it, which staff see linked to the device.
@@ -37,7 +38,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 

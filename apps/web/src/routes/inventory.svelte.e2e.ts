@@ -1,4 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets). The
@@ -9,10 +10,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -36,7 +34,7 @@ test.describe('inventory', () => {
 			expect(r.ok(), await r.text()).toBeTruthy();
 			return (await r.json()) as T;
 		};
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		for (const module of ['contracts', 'inventory']) {
 			await json(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
 		}
@@ -131,7 +129,7 @@ test.describe('inventory', () => {
 			expect(r.ok(), await r.text()).toBeTruthy();
 			return (await r.json()) as T;
 		};
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		for (const module of ['contracts', 'inventory']) {
 			await json(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
 		}

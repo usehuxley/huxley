@@ -32,7 +32,11 @@ fn crypto(pools: &TestPools) -> Crypto {
 }
 
 fn app(pools: &TestPools) -> axum::Router {
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto(pools));
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(pools),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -90,17 +94,7 @@ async fn call(
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 async fn provider_org(pools: &TestPools) -> Uuid {
@@ -300,7 +294,12 @@ paths:
 async fn sign_in_redirects_to_the_provider_and_back_to_the_app() {
     let Some(pools) = pools().await else { return };
     // Without a public URL, providers couldn't send anyone back.
-    let plain = app(&pools);
+    let plain = router(AppState::new(
+        pools.app.clone(),
+        AuthService::new(pools.app.clone(), AuthConfig::default(), crypto(&pools)),
+        crypto(&pools),
+        ApiConfig::default(),
+    ));
     let app = app_with_public_url(&pools);
     let msp = provider_org(&pools).await;
     let email = user(&pools, true).await.1;
@@ -334,8 +333,8 @@ async fn sign_in_redirects_to_the_provider_and_back_to_the_app() {
         connection["id"].as_str().unwrap()
     );
 
-    let plain_owner = login(&plain, &email).await;
-    let (status, _) = call(&plain, "POST", &start, &plain_owner, None).await;
+    // Sessions live in the database, so the same session works on both.
+    let (status, _) = call(&plain, "POST", &start, &owner, None).await;
     assert_eq!(status, StatusCode::CONFLICT);
 
     let (status, started) = call(&app, "POST", &start, &owner, None).await;
@@ -370,7 +369,7 @@ async fn sign_in_redirects_to_the_provider_and_back_to_the_app() {
 fn app_with_public_url(pools: &TestPools) -> axum::Router {
     let config = AuthConfig {
         public_url: Some("https://huxley.example.com/".into()),
-        ..AuthConfig::default()
+        ..huxley_testkit::auth_config()
     };
     let auth = AuthService::new(pools.app.clone(), config, crypto(pools));
     router(AppState::new(

@@ -33,6 +33,7 @@
 		"@types/node": "^26",
 		"@types/qrcode": "^1.5.6",
 		"@usehuxley/api-client": "workspace:*",
+		"@usehuxley/e2e": "workspace:*",
 		"@usehuxley/ui": "workspace:*",
 		"@usehuxley/widgets": "workspace:*",
 		"@vitest/browser-playwright": "^5.1.0",

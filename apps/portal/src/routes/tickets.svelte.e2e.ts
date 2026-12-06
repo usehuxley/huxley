@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: staff invite a contact through the API, the
 // invitation arrives in Mailpit (MAILPIT_URL), and the contact signs in to
@@ -38,7 +39,7 @@ async function invite(stamp: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 		id: string;
 		parentId: string | null;

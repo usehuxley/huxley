@@ -104,19 +104,16 @@ export const actions: Actions = {
 			return fail(401, { expired: true, message: 'Sign-in timed out. Enter your password again.' });
 		}
 		const form = await event.request.formData();
-		const code = formString(form, 'code').trim();
 		const recoveryCode = formString(form, 'recoveryCode').trim();
 		const methods = challenge.methods;
-		if (!code && !recoveryCode) {
-			return fail(400, { mfa: true, methods, message: 'Enter your code.' });
+		if (!recoveryCode) {
+			return fail(400, { mfa: true, methods, message: 'Enter a recovery code.' });
 		}
 
 		let result;
 		try {
 			result = await api(event).POST('/api/v1/auth/login/mfa', {
-				body: recoveryCode
-					? { challenge: challenge.token, recoveryCode }
-					: { challenge: challenge.token, code },
+				body: { challenge: challenge.token, recoveryCode },
 				signal: AbortSignal.timeout(10000)
 			});
 		} catch {
@@ -133,13 +130,13 @@ export const actions: Actions = {
 				clearChallenge(event.cookies);
 				return fail(401, {
 					expired: true,
-					message: 'Sign-in timed out or had too many wrong codes. Enter your password again.'
+					message: 'Sign-in timed out or had too many wrong tries. Enter your password again.'
 				});
 			}
 			return fail(401, {
 				mfa: true,
 				methods,
-				message: recoveryCode ? 'That recovery code is not valid.' : 'That code is not valid.'
+				message: 'That recovery code is not valid.'
 			});
 		}
 		return finishSignIn(event, result.response.headers.get('set-cookie'));

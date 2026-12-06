@@ -6,7 +6,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated};
@@ -28,7 +28,7 @@ struct Setup {
 
 async fn setup(pools: &TestPools) -> Setup {
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -57,21 +57,7 @@ async fn setup(pools: &TestPools) -> Setup {
     let acme = client(&mut tx, "Acme").await;
     let globex = client(&mut tx, "Globex").await;
     tx.commit().await.unwrap();
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": "staff@example.com", "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let staff = res.headers()["set-cookie"]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned();
+    let staff = huxley_testkit::sign_in(&app, "staff@example.com", PASSWORD).await;
     Setup {
         pools: pools.clone(),
         app,

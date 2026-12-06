@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import {
 	expect,
@@ -31,10 +32,7 @@ function meaning(text: string): number[] {
 }
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -108,9 +106,7 @@ test.describe('tickets by meaning', () => {
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
 		try {
-			await api.post('/api/v1/auth/login', {
-				data: { email: ownerEmail, password: ownerPassword }
-			});
+			await signInApi(api, ownerEmail, ownerPassword);
 			const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 				id: string;
 				parentId: string | null;

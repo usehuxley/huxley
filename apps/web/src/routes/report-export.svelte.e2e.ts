@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack (ADR-052): a dashboard downloads as a PDF, and "Email
 // regularly" makes a published workflow that sends it.
@@ -15,10 +16,7 @@ test.describe('report export', () => {
 	test.skip(preset === 'automation', 'the service desk is off in this run');
 
 	test('a dashboard downloads and is scheduled', async ({ page }) => {
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(ownerEmail!);
-		await page.getByLabel('Password').fill(ownerPassword!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, ownerEmail, ownerPassword);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
@@ -51,7 +49,7 @@ test.describe('report export', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const id = new URL(page.url()).pathname.split('/').pop()!;
 		const workflow = (await (await api.get(`/api/v1/workflows/${id}`)).json()) as {
 			currentVersion: number | null;

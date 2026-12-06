@@ -2438,6 +2438,7 @@ dependencies = [
  "huxley-storage",
  "huxley-telemetry",
  "huxley-templates",
+ "huxley-testkit",
  "huxley-triggers",
  "huxley-variables",
  "huxley-vault",
@@ -2481,6 +2482,7 @@ dependencies = [
  "huxley-db",
  "huxley-email",
  "huxley-notify",
+ "huxley-testkit",
  "passkey",
  "public-suffix",
  "ring",
@@ -3217,6 +3219,7 @@ dependencies = [
  "huxley-servicedesk",
  "huxley-storage",
  "huxley-telemetry",
+ "huxley-testkit",
  "huxley-triggers",
  "huxley-workflows",
  "huxley-workforce",
@@ -3355,6 +3358,25 @@ dependencies = [
  "tokio",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "huxley-testkit"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "http 1.5.0",
+ "http-body-util",
+ "huxley-auth",
+ "passkey",
+ "public-suffix",
+ "reqwest 0.13.5",
+ "serde_json",
+ "tokio",
+ "tower",
+ "url",
 ]
 
 [[package]]

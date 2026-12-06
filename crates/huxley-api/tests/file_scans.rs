@@ -10,13 +10,13 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_scan::{ClamavConfig, Provider, ScanConfig, Scanner};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tower::ServiceExt as _;
 
@@ -81,7 +81,11 @@ struct Setup {
 
 async fn setup(pools: &TestPools) -> Setup {
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -145,17 +149,7 @@ async fn call(app: &axum::Router, method: &str, uri: &str, cookie: &str) -> (Sta
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 async fn upload(app: &axum::Router, uri: &str, cookie: &str, name: &str, data: &[u8]) -> Value {

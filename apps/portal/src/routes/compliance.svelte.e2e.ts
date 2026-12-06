@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-098): staff ask a client to sign off a compliance
 // program's shared responsibility matrix; their approver reads it in the
@@ -53,9 +54,7 @@ test.describe('compliance in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -176,9 +175,7 @@ test.describe('evidence requests in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -270,9 +267,7 @@ test.describe('risk acceptance in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -350,9 +345,7 @@ test.describe('policies in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/grc', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),

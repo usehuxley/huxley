@@ -88,17 +88,7 @@ async fn call(
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 #[tokio::test]
@@ -114,8 +104,8 @@ async fn email_is_set_up_tested_and_used_for_admin_password_resets() {
     let auth = AuthService::new(
         pools.app.clone(),
         AuthConfig {
-            public_url: Some("https://huxley.example".into()),
-            ..AuthConfig::default()
+            public_url: Some("https://huxley.example.com".into()),
+            ..huxley_testkit::auth_config()
         },
         crypto.clone(),
     )
@@ -292,7 +282,7 @@ async fn email_is_set_up_tested_and_used_for_admin_password_resets() {
         assert!(mime.contains(&format!("To: {ada_email}")), "{mime}");
         assert!(mime.contains("Olive Owner"), "{mime}");
         assert!(
-            mime.contains("https://huxley.example/reset-password?token="),
+            mime.contains("https://huxley.example.com/reset-password?token="),
             "{mime}"
         );
     }

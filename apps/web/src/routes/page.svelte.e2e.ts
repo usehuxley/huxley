@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { signInPage } from '@usehuxley/e2e';
 
 // Full-stack tests: they need the Huxley API running with a bootstrapped user.
 // CI provides one (see the e2e job). Locally: `just dev-up`, `just server`,
@@ -33,9 +34,7 @@ test.describe('with the API', () => {
 		await page.goto('/profile');
 		await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
 
-		await page.getByLabel('Email').fill(email!);
-		await page.getByLabel('Password').fill(password!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, password, '/login?next=%2Fprofile');
 
 		await expect(page).toHaveURL(/\/profile$/);
 		await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
@@ -51,10 +50,7 @@ test.describe('with the API', () => {
 	});
 
 	test('signing in shows the app and signing out ends the session', async ({ page }) => {
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(email!);
-		await page.getByLabel('Password').fill(password!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, password);
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
@@ -74,10 +70,7 @@ test.describe('with the API', () => {
 
 	test('on a phone the top bar fits, and Sign out is on your profile', async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(email!);
-		await page.getByLabel('Password').fill(password!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, password);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

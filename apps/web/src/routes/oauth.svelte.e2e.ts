@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { signInPage } from '@usehuxley/e2e';
 import { expect, request, test, type Page } from '@playwright/test';
 
 // Full-stack: an MCP client signs in with OAuth through the consent page.
@@ -12,10 +13,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const REDIRECT = 'http://127.0.0.1:47999/callback';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email!);
-	await page.getByLabel('Password').fill(password!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);

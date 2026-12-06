@@ -203,6 +203,14 @@ pub async fn create_own(
     user: CurrentUser,
     Json(body): Json<CreateTokenRequest>,
 ) -> ApiResult<Response> {
+    // A session still waiting for its passkey can't mint a token that would
+    // outlive the requirement (ADR-124).
+    if Authed::load(user.clone(), &state)
+        .await?
+        .mfa_setup_required()
+    {
+        return Err(crate::authz::mfa_setup_required_error());
+    }
     create_token(&state, &user.ctx, &user.auth.user, &body).await
 }
 

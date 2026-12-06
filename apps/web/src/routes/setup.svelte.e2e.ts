@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { signInPage } from '@usehuxley/e2e';
 
 // Full-stack, and run on its own before everything else (CI's "Setup
 // wizard" step, with E2E_SETUP=1): the instance is bootstrapped without
@@ -15,10 +16,21 @@ test.describe('first-run setup', () => {
 	);
 
 	test('the first owner sets up the instance', async ({ page }) => {
+		// A passkey comes first (ADR-124): the password alone only reaches the
+		// profile, to add one.
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill(given!);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await expect(page).toHaveURL(/\/profile$/);
+		await expect(page.getByTestId('mfa-required')).toBeVisible();
+		await page.goto('/setup');
+		await expect(page).toHaveURL(/\/profile$/);
+
+		// The owner's passkeys, known to the rest of the suite, then the
+		// wizard.
+		await page.context().clearCookies();
+		await signInPage(page, email, given);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up Huxley');
 
 		// Nothing else until it's done.

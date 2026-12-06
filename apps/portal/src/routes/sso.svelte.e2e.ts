@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { signInApi } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -124,9 +125,7 @@ test.describe('portal sign-in with the client’s identity provider', () => {
 				baseURL: apiUrl,
 				extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 			});
-			await api.post('/api/v1/auth/login', {
-				data: { email: ownerEmail, password: ownerPassword }
-			});
+			await signInApi(api, ownerEmail, ownerPassword);
 			const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 				id: string;
 				parentId: string | null;

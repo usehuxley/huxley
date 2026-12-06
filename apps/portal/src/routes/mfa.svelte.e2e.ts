@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { signInApi } from '@usehuxley/e2e';
 import { expect, request, test } from '@playwright/test';
 
 // Full-stack with real email: a client requires two-factor sign-in, so the
@@ -52,7 +53,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 
