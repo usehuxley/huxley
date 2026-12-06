@@ -149,54 +149,63 @@ fn main() -> anyhow::Result<()> {
             println!("Added \"{label}\" ({} security keys).", root.keys.len());
         }
         Command::Sign {
-            root: path,
+            root,
             state,
             next_root,
             out,
-        } => {
-            let root = load(&path)?;
-            let state: PolicyState = serde_json::from_slice(&std::fs::read(&state)?)?;
-            let draft = state
-                .draft
-                .ok_or_else(|| anyhow::anyhow!("the state has no draft"))?;
-            // The current policy, checked against this root before trusting
-            // it as the baseline of the diff.
-            let current = match &state.current {
-                Some(signed) => Some(
-                    huxley_agent_proto::policy::Policy::verify(signed, &root.public()?, None)
-                        .map_err(|e| anyhow::anyhow!("the current policy doesn't verify: {e}"))?
-                        .0,
-                ),
-                None => None,
-            };
-            println!(
-                "Policy for {} (root {}):\n",
-                draft.org_id,
-                grouped(&root.fingerprint)
-            );
-            for line in huxley_root::diff(current.as_ref(), &draft) {
-                println!("{line}");
-            }
-            println!();
-            if read_line("Type \"sign\" to sign this policy: ")? != "sign" {
-                anyhow::bail!("not signed");
-            }
-            let mut key = security_key()?;
-            let signing = huxley_root::unlock(&root, key.as_mut())?;
-            let next = match next_root {
-                Some(p) => {
-                    let next_file = load(&p)?;
-                    read_line("Insert a security key for the NEXT root and press Enter... ")?;
-                    let mut next_key = security_key()?;
-                    Some(huxley_root::unlock(&next_file, next_key.as_mut())?)
-                }
-                None => None,
-            };
-            eprintln!("Signing (SLH-DSA takes a few seconds)...");
-            let upload = huxley_root::sign(&root, &signing, &draft, next.as_ref())?;
-            std::fs::write(&out, serde_json::to_vec_pretty(&upload)?)?;
-            println!("Wrote {}: POST it to /api/v1/agents/policy.", out.display());
-        }
+        } => sign(&root, &state, next_root.as_ref(), &out)?,
     }
+    Ok(())
+}
+
+/// Reviews the draft against the current policy and signs it.
+fn sign(
+    path: &PathBuf,
+    state: &PathBuf,
+    next_root: Option<&PathBuf>,
+    out: &PathBuf,
+) -> anyhow::Result<()> {
+    let root = load(path)?;
+    let state: PolicyState = serde_json::from_slice(&std::fs::read(state)?)?;
+    let draft = state
+        .draft
+        .ok_or_else(|| anyhow::anyhow!("the state has no draft"))?;
+    // The current policy, checked against this root before trusting
+    // it as the baseline of the diff.
+    let current = match &state.current {
+        Some(signed) => Some(
+            huxley_agent_proto::policy::Policy::verify(signed, &root.public()?, None)
+                .map_err(|e| anyhow::anyhow!("the current policy doesn't verify: {e}"))?
+                .0,
+        ),
+        None => None,
+    };
+    println!(
+        "Policy for {} (root {}):\n",
+        draft.org_id,
+        grouped(&root.fingerprint)
+    );
+    for line in huxley_root::diff(current.as_ref(), &draft) {
+        println!("{line}");
+    }
+    println!();
+    if read_line("Type \"sign\" to sign this policy: ")? != "sign" {
+        anyhow::bail!("not signed");
+    }
+    let mut key = security_key()?;
+    let signing = huxley_root::unlock(&root, key.as_mut())?;
+    let next = match next_root {
+        Some(p) => {
+            let next_file = load(p)?;
+            read_line("Insert a security key for the NEXT root and press Enter... ")?;
+            let mut next_key = security_key()?;
+            Some(huxley_root::unlock(&next_file, next_key.as_mut())?)
+        }
+        None => None,
+    };
+    eprintln!("Signing (SLH-DSA takes a few seconds)...");
+    let upload = huxley_root::sign(&root, &signing, &draft, next.as_ref())?;
+    std::fs::write(out, serde_json::to_vec_pretty(&upload)?)?;
+    println!("Wrote {}: POST it to /api/v1/agents/policy.", out.display());
     Ok(())
 }
