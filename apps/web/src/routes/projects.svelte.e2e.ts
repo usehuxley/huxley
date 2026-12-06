@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-056): a project template is built in Settings, a project
@@ -21,7 +22,7 @@ test.describe('projects', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		await api.put('/api/v1/modules/projects', { data: { enabled: true } });
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
@@ -32,10 +33,7 @@ test.describe('projects', () => {
 		await api.post('/api/v1/orgs', { data: { parentId: root, kind: 'client', name: client } });
 		await api.dispose();
 
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(ownerEmail!);
-		await page.getByLabel('Password').fill(ownerPassword!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, ownerEmail, ownerPassword);
 		await expect(page).toHaveURL('/');
 
 		// The template: one phase with a task, and a milestone.

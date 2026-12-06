@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { signInPage } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -11,10 +12,7 @@ const password = process.env.E2E_PASSWORD;
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email!);
-	await page.getByLabel('Password').fill(password!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);

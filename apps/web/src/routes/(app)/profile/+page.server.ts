@@ -3,7 +3,6 @@ import { isApiProblem } from '@usehuxley/api-client';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
-import { qrSvg } from '#lib/server/qr.ts';
 import { parseTokenForm } from '#lib/server/tokens.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -32,10 +31,6 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-async function enrollmentView(secret: string, otpauthUri: string) {
-	return { secret, otpauthUri, qr: await qrSvg(otpauthUri) };
-}
-
 export const actions: Actions = {
 	changePassword: async (event) => {
 		const form = await event.request.formData();
@@ -63,62 +58,6 @@ export const actions: Actions = {
 		return fail(response.status, { password: { errors } });
 	},
 
-	startTotp: async (event) => {
-		const form = await event.request.formData();
-		const password = formString(form, 'password');
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/auth/mfa/totp', {
-			body: { password }
-		});
-		if (!data) {
-			return fail(response.status, {
-				mfa: { error: problemMessage(problem, 'Could not start setup. Try again.') }
-			});
-		}
-		return { mfa: { enrollment: await enrollmentView(data.secret, data.otpauthUri) } };
-	},
-
-	confirmTotp: async (event) => {
-		const form = await event.request.formData();
-		const code = formString(form, 'code');
-		// Echoed back from the setup step so a mistyped code can be retried
-		// without starting over. It's the user's own secret on their own page.
-		const secret = formString(form, 'secret');
-		const otpauthUri = formString(form, 'otpauthUri');
-		const { data, response } = await api(event).POST('/api/v1/auth/mfa/totp/confirm', {
-			body: { code }
-		});
-		if (!data) {
-			return fail(response.status, {
-				mfa: {
-					enrollment: await enrollmentView(secret, otpauthUri),
-					error:
-						response.status === 401
-							? 'That code is not valid. Check the time on your device and try again.'
-							: 'Could not finish setup. Start again.'
-				}
-			});
-		}
-		return { mfa: { recoveryCodes: data.recoveryCodes, enabled: true } };
-	},
-
-	disableTotp: async (event) => {
-		const form = await event.request.formData();
-		const password = formString(form, 'password');
-		const { error: problem, response } = await api(event).POST('/api/v1/auth/mfa/totp/disable', {
-			body: { password }
-		});
-		if (response.status !== 204) {
-			return fail(response.status, {
-				mfa: { error: problemMessage(problem, 'Could not turn off two-factor authentication.') }
-			});
-		}
-		return { mfa: { disabled: true } };
-	},
-
 	regenerateCodes: async (event) => {
 		const form = await event.request.formData();
 		const password = formString(form, 'password');
@@ -137,11 +76,13 @@ export const actions: Actions = {
 
 	deletePasskey: async (event) => {
 		const form = await event.request.formData();
-		const { response } = await api(event).DELETE('/api/v1/auth/passkeys/{id}', {
+		const { response, error: problem } = await api(event).DELETE('/api/v1/auth/passkeys/{id}', {
 			params: { path: { id: formString(form, 'id') } }
 		});
 		if (response.status !== 204) {
-			return fail(response.status, { passkeys: { error: 'Could not remove the passkey.' } });
+			return fail(response.status, {
+				passkeys: { error: problemMessage(problem, 'Could not remove the passkey.') }
+			});
 		}
 		return { passkeys: { removed: true } };
 	},

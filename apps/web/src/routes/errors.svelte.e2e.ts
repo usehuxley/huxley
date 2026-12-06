@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { signInPage } from '@usehuxley/e2e';
 
 // Huxley's own error pages, in place of SvelteKit's built-in ones.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -18,10 +19,7 @@ test.describe('signed in', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
 
 	test('a missing record shows the error inside the app, with its reason', async ({ page }) => {
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(ownerEmail!);
-		await page.getByLabel('Password').fill(ownerPassword!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, ownerEmail, ownerPassword);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

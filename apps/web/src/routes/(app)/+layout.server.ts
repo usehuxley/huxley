@@ -21,13 +21,14 @@ export const load: LayoutServerLoad = async (event) => {
 	if (!result.data) {
 		error(503, 'The Huxley API is unavailable. Try again shortly.');
 	}
-	// Policy requires a second factor and the user has none: the API refuses
-	// everything else until they add one from their profile.
-	if (result.data.mfaSetupRequired && event.url.pathname !== '/profile') {
-		redirect(303, '/profile');
+	// A passkey is needed first (ADR-124): the API refuses everything else
+	// until they add one from their profile.
+	if (result.data.mfaSetupRequired) {
+		if (event.url.pathname !== '/profile') redirect(303, '/profile');
+	} else if (result.data.setupRequired) {
+		// A new instance's first owner sets it up next (ADR-119).
+		redirect(303, '/setup');
 	}
-	// A new instance's first owner sets it up first (ADR-119).
-	if (result.data.setupRequired) redirect(303, '/setup');
 	event.depends('app:notifications');
 	const unread = await api(event)
 		.GET('/api/v1/notifications/unread-count')

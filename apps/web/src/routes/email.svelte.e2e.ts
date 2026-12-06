@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack with real SMTP: needs the instance's email set up to send to
 // Mailpit's SMTP (127.0.0.1:1025, by the setup wizard e2e in CI or
@@ -48,10 +49,7 @@ async function expectEmail(to: string, subject: string) {
 }
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -63,7 +61,7 @@ async function createUser(body: Record<string, unknown>): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const res = await api.post('/api/v1/users', { data: body });
 	expect(res.status()).toBe(201);
 	const { user } = (await res.json()) as { user: { id: string } };
@@ -95,9 +93,7 @@ test.describe('email', () => {
 		await page.getByRole('button', { name: 'Set password' }).click();
 		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
 
-		await page.getByLabel('Email').fill(email);
-		await page.getByLabel('Password').fill('my replacement passphrase');
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, 'my replacement passphrase');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
@@ -116,9 +112,8 @@ test.describe('email', () => {
 		await page.getByLabel('New password').fill('a passphrase I chose');
 		await page.getByLabel('Confirm password').fill('a passphrase I chose');
 		await page.getByRole('button', { name: 'Set password' }).click();
-		await page.getByLabel('Email').fill(email);
-		await page.getByLabel('Password').fill('a passphrase I chose');
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
+		await signInPage(page, email, 'a passphrase I chose');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
@@ -144,9 +139,7 @@ test.describe('email', () => {
 		await page.getByLabel('Confirm password').fill('a passphrase Rae chose');
 		await page.getByRole('button', { name: 'Set password' }).click();
 		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
-		await page.getByLabel('Email').fill(email);
-		await page.getByLabel('Password').fill('a passphrase Rae chose');
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, 'a passphrase Rae chose');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

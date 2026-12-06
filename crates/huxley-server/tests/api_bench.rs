@@ -228,21 +228,10 @@ async fn seed_history(
     sample
 }
 
+/// Signs in with the password and a passkey (ADR-124), adding one first.
 async fn sign_in(http: &reqwest::Client, base: &str, email: &str) -> String {
-    let res = http
-        .post(format!("{base}/api/v1/auth/login"))
-        .header("x-requested-with", "huxley")
-        .json(&json!({ "email": email, "password": PASSWORD }))
-        .send()
-        .await
-        .unwrap();
-    assert!(
-        res.status().is_success(),
-        "sign-in failed: {}",
-        res.status()
-    );
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    let api = huxley_testkit::Http { client: http, base };
+    huxley_testkit::sign_in(&api, email, PASSWORD).await
 }
 
 fn pick(n: usize) -> Op {
@@ -350,6 +339,7 @@ async fn start_api(
                 .env("HUXLEY_HTTP__BIND", format!("127.0.0.1:{port}"))
                 .env("HUXLEY_HTTP__COOKIE_SECURE", "false")
                 .env("HUXLEY_HTTP__LOGIN_ATTEMPTS_PER_MINUTE", "100000")
+                .env("HUXLEY_AUTH__PUBLIC_URL", huxley_testkit::ORIGIN)
                 .env(
                     "HUXLEY_STORAGE__URL",
                     std::env::temp_dir().join(format!("huxley-bench-{port}")),

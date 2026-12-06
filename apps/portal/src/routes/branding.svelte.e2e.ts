@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack: the MSP's branding (set through the API) shows on the portal
 // before anyone signs in. Needs the service-desk preset (portal on).
@@ -22,7 +23,7 @@ test.describe('portal branding', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;

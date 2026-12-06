@@ -137,10 +137,30 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Finishes signing in with a two-factor code. Sets the portal session
-		 *     cookie.
+		 * Finishes signing in with a second factor: an authenticator or recovery
+		 *     code, or a passkey. Sets the portal session cookie.
 		 */
 		post: operations['portal_complete_mfa'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/auth/mfa/passkey': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Options for answering a sign-in challenge with a passkey. Finish with
+		 *     `POST /api/portal/v1/auth/mfa` and a `passkey` answer.
+		 */
+		post: operations['portal_mfa_passkey_options'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -517,6 +537,61 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/me/mfa/passkeys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your passkeys. */
+		get: operations['portal_list_passkeys'];
+		put?: never;
+		/**
+		 * Finishes adding a passkey. The first second factor comes with recovery
+		 *     codes (shown once) and opens the rest of the portal.
+		 */
+		post: operations['portal_finish_passkey'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/me/mfa/passkeys/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Starts adding a passkey. Finish with `POST /api/portal/v1/me/mfa/passkeys`. */
+		post: operations['portal_begin_passkey'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/me/mfa/passkeys/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a passkey (not your last second factor). */
+		delete: operations['portal_remove_passkey'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/me/mfa/recovery-codes': {
 		parameters: {
 			query?: never;
@@ -581,8 +656,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Turns off two-factor sign-in, with a current code (not while your
-		 *     organization requires it).
+		 * Removes the authenticator app, with a current code. Not if it's your
+		 *     only second factor.
 		 */
 		post: operations['portal_disable_totp'];
 		delete?: never;
@@ -2721,7 +2796,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Completes sign-in with a second factor. Send exactly one of `code` or
+		 * Completes sign-in with a second factor. Send exactly one of `passkey` or
 		 *     `recoveryCode`.
 		 */
 		post: operations['login_mfa'];
@@ -2867,63 +2942,6 @@ export interface paths {
 		put?: never;
 		/** Replaces the recovery codes. The old ones stop working. */
 		post: operations['regenerate_recovery_codes'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Starts setting up an authenticator app. Returns the secret to scan; the
-		 *     app isn't required at sign-in until `/totp/confirm` succeeds.
-		 */
-		post: operations['begin_totp'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp/confirm': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Finishes authenticator setup with a code from the app. Returns recovery
-		 *     codes (shown once) and signs out the user's other sessions.
-		 */
-		post: operations['confirm_totp'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp/disable': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Turns off the authenticator app and deletes recovery codes. */
-		post: operations['disable_totp'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -15770,10 +15788,6 @@ export interface components {
 			/** @description From the emailed link. */
 			token: string;
 		};
-		ConfirmTotpRequest: {
-			/** @description A current six-digit code from the app. */
-			code: string;
-		};
 		/** @description An app connected to your account through OAuth. */
 		ConnectedAppView: {
 			/** Format: date-time */
@@ -18943,8 +18957,6 @@ export interface components {
 		LoginMfaRequest: {
 			/** @description From the `mfaRequired` response. */
 			challenge: string;
-			/** @description A six-digit code from the authenticator app. */
-			code?: string | null;
 			passkey?: components['schemas']['PasskeyAnswer'] | null;
 			/** @description One of the user's recovery codes. Each works once. */
 			recoveryCode?: string | null;
@@ -19183,7 +19195,7 @@ export interface components {
 		 * @description Second-factor methods offered for a challenge.
 		 * @enum {string}
 		 */
-		MfaMethodView: 'totp' | 'passkey' | 'recoveryCode';
+		MfaMethodView: 'passkey' | 'recoveryCode';
 		/** @description The whole MFA policy at a glance. */
 		MfaPolicy: {
 			/** @description Every user must have a second factor (set on the root organization). */
@@ -19196,7 +19208,7 @@ export interface components {
 		MfaStatusView: {
 			/**
 			 * Format: int64
-			 * @description Registered passkeys.
+			 * @description Registered passkeys. Staff who sign in with a password need at least one.
 			 */
 			passkeys: number;
 			/**
@@ -19204,8 +19216,6 @@ export interface components {
 			 * @description Unused recovery codes left.
 			 */
 			recoveryCodesRemaining: number;
-			/** @description An authenticator app is set up and required at sign-in. */
-			totpEnabled: boolean;
 		};
 		/**
 		 * @description When an SSO sign-in counts as multi-factor for the MFA policy.
@@ -20257,6 +20267,13 @@ export interface components {
 			/** Format: date */
 			warrantyEndsOn?: string | null;
 		};
+		PortalFinishPasskey: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.create`. */
+			credential: Record<string, never>;
+			name: string;
+		};
 		/** @description A form as the portal shows it. */
 		PortalForm: {
 			category?: string | null;
@@ -20359,25 +20376,41 @@ export interface components {
 			/** @description Portal permissions, e.g. `portal.ticket:read:company`. */
 			permissions: string[];
 		};
+		PortalMfaChallenge: {
+			challenge: string;
+		};
 		PortalMfaCode: {
 			challenge: string;
-			/** @description From the authenticator app, or a recovery code. */
-			code: string;
+			/** @description From the authenticator app, or a recovery code. Send this or `passkey`. */
+			code?: string | null;
+			passkey?: components['schemas']['PortalPasskeyAnswer'] | null;
 		};
-		/** @description A code is needed: finish with `POST /api/portal/v1/auth/mfa`. */
+		/**
+		 * @description A second factor a sign-in challenge accepts.
+		 * @enum {string}
+		 */
+		PortalMfaMethod: 'totp' | 'passkey' | 'recoveryCode';
+		/** @description A second factor is needed: finish with `POST /api/portal/v1/auth/mfa`. */
 		PortalMfaRequired: {
 			challenge: string;
+			/** @description What the challenge accepts. */
+			methods: components['schemas']['PortalMfaMethod'][];
 		};
 		PortalMfaStatus: {
-			/** @description An authenticator app is set up. */
+			/** @description An authenticator app or a passkey is set up. */
 			enabled: boolean;
+			/**
+			 * Format: int64
+			 * @description Passkeys added.
+			 */
+			passkeys: number;
 			/**
 			 * Format: int64
 			 * @description Unused recovery codes.
 			 */
 			recoveryCodesLeft: number;
-			/** @description Their company requires it. */
-			required: boolean;
+			/** @description An authenticator app is set up. */
+			totp: boolean;
 		};
 		PortalNewPerson: {
 			email: string;
@@ -20398,6 +20431,32 @@ export interface components {
 			id: string;
 			/** @description The resolution. */
 			resolution: boolean;
+		};
+		/** @description A passkey, without its key material. */
+		PortalPasskey: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastUsedAt?: string | null;
+			name: string;
+		};
+		PortalPasskeyAnswer: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
+			credential: Record<string, never>;
+		};
+		/**
+		 * @description The first half of a ceremony: pass `options` to the browser and send
+		 *     `ceremony` back with its answer.
+		 */
+		PortalPasskeyCeremony: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description For `navigator.credentials.create` or `.get`. */
+			options: Record<string, never>;
 		};
 		PortalPasswordSignIn: {
 			email: string;
@@ -20436,8 +20495,8 @@ export interface components {
 			contactId: string;
 			email: string;
 			/**
-			 * @description Their company requires two-factor sign-in and they haven't set it
-			 *     up: only the setup is open to them.
+			 * @description They signed in with a link or password and have no second factor
+			 *     yet (ADR-124): only setting one up is open to them.
 			 */
 			mfaSetupRequired: boolean;
 			name: string;
@@ -20542,6 +20601,12 @@ export interface components {
 		};
 		PortalRedeemRequest: {
 			token: string;
+		};
+		/** @description A new passkey and, if it was their first second factor, recovery codes. */
+		PortalRegisteredPasskey: {
+			passkey: components['schemas']['PortalPasskey'];
+			/** @description Shown once. */
+			recoveryCodes?: string[] | null;
 		};
 		PortalReply: {
 			body: string;
@@ -21735,7 +21800,7 @@ export interface components {
 		/** @enum {string} */
 		RecommendationStatus: 'draft' | 'proposed' | 'approved' | 'deferred' | 'declined' | 'done';
 		RecoveryCodesView: {
-			/** @description Shown only now. Each code signs in once if the authenticator is lost. */
+			/** @description Shown only now. Each code signs in once if the passkeys are lost. */
 			recoveryCodes: string[];
 		};
 		RegisteredPasskeyView: {
@@ -24838,12 +24903,6 @@ export interface components {
 			/** @description What's to be paid back. */
 			reimbursable: string;
 		};
-		TotpEnrollmentView: {
-			/** @description `otpauth://` URI to show as a QR code. */
-			otpauthUri: string;
-			/** @description Base32 secret, for entering into the app by hand. */
-			secret: string;
-		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
 		/** @enum {string} */
@@ -25709,6 +25768,45 @@ export interface operations {
 			};
 		};
 	};
+	portal_mfa_passkey_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalMfaChallenge'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskeyCeremony'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	portal_password_sign_in: {
 		parameters: {
 			query?: never;
@@ -26234,6 +26332,119 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalMfaStatus'];
+				};
+			};
+		};
+	};
+	portal_list_passkeys: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskey'][];
+				};
+			};
+		};
+	};
+	portal_finish_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalFinishPasskey'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalRegisteredPasskey'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_begin_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskeyCeremony'];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_remove_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Passkey id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -30732,128 +30943,6 @@ export interface operations {
 				};
 			};
 			/** @description MFA not set up */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Wrong password */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	begin_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PasswordConfirmation'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TotpEnrollmentView'];
-				};
-			};
-			/** @description Already set up */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Wrong password */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	confirm_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['ConfirmTotpRequest'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RecoveryCodesView'];
-				};
-			};
-			/** @description Wrong code */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description No setup in progress */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	disable_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PasswordConfirmation'];
-			};
-		};
-		responses: {
-			/** @description Turned off */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Not set up */
 			409: {
 				headers: {
 					[name: string]: unknown;

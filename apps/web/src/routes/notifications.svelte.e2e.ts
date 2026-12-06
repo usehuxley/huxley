@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { apiAs, signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -17,17 +18,19 @@ test.describe('notifications', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const email = `notified-${Date.now().toString(36)}@example.com`;
 		const created = await api.post('/api/v1/users', {
 			data: { email, displayName: 'Noor Notified', password: PASSWORD }
 		});
 		const userId = ((await created.json()) as { user: { id: string } }).user.id;
 
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(email);
-		await page.getByLabel('Password').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, email, PASSWORD);
+		// Their first sign-in added passkeys, each with a security notice.
+		const mine = await apiAs(email, PASSWORD);
+		expect((await mine.post('/api/v1/notifications/read-all')).status()).toBe(204);
+		await mine.dispose();
+		await page.reload();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

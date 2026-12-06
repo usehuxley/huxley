@@ -131,13 +131,11 @@ pub(crate) fn map_auth_error(error: AuthError) -> ApiError {
             "invalid-mfa-code",
             "Invalid authentication code",
         ),
-        AuthError::MfaAlreadyEnabled => {
-            ApiError::conflict("An authenticator app is already set up. Turn it off first.")
-        }
-        AuthError::MfaNotEnabled => ApiError::conflict("No authenticator app is set up."),
-        AuthError::NoPendingEnrollment => {
-            ApiError::conflict("Start authenticator setup before confirming it.")
-        }
+        AuthError::MfaNotEnabled => ApiError::conflict("No passkey is set up."),
+        AuthError::LastPasskey => ApiError::conflict(
+            "This is your last passkey. Signing in with a password needs one: add another \
+             passkey before removing this one.",
+        ),
         AuthError::InvalidPasskey => ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalid-passkey",
@@ -183,7 +181,6 @@ pub(crate) fn map_auth_error(error: AuthError) -> ApiError {
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum MfaMethodView {
-    Totp,
     Passkey,
     RecoveryCode,
 }
@@ -191,7 +188,6 @@ pub enum MfaMethodView {
 impl From<MfaMethod> for MfaMethodView {
     fn from(method: MfaMethod) -> Self {
         match method {
-            MfaMethod::Totp => Self::Totp,
             MfaMethod::Passkey => Self::Passkey,
             MfaMethod::RecoveryCode => Self::RecoveryCode,
         }
@@ -298,8 +294,6 @@ pub async fn login(
 pub struct LoginMfaRequest {
     /// From the `mfaRequired` response.
     pub challenge: String,
-    /// A six-digit code from the authenticator app.
-    pub code: Option<String>,
     /// One of the user's recovery codes. Each works once.
     pub recovery_code: Option<String>,
     /// A passkey answer to `/login/mfa/passkey`.
@@ -333,7 +327,7 @@ pub struct AuthMethodsView {
     pub password_reset: bool,
 }
 
-/// Completes sign-in with a second factor. Send exactly one of `code` or
+/// Completes sign-in with a second factor. Send exactly one of `passkey` or
 /// `recoveryCode`.
 #[utoipa::path(post, path = "/api/v1/auth/login/mfa", tag = "auth",
     request_body = LoginMfaRequest,
@@ -350,21 +344,16 @@ pub async fn login_mfa(
     Json(body): Json<LoginMfaRequest>,
 ) -> ApiResult<Response> {
     rate_limit(&state, &ctx).await?;
-    let factor = match (
-        body.code.as_deref(),
-        body.recovery_code.as_deref(),
-        body.passkey.as_ref(),
-    ) {
-        (Some(code), None, None) => SecondFactor::Totp(code),
-        (None, Some(code), None) => SecondFactor::RecoveryCode(code),
-        (None, None, Some(answer)) => SecondFactor::Passkey {
+    let factor = match (body.recovery_code.as_deref(), body.passkey.as_ref()) {
+        (Some(code), None) => SecondFactor::RecoveryCode(code),
+        (None, Some(answer)) => SecondFactor::Passkey {
             ceremony: answer.ceremony,
             credential: &answer.credential,
         },
         _ => {
             return Err(ApiError::validation().with_field_error(
-                "/code",
-                "Send exactly one of `code`, `recoveryCode`, or `passkey`.",
+                "/passkey",
+                "Send exactly one of `passkey` or `recoveryCode`.",
             ));
         }
     };

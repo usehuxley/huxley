@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-054, the Phase 9 exit criterion): a high-risk normal
@@ -115,7 +116,7 @@ test.describe('change approvals', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const { clientId, server, app, email } = await setUp(api, stamp);
 		const ticket = await json<{ id: string; reference: string }>(
 			api.post('/api/v1/tickets', {
@@ -192,8 +193,7 @@ test.describe('change approvals', () => {
 
 		// Then the client's approver, in the portal.
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect
 			.poll(
 				async () => {

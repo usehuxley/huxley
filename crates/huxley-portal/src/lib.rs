@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod branding;
 pub mod mfa;
+pub mod passkey;
 pub mod signin;
 pub mod sso;
 
@@ -155,8 +156,8 @@ pub struct PortalPrincipal {
     pub role: Role,
     #[serde(skip)]
     pub session_id: Uuid,
-    /// Their company requires two-factor sign-in and they haven't set it
-    /// up: only the setup is open to them.
+    /// They signed in with a link or password and have no second factor
+    /// yet (ADR-124): only setting one up is open to them.
     pub mfa_setup_required: bool,
 }
 

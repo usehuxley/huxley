@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a technician submits a dashboard for the
 // portal, the owner approves it, and a client admin sees it with their
@@ -39,7 +40,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 
@@ -61,7 +62,7 @@ async function technician(api: Awaited<ReturnType<typeof staff>>, stamp: string,
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await tech.post('/api/v1/auth/login', { data: { email, password } });
+	await signInApi(tech, email, password);
 	return tech;
 }
 
@@ -146,8 +147,7 @@ test.describe('portal reports', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const email = await setUp(stamp);
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Gil?');
 
 		await page.getByRole('link', { name: 'Reports', exact: true }).click();

@@ -1,4 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 import { openMore, publishVersion, startRun } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
@@ -10,10 +11,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 
 async function signIn(browser: Browser): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -274,7 +272,7 @@ spec:
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;
@@ -485,7 +483,7 @@ spec:
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as { id: string; name: string }[];
 		const root = orgs.find((o) => o.name === 'E2E MSP')!;
 		const set = await api.put(`/api/v1/orgs/${root.id}/variables/${flag}`, {

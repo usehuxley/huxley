@@ -359,8 +359,9 @@ impl AuthService {
         Ok(info)
     }
 
-    /// Removes a passkey. If it was the user's last second factor, their
-    /// recovery codes go too.
+    /// Removes a passkey. A user who signs in with a password can't remove
+    /// their last one (ADR-124): only an administrator's MFA reset does that.
+    /// If it was the last, their recovery codes go too.
     pub async fn delete_passkey(
         &self,
         ctx: &RequestContext,
@@ -368,6 +369,24 @@ impl AuthService {
         id: Uuid,
     ) -> AuthResult<()> {
         let mut tx = self.db.begin().await?;
+        // Serializes removals, so two at once can't both pass the check below.
+        sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        // (passkeys, whether this one is theirs and they have a password)
+        let (count, has_password): (i64, bool) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM user_passkeys WHERE user_id = $1), \
+                    EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = $1 AND k.id = $2) \
+                    AND EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id = $1)",
+        )
+        .bind(user_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if count == 1 && has_password {
+            return Err(AuthError::LastPasskey);
+        }
         let deleted = sqlx::query("DELETE FROM user_passkeys WHERE id = $1 AND user_id = $2")
             .bind(id)
             .bind(user_id)

@@ -66,6 +66,7 @@ figment = { workspace = true, features = ["test"] }
 huxley-core.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
+huxley-testkit.workspace = true
 huxley-engine.workspace = true
 huxley-expr.workspace = true
 huxley-workflows.workspace = true

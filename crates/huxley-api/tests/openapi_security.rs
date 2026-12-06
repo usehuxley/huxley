@@ -5,7 +5,7 @@
 use axum::body::Body;
 use http::{Request, StatusCode};
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_crypto::Crypto;
 use huxley_db::testing::isolated;
 use serde_json::Value;
@@ -31,7 +31,11 @@ async fn operations_needing_credentials_answer_401_without_them() {
     };
     let pools = &db.pools;
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 100_000,
         ..ApiConfig::default()

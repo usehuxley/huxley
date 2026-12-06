@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Browser } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack (design doc §8.12, the Phase 8 exit criterion): a technician
 // builds a dashboard and submits it for their team and the client portal;
@@ -13,7 +14,7 @@ async function session(email: string, password: string): Promise<APIRequestConte
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	expect((await api.post('/api/v1/auth/login', { data: { email, password } })).status()).toBe(200);
+	expect((await signInApi(api, email, password)).status()).toBe(200);
 	return api;
 }
 
@@ -33,10 +34,7 @@ async function technician(owner: APIRequestContext, name: string, stamp: string,
 
 async function signIn(browser: Browser, email: string, password: string) {
 	const page = await (await browser.newContext()).newPage();
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email);
-	await page.getByLabel('Password').fill(password);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);

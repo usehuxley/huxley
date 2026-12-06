@@ -40,7 +40,7 @@ Outgoing email isn't configured here: it's set up in the setup wizard, under **S
 
 | Variable | Default | What it does |
 |---|---|---|
-| `HUXLEY_AUTH__PUBLIC_URL` | (unset) | The staff app's URL as browsers see it, e.g. `https://huxley.example.com`. Needed for passkeys (bound to its host name: changing the host later invalidates them), single sign-on (redirect URI `<public URL>/login/oidc/callback`) and links in emails. |
+| `HUXLEY_AUTH__PUBLIC_URL` | (required for the API) | The staff app's URL as browsers see it, e.g. `https://huxley.example.com`. The API won't start without it, since every password sign-in needs a passkey (ADR-124). Needed for passkeys (bound to its host name: changing the host later invalidates them), single sign-on (redirect URI `<public URL>/login/oidc/callback`) and links in emails. |
 | `HUXLEY_HTTP__PORTAL_PUBLIC_URL` | (unset) | The client portal's URL, e.g. `https://support.example.com`, for the sign-in links it emails. Unset: no portal links are sent. |
 | `HUXLEY_HTTP__TRUST_FORWARDED_FOR` | `false` | Take the client's address from `X-Forwarded-For`. Only when every request comes through proxies you control. |
 | `HUXLEY_HTTP__PROXY_HOPS` | `1` | How many proxies append to `X-Forwarded-For`: 1 for a reverse proxy alone, 2 with a CDN in front |

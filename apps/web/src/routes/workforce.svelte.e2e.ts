@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL,
@@ -9,10 +10,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -24,7 +22,7 @@ async function technician(name: string, skillName: string, level: number): Promi
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const email = `${name.toLowerCase().replace(/\W+/g, '.')}@example.com`;
 	const created = await api.post('/api/v1/users', {
 		data: { email, displayName: name, password: 'a long enough password 1' }

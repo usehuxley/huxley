@@ -97,8 +97,6 @@ settings! {
         "Let the AI triage pack set the queue, priority and needed skills of new tickets no one has touched. Off: it only suggests them.";
     TRIAGE_TARGET = "triage.accuracy_target", "Service desk", Percent, Some("80"), "AI triage accuracy target",
         "The share of labeled samples the AI triage pack must route to the right queue for an evaluation to pass.";
-    PORTAL_REQUIRE_MFA = "portal.require_mfa", "Portal", Toggle, Some("false"), "Require two-factor sign-in",
-        "Contacts who sign in to the portal with a link or password must set up an authenticator app. Signing in with their organization's account is left to their organization.";
     TICKET_PREFIX = "numbering.ticket_prefix", "Numbering", Prefix, Some("T"), "Ticket prefix",
         "Ticket numbers look like T-1042.";
     QUOTE_PREFIX = "numbering.quote_prefix", "Numbering", Prefix, Some("Q"), "Quote prefix",

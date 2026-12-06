@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the knowledge module on (the e2e job's service-desk
@@ -8,10 +9,7 @@ const ownerPassword = process.env.E2E_PASSWORD;
 const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
