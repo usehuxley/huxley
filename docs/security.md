@@ -102,7 +102,7 @@ Against OWASP ASVS 4.0.3, chapter by chapter. **Met** means the chapter's Level 
 Huxley follows ADR-120: wherever it picks the algorithm, public-key cryptography is **hybrid**. It pairs a classical algorithm with a post-quantum one and requires both, so it stays at least as strong as today even if one of them falls.
 
 - **TLS.** Every connection Huxley makes or accepts offers X25519MLKEM768 first, including the runner gateway, integrations, AI providers, key services, SMTP, IMAP and PostgreSQL. Traffic recorded today can't be decrypted by a future quantum computer. Peers without ML-KEM still connect, using X25519.
-- **Signatures.** Pack and registry signatures are moving to Ed25519 + ML-DSA-65. Long-lived roots (the agent's org root and its update root) will use Ed25519 + SLH-DSA, a hash-based scheme.
+- **Signatures.** Pack and registry signatures are moving to Ed25519 + ML-DSA-65. Long-lived roots (the agent's org root and its update root) will use Ed25519 + SLH-DSA-SHA2-256s, a hash-based scheme. The agent's other keys use the CNSA 2.0 sets: Ed25519 + ML-DSA-87 for dispatch, updates and approvals, X25519 + ML-KEM-1024 for secrets sent to devices (ADR-123, design §6.10.3.8).
 - **Unchanged.** Secrets at rest (AES-256-GCM), signed links and webhooks (HMAC-SHA-256), hashes and the audit chain (SHA-256), and passwords (Argon2id) are already safe against quantum attacks.
 - **Outside Huxley.** Passkeys, identity provider tokens and other vendors' webhook signatures use whatever those ecosystems support.
 

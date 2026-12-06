@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.4: Phases 0–14 built; the held 1.0 items remain (§6) |
+| **Status** | v0.4: Phases 0–14 built; Phase 15 (the agent) and the held 1.0 items remain (§6) |
 | **Date** | 2026-11-21, reviewed 2026-12-05 |
 | **Companion** | `DESIGN_DOCUMENT.md` (architecture and design details; section refs like §6.4 point there) |
 
@@ -27,8 +27,7 @@ This is a long-term project. The plan follows four rules:
 | **M4: Service Desk Alpha** | 5–6 | Ticketing, queues, SLA, email ingestion, client 360 + Actions, CMDB, KB, contracts |
 | **M5: Service Desk Beta** | 7–8 | Client portal, TypeScript SDK, AI ticket features, CSAT/NPS, client health, reporting |
 | **M6: Operations Suite** | 9–10 | Change mgmt, problem mgmt, project mgmt, sales/CPQ with quote approval and presales scoping, inventory, procurement |
-| **M7: 1.0** | 11–14 | Invoice generation + accounting sync (QBO/Xero) with internal approval, expenses, scale/HA hardening, vCIO/vCISO advisory with business reviews, GRC, stable APIs |
-| **1.1–1.x: Huxley agent** | Agent A1–A4 | Optional endpoint agent for Windows, macOS and Linux: inventory (1.1), then passkey-approved signed scripts (1.2), then updates, own code signing, ad-hoc scripts |
+| **M7: 1.0** | 11–15 | Invoice generation + accounting sync (QBO/Xero) with internal approval, expenses, scale/HA hardening, vCIO/vCISO advisory with business reviews, GRC, the optional Huxley agent (inventory, passkey-approved signed scripts, updates, own code signing), stable APIs |
 
 ---
 
@@ -388,15 +387,15 @@ This is a long-term project. The plan follows four rules:
   - PQ1: TLS on aws-lc-rs with X25519MLKEM768 for every connection, the ALB's post-quantum policy, and a deployment checklist. Done.
   - PQ2: hybrid Ed25519 + ML-DSA-65 pack and registry signatures, trusted by fingerprint, with the published registry re-signed. Done.
   - PQ3: rotation for the runner CA, and a CA lifetime cut from ten years to two. Done: the CA rotates yearly by itself (or `huxley admin rotate-runner-ca`), runners get the CA bundle when they renew, and the gateway refreshes its certificate and trust without a restart. Post-quantum runner certificates follow once rustls and webpki can verify them.
-- **Huxley agent groundwork (A0, design §6.10)**: STRIDE threat model, key hierarchy and task envelope spec, external review alongside the penetration test. No code. Before the API freeze, check that the RMM packs' script and job actions (run script, get job, get output) have exactly the shape the Huxley Agent integration will use.
+- **Huxley agent**: moved to its own Phase 15 (ADR-123).
 - **Observability**: production Grafana dashboards and alert rules in `deploy/observability/`, tail-sampling collector config, Azure Monitor wiring in Azure templates.
 - **Community**: public pack registry, pack authoring docs, contribution guidelines for integrations.
 - **API stability**: freeze `/api/v1`, deprecation policy, semantic versioning, upgrade guides.
 - Accessibility audit (WCAG 2.2 AA), i18n framework with first community translations.
 
-The API freeze, the accessibility audit and the i18n framework run last, after Phase 14, since they cover every screen and API.
+The API freeze, the accessibility audit and the i18n framework run last, after Phases 14 and 15, since they cover every screen and API.
 
-**Status (2026-12-05).** Done: Helm with KEDA, worker pools by kind and PgBouncer; retention; benchmarks (`docs/performance.md`); Terraform for AWS, Azure and DigitalOcean, and Packer marketplace recipes (not published); threat model and ASVS L2 review, SIEM audit streaming, SCIM; webhook replay protection, breached-password checks, attachment malware scanning, prompt-injection guards; backup and restore drills in CI; dashboards and alert rules; the pack registry (live at packs.usehuxley.io, opt-in) with authoring docs and contribution guidelines; PQ1–PQ3. Valkey left the stacks (ADR-090). Left: the external penetration test (the kit is in `security/pentest`), the agent groundwork (A0), and the held items above.
+**Status (2026-12-05).** Done: Helm with KEDA, worker pools by kind and PgBouncer; retention; benchmarks (`docs/performance.md`); Terraform for AWS, Azure and DigitalOcean, and Packer marketplace recipes (not published); threat model and ASVS L2 review, SIEM audit streaming, SCIM; webhook replay protection, breached-password checks, attachment malware scanning, prompt-injection guards; backup and restore drills in CI; dashboards and alert rules; the pack registry (live at packs.usehuxley.io, opt-in) with authoring docs and contribution guidelines; PQ1–PQ3. Valkey left the stacks (ADR-090). Left: the external penetration test (the kit is in `security/pentest`; it now covers the agent too) and the held items above.
 
 ---
 
@@ -444,39 +443,47 @@ Two modules, `grc` (§8.18) and `advisory` (§8.17). GRC comes first, because ad
   - the action items carry into the next quarter's review
 - The MSP runs its own compliance program on the same module, for its own audit.
 
-Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the accessibility audit, and the i18n framework. The Huxley agent groundwork (A0) is done by the freeze.
-
-**→ Release M7: Huxley 1.0**
+Then Phase 15.
 
 ---
 
-### Huxley agent (after 1.0)
+### Phase 15: Huxley agent
 
-An optional first-party endpoint agent (design §6.10, ADR-117) for Windows, macOS and Linux. Integrations stay the default way to work inside customer networks. The rule for every slice: compromising the Huxley server alone must not be enough to run code on an endpoint. Each slice ships behind a feature flag, off by default. A0 is done before 1.0 (Phase 13).
+An optional first-party endpoint agent (design §6.10, ADR-117, ADR-123) for Windows, macOS and Linux. Integrations stay the default way to work inside customer networks. Moved before 1.0 on 2026-12-06 so the one external pen test covers it. The rule for every slice: compromising the Huxley server alone must not be enough to run code on an endpoint. Everything ships behind a feature flag, off by default. Cryptography follows §6.10.3.8: hybrid always, CNSA 2.0 parameter sets where both ends are Huxley's.
 
-- **A1 (1.1): inventory, no code execution.**
-  - `huxley-agent` for all three OSes: unprivileged network process, privileged core with no network (Landlock + seccomp on Linux, service-SID firewall rule on Windows), hardware-backed device keys where available.
-  - Signed installers: MSI, notarized `.pkg`, `.deb`/`.rpm`/tarball. Per-org config passed next to the binary (MSI properties, MDM profile, config file), never built into it.
-  - `huxley-agent-gateway` as its own service, DB role and CA. Enrolment tokens, pending approval and auto-approval rules, 7-day certs, revocation, clone detection.
-  - Inventory to the CMDB as another source. Local hash-chained audit log. Portal visibility for clients.
-- **A2 (1.2): signed script execution.** External pen test before it's enabled for anyone.
-  - Org root key setup in both custody modes (offline hardware with at least two keys and an optional Shamir backup, or KMS), signed policy, rotation.
-  - Script approval with passkeys and optional quorum. Dispatch key and task envelopes. Typed parameters passed as data.
+- **A0: threat model and specs.**
+  - STRIDE threat model per component (agent, gateway, signing flows, update channel) in `docs/agent-threat-model.md`.
+  - Key hierarchy and wire formats (policy, approval statements, task envelopes, sealed secrets), with test vectors.
+  - `huxley-agent-crypto`: the suites (`ed25519+slh-dsa-sha2-256s`, `p384+slh-dsa-sha2-256s`, `ed25519+ml-dsa-87`, `webauthn+ml-dsa-87`, `x25519+ml-kem-1024`), signed objects with domain labels, fingerprints, and an offline WebAuthn assertion verifier that doesn't link OpenSSL. Shared by the agent, the gateway, the worker and the CLI.
+  - Check that the RMM packs' script and job actions (run script, get job, get output) have exactly the shape the Huxley Agent integration uses.
+- **A1: inventory, no code execution.**
+  - `huxley-agent-gateway` as its own service, DB role and CA (P-384, separate from the runner CA). Enrolment tokens, pending approval and auto-approval rules, 7-day certs, revocation, clone detection. TLS with X25519MLKEM768 only.
+  - `huxley-agent` for all three OSes: unprivileged network process, privileged core with no network (Landlock + seccomp on Linux, service-SID firewall rule on Windows), hardware-backed identity keys where available, a sealed hybrid KEM key.
+  - Packages: MSI, `.pkg`, `.deb`/`.rpm`/tarball, built and tested in CI with test keys. Per-org config passed next to the binary (MSI properties, MDM profile, config file), never built into it. Settings → Agents with install commands.
+  - Inventory to the CMDB as another source. Local hash-chained audit log (SHA-384). Portal visibility for clients.
+- **A2: signed script execution.**
+  - Org root key setup in both custody modes (offline hardware with at least two keys and an optional Shamir backup; or KMS), with ceremonies in the `huxley` CLI only. Signed policy, rotation.
+  - Hybrid approvals: passkey assertion + ML-DSA-87 unlocked by the passkey's PRF; optional quorum. Dispatch key and task envelopes. Typed parameters passed as data; secrets sealed to the device.
   - Capability ceilings (inventory by default when unset), lowered remotely, raised only locally or by root-signed policy.
   - Huxley Agent integration: `run_script`, `get_job`, `get_job_output`, `wait_for_job`, `get_inventory`, `list_devices`, and the agent triggers.
   - Blast-radius guard (25 devices or more than one client), sliding-window counts, standing approvals for scheduled workflows.
   - Client controls in the portal: run history, lower ceilings, turn off ad-hoc, co-approval rules.
-- **A3 (1.x): updates and own signing.** TUF updates with rollout rings and version pinning. `huxley agent sign` for implementors' own code-signing certs.
-- **A4 (1.x): ad-hoc scripts and GRC.** Ad-hoc scripts with a passkey per run, client co-approval, GRC evidence hooks.
+- **A3: updates and own signing.** TUF with hybrid keys (extend `tough` or implement the client side of the spec), rollout rings, version pinning, detached release signatures, `huxley agent verify` and `huxley agent sign` for implementors' own code-signing certs.
+- **A4: ad-hoc scripts, CLI approvals and GRC.** Ad-hoc scripts with a passkey per run, client co-approval, `huxley agent approve` and policies that require it, GRC evidence hooks.
 
-Needs from the project owner: a Windows code-signing cert (e.g. Azure Trusted Signing), an Apple Developer ID, an offline TUF root ceremony, and the external review and pen test.
+Needs from the project owner, before release rather than before building: a Windows code-signing cert (e.g. Azure Trusted Signing), an Apple Developer ID, the offline TUF root ceremony for Huxley's release root, and the external pen test.
 
-**Exit criteria (A2):**
+**Exit criteria:**
 - A Windows, a macOS and a Linux device are enrolled with a token, approved, and show up in the CMDB with their inventory.
 - A script approved by one technician's passkey runs on a device from a workflow, and its output comes back as step output.
-- With the database and dispatch key in an attacker's hands (simulated), an unapproved script, an approved script outside its scope, and a replayed envelope are all refused by the agent and show up as `agent.task_rejected`.
+- With the database and dispatch key in an attacker's hands (simulated), an unapproved script, an approved script outside its scope, an approval with only one valid half, and a replayed envelope are all refused by the agent and show up as `agent.task_rejected`.
 - A device installed with the `inventory` ceiling refuses every script, whatever the server sends.
 - A client lowers the ceiling of its devices in the portal, and the next run is refused.
+- An agent refuses a gateway that offers only classical key exchange, and an update whose TUF metadata is missing either half of a signature.
+
+Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the accessibility audit, and the i18n framework.
+
+**→ Release M7: Huxley 1.0**
 
 ---
 
@@ -546,6 +553,6 @@ Phases 0–14 are built and merged: the automation platform and every module thr
    - **Cedar or not:** if conditions stay few and simple, record in ADR-006 that plain matching plus a condition table is enough; otherwise Cedar takes over behind `Principal::can_at_path` as planned.
 3. The `/api/v1` freeze, deprecation policy and upgrade guides, with a breaking-change check in CI (held until just before 1.0, so pre-1.0 changes stay cheap).
 4. The accessibility audit (WCAG 2.2 AA) and the i18n framework, now that the UI redesign has landed.
-5. The Huxley agent groundwork (A0): threat model, key hierarchy and envelope spec, reviewed alongside the penetration test.
+5. The Huxley agent (Phase 15, moved before 1.0 on 2026-12-06 by ADR-123), reviewed in the same external penetration test.
 
 **Needs the project owner:** the external penetration test, QuickBooks Online and Xero sandbox checks, marketplace listings, and the 1.0 release itself.

@@ -176,3 +176,10 @@ must_use_candidate = "allow"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# SLH-DSA-SHA2-256s signing is slow unoptimised (minutes in a debug test
+# build); optimise just that crate and its hashes in dev builds.
+[profile.dev.package.slh-dsa]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
