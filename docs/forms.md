@@ -4,17 +4,19 @@ A form is a set of questions people answer to start workflows (design doc §6.8)
 
 ## Building a form
 
-The editor's **Fields** view builds a form without any JSON. For each question, choose:
+A form's editor is laid out like the workflow editor. The form is drawn on a canvas, as people will see it, with a side panel on the right.
 
-- a label
-- a type: text, long text, email, number, whole number, date, date and time, checkbox, choice, or multiple choice
-- whether it's required
-- help text and a placeholder
-- the choices, for choice and multiple choice
+- **Add a field:** click **Add a field** at the bottom, or a **+** between two fields. The side panel lists the kinds of answer to pick from: text, long text, email, secret, number, whole number, date, date and time, checkbox, choice, or multiple choice.
+- **Edit a field:** click it. The side panel shows its label, type, whether it's required, help text and a placeholder, its choices (fixed, or from an integration), and when it's shown.
+- **Move a field:** drag it, or select it and use its arrows. Its tools also **Duplicate** and remove it.
+- **Form settings:** with nothing selected (or after clicking the form's title on the canvas), the side panel shows its details and any fields that need fixing.
+- **Preview:** switch the canvas to **Preview** to fill the form in as people will. Fields shown only for some answers come and go; nothing is submitted.
 
-Reorder the fields with the arrows. Each field has a **name in workflows**, which a workflow reads as `inputs.<name>`. It's made from the label until you change it, and uses lowercase letters, digits and underscores. A preview shows the form as people will see it.
+Each field has a **name in workflows**, which a workflow reads as `inputs.<name>`. It's made from the label until you change it, and uses lowercase letters, digits and underscores.
 
-**JSON** shows the definition behind the fields, for anything the builder doesn't cover, such as `minLength`, `pattern` or `minimum`. The builder keeps those settings when you switch back.
+**JSON** shows the definition behind the fields, with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
+
+**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill it in**, **Archive** and **Restore**.
 
 ### Drafts and versions
 
@@ -23,7 +25,7 @@ The fields are a **draft** until they're published, like a workflow ([ADR-122](a
 - **Save draft** keeps the fields without changing what people fill in.
 - **Publish** makes the saved fields the next version, with optional release notes. That version is what's filled in: on the Forms page, as an Action, in the client portal and through public links. Each submission records the version it answered.
 - A new form can't be filled in, or offered as an Action or in the portal, until it's published.
-- Its name, description, and where it's offered (**Details**) change at once, without a version.
+- Its name, description, and where it's offered (**Details**, in the side panel when no field is selected) change at once, without a version.
 
 The API is `PUT /api/v1/forms/{id}/draft` (with the `revision` you loaded), `POST /api/v1/forms/{id}/publish`, `GET /api/v1/forms/{id}/versions`, and `PUT /api/v1/forms/{id}` for the details. Creating with `"publish": true` publishes version 1 at once.
 
@@ -71,13 +73,13 @@ A **Secret (password)** field, which is `{ "type": "string", "writeOnly": true }
 
 ## Questions that depend on answers
 
-A field can be shown only when another field's answer is one of some values. In the builder, use **Show only when … is …**. In JSON, use the UI hint `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values; with no value, the field is shown once the other field is answered. A multiple-choice field matches if any of its answers does.
+A field can be shown only when another field's answer is one of some values. In the designer, select the field and use **Show only when … is …** in the side panel. In JSON, use the UI hint `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values; with no value, the field is shown once the other field is answered. A multiple-choice field matches if any of its answers does.
 
 A hidden field isn't required, and **its answer is dropped**, also when what hides it is itself hidden. Huxley decides this again when the form is submitted, so a workflow never sees answers to questions the person wasn't shown.
 
 ## Choices from an integration
 
-A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the builder, tick **Choices from an integration**. In JSON, use the hint:
+A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field and tick **From an integration** under its choices. In JSON, use the hint:
 
 ```json
 "options_from": {
@@ -98,7 +100,7 @@ The choices are looked up for the organization the form is being filled in for, 
 
 ## Public links
 
-Under **Public links** on a form's edit page, make a link that anyone can use to fill the form in **without signing in**, for example on a client's intranet or website.
+In a form's editor, open **Public links** from the **…** menu, and make a link that anyone can use to fill the form in **without signing in**, for example on a client's intranet or website.
 
 - **One organization:** each link is for one organization, the form's or one below it, and can have an expiry. The link (`/f/hxf_…`) is shown once; only a hash of it is kept. **Turn off** stops it at once.
 - **Who the runs act as:** each workflow's **run-as service account** (or no one), as webhooks do, never a person. A workflow whose run-as account is disabled doesn't start.
@@ -132,7 +134,5 @@ When someone submits the form:
 |---|---|
 | `form:submit` | Filling in forms (technicians have it) |
 | `form:manage` | Creating, editing, publishing, archiving and restoring forms |
-
-Not yet: the drag-and-drop builder, options loaded from integrations, conditional fields, password fields, and public or client-portal links.
 
 Choices can also come from a [dataset](datasets.md): `options_from: { dataset, filters, value, label }`.

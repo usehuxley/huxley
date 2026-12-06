@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	builderFieldsOf,
 	definitionOf,
+	duplicateField,
+	moveField,
+	newField,
 	nameFrom,
 	problemsOf,
 	type BuilderField
@@ -149,5 +152,32 @@ describe('form builder', () => {
 			field({ name: 'pick', kind: 'select', options: [' '] })
 		]);
 		expect([...problems.keys()]).toEqual([1, 2, 3]);
+	});
+});
+
+describe('designer edits', () => {
+	const named = (...names: string[]) => names.map((name) => ({ ...newField('text', []), name }));
+
+	it('moves a field to a gap, before what is there', () => {
+		const fields = named('a', 'b', 'c');
+		expect(moveField(fields, 0, 2)).toBe(1);
+		expect(fields.map((f) => f.name)).toEqual(['b', 'a', 'c']);
+		expect(moveField(fields, 2, 0)).toBe(0);
+		expect(fields.map((f) => f.name)).toEqual(['c', 'b', 'a']);
+		expect(moveField(fields, 0, 3)).toBe(2);
+		expect(fields.map((f) => f.name)).toEqual(['b', 'a', 'c']);
+	});
+
+	it('makes new fields and copies with names of their own', () => {
+		const fields = named('field');
+		const choice = newField('select', ['field']);
+		expect(choice.name).toBe('field_2');
+		expect(choice.options).toEqual(['Option 1', 'Option 2']);
+		fields.push(choice);
+		fields[1].label = 'Team';
+		expect(duplicateField(fields, 1)).toBe(2);
+		expect(fields[2]).toMatchObject({ name: 'field_3', label: 'Team (copy)', kind: 'select' });
+		fields[2].options.push('x');
+		expect(fields[1].options).toHaveLength(2);
 	});
 });

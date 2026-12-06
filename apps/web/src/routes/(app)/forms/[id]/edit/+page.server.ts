@@ -2,18 +2,20 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { loadFolders } from '#lib/server/folders.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [found, submissions, links, tagging, versions] = await Promise.all([
+	const [found, submissions, links, tagging, versions, folders] = await Promise.all([
 		client.GET('/api/v1/forms/{id}', { params }),
 		client.GET('/api/v1/forms/{id}/submissions', { params }),
 		client.GET('/api/v1/forms/{id}/links', { params }),
 		loadItemTags(event, 'form', event.params.id),
-		client.GET('/api/v1/forms/{id}/versions', { params })
+		client.GET('/api/v1/forms/{id}/versions', { params }),
+		loadFolders(event, 'form')
 	]);
 	if (found.response.status === 404) error(404, 'Form not found.');
 	if (!found.data) error(503, 'Could not load the form.');
@@ -23,6 +25,7 @@ export const load: PageServerLoad = async (event) => {
 		links: links.data ?? [],
 		versions: versions.data ?? [],
 		tagging,
+		folders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null })),
 		origin: event.url.origin
 	};
 };

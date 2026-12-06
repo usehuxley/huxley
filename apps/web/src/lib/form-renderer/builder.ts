@@ -255,3 +255,46 @@ export function problemsOf(fields: BuilderField[]): Map<number, string> {
 	});
 	return problems;
 }
+
+/** A new field of a kind, named so it doesn't clash; choices get two to start. */
+export function newField(kind: FieldKind, taken: string[]): BuilderField {
+	return {
+		name: nameFrom('field', taken),
+		label: '',
+		kind,
+		required: false,
+		help: '',
+		placeholder: '',
+		options: hasOptions(kind) ? ['Option 1', 'Option 2'] : [],
+		showIf: null,
+		lookup: null,
+		extra: {}
+	};
+}
+
+/**
+ * Moves the field at `from` so it sits before what's at `to` now (`to` is
+ * a gap: 0 is the start, `fields.length` the end). Returns where it went.
+ */
+export function moveField(fields: BuilderField[], from: number, to: number): number {
+	if (from < 0 || from >= fields.length) return from;
+	const target = Math.max(0, Math.min(fields.length, to));
+	const [field] = fields.splice(from, 1);
+	const at = target > from ? target - 1 : target;
+	fields.splice(at, 0, field);
+	return at;
+}
+
+/** A copy of a field, after it, with a name of its own. */
+export function duplicateField(fields: BuilderField[], i: number): number {
+	// Through JSON: a field is plain data, and it may be a state proxy.
+	const copy = JSON.parse(JSON.stringify(fields[i])) as BuilderField;
+	// `team_2` copies as `team_3`, not `team_2_2`.
+	copy.name = nameFrom(
+		copy.name.replace(/_\d+$/, ''),
+		fields.map((f) => f.name)
+	);
+	if (copy.label) copy.label = `${copy.label} (copy)`;
+	fields.splice(i + 1, 0, copy);
+	return i + 1;
+}

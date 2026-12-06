@@ -1,21 +1,35 @@
 <script lang="ts">
-	import DraftBar from '#lib/library/DraftBar.svelte';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
-	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft } from '@lucide/svelte';
+	import { page } from '$app/state';
+	import {
+		Archive,
+		ArchiveRestore,
+		ChevronRight,
+		ClipboardList,
+		Ellipsis,
+		ExternalLink,
+		History,
+		Link2
+	} from '@lucide/svelte';
+	import { Popover } from 'bits-ui';
+	import { untrack } from 'svelte';
 	import {
 		Badge,
 		Button,
-		Card,
 		CodeEditor,
+		Drawer,
 		Field,
 		FormRenderer,
 		Input,
-		Select
+		Select,
+		toast,
+		tray
 	} from '@usehuxley/ui';
-	import FormBuilder from '#lib/form-renderer/FormBuilder.svelte';
+	import DraftBar from '#lib/library/DraftBar.svelte';
+	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import { lintJson } from '#lib/workflows/yaml-lint.ts';
+	import FormDesigner from '#lib/forms/designer/FormDesigner.svelte';
 	import {
 		builderFieldsOf,
 		definitionOf,
@@ -25,19 +39,35 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	let mode = $state<'builder' | 'json'>('builder');
+	let item = $derived(data.form);
+
+	$effect(() => {
+		tray.open({
+			key: `form:${item.id}`,
+			kind: 'other',
+			href: `/forms/${item.id}/edit`,
+			title: item.name,
+			subtitle: 'Form'
+		});
+	});
+
+	let canManage = $derived(data.user.grantedPermissions.includes('form:manage'));
+	let canEdit = $derived(canManage && !item.archived);
+
+	// The designer's fields, or the JSON: both edit the draft.
+	let mode = $state<'designer' | 'json'>('designer');
 	let fields = $state<BuilderField[]>([]);
 	let schemaText = $state('');
 	let uiText = $state('');
-	let switchProblem = $state('');
-	let canManage = $derived(data.user.grantedPermissions.includes('form:manage'));
-	let canEdit = $derived(canManage && !data.form.archived);
+	let selected = $state<number | null>(null);
+	let picking = $state<number | null>(null);
 	// Start from the saved draft (again after each save).
 	$effect(() => {
-		fields = builderFieldsOf(data.form.draftSchema, data.form.draftUi);
-		schemaText = JSON.stringify(data.form.draftSchema, null, 2);
-		uiText = JSON.stringify(data.form.draftUi, null, 2);
+		fields = builderFieldsOf(item.draftSchema, item.draftUi);
+		schemaText = JSON.stringify(item.draftSchema, null, 2);
+		uiText = JSON.stringify(item.draftUi, null, 2);
 	});
+
 	/** JSON with its keys sorted, to compare definitions. */
 	const canonical = (value: unknown): string =>
 		JSON.stringify(value, (_, v: unknown) =>
@@ -54,200 +84,406 @@
 			return undefined;
 		}
 	};
-	let built = $derived(definitionOf(fields, data.form.draftUi));
+	let built = $derived(definitionOf(fields, item.draftUi));
 	let problems = $derived(problemsOf(fields));
-	// What gets saved and previewed: the builder's, or the JSON text.
-	let schema = $derived(mode === 'builder' ? built.schema : tryParse(schemaText));
-	let ui = $derived(mode === 'builder' ? built.ui : (tryParse(uiText) ?? {}));
-	// The saved draft as the builder would write it (it tidies definitions).
+	// What gets saved and previewed: the designer's, or the JSON text.
+	let schema = $derived(mode === 'designer' ? built.schema : tryParse(schemaText));
+	let ui = $derived(mode === 'designer' ? built.ui : (tryParse(uiText) ?? {}));
+	// The saved draft as the designer would write it (it tidies definitions).
 	let savedBuilt = $derived(
-		definitionOf(builderFieldsOf(data.form.draftSchema, data.form.draftUi), data.form.draftUi)
+		definitionOf(builderFieldsOf(item.draftSchema, item.draftUi), item.draftUi)
 	);
 	let unsaved = $derived(
-		mode === 'builder'
+		mode === 'designer'
 			? canonical(built.schema) !== canonical(savedBuilt.schema) ||
 					canonical(built.ui) !== canonical(savedBuilt.ui)
 			: schema === undefined ||
-					canonical(schema) !== canonical(data.form.draftSchema) ||
-					canonical(ui) !== canonical(data.form.draftUi)
+					canonical(schema) !== canonical(item.draftSchema) ||
+					canonical(ui) !== canonical(item.draftUi)
+	);
+	let blocked = $derived(
+		mode === 'designer' && problems.size > 0
+			? 'Fix the fields first'
+			: schema === undefined
+				? 'Fix the JSON first'
+				: undefined
 	);
 	let preview = $state<Record<string, unknown>>({});
 	const when = (v: string) => new Date(v).toLocaleString();
 	// The preview looks choices up with the saved definition.
 	const previewOptions = (name: string): string =>
-		resolve('/(app)/forms/[id]/fields/[name]/options', { id: data.form.id, name });
+		resolve('/(app)/forms/[id]/fields/[name]/options', { id: item.id, name });
 
 	function toJson() {
 		schemaText = JSON.stringify(built.schema, null, 2);
 		uiText = JSON.stringify(built.ui, null, 2);
-		switchProblem = '';
 		mode = 'json';
 	}
-
-	function toBuilder() {
+	function toDesigner() {
 		const parsedSchema = tryParse(schemaText);
 		const parsedUi = tryParse(uiText);
 		if (parsedSchema === undefined || parsedUi === undefined) {
-			switchProblem = 'Fix the JSON first.';
+			toast.push({ title: 'Fix the JSON first.', tone: 'danger' });
 			return;
 		}
 		fields = builderFieldsOf(parsedSchema, parsedUi);
-		switchProblem = '';
-		mode = 'builder';
+		selected = null;
+		picking = null;
+		mode = 'designer';
 	}
+
+	// Where it's filed, for the breadcrumb.
+	let crumbs = $derived.by(() => {
+		const out: { id: string; name: string }[] = [];
+		let at = data.folders.find((f) => f.id === item.folderId);
+		while (at) {
+			out.unshift({ id: at.id, name: at.name });
+			const parent = at.parentId;
+			at = parent ? data.folders.find((f) => f.id === parent) : undefined;
+		}
+		return out;
+	});
+
+	let versionsOpen = $state(false);
+	let submissionsOpen = $state(false);
+	let linksOpen = $state(false);
+	let moreOpen = $state(false);
+	let saveForm = $state<HTMLFormElement>();
+
+	// Every action's message, as a toast (the editor has no room for a status line).
+	$effect(() => {
+		const message = form && 'message' in form ? form.message : undefined;
+		if (typeof message === 'string' && message) {
+			const tone = page.status >= 400 ? 'danger' : 'success';
+			// Pushing reads the toasts: untracked, or each push would run this again.
+			untrack(() => toast.push({ title: message, tone }));
+		}
+	});
+	const keep =
+		() =>
+		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
+			update({ reset: false });
+
+	function onkeydown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && canEdit) {
+			e.preventDefault();
+			if (unsaved && !blocked) saveForm?.requestSubmit();
+		}
+	}
+	const menuItem =
+		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
+	const ACTION_FOR = [
+		{ value: '', label: 'Nothing (fill it in from Forms)' },
+		{ value: 'client', label: 'Clients' },
+		{ value: 'contact', label: 'Contacts' },
+		{ value: 'ticket', label: 'Tickets' }
+	];
 </script>
 
 <svelte:head>
-	<title>Edit {data.form.name} · Forms · Huxley</title>
+	<title>{item.name} · Forms · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<a
-			href={resolve('/(app)/forms/[id]', { id: data.form.id })}
-			class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
-		>
-			<ArrowLeft size={14} />
-			{data.form.name}
-		</a>
-		<h1 class="mt-2 text-2xl font-semibold text-fg">Edit form</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			Key <span class="font-mono">{data.form.key}</span>: workflows listen for it with
-			<span class="font-mono">{`{ type: form, form: ${data.form.key} }`}</span>.
-		</p>
-		<ItemTags
-			tags={data.tagging.tags}
-			allTags={data.tagging.allTags}
-			canEdit={canManage}
-			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-		/>
-		<div class="mt-3">
+<svelte:window {onkeydown} />
+
+<!-- What Save draft submits: the designer's definition, or the JSON as typed. -->
+<form
+	bind:this={saveForm}
+	method="POST"
+	action="?/save"
+	id="fields-form"
+	class="hidden"
+	use:enhance={keep}
+>
+	<input type="hidden" name="revision" value={item.revision} />
+	<input
+		type="hidden"
+		name="schema"
+		value={mode === 'designer' ? JSON.stringify(built.schema) : schemaText}
+	/>
+	<input type="hidden" name="ui" value={mode === 'designer' ? JSON.stringify(built.ui) : uiText} />
+</form>
+
+<div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
+	<header
+		class="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border bg-surface px-4 pt-2.5 pb-3 md:px-[18px]"
+	>
+		<div class="min-w-0 flex-[1_1_22rem]">
+			<nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-0.5 text-[13px]">
+				<a
+					href={resolve('/(app)/forms')}
+					class="rounded px-1 py-0.5 font-semibold text-fg-subtle hover:bg-surface-sunken hover:text-accent"
+				>
+					Forms
+				</a>
+				{#each crumbs as crumb (crumb.id)}
+					<ChevronRight size={13} class="text-fg-subtle" />
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						href={`${resolve('/(app)/forms')}?folder=${crumb.id}`}
+						class="rounded px-1 py-0.5 font-semibold text-fg-subtle hover:bg-surface-sunken hover:text-accent"
+					>
+						{crumb.name}
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/each}
+			</nav>
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="mr-0.5 text-[21px] leading-tight font-extrabold tracking-tight text-fg">
+					{item.name}
+				</h1>
+				<code class="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
+					{item.key}
+				</code>
+				{#if item.archived}<Badge tone="neutral">Archived</Badge>{/if}
+				{#if problems.size > 0 && mode === 'designer'}
+					<Badge tone="warning">
+						{problems.size} field{problems.size === 1 ? '' : 's'} to fix
+					</Badge>
+				{/if}
+				<ItemTags
+					tags={data.tagging.tags}
+					allTags={data.tagging.allTags}
+					canEdit={canManage}
+					canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+					class=""
+				/>
+			</div>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<div
+				class="flex overflow-hidden rounded-control border border-border-strong"
+				role="tablist"
+				aria-label="Editor"
+			>
+				{#each [{ value: 'designer', label: 'Designer' }, { value: 'json', label: 'JSON' }] as const as tab (tab.value)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={mode === tab.value}
+						class="px-3 py-1.5 text-[12.5px] font-semibold {mode === tab.value
+							? 'bg-fg text-surface'
+							: 'text-fg-muted hover:text-fg'}"
+						onclick={() => {
+							if (tab.value === mode) return;
+							if (tab.value === 'json') toJson();
+							else toDesigner();
+						}}
+					>
+						{tab.label}
+					</button>
+				{/each}
+			</div>
+			<Button variant="secondary" size="sm" onclick={() => (submissionsOpen = true)}>
+				<ClipboardList size={15} /> Submissions
+			</Button>
+			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
+				<History size={15} /> Versions
+			</Button>
 			<DraftBar
-				currentVersion={data.form.currentVersion}
-				draftChanged={data.form.draftChanged}
+				currentVersion={item.currentVersion}
+				draftChanged={item.draftChanged}
 				{unsaved}
 				{canEdit}
 				draftForm="fields-form"
-				what="It's filled in as version {(data.form.currentVersion ?? 0) +
+				what="It's filled in as version {(item.currentVersion ?? 0) +
 					1} from then on: here, in the portal and through its links."
-				blocked={mode === 'builder' && problems.size > 0
-					? 'Fix the fields first'
-					: schema === undefined
-						? 'Fix the JSON first'
-						: undefined}
+				{blocked}
 			/>
+			<Popover.Root bind:open={moreOpen}>
+				<Popover.Trigger
+					class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"
+					aria-label="More"
+				>
+					<Ellipsis size={18} />
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Content
+						align="end"
+						sideOffset={6}
+						class="z-50 flex min-w-60 flex-col rounded-card border border-border-strong bg-surface-raised p-1.5 shadow-overlay"
+					>
+						<button
+							type="button"
+							class={menuItem}
+							onclick={() => {
+								moreOpen = false;
+								linksOpen = true;
+							}}
+						>
+							<Link2 size={15} class="text-fg-subtle" /> Public links…
+							<span class="ml-auto text-xs text-fg-subtle">
+								{data.links.filter((l) => !l.revokedAt).length || 'None'}
+							</span>
+						</button>
+						<a href={resolve('/(app)/forms/[id]', { id: item.id })} class={menuItem}>
+							<ExternalLink size={15} class="text-fg-subtle" /> Fill it in
+						</a>
+						{#if canManage}
+							<form
+								method="POST"
+								action={item.archived ? '?/restore' : '?/archive'}
+								use:enhance={() => {
+									moreOpen = false;
+									return keep();
+								}}
+							>
+								<button type="submit" class="{menuItem} {item.archived ? '' : 'text-danger'}">
+									{#if item.archived}
+										<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
+									{:else}
+										<Archive size={15} /> Archive
+									{/if}
+								</button>
+							</form>
+						{/if}
+					</Popover.Content>
+				</Popover.Portal>
+			</Popover.Root>
 		</div>
 	</header>
-	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
-	<div class="grid gap-6 md:grid-cols-2">
-		<Card
-			title="Fields"
-			description="The draft: saving keeps it as a draft; publishing makes it what's filled in."
+
+	{#if mode === 'designer'}
+		<FormDesigner
+			bind:fields
+			bind:selected
+			bind:picking
+			readonly={!canEdit}
+			title={item.name}
+			description={item.description}
+			{problems}
+			schema={built.schema}
+			ui={built.ui}
+			optionsUrl={previewOptions}
+			{overview}
+		/>
+	{:else}
+		<div
+			class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
 		>
-			<!-- Not reset after saving: the builder's inputs follow form resets. -->
-			<form
-				method="POST"
-				action="?/save"
-				id="fields-form"
-				use:enhance={() =>
-					({ update }) =>
-						update({ reset: false })}
-				class="flex flex-col gap-3"
-			>
-				<input type="hidden" name="revision" value={data.form.revision} />
-				<div class="flex items-center gap-2 text-sm" role="group" aria-label="Editor">
-					<Button
-						type="button"
-						size="sm"
-						variant={mode === 'builder' ? 'primary' : 'ghost'}
-						aria-pressed={mode === 'builder'}
-						onclick={toBuilder}
-					>
-						Fields
-					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant={mode === 'json' ? 'primary' : 'ghost'}
-						aria-pressed={mode === 'json'}
-						onclick={toJson}
-					>
-						JSON
-					</Button>
-					{#if switchProblem}<span class="text-xs text-danger">{switchProblem}</span>{/if}
-				</div>
-				{#if mode === 'builder'}
-					<FormBuilder bind:fields />
-					<input type="hidden" name="schema" value={JSON.stringify(built.schema)} />
-					<input type="hidden" name="ui" value={JSON.stringify(built.ui)} />
-				{:else}
+			<div class="flex min-h-[28rem] min-w-0 flex-col gap-3 bg-surface p-3 lg:min-h-0">
+				<div class="flex min-h-0 flex-[3] flex-col gap-1">
 					<p class="text-sm font-medium text-fg">Schema</p>
-					<CodeEditor
-						id="schema"
-						name="schema"
-						label="Schema"
-						language="json"
-						lines={16}
-						lint={lintJson}
-						bind:value={schemaText}
-					/>
-					<p class="text-sm font-medium text-fg">UI hints</p>
-					<CodeEditor
-						id="ui"
-						name="ui"
-						label="UI hints"
-						language="json"
-						lines={6}
-						lint={lintJson}
-						bind:value={uiText}
-					/>
-					<p class="text-xs text-fg-muted">
-						e.g. {`{ "order": ["name"], "notes": { "widget": "textarea", "help": "…" } }`}
+					<div class="min-h-[16rem] flex-1 lg:min-h-0">
+						<CodeEditor
+							id="schema"
+							label="Schema"
+							language="json"
+							lines={16}
+							fill
+							lint={lintJson}
+							readonly={!canEdit}
+							bind:value={schemaText}
+						/>
+					</div>
+				</div>
+				<div class="flex min-h-0 flex-[1] flex-col gap-1">
+					<p class="text-sm font-medium text-fg">
+						UI hints
+						<span class="font-normal text-fg-muted">
+							e.g. {`{ "order": ["name"], "notes": { "widget": "textarea", "help": "…" } }`}
+						</span>
 					</p>
-				{/if}
-			</form>
-		</Card>
-		<Card title="Preview">
-			{#if schema === undefined}
-				<p class="text-sm text-fg-muted">The schema isn't valid JSON yet.</p>
-			{:else}
-				<FormRenderer
-					{schema}
-					{ui}
-					bind:values={preview}
-					idPrefix="preview"
-					optionsUrl={previewOptions}
-				/>
-			{/if}
-		</Card>
-		<Card title="Details" description="These change at once, not with the next version.">
-			<form method="POST" action="?/details" use:enhance class="flex flex-col gap-3">
-				<Field label="Name" for="name">
-					<Input id="name" name="name" value={data.form.name} required maxlength={200} />
-				</Field>
-				<Field label="Description" for="description">
-					<Input id="description" name="description" value={data.form.description ?? ''} />
-				</Field>
-				<Field
-					label="Offered as an Action on"
-					for="actionFor"
-					hint="Run from that record's page, with the record passed to the workflow as trigger.context."
-				>
-					<Select
-						id="actionFor"
-						name="actionFor"
-						value={data.form.actionFor ?? ''}
-						options={[
-							{ value: '', label: 'Nothing (fill it in from Forms)' },
-							{ value: 'client', label: 'Clients' },
-							{ value: 'contact', label: 'Contacts' },
-							{ value: 'ticket', label: 'Tickets' }
-						]}
+					<div class="min-h-[8rem] flex-1 lg:min-h-0">
+						<CodeEditor
+							id="ui"
+							label="UI hints"
+							language="json"
+							lines={6}
+							fill
+							lint={lintJson}
+							readonly={!canEdit}
+							bind:value={uiText}
+						/>
+					</div>
+				</div>
+			</div>
+			<aside
+				class="flex min-h-0 flex-col overflow-y-auto border-t border-border bg-surface px-[18px] pt-4 pb-5 lg:border-t-0 lg:border-l"
+				aria-label="Preview"
+			>
+				<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Preview</p>
+				<h2 class="mb-3 text-[17px] font-extrabold tracking-tight text-fg">As it's filled in</h2>
+				{#if schema === undefined}
+					<p class="text-sm text-fg-muted">The schema isn't valid JSON yet.</p>
+				{:else}
+					<FormRenderer
+						{schema}
+						{ui}
+						bind:values={preview}
+						idPrefix="preview"
+						optionsUrl={previewOptions}
 					/>
-				</Field>
-				<div class="flex flex-wrap items-end gap-4">
+				{/if}
+			</aside>
+		</div>
+	{/if}
+</div>
+
+{#snippet sectionTitle(text: string)}
+	<h3 class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">{text}</h3>
+{/snippet}
+
+{#snippet overview()}
+	<div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-[18px] pt-4 pb-5">
+		<div>
+			<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Form</p>
+			<h2 class="text-[17px] font-extrabold tracking-tight text-fg">Settings</h2>
+			<p class="mt-0.5 text-[12.5px] text-fg-muted">
+				{canEdit
+					? 'Select a field to edit it, or add one with +. Drag fields to move them.'
+					: 'Select a field to see its settings.'}
+			</p>
+		</div>
+
+		{#if problems.size > 0}
+			<div class="rounded-card bg-warning/10 px-3 py-2.5 text-[13px] text-fg" role="status">
+				<p class="font-semibold">
+					{problems.size} field{problems.size === 1 ? '' : 's'} to fix before saving
+				</p>
+				<ul class="mt-1 ml-4 flex list-disc flex-col gap-0.5" aria-label="Problems">
+					{#each [...problems] as [i, problem] (i)}
+						<li>
+							<button
+								type="button"
+								class="font-semibold underline underline-offset-2"
+								onclick={() => (selected = i)}
+							>
+								{fields[i]?.label.trim() || fields[i]?.name}
+							</button>: {problem}
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+
+		<section class="flex flex-col gap-3">
+			{@render sectionTitle('Details')}
+			<p class="-mt-1 text-[12.5px] text-fg-muted">
+				These change at once, not with the next version.
+			</p>
+			<form method="POST" action="?/details" use:enhance={keep} class="flex flex-col gap-3">
+				<fieldset class="flex flex-col gap-3" disabled={!canEdit}>
+					<Field label="Name" for="name">
+						<Input id="name" name="name" value={item.name} required maxlength={200} />
+					</Field>
+					<Field label="Description" for="description" hint="Shown under the name.">
+						<Input id="description" name="description" value={item.description ?? ''} />
+					</Field>
+					<Field
+						label="Offered as an Action on"
+						for="actionFor"
+						hint="Run from that record's page, with the record passed to the workflow as trigger.context."
+					>
+						<Select
+							id="actionFor"
+							name="actionFor"
+							value={item.actionFor ?? ''}
+							options={ACTION_FOR}
+						/>
+					</Field>
 					<label class="flex items-center gap-2 text-sm text-fg">
-						<input type="checkbox" name="portal" checked={data.form.portal} />
+						<input type="checkbox" name="portal" checked={item.portal} />
 						Offer in the client portal
 					</label>
 					<Field
@@ -258,47 +494,85 @@
 						<Input
 							id="portalCategory"
 							name="portalCategory"
-							value={data.form.portalCategory ?? ''}
+							value={item.portalCategory ?? ''}
 							maxlength={60}
-							class="w-56"
 						/>
 					</Field>
-				</div>
+				</fieldset>
 				{#if canEdit}
-					<div><Button type="submit" variant="secondary">Save details</Button></div>
+					<div><Button type="submit" variant="secondary" size="sm">Save details</Button></div>
 				{/if}
 			</form>
-			<form
-				method="POST"
-				action={data.form.archived ? '?/restore' : '?/archive'}
-				use:enhance
-				class="mt-3"
-			>
-				<Button type="submit" variant="ghost">{data.form.archived ? 'Restore' : 'Archive'}</Button>
-			</form>
-		</Card>
-		<Card title="Versions">
-			{#if data.versions.length === 0}
-				<p class="text-sm text-fg-muted">Not published yet: it can't be filled in.</p>
-			{/if}
-			<ul class="flex flex-col gap-2 text-sm" aria-label="Versions">
-				{#each data.versions as v (v.version)}
-					<li>
-						<span class="font-medium text-fg">Version {v.version}</span>
-						{#if v.version === data.form.currentVersion}<Badge tone="success">Live</Badge>{/if}
-						<span class="text-fg-muted">· {when(v.createdAt)}</span>
-						{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}
-					</li>
-				{/each}
-			</ul>
-		</Card>
+		</section>
+
+		<section class="flex flex-col gap-1.5 text-[13px]">
+			{@render sectionTitle('In workflows')}
+			<p class="text-fg-muted">
+				Workflows start when it's submitted with the trigger
+				<code class="font-mono text-fg">{`{ type: form, form: ${item.key} }`}</code>, and read each
+				answer as <code class="font-mono text-fg">trigger.answers.&lt;name&gt;</code>.
+			</p>
+		</section>
 	</div>
-	<Card
-		title="Public links"
-		description="Anyone with a link can fill this form in without signing in. Their runs act as each workflow's run-as account."
-	>
+{/snippet}
+
+<Drawer
+	bind:open={versionsOpen}
+	title="Versions"
+	description="{item.name} · {data.versions.length} published"
+>
+	{#if data.versions.length === 0}
+		<p class="text-sm text-fg-muted">Not published yet: it can't be filled in.</p>
+	{/if}
+	<ul class="flex flex-col gap-3 text-sm" aria-label="Versions">
+		{#each data.versions as v (v.version)}
+			<li>
+				<span class="font-medium text-fg">Version {v.version}</span>
+				{#if v.version === item.currentVersion}<Badge tone="success">Live</Badge>{/if}
+				<span class="text-fg-muted">· {when(v.createdAt)}</span>
+				{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}
+			</li>
+		{/each}
+	</ul>
+	{#snippet footer()}
+		<Button variant="primary" onclick={() => (versionsOpen = false)}>Done</Button>
+	{/snippet}
+</Drawer>
+
+<Drawer bind:open={submissionsOpen} title="Recent submissions" description={item.name}>
+	{#if data.submissions.length === 0}
+		<p class="text-sm text-fg-muted">None yet.</p>
+	{:else}
+		<ul class="flex flex-col gap-2 text-sm" aria-label="Submissions">
+			{#each data.submissions as s (s.id)}
+				<li>
+					<span class="text-fg">{when(s.createdAt)}</span>
+					<span class="text-fg-muted">· {s.runIds.length} run(s)</span>
+					{#each s.runIds as run (run)}
+						<a
+							href={resolve('/(app)/runs/[id]', { id: run })}
+							class="ml-2 text-accent hover:underline"
+						>
+							run
+						</a>
+					{/each}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#snippet footer()}
+		<Button variant="primary" onclick={() => (submissionsOpen = false)}>Done</Button>
+	{/snippet}
+</Drawer>
+
+<Drawer
+	bind:open={linksOpen}
+	title="Public links"
+	description="Anyone with a link can fill this form in without signing in. Their runs act as each workflow's run-as account."
+>
+	<div class="flex flex-col gap-4">
 		{#if form && 'linkToken' in form && form.linkToken}
-			<div class="mb-3 flex flex-col gap-1 text-sm" role="status">
+			<div class="flex flex-col gap-1 text-sm" role="status">
 				<p class="text-fg">The link, shown once:</p>
 				<pre
 					class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"
@@ -306,7 +580,7 @@
 			</div>
 		{/if}
 		{#if data.links.length}
-			<ul class="mb-3 flex flex-col divide-y divide-border text-sm" aria-label="Public links">
+			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Public links">
 				{#each data.links as link (link.id)}
 					<li class="flex items-center justify-between gap-3 py-2">
 						<span class="min-w-0">
@@ -318,8 +592,8 @@
 								· last used {link.lastUsedAt ? when(link.lastUsedAt) : 'never'}
 							</span>
 						</span>
-						{#if !link.revokedAt}
-							<form method="POST" action="?/revokeLink" use:enhance>
+						{#if !link.revokedAt && canManage}
+							<form method="POST" action="?/revokeLink" use:enhance={keep}>
 								<input type="hidden" name="linkId" value={link.id} />
 								<Button type="submit" size="sm" variant="danger">Turn off</Button>
 							</form>
@@ -327,38 +601,27 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-		<form method="POST" action="?/link" use:enhance class="flex flex-wrap items-end gap-3">
-			<Field label="Link name" for="link-name" hint="Who it's for, e.g. Contoso staff">
-				<Input id="link-name" name="name" required maxlength={200} />
-			</Field>
-			<Field label="Expires (optional)" for="link-expires">
-				<Input id="link-expires" name="expiresAt" type="datetime-local" />
-			</Field>
-			<Button type="submit" variant="secondary">Make a link</Button>
-		</form>
-	</Card>
-
-	<Card title="Recent submissions">
-		{#if data.submissions.length === 0}
-			<p class="text-sm text-fg-muted">None yet.</p>
 		{:else}
-			<ul class="flex flex-col gap-2 text-sm" aria-label="Submissions">
-				{#each data.submissions as s (s.id)}
-					<li>
-						<span class="text-fg">{when(s.createdAt)}</span>
-						<span class="text-fg-muted">· {s.runIds.length} run(s)</span>
-						{#each s.runIds as run (run)}
-							<a
-								href={resolve('/(app)/runs/[id]', { id: run })}
-								class="ml-2 text-accent hover:underline"
-							>
-								run
-							</a>
-						{/each}
-					</li>
-				{/each}
-			</ul>
+			<p class="text-sm text-fg-muted">No links yet.</p>
 		{/if}
-	</Card>
-</div>
+		{#if canManage}
+			<form
+				method="POST"
+				action="?/link"
+				use:enhance
+				class="flex flex-col gap-3 border-t border-border pt-4"
+			>
+				<Field label="Link name" for="link-name" hint="Who it's for, e.g. Contoso staff">
+					<Input id="link-name" name="name" required maxlength={200} />
+				</Field>
+				<Field label="Expires (optional)" for="link-expires">
+					<Input id="link-expires" name="expiresAt" type="datetime-local" />
+				</Field>
+				<div><Button type="submit" variant="secondary">Make a link</Button></div>
+			</form>
+		{/if}
+	</div>
+	{#snippet footer()}
+		<Button variant="primary" onclick={() => (linksOpen = false)}>Done</Button>
+	{/snippet}
+</Drawer>
