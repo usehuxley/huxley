@@ -1138,6 +1138,27 @@ async fn scripts_keep_every_version() {
         call(&s.app, "PUT", &draft, &tech, Some(edit)).await.0,
         StatusCode::FORBIDDEN
     );
+    let script = format!("/api/v1/scripts/{id}");
+    let rename = json!({ "name": "Make a user", "description": "In Entra ID." });
+    assert_eq!(
+        call(&s.app, "PATCH", &script, &tech, Some(rename.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    // Renamed at once, without a new version.
+    let (status, renamed) = call(&s.app, "PATCH", &script, &s.owner, Some(rename)).await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["name"], "Make a user");
+    assert_eq!(renamed["description"], "In Entra ID.");
+    assert_eq!(renamed["currentVersion"], published["currentVersion"]);
+    let blank = json!({ "name": "  " });
+    assert_eq!(
+        call(&s.app, "PATCH", &script, &s.owner, Some(blank))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
     let (_, stranger_email) = user(&s.pools, false).await;
     let stranger = login(&s.app, &stranger_email).await;
     assert_eq!(

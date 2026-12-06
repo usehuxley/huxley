@@ -1,19 +1,34 @@
 <script lang="ts">
-	import DraftBar from '#lib/library/DraftBar.svelte';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
-	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft } from '@lucide/svelte';
-	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
+	import { Archive, ArchiveRestore, History } from '@lucide/svelte';
+	import { Badge, Button, CodeEditor, Field, Select, tray } from '@usehuxley/ui';
+	import DraftBar from '#lib/library/DraftBar.svelte';
+	import EditorHeader from '#lib/library/EditorHeader.svelte';
+	import RenameDialog from '#lib/library/RenameDialog.svelte';
+	import VersionsDrawer from '#lib/library/VersionsDrawer.svelte';
+	import { crumbsOf, toastMessages } from '#lib/library/editor.svelte.ts';
+	import { fromPack } from '#lib/packs/origin.ts';
+	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { FORMATS, FORMAT_OPTIONS } from '#lib/snippets/formats.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	let snippet = $derived(data.snippet);
-	let canManage = $derived(
-		data.user.grantedPermissions.includes('snippet:manage') && !snippet.archived
-	);
+	let canManage = $derived(data.user.grantedPermissions.includes('snippet:manage'));
+	let canEdit = $derived(canManage && !snippet.archived);
+
+	$effect(() => {
+		tray.open({
+			key: `snippet:${snippet.id}`,
+			kind: 'other',
+			href: `/snippets/${snippet.id}`,
+			title: snippet.name,
+			subtitle: 'Snippet'
+		});
+	});
+	toastMessages(() => form);
+
 	// What's being edited: the draft (again after a save; kept if a save fails).
 	let content = $derived(
 		form && 'content' in form && typeof form.content === 'string' ? form.content : snippet.draft
@@ -22,105 +37,202 @@
 	let format = $derived(FORMATS[snippet.format]);
 	let usage = $derived(`{{ snippet('${snippet.key}') }}`);
 	let rendered = $derived(`{{ snippet('${snippet.key}', render=true) }}`);
-	const when = (v: string) => new Date(v).toLocaleString();
+
+	let versionsOpen = $state(false);
+	let renameOpen = $state(false);
+	let saveForm = $state<HTMLFormElement>();
+	let draftHref = $derived(resolve('/(app)/snippets/[id]', { id: snippet.id }));
+
+	function onkeydown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && canEdit) {
+			e.preventDefault();
+			if (unsaved) saveForm?.requestSubmit();
+		}
+	}
+	const menuItem =
+		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
+	const keep =
+		() =>
+		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
+			update({ reset: false });
 </script>
 
 <svelte:head>
 	<title>{snippet.name} · Snippets · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header>
-		<a
-			href={resolve('/(app)/snippets')}
-			class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
-		>
-			<ArrowLeft size={14} /> Snippets
-		</a>
-		<h1 class="mt-2 flex flex-wrap items-center gap-2 text-2xl font-semibold text-fg">
-			{snippet.name}
-			{#if snippet.archived}<Badge tone="neutral">Archived</Badge>{/if}
+<svelte:window {onkeydown} />
+
+<!-- What Save draft submits. -->
+<form
+	bind:this={saveForm}
+	method="POST"
+	action="?/save"
+	id="draft-form"
+	class="hidden"
+	use:enhance={keep}
+>
+	<input type="hidden" name="revision" value={snippet.revision} />
+	<input type="hidden" name="content" value={content} />
+</form>
+
+<div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
+	<EditorHeader
+		section="Snippets"
+		sectionHref={resolve('/(app)/snippets')}
+		crumbs={crumbsOf(data.folders, snippet.folderId)}
+		name={snippet.name}
+		itemKey={snippet.key}
+		renameLabel="Rename or describe the snippet"
+		onrename={canEdit ? () => (renameOpen = true) : undefined}
+	>
+		{#snippet badges()}
+			<Badge tone="neutral">{format.label}</Badge>
 			{#if snippet.system}<Badge tone="neutral">Built in</Badge>{/if}
-		</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			<span class="font-mono">{snippet.key}</span> · {format.label}
-		</p>
-		{#if snippet.description}<p class="mt-1 text-sm text-fg-muted">{snippet.description}</p>{/if}
-		<ItemTags
-			tags={data.tagging.tags}
-			allTags={data.tagging.allTags}
-			canEdit={data.user.grantedPermissions.includes('snippet:manage')}
-			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-		/>
-		<div class="mt-3">
+			{#if snippet.archived}
+				<Badge tone="neutral">Archived</Badge>
+			{:else if snippet.currentVersion}
+				<Badge tone="success">Version {snippet.currentVersion} published</Badge>
+			{:else}
+				<Badge tone="warning">Not published</Badge>
+			{/if}
+			{#if snippet.currentVersion && snippet.draftChanged && !unsaved}
+				<Badge tone="warning">Draft not published</Badge>
+			{/if}
+		{/snippet}
+		{#snippet tags()}
+			<ItemTags
+				tags={data.tagging.tags}
+				allTags={data.tagging.allTags}
+				canEdit={canManage}
+				canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+				class=""
+			/>
+		{/snippet}
+		{#snippet actions()}
+			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
+				<History size={15} /> Versions
+			</Button>
 			<DraftBar
 				currentVersion={snippet.currentVersion}
 				draftChanged={snippet.draftChanged}
 				{unsaved}
-				canEdit={canManage}
+				{canEdit}
 				draftForm="draft-form"
 				what="Workflows read version {(snippet.currentVersion ?? 0) +
 					1} from then on; a run keeps the version it first read."
+				badges={false}
 			/>
-		</div>
-	</header>
-	{#if form?.message}<p class="text-sm text-fg" role="status">{form.message}</p>{/if}
-
-	{#if data.old}
-		<Card title="Version {data.old.version} (read-only)">
-			<CodeEditor
-				label="Version {data.old.version} content"
-				language={format.editor}
-				value={data.old.content}
-				readonly
-			/>
-			<a
-				href={resolve('/(app)/snippets/[id]', { id: snippet.id })}
-				class="mt-2 inline-block text-sm text-accent hover:underline"
-			>
-				Back to the draft
-			</a>
-		</Card>
-	{/if}
-
-	<div class="grid gap-6 lg:grid-cols-3">
-		<div class="lg:col-span-2">
-			<Card
-				title="Draft"
-				description="Saving keeps it as a draft; publishing makes it the version workflows read."
-			>
+		{/snippet}
+		{#snippet menu(close: () => void)}
+			{#if canManage}
 				<form
 					method="POST"
-					action="?/save"
-					id="draft-form"
-					use:enhance={() =>
-						({ update }) =>
-							update({ reset: false })}
-					class="flex flex-col gap-3"
+					action={snippet.archived ? '?/restore' : '?/archive'}
+					use:enhance={() => {
+						close();
+						return keep();
+					}}
 				>
-					<input type="hidden" name="revision" value={snippet.revision} />
+					<button type="submit" class="{menuItem} {snippet.archived ? '' : 'text-danger'}">
+						{#if snippet.archived}
+							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
+						{:else}
+							<Archive size={15} /> Archive
+						{/if}
+					</button>
+				</form>
+			{:else}
+				<p class="px-2 py-1.5 text-[13px] text-fg-muted">Nothing more here.</p>
+			{/if}
+		{/snippet}
+	</EditorHeader>
+
+	<div
+		class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
+	>
+		<div class="flex min-h-[28rem] min-w-0 flex-col bg-surface lg:min-h-0">
+			{#if data.old}
+				<div
+					class="flex flex-wrap items-center gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2 text-[13px] text-fg"
+					role="status"
+				>
+					<span class="font-semibold">Version {data.old.version} (read-only)</span>
+					<a href={draftHref} class="font-semibold text-accent hover:underline">
+						Back to the draft
+					</a>
+				</div>
+				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
 					<CodeEditor
-						name="content"
+						label="Version {data.old.version} content"
+						language={format.editor}
+						value={data.old.content}
+						lines={28}
+						fill
+						readonly
+					/>
+				</div>
+			{:else}
+				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
+					<CodeEditor
+						id="content"
 						label="Snippet content"
 						language={format.editor}
-						lines={24}
-						readonly={!canManage}
+						lines={28}
+						fill
+						readonly={!canEdit}
 						bind:value={content}
 					/>
-				</form>
-			</Card>
+				</div>
+			{/if}
 		</div>
-		<div class="flex flex-col gap-6">
-			<Card title="Use it" description="In any workflow expression:">
-				<div class="flex flex-col gap-2 text-sm">
-					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all">
+		<aside
+			class="flex min-h-0 flex-col overflow-y-auto border-t border-border bg-surface px-[18px] pt-4 pb-5 lg:border-t-0 lg:border-l"
+			aria-label="Side panel"
+		>
+			<div class="flex flex-col gap-5">
+				<div>
+					<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Snippet</p>
+					<h2 class="text-[17px] font-extrabold tracking-tight text-fg">Overview</h2>
+					<p class="mt-0.5 text-[12.5px] text-fg-muted">
+						The draft: saving keeps it as a draft; publishing makes it the version workflows read.
+					</p>
+				</div>
+
+				<section class="flex flex-col gap-2">
+					{@render sectionTitle('About')}
+					{#if snippet.description}
+						<p class="text-[13.5px] text-fg-muted">{snippet.description}</p>
+					{:else if canEdit}
+						<p class="text-[13.5px] text-fg-subtle">No description.</p>
+					{/if}
+					{#if canEdit}
+						<div>
+							<button
+								type="button"
+								class="text-[13px] font-semibold text-accent hover:underline"
+								onclick={() => (renameOpen = true)}
+							>
+								Edit name and description
+							</button>
+						</div>
+					{/if}
+					{#if data.versions[0]?.pack}
+						<p class="text-[13px] text-fg-muted">{fromPack(data.versions[0].pack)}</p>
+					{/if}
+				</section>
+
+				<section class="flex flex-col gap-2 text-[13px]" aria-label="Use it">
+					{@render sectionTitle('Use it')}
+					<p class="text-fg-muted">In any workflow expression:</p>
+					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg">
 						{usage}
 					</code>
 					<p class="text-fg-muted">
 						The text as it is{snippet.format === 'json' ? ' (parsed, as a value)' : ''}. To fill in
 						its <code class="font-mono text-xs">{'{{ … }}'}</code> with the run's inputs, steps and variables:
 					</p>
-					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all">
+					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg">
 						{rendered}
 					</code>
 					<p class="text-fg-muted">
@@ -128,76 +240,53 @@
 						<code class="font-mono text-xs">snippet('{snippet.key}', name='Ada')</code>. A run keeps
 						the version it first read.
 					</p>
-				</div>
-			</Card>
-			{#if data.user.grantedPermissions.includes('snippet:manage')}
-				<Card title="Details">
-					<form method="POST" action="?/details" use:enhance class="flex flex-col gap-3">
-						<Field label="Name" for="snippet-name">
-							<Input
-								id="snippet-name"
-								name="name"
-								value={snippet.name}
-								required
-								maxlength={200}
-								disabled={snippet.archived}
-							/>
-						</Field>
-						<Field label="Description" for="snippet-description">
-							<Input
-								id="snippet-description"
-								name="description"
-								value={snippet.description ?? ''}
-								maxlength={2000}
-								disabled={snippet.archived}
-							/>
-						</Field>
-						<Field label="Format" for="snippet-format">
-							<Select
-								id="snippet-format"
-								name="format"
-								options={FORMAT_OPTIONS}
-								value={snippet.format}
-								disabled={snippet.archived}
-							/>
-						</Field>
-						{#if !snippet.archived}
-							<div><Button type="submit" variant="secondary">Save details</Button></div>
-						{/if}
-					</form>
-					<form
-						method="POST"
-						action={snippet.archived ? '?/restore' : '?/archive'}
-						use:enhance
-						class="mt-3"
-					>
-						<Button type="submit" variant="ghost">
-							{snippet.archived ? 'Restore' : 'Archive'}
-						</Button>
-					</form>
-				</Card>
-			{/if}
-			<Card title="Versions">
-				{#if data.versions.length === 0}
-					<p class="text-sm text-fg-muted">Not published yet.</p>
-				{/if}
-				<ul class="flex flex-col gap-2 text-sm" aria-label="Versions">
-					{#each data.versions as v (v.version)}
-						<li>
-							<a
-								href="{resolve('/(app)/snippets/[id]', { id: snippet.id })}?version={v.version}"
-								class="font-medium text-accent hover:underline"
+				</section>
+
+				{#if canManage}
+					<section class="flex flex-col gap-3">
+						{@render sectionTitle('Format')}
+						<form method="POST" action="?/details" use:enhance={keep} class="flex flex-col gap-3">
+							<!-- Saved with the details: the name and description stay. -->
+							<input type="hidden" name="name" value={snippet.name} />
+							<input type="hidden" name="description" value={snippet.description ?? ''} />
+							<Field
+								label="Format"
+								for="snippet-format"
+								hint="How the editor highlights it, and how snippet() returns it. Changes at once."
 							>
-								Version {v.version}
-							</a>
-							{#if v.version === snippet.currentVersion}<Badge tone="success">Live</Badge>{/if}
-							<span class="text-fg-muted">· {when(v.createdAt)}</span>
-							{#if v.pack}<p class="text-xs text-fg-muted">{fromPack(v.pack)}</p>{/if}
-							{#if v.notes}<p class="text-fg-muted">{v.notes}</p>{/if}
-						</li>
-					{/each}
-				</ul>
-			</Card>
-		</div>
+								<Select
+									id="snippet-format"
+									name="format"
+									options={FORMAT_OPTIONS}
+									value={snippet.format}
+									disabled={snippet.archived}
+								/>
+							</Field>
+							{#if !snippet.archived}
+								<div><Button type="submit" variant="secondary" size="sm">Save format</Button></div>
+							{/if}
+						</form>
+					</section>
+				{/if}
+			</div>
+		</aside>
 	</div>
 </div>
+
+{#snippet sectionTitle(text: string)}
+	<h3 class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">{text}</h3>
+{/snippet}
+
+<VersionsDrawer
+	bind:open={versionsOpen}
+	name={snippet.name}
+	versions={data.versions}
+	currentVersion={snippet.currentVersion}
+	hrefOf={(version) => `${draftHref}?version=${version}`}
+/>
+
+<RenameDialog bind:open={renameOpen} name={snippet.name} description={snippet.description}>
+	{#snippet extra()}
+		<input type="hidden" name="format" value={snippet.format} />
+	{/snippet}
+</RenameDialog>

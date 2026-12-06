@@ -152,6 +152,16 @@ pub struct NewScript {
     pub parameters: Option<Json>,
 }
 
+/// A script's name and description, which change at once (not with the
+/// next version).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScriptDetails {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
 /// A script's draft.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -383,6 +393,46 @@ pub async fn publish_content(
     };
     save_draft(&mut *conn, ctx, id, &draft).await?;
     publish(conn, ctx, id, notes).await
+}
+
+/// Renames a script, or changes its description (at once: the source and
+/// parameters stay as they are).
+pub async fn update_details(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &ScriptDetails,
+) -> ScriptResult<Script> {
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 200 {
+        return Err(invalid("name", "1 to 200 characters"));
+    }
+    let description = input
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty());
+    if description.is_some_and(|d| d.chars().count() > 2000) {
+        return Err(invalid("description", "at most 2000 characters"));
+    }
+    let script = summary(&mut *conn, id).await?;
+    sqlx::query("UPDATE scripts SET name = $2, description = $3, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .bind(description)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("script.updated")
+            .org(script.org_id)
+            .target("script", id)
+            .details(json!({ "name": name })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
 }
 
 pub async fn set_archived(

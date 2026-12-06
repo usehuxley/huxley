@@ -2,16 +2,18 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { loadFolders } from '#lib/server/folders.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [script, versions, tagging] = await Promise.all([
+	const [script, versions, tagging, folders] = await Promise.all([
 		client.GET('/api/v1/scripts/{id}', { params }),
 		client.GET('/api/v1/scripts/{id}/versions', { params }),
-		loadItemTags(event, 'script', event.params.id)
+		loadItemTags(event, 'script', event.params.id),
+		loadFolders(event, 'script')
 	]);
 	if (script.response.status === 404) error(404, 'Script not found.');
 	if (!script.data) error(503, 'Could not load the script.');
@@ -25,7 +27,13 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
-	return { script: script.data, versions: versions.data ?? [], old: old ?? null, tagging };
+	return {
+		script: script.data,
+		versions: versions.data ?? [],
+		old: old ?? null,
+		tagging,
+		folders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null }))
+	};
 };
 
 export const actions: Actions = {
@@ -75,6 +83,21 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not publish it.') });
 		}
 		return { message: `Published version ${data.currentVersion}.` };
+	},
+	// The name and description, at once (not with the next version).
+	details: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).PATCH('/api/v1/scripts/{id}', {
+			params: { path: { id: event.params.id } },
+			body: {
+				name: formString(form, 'name'),
+				description: formString(form, 'description') || null
+			}
+		});
+		if (!response.ok) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		}
+		return { message: 'Details saved.' };
 	},
 	archive: async (event) => {
 		await api(event).POST('/api/v1/scripts/{id}/archive', {

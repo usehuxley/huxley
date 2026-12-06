@@ -1,4 +1,11 @@
 <script lang="ts">
+	// Editors fill the page under the top bar, edge to edge.
+	const FLUSH_ROUTES = [
+		'/(app)/workflows/[id]',
+		'/(app)/forms/[id]/edit',
+		'/(app)/scripts/[id]',
+		'/(app)/snippets/[id]'
+	];
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -441,7 +448,7 @@
 	currentPath={page.url.pathname}
 	currentSearch={page.url.search}
 	onSearch={() => (paletteOpen = true)}
-	flush={page.route.id === '/(app)/workflows/[id]' || page.route.id === '/(app)/forms/[id]/edit'}
+	flush={FLUSH_ROUTES.includes(page.route.id ?? '')}
 >
 	{#snippet railEnd()}
 		{@render bell(true)}

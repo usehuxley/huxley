@@ -6,7 +6,9 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_scripts::{NewScript, Script, ScriptDraft, ScriptError, ScriptSummary, ScriptVersion};
+use huxley_scripts::{
+    NewScript, Script, ScriptDetails, ScriptDraft, ScriptError, ScriptSummary, ScriptVersion,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -18,7 +20,7 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/{id}", get(detail))
+        .route("/{id}", get(detail).patch(update))
         .route("/{id}/draft", put(save_draft))
         .route("/{id}/publish", post(publish))
         .route("/{id}/versions", get(versions))
@@ -284,4 +286,26 @@ pub async fn restore(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Script>> {
     set_archived(&state, &authed, id, false).await
+}
+
+/// Renames a script, or changes its description (not a new version: the
+/// source and parameters stay as they are).
+#[utoipa::path(patch, path = "/api/v1/scripts/{id}", operation_id = "update_script", tag = "scripts",
+    params(("id" = Uuid, Path)), request_body = ScriptDetails,
+    responses((status = 200, body = Script), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ScriptDetails>,
+) -> ApiResult<Json<Script>> {
+    authorize(&state, &authed, permissions::SCRIPT_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let script = huxley_scripts::update_details(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(script))
 }
