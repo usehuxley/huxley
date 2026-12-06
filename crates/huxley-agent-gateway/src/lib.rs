@@ -11,10 +11,12 @@
 //! - [`tls`]: the post-quantum-only rustls configurations.
 //! - [`service`]: the gRPC service and the listener.
 //! - [`client`]: the agent's side of the connection.
+//! - [`run`]: the gateway process, and the server's upkeep (CA, events).
 
 pub mod ca;
 pub mod client;
 pub mod registry;
+pub mod run;
 pub mod service;
 pub mod tls;
 

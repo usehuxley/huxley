@@ -166,6 +166,8 @@ app.kubernetes.io/component: {{ .component }}
 - name: HUXLEY_RUNNERS__HOSTS
   value: {{ printf "[%s-api]" (include "huxley.fullname" .) | quote }}
 {{- end }}
+- name: HUXLEY_AGENTS__ENABLED
+  value: {{ .Values.agents.enabled | quote }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}

@@ -1,0 +1,188 @@
+//! Running the gateway as a process (`huxley agent-gateway`), and the
+//! server-side upkeep it depends on.
+
+use std::time::Duration;
+
+use huxley_crypto::Crypto;
+use huxley_db::audit::{self, AuditRecord};
+use huxley_db::{OrgScope, begin_scoped};
+use sqlx::PgPool;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::registry::{self, RegistryError};
+use crate::{service, tls};
+
+/// How often the gateway reloads the CAs and checks its certificate.
+const REFRESH: Duration = Duration::from_secs(3600);
+/// Replace the server certificate when it has less than this left.
+const SERVER_RENEW_DAYS: i64 = 30;
+
+async fn load_cas(db: &PgPool, crypto: &Crypto) -> Result<registry::Cas, RegistryError> {
+    let mut tx = begin_scoped(db, &OrgScope::System)
+        .await
+        .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+    let cas = registry::cas(&mut tx, crypto).await?;
+    tx.commit().await?;
+    Ok(cas)
+}
+
+/// Runs the gateway on `listener` until `shutdown`. `db` must run as
+/// `huxley_agent_gateway`. Waits for the Huxley server to make the agent CA
+/// if there isn't one yet.
+pub async fn run(
+    db: PgPool,
+    crypto: Crypto,
+    hosts: Vec<String>,
+    listener: tokio::net::TcpListener,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let cas = loop {
+        match load_cas(&db, &crypto).await {
+            Ok(cas) => break cas,
+            Err(RegistryError::NoCa) => {
+                tracing::info!("no agent CA yet; waiting for the Huxley server to make it");
+            }
+            Err(e) => tracing::warn!(error = %e, "couldn't load the agent CA"),
+        }
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            () = tokio::time::sleep(Duration::from_secs(10)) => {}
+        }
+    };
+    let mut material = tls::gateway_tls(&cas, &hosts)?;
+    let (config_tx, config_rx) = tokio::sync::watch::channel(tls::server_config(&material)?);
+    let gateway = service::Gateway::new(db.clone(), cas);
+    tracing::info!(addr = ?listener.local_addr().ok(), "agent gateway listening (TLS 1.3, X25519MLKEM768 only)");
+
+    let refresher = {
+        let (gateway, stop) = (gateway.clone(), shutdown.clone());
+        async move {
+            loop {
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    () = tokio::time::sleep(REFRESH) => {}
+                }
+                let cas = match load_cas(&db, &crypto).await {
+                    Ok(cas) => cas,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "couldn't reload the agent CAs");
+                        continue;
+                    }
+                };
+                let expiring = material.server_expires_at - time::OffsetDateTime::now_utc()
+                    < time::Duration::days(SERVER_RENEW_DAYS);
+                if expiring || cas.bundle_pem != material.ca_bundle_pem {
+                    match tls::gateway_tls(&cas, &hosts)
+                        .map_err(|e| e.to_string())
+                        .and_then(|m| {
+                            tls::server_config(&m)
+                                .map(|c| (m, c))
+                                .map_err(|e| e.to_string())
+                        }) {
+                        Ok((fresh, config)) => {
+                            material = fresh;
+                            let _ = config_tx.send(config);
+                            tracing::info!("agent gateway: new certificate or trusted CAs");
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "couldn't refresh the agent gateway's certificate");
+                        }
+                    }
+                }
+                gateway.set_cas(cas).await;
+            }
+        }
+    };
+    tokio::spawn(refresher);
+    service::serve(gateway, listener, config_rx, shutdown).await?;
+    Ok(())
+}
+
+/// How often the server forwards gateway events and checks the CA.
+const FORWARD_EVERY: Duration = Duration::from_secs(5);
+const CA_EVERY: Duration = Duration::from_secs(3600);
+const FORWARD_BATCH: i64 = 200;
+
+#[derive(sqlx::FromRow)]
+struct EventRow {
+    id: Uuid,
+    org_id: Uuid,
+    device_id: Option<Uuid>,
+    kind: String,
+    detail: serde_json::Value,
+    ip: Option<String>,
+}
+
+/// Copies events the gateway recorded into the audit log. Returns how many.
+/// Safe to run in several processes: rows are claimed with SKIP LOCKED.
+pub async fn forward_events(db: &PgPool) -> Result<usize, RegistryError> {
+    let mut tx = begin_scoped(db, &OrgScope::System)
+        .await
+        .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+    let rows: Vec<EventRow> = sqlx::query_as(
+        "SELECT id, org_id, device_id, kind, detail, host(ip) AS ip FROM agent_device_events \
+          WHERE forwarded_at IS NULL ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(FORWARD_BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in &rows {
+        let mut ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+        ctx.ip = row.ip.as_deref().and_then(|ip| ip.parse().ok());
+        let mut record = AuditRecord::new(&row.kind)
+            .org(row.org_id)
+            .details(row.detail.clone());
+        if let Some(device) = row.device_id {
+            record = record.target("agent_device", device);
+        }
+        audit::record(&mut tx, &ctx, record)
+            .await
+            .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+        sqlx::query("UPDATE agent_device_events SET forwarded_at = now() WHERE id = $1")
+            .bind(row.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(rows.len())
+}
+
+/// The Huxley server's agent upkeep, while agents are enabled: makes and
+/// rotates the agent CA, and forwards gateway events to the audit log.
+pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken) {
+    let mut last_ca: Option<std::time::Instant> = None;
+    loop {
+        if last_ca.is_none_or(|t| t.elapsed() >= CA_EVERY) {
+            let made = async {
+                let mut tx = begin_scoped(&db, &OrgScope::System)
+                    .await
+                    .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+                let made = registry::ensure_ca(&mut tx, &crypto).await?;
+                tx.commit().await?;
+                Ok::<_, RegistryError>(made)
+            }
+            .await;
+            match made {
+                Ok(true) => tracing::info!("made a new agent CA"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(error = %e, "couldn't check the agent CA"),
+            }
+            last_ca = Some(std::time::Instant::now());
+        }
+        loop {
+            match forward_events(&db).await {
+                Ok(n) if i64::try_from(n).is_ok_and(|n| n == FORWARD_BATCH) => {}
+                Ok(_) => break,
+                Err(e) => {
+                    tracing::warn!(error = %e, "couldn't forward agent events");
+                    break;
+                }
+            }
+        }
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = tokio::time::sleep(FORWARD_EVERY) => {}
+        }
+    }
+}

@@ -32,7 +32,19 @@ if [ ! -f secrets/kek ]; then
 	echo "Generated secrets/kek. Back it up: encrypted data is unrecoverable without it."
 fi
 
-chmod 644 secrets/db_password secrets/db_url secrets/kek
+if [ ! -f secrets/agent_gateway_db_password ]; then
+	# The agent gateway's own database login (--profile agents).
+	od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > secrets/agent_gateway_db_password
+	echo "Generated secrets/agent_gateway_db_password."
+fi
+
+if [ ! -f secrets/agent_gateway_db_url ]; then
+	printf 'postgres://huxley_gateway:%s@postgres:5432/huxley' "$(cat secrets/agent_gateway_db_password)" > secrets/agent_gateway_db_url
+	echo "Generated secrets/agent_gateway_db_url."
+fi
+
+chmod 644 secrets/db_password secrets/db_url secrets/kek \
+	secrets/agent_gateway_db_password secrets/agent_gateway_db_url
 
 echo
 echo "Next: docker compose up -d --build"

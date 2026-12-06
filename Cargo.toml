@@ -64,6 +64,8 @@ huxley-cx = { path = "crates/huxley-cx" }
 huxley-portal = { path = "crates/huxley-portal" }
 huxley-orgs = { path = "crates/huxley-orgs" }
 huxley-runners = { path = "crates/huxley-runners" }
+huxley-agent-crypto = { path = "crates/huxley-agent-crypto" }
+huxley-agent-gateway = { path = "crates/huxley-agent-gateway" }
 huxley-templates = { path = "crates/huxley-templates" }
 huxley-pack-cli = { path = "crates/huxley-pack-cli" }
 huxley-packs = { path = "crates/huxley-packs" }

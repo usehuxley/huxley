@@ -107,6 +107,18 @@ pub enum AdminCommand {
         #[arg(long)]
         retire_previous: bool,
     },
+    /// Create (or reset the password of) the agent gateway's database login:
+    /// a member of `huxley_agent_gateway` and nothing else. Reads the
+    /// password from stdin, or `--password-file`. Needs a database user
+    /// with CREATEROLE.
+    AgentGatewayLogin {
+        /// The login's name, e.g. `huxley_gateway`.
+        #[arg(long, default_value = "huxley_gateway")]
+        name: String,
+        /// Read the password from this file instead of stdin.
+        #[arg(long)]
+        password_file: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -295,6 +307,10 @@ pub async fn run(config: &Config, command: AdminCommand) -> anyhow::Result<()> {
             runner_ca(config, db_config, true, retire_previous, false).await
         }
         AdminCommand::Email(command) => email(config, db_config, command).await,
+        AdminCommand::AgentGatewayLogin {
+            name,
+            password_file,
+        } => agent_gateway_login(db_config, &name, password_file.as_deref()).await,
         AdminCommand::PrepareRestore => crate::restore::prepare(db_config).await,
         AdminCommand::VerifyRestore { sample } => {
             crate::restore::verify(config, db_config, sample).await
@@ -515,5 +531,97 @@ async fn bootstrap(
             user.email
         );
     }
+    Ok(())
+}
+
+/// `huxley admin agent-gateway-login`.
+async fn agent_gateway_login(
+    db_config: &huxley_db::DatabaseConfig,
+    name: &str,
+    password_file: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    let valid = name.len() <= 63
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    anyhow::ensure!(
+        valid,
+        "a login name is lowercase letters, digits and underscores"
+    );
+    anyhow::ensure!(
+        !matches!(
+            name,
+            "huxley_app" | "huxley_agent_gateway" | "huxley_datasets_reader"
+        ),
+        "{name} is one of Huxley's own roles"
+    );
+    let mut password = String::new();
+    match password_file {
+        Some(path) => {
+            password = std::fs::read_to_string(path)
+                .with_context(|| format!("couldn't read {}", path.display()))?;
+        }
+        None => {
+            std::io::stdin().read_line(&mut password)?;
+        }
+    }
+    let password = zeroize::Zeroizing::new(password.trim_end_matches(['\r', '\n']).to_owned());
+    anyhow::ensure!(
+        password.len() >= 16,
+        "use a password of at least 16 characters"
+    );
+    let owner = huxley_db::connect_owner(db_config)?;
+    let exists: bool =
+        huxley_db::sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
+            .bind(name)
+            .fetch_one(&owner)
+            .await?;
+    // Identifiers and literals can't be bound; let PostgreSQL quote them.
+    let statement: String = huxley_db::sqlx::query_scalar(if exists {
+        "SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)"
+    } else {
+        "SELECT format('CREATE ROLE %I LOGIN PASSWORD %L IN ROLE huxley_agent_gateway', $1::text, $2::text)"
+    })
+    .bind(name)
+    .bind(password.as_str())
+    .fetch_one(&owner)
+    .await?;
+    let statement = zeroize::Zeroizing::new(statement);
+    huxley_db::sqlx::query(huxley_db::sqlx::AssertSqlSafe(statement.as_str()))
+        .execute(&owner)
+        .await
+        .context("couldn't create the login (the connecting user needs CREATEROLE)")?;
+    // It must be a member of the gateway role and nothing else.
+    let others: Vec<String> = huxley_db::sqlx::query_scalar(
+        "SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid \
+          JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = $1 AND r.rolname <> 'huxley_agent_gateway'",
+    )
+    .bind(name)
+    .fetch_all(&owner)
+    .await?;
+    anyhow::ensure!(
+        others.is_empty(),
+        "{name} is also a member of {}: give the gateway a login of its own",
+        others.join(", ")
+    );
+    if exists {
+        huxley_db::sqlx::query(huxley_db::sqlx::AssertSqlSafe(
+            huxley_db::sqlx::query_scalar::<_, String>(
+                "SELECT format('GRANT huxley_agent_gateway TO %I', $1::text)",
+            )
+            .bind(name)
+            .fetch_one(&owner)
+            .await?,
+        ))
+        .execute(&owner)
+        .await?;
+        println!("Reset the password of {name}.");
+    } else {
+        println!("Created login {name}, a member of huxley_agent_gateway only.");
+    }
+    println!(
+        "Set agents.gateway.database_url (HUXLEY_AGENTS__GATEWAY__DATABASE_URL) to a URL for {name}."
+    );
     Ok(())
 }
