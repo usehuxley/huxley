@@ -1,0 +1,338 @@
+//! The Huxley agent's API (ADR-123): enrolment tokens and devices, behind
+//! `agent:read` / `agent:manage` at the devices' organizations, and absent
+//! while agents are off.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_agent_crypto::DeviceKemKey;
+use huxley_agent_gateway::{ca, registry};
+use huxley_api::agent_routes::AgentsApi;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "agent api passphrase";
+
+fn app(pools: &TestPools, enabled: bool) -> axum::Router {
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let state = AppState {
+        agents: enabled.then(|| {
+            Arc::new(AgentsApi {
+                gateway_address: "agents.example.com:8444".into(),
+                gateway_server_name: "agents.example.com".into(),
+            })
+        }),
+        ..AppState::new(pools.app.clone(), auth, crypto, config)
+    };
+    router(state)
+}
+
+async fn ensure_ca(pools: &TestPools) {
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::ensure_ca(&mut tx, &crypto).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn org(pools: &TestPools, parent: Uuid, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        parent,
+        huxley_orgs::OrgKind::Client,
+        &unique(name),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A user holding the system role `role` at `org` (or the root owner).
+async fn user(pools: &TestPools, role: &str, org: Option<Uuid>) -> String {
+    let email = format!("{}@example.com", unique(role).replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Agent Tester", PASSWORD)
+        .await
+        .unwrap();
+    match org {
+        None => huxley_authz::grant_root_owner(&mut tx, &ctx, u.id)
+            .await
+            .unwrap(),
+        Some(org) => {
+            sqlx::query(
+                "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+                 SELECT $1, $2, id, $3 FROM roles WHERE key = $4 AND is_system",
+            )
+            .bind(Uuid::now_v7())
+            .bind(u.id)
+            .bind(org)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    email
+}
+
+async fn call(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    cookie: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-requested-with", "huxley")
+        .header("cookie", cookie);
+    let req = match body {
+        Some(b) => req
+            .header("content-type", "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// A device enrolled with `secret`, as the gateway would record it.
+async fn enrol(pools: &TestPools, secret: &str, hostname: &str) -> Uuid {
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let enrolled = registry::enroll(
+        &mut tx,
+        &registry::EnrollInput {
+            token: secret.to_owned(),
+            csr_pem: csr,
+            kem_public: DeviceKemKey::generate()
+                .unwrap()
+                .public()
+                .unwrap()
+                .to_bytes(),
+            hostname: hostname.to_owned(),
+            os: "windows".into(),
+            hardware: [("board".to_owned(), Uuid::now_v7().to_string())].into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    enrolled.device_id
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one token and device through every permission, in order
+async fn tokens_and_devices_follow_agent_permissions() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let acme = org(&pools, root, "Acme").await;
+    let globex = org(&pools, root, "Globex").await;
+
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech_acme = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(acme)).await,
+        PASSWORD,
+    )
+    .await;
+    let tech_globex = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(globex)).await,
+        PASSWORD,
+    )
+    .await;
+
+    // The owner makes a token for Acme; the install details come with it.
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": acme, "name": "Acme laptops", "expiresInDays": 7, "maxUses": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let secret = created["secret"].as_str().unwrap().to_owned();
+    assert!(secret.starts_with("hxae_"));
+    assert_eq!(created["gatewayAddress"], "agents.example.com:8444");
+    assert!(
+        created["caPem"]
+            .as_str()
+            .unwrap()
+            .contains("BEGIN CERTIFICATE")
+    );
+    assert!(created["token"].get("tokenHash").is_none());
+
+    // Technicians read (agent:read) but can't enrol (agent:manage).
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &tech_acme,
+        Some(json!({ "orgId": acme, "name": "x", "expiresInDays": 1, "maxUses": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let token_id = created["token"]["id"].as_str().unwrap();
+    let (_, tokens) = call(&app, "GET", "/api/v1/agents/tokens", &tech_acme, None).await;
+    assert!(
+        tokens
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == token_id)
+    );
+    let (_, tokens) = call(&app, "GET", "/api/v1/agents/tokens", &tech_globex, None).await;
+    assert!(
+        !tokens
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == token_id)
+    );
+
+    // A device enrols and waits; Acme's technician sees it, Globex's doesn't.
+    let device = enrol(&pools, &secret, "ACME-LT01").await;
+    let uri = format!("/api/v1/agents/devices/{device}");
+    let (status, view) = call(&app, "GET", &uri, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["status"], "pending");
+    assert_eq!(view["os"], "windows");
+    let (status, _) = call(&app, "GET", &uri, &tech_globex, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, list) = call(&app, "GET", "/api/v1/agents/devices", &tech_globex, None).await;
+    assert!(
+        !list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == device.to_string())
+    );
+
+    // Only agent:manage approves and revokes.
+    let (status, _) = call(&app, "POST", &format!("{uri}/approve"), &tech_acme, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, view) = call(&app, "POST", &format!("{uri}/approve"), &owner, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["status"], "active");
+    let (status, view) = call(
+        &app,
+        "POST",
+        &format!("{uri}/revoke"),
+        &owner,
+        Some(json!({ "reason": "lost" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["status"], "revoked");
+    assert_eq!(view["statusReason"], "lost");
+    let (status, _) = call(&app, "POST", &format!("{uri}/approve"), &owner, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Revoking the token stops further enrolments.
+    let (status, view) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/tokens/{token_id}/revoke"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(view["revokedAt"].is_string());
+
+    // Approvals, revocations and token changes are audited.
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = ANY($1) ORDER BY id")
+            .bind(vec![device, token_id.parse::<Uuid>().unwrap()])
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    for expected in [
+        "agent.enrollment_token_created",
+        "agent.device_approved",
+        "agent.device_revoked",
+        "agent.enrollment_token_revoked",
+    ] {
+        assert!(
+            actions.iter().any(|a| a == expected),
+            "{expected} in {actions:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn bad_tokens_are_refused_and_everything_404s_while_off() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let on = app(&pools, true);
+    let owner = huxley_testkit::sign_in(&on, &user(&pools, "owner", None).await, PASSWORD).await;
+    let (status, _) = call(
+        &on,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": root, "name": "x", "expiresInDays": 400, "maxUses": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &on,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": root, "name": "x", "expiresInDays": 1, "maxUses": 1, "autoApproveMax": 5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let off = app(&pools, false);
+    for (method, uri) in [
+        ("GET", "/api/v1/agents/tokens".to_owned()),
+        ("GET", "/api/v1/agents/devices".to_owned()),
+        (
+            "POST",
+            format!("/api/v1/agents/devices/{}/approve", Uuid::now_v7()),
+        ),
+    ] {
+        let (status, _) = call(&off, method, &uri, &owner, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+}

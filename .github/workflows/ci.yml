@@ -256,6 +256,9 @@ jobs:
       HUXLEY_UPLOADS__SCAN__PROVIDER: clamav
       HUXLEY_UPLOADS__SCAN__WHILE_PENDING: allow
       HUXLEY_UPLOADS__SCAN__CLAMAV__ADDRESS: tcp://127.0.0.1:13399
+      # The Huxley agent's settings page (no gateway runs in e2e).
+      HUXLEY_AGENTS__ENABLED: "true"
+      HUXLEY_AGENTS__GATEWAY__HOSTS: "[localhost]"
       HUXLEY_API_URL: http://127.0.0.1:8080
       E2E_EMAIL: e2e@example.com
       # Bootstrap's password; the setup wizard e2e replaces it with

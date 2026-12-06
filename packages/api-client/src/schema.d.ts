@@ -2036,6 +2036,114 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/devices': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Devices in organizations where the caller holds `agent:read`. */
+		get: operations['list_agent_devices'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_agent_device'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Approves a pending or quarantined device; it gets its certificate on its
+		 *     next poll.
+		 */
+		post: operations['approve_agent_device'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a device: its certificate stops working on its next call. It
+		 *     must enrol again to come back.
+		 */
+		post: operations['revoke_agent_device'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tokens': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Enrolment tokens in organizations where the caller holds `agent:read`. */
+		get: operations['list_agent_tokens'];
+		put?: never;
+		/** A new enrolment token. The secret is returned once. */
+		post: operations['create_agent_token'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tokens/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Stops a token working. Devices already enrolled with it stay. */
+		post: operations['revoke_agent_token'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agreements': {
 		parameters: {
 			query?: never;
@@ -16120,6 +16228,32 @@ export interface components {
 		/** @enum {string} */
 		CoverageOutcome:
 			'non_billable' | 'covered' | 'partly_covered' | 'overage' | 'billable' | 'no_agreement';
+		CreateAgentTokenRequest: {
+			/**
+			 * Format: int32
+			 * @description Approve the first this-many devices without an admin. Absent: every
+			 *     device waits for approval.
+			 */
+			autoApproveMax?: number | null;
+			/**
+			 * Format: int64
+			 * @description 1 to 365.
+			 */
+			expiresInDays: number;
+			/** @description Auto-approve only hostnames matching this glob, e.g. `ACME-*`. */
+			hostnamePattern?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many devices may enrol with it (1 to 100000).
+			 */
+			maxUses: number;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The client organization the devices will belong to.
+			 */
+			orgId: string;
+		};
 		CreateAgreementRequest: {
 			agreement: components['schemas']['AgreementInput'];
 			/** Format: uuid */
@@ -16338,6 +16472,17 @@ export interface components {
 			};
 			/** Format: uuid */
 			orgId: string;
+		};
+		CreatedAgentToken: {
+			/** @description The CA certificates the agent pins for the gateway (PEM). */
+			caPem: string;
+			/** @description Where agents connect, `host:port`. */
+			gatewayAddress: string;
+			/** @description The name the gateway's certificate is checked against. */
+			gatewayServerName: string;
+			/** @description Shown once. Goes into the agent's install config. */
+			secret: string;
+			token: components['schemas']['TokenView'];
 		};
 		CreatedLink: {
 			link: components['schemas']['LinkView'];
@@ -16577,6 +16722,33 @@ export interface components {
 			nodes: components['schemas']['MapNode'][];
 			/** @description Whether nodes were left out (the map stops at `MAP_LIMIT`). */
 			truncated: boolean;
+		};
+		/** @enum {string} */
+		DeviceStatus: 'pending' | 'active' | 'quarantined' | 'revoked';
+		DeviceView: {
+			agentVersion?: string | null;
+			/** Format: date-time */
+			approvedAt?: string | null;
+			arch?: string | null;
+			ceiling?: string | null;
+			/** Format: date-time */
+			certExpiresAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			hostname: string;
+			/** Format: uuid */
+			id: string;
+			kemFingerprint: string;
+			/** Format: date-time */
+			lastSeenAt?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			os: string;
+			osVersion?: string | null;
+			serial?: string | null;
+			status: components['schemas']['DeviceStatus'];
+			statusReason?: string | null;
+			suites: string[];
 		};
 		/** @description A problem with a workflow document, and where it is. */
 		DiagnosticView: {
@@ -22255,6 +22427,10 @@ export interface components {
 			/** @description The quote as sent, lines and totals included. */
 			snapshot: Record<string, never>;
 		};
+		RevokeAgentDeviceRequest: {
+			/** @description Recorded with the device and in the audit log. */
+			reason?: string | null;
+		};
 		Risk: {
 			annualLossHigh?: string | null;
 			annualLossLow?: string | null;
@@ -24895,6 +25071,26 @@ export interface components {
 			secrets?: string[];
 			/** @description The answer's field holding the token (matched ignoring case). */
 			tokenField: string;
+		};
+		TokenView: {
+			/** Format: int32 */
+			autoApproveMax?: number | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			expiresAt: string;
+			hostnamePattern?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: int32 */
+			maxUses: number;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/** Format: int32 */
+			uses: number;
 		};
 		/** @description A total in one currency. */
 		Total: {
@@ -29066,6 +29262,227 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Workload'];
+				};
+			};
+		};
+	};
+	list_agent_devices: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeviceView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeviceView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	approve_agent_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeviceView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevokeAgentDeviceRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeviceView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tokens: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TokenView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_agent_token: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateAgentTokenRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CreatedAgentToken'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_token: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TokenView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
