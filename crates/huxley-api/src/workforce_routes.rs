@@ -105,15 +105,31 @@ pub(crate) async fn system<T>(
 /// The module is on, and the caller may read workforce records.
 async fn reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
     require_module(state, MODULE).await?;
-    if authed
-        .principal
-        .granted_anywhere()
-        .contains(&permissions::WORKFORCE_READ)
-    {
+    if staff_reader(state, authed).await? {
         Ok(())
     } else {
         Err(ApiError::forbidden())
     }
+}
+
+/// Whether the caller holds `workforce:read` at the root or at a provider
+/// (an MSP, whose staff these are), not just at a client organization.
+pub(crate) async fn staff_reader(state: &AppState, authed: &Authed) -> ApiResult<bool> {
+    if authed.principal.can_instance(permissions::WORKFORCE_READ) {
+        return Ok(true);
+    }
+    let providers: Vec<String> = system(state, async |tx| {
+        sqlx::query_scalar("SELECT path::text FROM organizations WHERE kind = 'provider'")
+            .fetch_all(tx)
+            .await
+            .map_err(WorkforceError::from)
+    })
+    .await?;
+    Ok(providers.iter().any(|path| {
+        authed
+            .principal
+            .can_at_path(permissions::WORKFORCE_READ, path)
+    }))
 }
 
 /// The module is on, and the caller manages workforce records.

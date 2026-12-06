@@ -56,7 +56,11 @@
 		{@const d = s.data ?? {}}
 		<section aria-label={s.title}>
 			<h2 class="{large ? 'text-3xl' : 'text-lg'} mb-3 font-bold text-fg">{s.title}</h2>
-			{#if s.kind === 'summary'}
+			{#if d.restricted === true}
+				<p class="text-sm text-fg-muted" data-testid="section-restricted">
+					Not included in this review.
+				</p>
+			{:else if s.kind === 'summary'}
 				{#if summary}<p class="whitespace-pre-line text-fg {large ? 'text-xl' : ''}">
 						{summary}
 					</p>{:else}<p class="text-fg-muted">No summary yet.</p>{/if}

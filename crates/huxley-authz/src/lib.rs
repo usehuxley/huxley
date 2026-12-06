@@ -112,6 +112,26 @@ impl Principal {
         }
     }
 
+    /// Of `perms` (`*` meaning every permission), those the principal doesn't
+    /// hold at the org with this path. Granting or removing a role, and
+    /// minting a token that acts with someone's grants, need them all, so no
+    /// one hands out more than they have.
+    pub fn lacks_at_path(&self, perms: &[String], org_path: &str) -> Vec<&'static str> {
+        let wanted: Vec<&'static str> = if perms.iter().any(|p| p == permissions::WILDCARD) {
+            permissions::ALL.iter().map(|p| p.key).collect()
+        } else {
+            permissions::ALL
+                .iter()
+                .map(|p| p.key)
+                .filter(|key| perms.iter().any(|p| p == key))
+                .collect()
+        };
+        wanted
+            .into_iter()
+            .filter(|key| !self.can_at_path(key, org_path))
+            .collect()
+    }
+
     /// Every permission granted anywhere in the tree, with `*` expanded.
     /// For UI hints only (e.g. which navigation to show); never for enforcement.
     pub fn granted_anywhere(&self) -> Vec<&'static str> {
@@ -390,6 +410,20 @@ pub async fn assign(
     .await
 }
 
+/// Granting or removing a role at an org needs every permission it carries
+/// there (owners excepted), so no one hands out more than they hold.
+fn within_reach(actor: &Principal, role: &Role, org_path: &str) -> AuthzResult<()> {
+    if actor.is_owner() {
+        return Ok(());
+    }
+    let missing = actor.lacks_at_path(&role.permissions, org_path);
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(AuthzError::Escalation(missing.join(", ")))
+    }
+}
+
 /// Grants a role to a user or team. The caller must hold
 /// `role_assignment:manage` at the org; granting Owner additionally requires
 /// being an owner, and goes to people only (not teams or service accounts).
@@ -413,6 +447,7 @@ pub async fn assign_to(
     if role.key == OWNER_ROLE && !actor.is_owner() {
         return Err(AuthzError::OwnerOnly);
     }
+    within_reach(actor, &role, &path)?;
     let (user_id, team_id) = match assignee {
         Assignee::User(id) => (Some(id), None),
         Assignee::Team(id) => {
@@ -525,6 +560,7 @@ pub async fn unassign(
     if !actor.can_at_path(permissions::ROLE_ASSIGN, &path) {
         return Err(AuthzError::Forbidden);
     }
+    within_reach(actor, &role_by_id(conn, assignment.role_id).await?, &path)?;
     if assignment.role_key == OWNER_ROLE {
         if !actor.is_owner() {
             return Err(AuthzError::OwnerOnly);

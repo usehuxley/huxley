@@ -959,6 +959,62 @@ async fn budgets_add_up_agreements_roadmap_and_lifecycle() {
         "{csv}"
     );
 
+    // An advisor who can read advisory but not agreements, assets or invoices
+    // gets the budget without them, and no replacement forecast.
+    let role = s
+        .ok(
+            "POST",
+            "/api/v1/roles",
+            Some(json!({ "name": format!("Advisor {client}"), "permissions": ["advisory:read", "org:read"] })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let email = format!("advisor-{}@example.com", Uuid::now_v7());
+    let advisor_id = {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Advisor", PASSWORD)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        u.id
+    };
+    s.ok(
+        "POST",
+        "/api/v1/role-assignments",
+        Some(json!({ "userId": advisor_id, "roleId": role["id"], "orgId": client })),
+        StatusCode::CREATED,
+    )
+    .await;
+    let advisor = login(&s.app, &email).await;
+    let (status, b) = s
+        .call(
+            &advisor,
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/budget?years=1"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    // Only the licences kept by hand this quarter; nothing invoiced.
+    assert_eq!(num(&b["minimum"][0]), 500.0, "{b}");
+    assert!(
+        b["invoiced"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| num(v) == 0.0)
+    );
+    let (status, _) = s
+        .call(
+            &advisor,
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/lifecycle"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
     // Replacements become a recommendation, once; then the budget counts them there.
     let drafted = s
         .ok(
@@ -1103,6 +1159,22 @@ async fn business_reviews_are_assembled_delivered_and_shared() {
             "actions"
         ]
     );
+    // Started by the scheduler, with no one behind it: other modules' data
+    // waits until someone who may read it assembles the review.
+    assert_eq!(d["snapshot"]["sections"][1]["data"]["restricted"], true);
+    assert!(
+        d["snapshot"]["sections"][3]["data"]
+            .get("restricted")
+            .is_none()
+    );
+    let d = s
+        .ok(
+            "POST",
+            &format!("/api/v1/advisory/business-reviews/{rid}/assemble"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
     let service = &d["snapshot"]["sections"][1]["data"];
     assert_eq!(service["opened"], 0);
 

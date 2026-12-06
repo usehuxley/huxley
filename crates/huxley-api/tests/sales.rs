@@ -981,6 +981,20 @@ async fn people_comment_on_quote_lines_and_mention_each_other() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
+    // Reading a quote isn't enough to comment on it (nor to resolve a thread).
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (status, _) = s
+        .call(
+            &viewer,
+            "POST",
+            &path,
+            Some(json!({ "body": "Looks fine" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(&viewer, "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK);
     // Replies go on a thread's first comment; lines must be the quote's.
     let (status, _) = s
         .call(

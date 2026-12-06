@@ -163,6 +163,7 @@ async fn me(s: &Setup, cookie: &str) -> String {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // who reads and who keeps them
 async fn catalogs_are_kept_by_managers() {
     let Some(s) = setup().await else { return };
     let name = unique("Exchange Online");
@@ -216,6 +217,24 @@ async fn catalogs_are_kept_by_managers() {
         (status, field(&problem)),
         (StatusCode::UNPROCESSABLE_ENTITY, "/validityMonths".into())
     );
+
+    // A technician at a client doesn't: people are the MSP's staff.
+    let client = org(
+        &s.pools,
+        s.provider,
+        huxley_orgs::OrgKind::Client,
+        "Wf client",
+    )
+    .await;
+    let client_tech = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", client))).await.1,
+    )
+    .await;
+    let (status, _) = s
+        .call(&client_tech, "GET", "/api/v1/workforce/skills", None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 
     // A technician at a provider reads, but doesn't keep the catalogs.
     let tech = login(

@@ -57,7 +57,7 @@ A draft that needs review shows why on its page. **Submit for review** sends it 
 
 When an invoice changes after review, it needs a new one, and the reviewer sees what changed since the last decision. Someone with `billing:review:override` can approve an invoice without review. The override is recorded and shown on the invoice.
 
-Comment on the invoice or on a line, and **@mention** people to tell them. Resolve a thread once it's settled.
+Comment on the invoice or on a line, and **@mention** people to tell them. Resolve a thread once it's settled. Commenting needs `billing:write`, or being a reviewer of the invoice's open review.
 
 ### Approving a run
 

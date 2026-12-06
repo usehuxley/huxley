@@ -269,8 +269,8 @@ pub async fn delete_rate(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Expenses, newest first: everyone's where you have `expense:read`;
-/// otherwise just yours.
+/// Expenses, newest first: everyone's where you have `expense:read`, and
+/// your own wherever they are.
 #[utoipa::path(get, path = "/api/v1/expenses", operation_id = "list_expenses", tag = "expenses",
     params(Filter), responses((status = 200, body = Vec<Expense>)))]
 pub async fn list(
@@ -282,18 +282,42 @@ pub async fn list(
     let readers = authed
         .module_scope(&state, permissions::EXPENSE_READ, MODULE)
         .await?;
-    let scope = match readers {
-        OrgScope::Orgs(orgs) if orgs.is_empty() => {
-            filter.user_id = Some(me(&authed));
-            authed
-                .module_scope(&state, permissions::EXPENSE_WRITE, MODULE)
-                .await?
+    let mine = me(&authed);
+    if matches!(&readers, OrgScope::Orgs(orgs) if orgs.is_empty()) {
+        filter.user_id = Some(mine);
+        let scope = authed
+            .module_scope(&state, permissions::EXPENSE_WRITE, MODULE)
+            .await?;
+        return Ok(Json(
+            scoped(&state, &scope, async |tx| entries::list(tx, &filter).await).await?,
+        ));
+    }
+    let mut found = scoped(&state, &readers, async |tx| {
+        entries::list(tx, &filter).await
+    })
+    .await?;
+    // Your own, in organizations where you don't read everyone's.
+    if filter.user_id.is_none_or(|u| u == mine) {
+        let own = Filter {
+            user_id: Some(mine),
+            ..filter.clone()
+        };
+        let scope = authed
+            .module_scope(&state, permissions::EXPENSE_WRITE, MODULE)
+            .await?;
+        for e in scoped(&state, &scope, async |tx| entries::list(tx, &own).await).await? {
+            if !found.iter().any(|f| f.id == e.id) {
+                found.push(e);
+            }
         }
-        scope => scope,
-    };
-    Ok(Json(
-        scoped(&state, &scope, async |tx| entries::list(tx, &filter).await).await?,
-    ))
+        found.sort_by(|a, b| {
+            b.spent_on
+                .cmp(&a.spent_on)
+                .then(b.created_at.cmp(&a.created_at))
+        });
+        found.truncate(500);
+    }
+    Ok(Json(found))
 }
 
 #[utoipa::path(get, path = "/api/v1/expenses/{id}", operation_id = "get_expense", tag = "expenses",
@@ -514,13 +538,31 @@ pub async fn list_reports(
             .module_scope(&state, permissions::EXPENSE_READ, MODULE)
             .await?;
     }
+    let mine = me(&authed);
     if matches!(&scope, OrgScope::Orgs(o) if o.is_empty()) {
-        filter.user_id = Some(me(&authed));
+        filter.user_id = Some(mine);
         scope = OrgScope::System;
     }
-    Ok(Json(
-        scoped(&state, &scope, async |tx| reports::list(tx, &filter).await).await?,
-    ))
+    let mut found = scoped(&state, &scope, async |tx| reports::list(tx, &filter).await).await?;
+    // Your own reports, wherever they are.
+    if !matches!(scope, OrgScope::System) && filter.user_id.is_none_or(|u| u == mine) {
+        let own = ReportFilter {
+            user_id: Some(mine),
+            ..filter.clone()
+        };
+        let more = scoped(&state, &OrgScope::System, async |tx| {
+            reports::list(tx, &own).await
+        })
+        .await?;
+        for r in more {
+            if !found.iter().any(|f| f.id == r.id) {
+                found.push(r);
+            }
+        }
+        found.sort_by_key(|r| std::cmp::Reverse(r.submitted_at));
+        found.truncate(200);
+    }
+    Ok(Json(found))
 }
 
 /// Submits expenses of yours (drafts, or ones sent back) as a report, for

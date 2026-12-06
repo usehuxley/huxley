@@ -4157,7 +4157,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Deletes the rows matching equality filters (in your scope). */
+		/**
+		 * Deletes the rows matching equality filters (of organizations where you
+		 *     hold `dataset:manage`).
+		 */
 		post: operations['delete_dataset_rows'];
 		delete?: never;
 		options?: never;
@@ -4174,7 +4177,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Rows matching equality filters (those of organizations in your scope). */
+		/**
+		 * Rows matching equality filters (those of organizations where you hold
+		 *     `dataset:read`).
+		 */
 		post: operations['query_dataset_rows'];
 		delete?: never;
 		options?: never;
@@ -4227,7 +4233,9 @@ export interface paths {
 		/**
 		 * The dispatch board: people (a queue's members, or everyone in a queue,
 		 *     and anyone booked), with their appointments, working hours and time off
-		 *     over some days. Appointments are those on tickets you can read.
+		 *     over some days. Appointments are those on tickets you can read, and the
+		 *     queues those in organizations where you may read tickets. Calendar event
+		 *     titles show only to the person and to dispatchers (`ticket:write`).
 		 */
 		get: operations['dispatch_board'];
 		put?: never;
@@ -4479,8 +4487,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Expenses, newest first: everyone's where you have `expense:read`;
-		 *     otherwise just yours.
+		 * Expenses, newest first: everyone's where you have `expense:read`, and
+		 *     your own wherever they are.
 		 */
 		get: operations['list_expenses'];
 		put?: never;

@@ -121,6 +121,25 @@ pub(crate) async fn manager(state: &AppState, authed: &Authed) -> ApiResult<()> 
     authed.require_instance(permissions::ADVISORY_MANAGE)
 }
 
+/// What the caller may read about a client beyond advisory: budgets and
+/// reviews leave the rest out instead of showing it through advisory.
+pub(crate) async fn reach(
+    state: &AppState,
+    authed: &Authed,
+    org: Uuid,
+) -> huxley_advisory::budget::Reach {
+    let can = async |permission: &str| authed.require_at(state, permission, org).await.is_ok();
+    huxley_advisory::budget::Reach {
+        agreements: can(permissions::AGREEMENT_READ).await,
+        assets: can(permissions::ASSET_READ).await,
+        invoices: can(permissions::BILLING_READ).await,
+        quotes: can(permissions::SALES_READ).await,
+        tickets: can(permissions::TICKET_READ).await,
+        health: can(permissions::CRM_READ).await,
+        compliance: can(permissions::GRC_READ).await,
+    }
+}
+
 /// Checks `permission` at the client (404 when it can't be read).
 pub(crate) async fn client_at(
     state: &AppState,

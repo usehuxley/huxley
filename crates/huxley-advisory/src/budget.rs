@@ -427,11 +427,51 @@ struct ItemRow {
 /// The client's budget for `years` (1 to 5) from `from` (default this
 /// quarter).
 #[allow(clippy::too_many_lines)] // one pass per source, in order
+/// What the caller may read about a client beyond advisory itself: a budget
+/// or review leaves out what draws on modules they can't read, rather than
+/// showing it through advisory.
+#[derive(Debug, Clone, Copy, Default)]
+#[allow(clippy::struct_excessive_bools)] // one answer per module, each independent
+pub struct Reach {
+    /// Agreements (`agreement:read`): managed services lines.
+    pub agreements: bool,
+    /// Assets (`asset:read`): the replacement forecast.
+    pub assets: bool,
+    /// Invoices (`billing:read`): what was invoiced.
+    pub invoices: bool,
+    /// Quotes (`sales:read`): what accepted quotes committed.
+    pub quotes: bool,
+    /// Tickets (`ticket:read`): a review's service section.
+    pub tickets: bool,
+    /// Client health (`crm:read`): a review's health section.
+    pub health: bool,
+    /// Compliance and risk (`grc:read`): a review's security section.
+    pub compliance: bool,
+}
+
+impl Reach {
+    /// Everything (system work).
+    #[must_use]
+    pub const fn all() -> Self {
+        Self {
+            agreements: true,
+            assets: true,
+            invoices: true,
+            quotes: true,
+            tickets: true,
+            health: true,
+            compliance: true,
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)] // one query per part, in order
 pub async fn budget(
     conn: &mut PgConnection,
     org: Uuid,
     from: Option<&str>,
     years: usize,
+    reach: Reach,
 ) -> AdvisoryResult<Budget> {
     let today = OffsetDateTime::now_utc().date();
     let from = check_quarter("from", from)?.unwrap_or_else(|| quarter_of(today));
@@ -443,17 +483,21 @@ pub async fn budget(
     let mut lines = Vec::new();
 
     // Agreements: their lines' monthly value, each quarter they're active.
-    let agreements: Vec<AgreementRow> = sqlx::query_as(
+    let agreements: Vec<AgreementRow> = if reach.agreements {
+        sqlx::query_as(
         "SELECT a.id, a.name, a.starts_on, a.ends_on, \
             coalesce(sum(l.quantity * coalesce(l.unit_price, p.price, 0) \
                 / CASE l.billing WHEN 'quarterly' THEN 3 WHEN 'annual' THEN 12 ELSE 1 END), 0)::numeric(14, 2) AS monthly \
          FROM contract_agreements a LEFT JOIN contract_lines l ON l.agreement_id = a.id \
            LEFT JOIN catalog_products p ON p.id = l.product_id \
          WHERE a.org_id = $1 AND a.status = 'active' GROUP BY a.id",
-    )
-    .bind(org)
-    .fetch_all(&mut *conn)
-    .await?;
+        )
+        .bind(org)
+        .fetch_all(&mut *conn)
+        .await?
+    } else {
+        Vec::new()
+    };
     for a in agreements.into_iter().filter(|a| a.monthly > Decimal::ZERO) {
         let mut amounts = zeros(n);
         let (start, end) = (
@@ -535,7 +579,7 @@ pub async fn budget(
     .bind(org)
     .fetch_one(&mut *conn)
     .await?;
-    if !planned {
+    if !planned && reach.assets {
         let mut by_type: BTreeMap<(String, Uuid), Vec<Decimal>> = BTreeMap::new();
         for item in forecast(&mut *conn, org, end).await? {
             let amounts = by_type
@@ -605,30 +649,38 @@ pub async fn budget(
 
     // Actuals.
     let mut invoiced = zeros(n);
-    let rows: Vec<(Date, Decimal)> = sqlx::query_as(
+    let rows: Vec<(Date, Decimal)> = if reach.invoices {
+        sqlx::query_as(
         "SELECT i.issued_on, coalesce(sum(l.quantity * l.unit_price), 0)::numeric(14, 2) FROM billing_invoices i \
            JOIN billing_invoice_lines l ON l.invoice_id = i.id \
          WHERE i.org_id = $1 AND i.status IN ('approved', 'sent') AND i.issued_on IS NOT NULL GROUP BY i.id",
-    )
-    .bind(org)
-    .fetch_all(&mut *conn)
-    .await?;
+        )
+        .bind(org)
+        .fetch_all(&mut *conn)
+        .await?
+    } else {
+        Vec::new()
+    };
     for (d, total) in rows {
         if let Some(i) = slot(&quarter_of(d)) {
             invoiced[i] += total;
         }
     }
     let mut committed = zeros(n);
-    let rows: Vec<(OffsetDateTime, String, Decimal)> = sqlx::query_as(
+    let rows: Vec<(OffsetDateTime, String, Decimal)> = if reach.quotes {
+        sqlx::query_as(
         "SELECT q.decided_at, l.billing, \
             sum(l.quantity * l.unit_price * (1 - l.discount_pct / 100))::numeric(14, 2) \
          FROM sales_quotes q JOIN sales_quote_lines l ON l.quote_id = q.id \
          WHERE q.org_id = $1 AND q.status = 'accepted' AND q.decided_at IS NOT NULL AND l.kind = 'item' \
            AND (NOT l.optional OR l.selected) GROUP BY q.id, l.billing",
-    )
-    .bind(org)
-    .fetch_all(&mut *conn)
-    .await?;
+        )
+        .bind(org)
+        .fetch_all(&mut *conn)
+        .await?
+    } else {
+        Vec::new()
+    };
     for (at, billing, total) in rows {
         let Some(i) = slot(&quarter_of(at.date())) else {
             continue;

@@ -75,7 +75,7 @@ Review rules (below) decide which quotes need a second look before they go out: 
 - **Changed since the last review** lists the lines added, removed and changed, and the totals, so reviewers see only what's new.
 - Once approved, it can be sent. Changing it afterwards needs a new review.
 - **Send without approval** (administrators, `sales:review:override`) sends it anyway; the quote and the audit log record that.
-- **Comments** go on the whole quote or a line. **Mention someone** to tell them; reply in the thread, and **Resolve** it when settled. Lines with open comments say so in the builder.
+- **Comments** go on the whole quote or a line. **Mention someone** to tell them; reply in the thread, and **Resolve** it when settled. Commenting needs `sales:write`, or being a reviewer of the quote's open review; reading the quote isn't enough. Lines with open comments say so in the builder.
 
 ## Activities
 

@@ -6,6 +6,8 @@ Who can sign in to Huxley, how, and what they can reach.
 
 Your MSP and its clients form a tree of organizations. People hold **roles** at an organization, and a role applies there and to every organization below it. So a technician with a role at your MSP works across every client, and a client's own administrator sees only their organization.
 
+**Settings → Roles** has the built-in roles and your own (custom roles, which hold only permissions you have yourself). Granting or removing a role at an organization needs `role_assignment:manage` there, and every permission the role carries: someone allowed to assign roles can't hand out, or take away, more than they hold. Owners can grant any role but Owner to anyone, and only owners grant Owner.
+
 The first user, made when Huxley is installed, holds the **Owner** role at the root organization. If every owner is locked out, `huxley admin create-user --owner` makes a new one from the server's command line (see [Installing](installation.md#if-every-owner-is-locked-out)).
 
 Organizations carry your own details too: **custom fields** (typed, optionally required, and optionally limited to one client's part of the tree), **tags** and **attachments**.
@@ -48,7 +50,7 @@ Sessions end after a period without activity, and after a fixed time whatever ha
 ## API access
 
 - **Personal access tokens:** people create them on their profile, for their own scripts and tools. They're scoped and expire within a year.
-- **Service accounts:** administrators create them under **Settings → Service accounts**. They're identities for integrations rather than people: they hold roles like anyone else, and sign in with API tokens only.
+- **Service accounts:** administrators create them under **Settings → Service accounts**. They're identities for integrations rather than people: they hold roles like anyone else, and sign in with API tokens only. Making a token for one needs `service_account:manage` and, like granting roles, every permission the token would carry: narrow it with scopes to what you hold.
 
 Send a token as `Authorization: Bearer hxp_…`.
 

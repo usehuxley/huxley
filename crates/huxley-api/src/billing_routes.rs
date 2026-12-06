@@ -444,6 +444,28 @@ pub async fn invoice_comments(
     ))
 }
 
+/// Commenting is part of editing or reviewing an invoice: `billing:write`
+/// there, or deciding its open review. Reading isn't enough.
+async fn may_comment(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<OrgScope> {
+    let scope = at_invoice(state, authed, id, permissions::BILLING_READ).await?;
+    if at_invoice(state, authed, id, permissions::BILLING_WRITE)
+        .await
+        .is_ok()
+    {
+        return Ok(scope);
+    }
+    let me = authed.user.auth.user.id;
+    let review = scoped(state, &OrgScope::System, async |tx| {
+        huxley_billing::review::open_approval(tx, id, me).await
+    })
+    .await?;
+    if matches!(review, Some((_, true))) {
+        Ok(scope)
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
 /// Comments on the invoice or one of its lines, telling anyone @mentioned.
 #[utoipa::path(post, path = "/api/v1/invoices/{id}/comments", operation_id = "add_invoice_comment", tag = "billing",
     params(("id" = Uuid, Path)), request_body = CommentInput,
@@ -454,7 +476,7 @@ pub async fn add_comment(
     Path(id): Path<Uuid>,
     Json(body): Json<CommentInput>,
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
-    let scope = at_invoice(&state, &authed, id, permissions::BILLING_READ).await?;
+    let scope = may_comment(&state, &authed, id).await?;
     let ctx = authed.user.ctx.clone();
     let c = scoped(&state, &scope, async |tx| {
         review::comment(tx, &ctx, id, &body).await
@@ -479,7 +501,7 @@ pub async fn resolve_comment(
     Path((id, comment)): Path<(Uuid, Uuid)>,
     Json(body): Json<ResolveCommentRequest>,
 ) -> ApiResult<StatusCode> {
-    let scope = at_invoice(&state, &authed, id, permissions::BILLING_READ).await?;
+    let scope = may_comment(&state, &authed, id).await?;
     let ctx = authed.user.ctx.clone();
     scoped(&state, &scope, async |tx| {
         review::resolve(tx, &ctx, id, comment, body.resolved).await
