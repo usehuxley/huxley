@@ -53,16 +53,36 @@ mod imp {
         net_uid: Option<u32>,
     }
 
-    /// Binds the core's socket: the directory 0750 and the socket 0660.
-    pub fn bind(path: &Path, net_uid: Option<u32>) -> std::io::Result<Listener> {
+    /// Binds the core's socket: the directory 0750 and the socket 0660,
+    /// both in the network process's group when it's known (run
+    /// directories are often cleared at boot, so the core sets this up
+    /// itself rather than relying on the installer).
+    #[allow(clippy::similar_names)] // uid and gid
+    pub fn bind(
+        path: &Path,
+        net_uid: Option<u32>,
+        net_gid: Option<u32>,
+    ) -> std::io::Result<Listener> {
         use std::os::unix::fs::PermissionsExt as _;
+        let group = |p: &Path| -> std::io::Result<()> {
+            if let Some(gid) = net_gid {
+                // Only the root core can change the group; as anyone else
+                // (tests, development) the default group is fine.
+                if rustix::process::geteuid().is_root() {
+                    rustix::fs::chown(p, None, Some(rustix::fs::Gid::from_raw(gid)))?;
+                }
+            }
+            Ok(())
+        };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750))?;
+            group(dir)?;
         }
         let _ = std::fs::remove_file(path);
         let inner = UnixListener::bind(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
+        group(path)?;
         Ok(Listener { inner, net_uid })
     }
 
@@ -107,7 +127,11 @@ mod imp {
 
     /// Creates the core's pipe with its access list (see [`super::pipe_sddl`]).
     /// `_net_uid` has no meaning on Windows: the access list decides.
-    pub fn bind(path: &Path, _net_uid: Option<u32>) -> std::io::Result<Listener> {
+    pub fn bind(
+        path: &Path,
+        _net_uid: Option<u32>,
+        _net_gid: Option<u32>,
+    ) -> std::io::Result<Listener> {
         let sddl = super::pipe_sddl(&super::service_sid(super::NET_SERVICE));
         let wide = widestring::U16CString::from_str(&sddl)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;

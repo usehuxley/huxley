@@ -1,0 +1,40 @@
+# .deb and .rpm for the Huxley agent (design §6.10.4.1), built with nfpm:
+#   cp path/to/huxley-agent dist/ && VERSION=0.1.0 ARCH=amd64 nfpm package -p deb
+# The binary is the static musl build, so one package serves every systemd
+# distribution. Unsigned for now: release signing comes with the project's
+# keys.
+name: huxley-agent
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: Huxley <security@usehuxley.io>
+description: |
+  The Huxley endpoint agent. A privileged core with no network holds the
+  device's keys and checks everything it is sent; an unprivileged network
+  process connects to the Huxley agent gateway.
+vendor: Huxley
+homepage: https://usehuxley.io
+license: MIT
+depends:
+  - systemd
+contents:
+  - src: ./dist/huxley-agent
+    dst: /usr/bin/huxley-agent
+    file_info:
+      mode: 0755
+  - src: ./huxley-agent-core.service
+    dst: /usr/lib/systemd/system/huxley-agent-core.service
+  - src: ./huxley-agent-net.service
+    dst: /usr/lib/systemd/system/huxley-agent-net.service
+  - src: ./huxley-agent.sysusers
+    dst: /usr/lib/sysusers.d/huxley-agent.conf
+  - dst: /etc/huxley-agent
+    type: dir
+    file_info:
+      mode: 0755
+scripts:
+  postinstall: ./scripts/postinstall.sh
+  preremove: ./scripts/preremove.sh
+  postremove: ./scripts/postremove.sh

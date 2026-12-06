@@ -184,7 +184,7 @@ async fn enrol_approve_check_in_renew_revoke() {
             .with_facts(test_device())
             .with_inventory(test_inventory(serial.clone())),
     );
-    let listener = core::bind(&socket, core.net_uid()).unwrap();
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
     tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
     let net_stop = stop.child_token();
     tokio::spawn(net::run(

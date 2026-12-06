@@ -79,10 +79,22 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 }
 
 async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()> {
+    // Installed before its config arrives (MDM, GPO, Intune): wait for it.
+    let mut waited = false;
+    while !config.exists() {
+        if !waited {
+            tracing::info!(config = %config.display(), "waiting for the agent's config");
+            waited = true;
+        }
+        tokio::select! {
+            () = stop.cancelled() => return Ok(()),
+            () = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+        }
+    }
     let config = huxley_agent::config::AgentConfig::load(&config)?;
     let socket = config.socket.clone();
     let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
-    let listener = huxley_agent::core::bind(&socket, core.net_uid())?;
+    let listener = huxley_agent::core::bind(&socket, core.net_uid(), core.net_gid())?;
     // Everything the core needs is open: from here, no network.
     huxley_agent::sandbox::forbid_network()?;
     huxley_agent::core::serve(core, listener, stop).await;

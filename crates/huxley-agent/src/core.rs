@@ -46,6 +46,8 @@ pub struct Core {
     config: AgentConfig,
     /// The network process's uid: `net_uid`, or `net_user`'s.
     net_uid: Option<u32>,
+    /// `net_user`'s primary group, which the core's socket belongs to.
+    net_gid: Option<u32>,
     store: Store,
     identity: rcgen::KeyPair,
     signer: EcdsaKeyPair,
@@ -81,6 +83,7 @@ fn error(message: impl Into<String>) -> Response {
 }
 
 impl Core {
+    #[allow(clippy::similar_names)] // uid and gid
     pub fn open(config: AgentConfig) -> anyhow::Result<Self> {
         let store = Store::open(&config.state_dir)?;
         let identity = store.identity_key()?;
@@ -105,13 +108,16 @@ impl Core {
         if config.ceiling_defaulted {
             tracing::warn!("ceiling missing or not recognised in the config: using inventory");
         }
-        let net_uid = config.net_uid.or_else(|| {
-            std::fs::read_to_string("/etc/passwd")
-                .ok()
-                .and_then(|p| crate::config::uid_of(&config.net_user, &p))
-        });
+        let ids = if cfg!(unix) {
+            crate::config::ids_of(&config.net_user)
+        } else {
+            None
+        };
+        let net_uid = config.net_uid.or(ids.map(|(uid, _)| uid));
+        let net_gid = ids.map(|(_, gid)| gid);
         Ok(Self {
             net_uid,
+            net_gid,
             config,
             store,
             identity,
@@ -429,11 +435,21 @@ impl Core {
     pub fn net_uid(&self) -> Option<u32> {
         self.net_uid
     }
+
+    /// The network process's group (Unix), which the socket belongs to.
+    pub fn net_gid(&self) -> Option<u32> {
+        self.net_gid
+    }
 }
 
 /// Opens the core's local endpoint (see [`crate::transport`]).
-pub fn bind(path: &Path, net_uid: Option<u32>) -> std::io::Result<crate::transport::Listener> {
-    crate::transport::bind(path, net_uid)
+#[allow(clippy::similar_names)] // uid and gid
+pub fn bind(
+    path: &Path,
+    net_uid: Option<u32>,
+    net_gid: Option<u32>,
+) -> std::io::Result<crate::transport::Listener> {
+    crate::transport::bind(path, net_uid, net_gid)
 }
 
 /// Serves the network process (and the TLS signer) until `shutdown`.

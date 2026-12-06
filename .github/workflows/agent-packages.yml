@@ -1,0 +1,167 @@
+# The Huxley agent's installers, built and installed for real on each
+# platform. Unsigned until the project's signing keys exist; uploaded as
+# workflow artifacts only (nothing is published).
+name: Agent packages
+
+on:
+  pull_request:
+    paths:
+      - "crates/huxley-agent/**"
+      - "crates/huxley-agent-proto/**"
+      - "crates/huxley-agent-crypto/**"
+      - "packaging/**"
+      - ".github/workflows/agent-packages.yml"
+      - "Cargo.lock"
+  push:
+    branches: [main]
+    paths:
+      - "crates/huxley-agent/**"
+      - "crates/huxley-agent-proto/**"
+      - "crates/huxley-agent-crypto/**"
+      - "packaging/**"
+      - ".github/workflows/agent-packages.yml"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux (.deb, .rpm)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Static (musl) build
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/src/target-musl \
+            rust:1.99-alpine sh -c "apk add -q musl-dev build-base perl cmake && cargo build --locked -p huxley-agent --release"
+          file target-musl/release/huxley-agent | grep -q 'static'
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p packaging/linux/dist dist
+          cp target-musl/release/huxley-agent packaging/linux/dist/
+      - name: Build .deb and .rpm
+        run: |
+          for p in deb rpm; do
+            docker run --rm -v "$PWD/packaging/linux:/work" -v "$PWD/dist:/out" -w /work \
+              -e VERSION -e ARCH=amd64 goreleaser/nfpm:v2.43.0 package -p "$p" -t /out/
+          done
+          ls -la dist
+      - name: Install, check and remove (Debian)
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:13 sh -euxc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist/huxley-agent_*_amd64.deb
+            huxley-agent --version
+            id huxley-agent
+            test "$(stat -c %a /usr/bin/huxley-agent)" = 755
+            grep -q ConditionPathExists /usr/lib/systemd/system/huxley-agent-core.service
+            apt-get remove -y -qq huxley-agent
+            test ! -e /usr/bin/huxley-agent'
+      - name: Install, check and remove (Fedora)
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:43 sh -euxc '
+            dnf install -y -q /dist/huxley-agent-*.x86_64.rpm
+            huxley-agent --version
+            id huxley-agent
+            rpm -V huxley-agent
+            dnf remove -y -q huxley-agent
+            test ! -e /usr/bin/huxley-agent'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huxley-agent-linux
+          path: dist/*
+          retention-days: 14
+
+  macos:
+    name: macOS (.pkg)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99"
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Universal build
+        run: |
+          for t in x86_64-apple-darwin aarch64-apple-darwin; do
+            cargo build --locked -p huxley-agent --release --target "$t"
+          done
+          mkdir -p dist
+          lipo -create -output dist/huxley-agent \
+            target/x86_64-apple-darwin/release/huxley-agent target/aarch64-apple-darwin/release/huxley-agent
+          lipo -info dist/huxley-agent
+          echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - name: Build the .pkg
+        run: packaging/macos/build-pkg.sh "$VERSION" dist/huxley-agent "dist/huxley-agent-$VERSION.pkg"
+      - name: Install and check
+        run: |
+          sudo installer -pkg "dist/huxley-agent-$VERSION.pkg" -target /
+          /usr/local/libexec/huxley-agent --version
+          id _huxleyagent
+          test -f /Library/LaunchDaemons/com.usehuxley.agent.core.plist
+          # Both daemons are loaded; the core waits for its config.
+          sudo launchctl print system/com.usehuxley.agent.core | grep -E 'state|program'
+          sudo launchctl print system/com.usehuxley.agent.net | grep -E 'state|program'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huxley-agent-macos
+          path: dist/*.pkg
+          retention-days: 14
+
+  windows:
+    name: Windows (.msi)
+    runs-on: windows-2025
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --locked -p huxley-agent --release
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Build the .msi
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+          New-Item -ItemType Directory -Force dist | Out-Null
+          wix build packaging/windows/huxley-agent.wxs -ext WixToolset.Util.wixext -arch x64 `
+            -d Version=$env:VERSION -d Binary=target/release/huxley-agent.exe -o "dist/huxley-agent-$env:VERSION.msi"
+      - name: Install, check and remove
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path "dist/huxley-agent-$env:VERSION.msi").Path
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "install failed: $($p.ExitCode)" }
+          & "$env:ProgramFiles\Huxley Agent\huxley-agent.exe" --version
+          sc.exe qc HuxleyAgentCore
+          sc.exe qc HuxleyAgentNet
+          sc.exe qsidtype HuxleyAgentCore
+          # The core runs (waiting for its config), and the firewall blocks it.
+          (Get-Service HuxleyAgentCore).Status
+          if ((Get-Service HuxleyAgentCore).Status -ne 'Running') { throw "the core isn't running" }
+          netsh advfirewall firewall show rule name="Huxley agent core: no network (out)"
+          if ($LASTEXITCODE -ne 0) { throw "no firewall rule" }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /l*v uninstall.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content uninstall.log -Tail 60; throw "uninstall failed: $($p.ExitCode)" }
+          if (Get-Service HuxleyAgentCore -ErrorAction SilentlyContinue) { throw "the service is still there" }
+          netsh advfirewall firewall show rule name="Huxley agent core: no network (out)"
+          if ($LASTEXITCODE -eq 0) { throw "the firewall rule is still there" }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huxley-agent-windows
+          path: dist/*.msi
+          retention-days: 14

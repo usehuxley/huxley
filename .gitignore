@@ -36,3 +36,4 @@ junit.xml
 *.tfstate.*
 terraform.tfvars
 *.auto.tfvars
+target-musl/

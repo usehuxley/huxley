@@ -119,7 +119,7 @@ Settings → Huxley agent links each device to its asset. The full latest invent
 
 ## Running the agent (Linux)
 
-The agent is one binary, `huxley-agent`, run as two services. Packages (`.deb`, `.rpm`) and the Windows and macOS builds come later. For now the units are in `packaging/linux/`.
+The agent is one binary, `huxley-agent`, run as two services. The `.deb` and `.rpm` packages hold the static (musl) build, so one package works on every systemd distribution. They install the binary, both units and the `huxley-agent` user. The services start once `/etc/huxley-agent/agent.toml` exists. The packages are unsigned until the project's release keys exist. CI builds them, together with the macOS `.pkg` and the Windows `.msi` (the **Agent packages** workflow), and installs each one for real.
 
 | Service | Runs as | Does |
 |---|---|---|
@@ -140,7 +140,7 @@ systemctl enable --now huxley-agent-core huxley-agent-net
 
 ## Running the agent (macOS)
 
-The same binary and the same two processes, under launchd. The units are in `packaging/macos`; the signed, notarized `.pkg` comes later. The network process runs as `_huxleyagent`. The core runs as root under a launchd **sandbox profile that refuses IP traffic**, while its local socket to the network process stays open. Setting that profile from inside the process would need foreign-function calls the codebase forbids, so launchd applies it.
+The same binary (universal: Intel and Apple silicon) and the same two processes, under launchd. The `.pkg` installs both daemons and creates the `_huxleyagent` account. The core waits until the config arrives at `/Library/Application Support/Huxley Agent/agent.toml`, for example from MDM. The package is unsigned until the project's Apple Developer ID exists; then it's signed and notarized. The network process runs as `_huxleyagent`. The core runs as root under a launchd **sandbox profile that refuses IP traffic**, while its local socket to the network process stays open. Setting that profile from inside the process would need foreign-function calls the codebase forbids, so launchd applies it.
 
 On macOS the inventory comes from the system's own tools, run by absolute path with no shell:
 
@@ -159,7 +159,7 @@ Some facts need privacy permissions that an MDM configuration profile (PPPC) can
 
 ## Running the agent (Windows)
 
-Two services from the same `huxley-agent.exe`. The signed MSI comes later; for now `packaging/windows/install.ps1` sets everything up (run it as Administrator).
+Two services from the same `huxley-agent.exe`. The `.msi` installs both services, the firewall rules and the ACLs, and so does `packaging/windows/install.ps1`. Put the config at `C:\\ProgramData\\Huxley\\Agent\\huxley-agent.toml` through Intune, GPO or your RMM, before or after installing; the core waits for it. The MSI is unsigned until the project's code-signing certificate exists.
 
 | Service | Runs as | Does |
 |---|---|---|

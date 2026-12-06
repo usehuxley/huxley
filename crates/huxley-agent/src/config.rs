@@ -156,14 +156,38 @@ impl AgentConfig {
     }
 }
 
-/// A user's uid from `/etc/passwd` (no NSS lookup: the agent's user is a
-/// local system account).
-pub fn uid_of(user: &str, passwd: &str) -> Option<u32> {
+/// A user's uid and primary gid from `/etc/passwd` text.
+pub fn ids_in_passwd(user: &str, passwd: &str) -> Option<(u32, u32)> {
     passwd.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        (fields.next()? == user).then_some(())?;
-        fields.nth(1)?.parse().ok()
+        let f: Vec<&str> = line.split(':').collect();
+        (f.len() >= 4 && f[0] == user).then_some(())?;
+        Some((f[2].parse().ok()?, f[3].parse().ok()?))
     })
+}
+
+/// A local user's uid and primary gid: `/etc/passwd` first, then
+/// `/usr/bin/id` (macOS keeps accounts in Directory Services, not there).
+pub fn ids_of(user: &str) -> Option<(u32, u32)> {
+    if let Some(ids) = std::fs::read_to_string("/etc/passwd")
+        .ok()
+        .and_then(|p| ids_in_passwd(user, &p))
+    {
+        return Some(ids);
+    }
+    let id = |flag: &str| {
+        std::process::Command::new("/usr/bin/id")
+            .args([flag, user])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            })
+    };
+    Some((id("-u")?, id("-g")?))
 }
 
 #[cfg(test)]
@@ -204,9 +228,11 @@ pub(crate) mod tests {
     fn users_are_found_in_passwd() {
         let passwd =
             "root:x:0:0:root:/root:/bin/sh\nhuxley-agent:x:987:987::/var/empty:/usr/sbin/nologin\n";
-        assert_eq!(uid_of("huxley-agent", passwd), Some(987));
-        assert_eq!(uid_of("root", passwd), Some(0));
-        assert_eq!(uid_of("huxley", passwd), None);
+        assert_eq!(ids_in_passwd("huxley-agent", passwd), Some((987, 987)));
+        assert_eq!(ids_in_passwd("root", passwd), Some((0, 0)));
+        assert_eq!(ids_in_passwd("huxley", passwd), None);
+        #[cfg(unix)]
+        assert_eq!(ids_of("root"), Some((0, 0)));
     }
 
     #[test]
