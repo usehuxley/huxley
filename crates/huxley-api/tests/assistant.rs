@@ -507,6 +507,84 @@ async fn approved_actions_run_as_the_person_and_conversations_stay_theirs() {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
+#[tokio::test]
+async fn a_conversation_locks_once_its_access_is_gone() {
+    let Some(s) = setup().await else { return };
+    with_model(&s).await;
+    let (_, role) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/roles",
+            Some(json!({ "name": unique("Assisted"), "permissions": ["ai:use", "workflow:read", "org:read"] })),
+        )
+        .await;
+    let role_id = role["id"].as_str().unwrap().to_owned();
+    let member = login(&s.app, &user(&s.pools, false).await).await;
+    let (_, me) = s.call(&member, "GET", "/api/v1/auth/me", None).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(json!({ "userId": me["id"], "roleId": role_id, "orgId": s.org })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, chat) = s
+        .call(
+            &member,
+            "POST",
+            "/api/v1/assistant/conversations",
+            Some(json!({ "orgId": s.org, "text": "hello" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{chat}");
+    let uri = format!(
+        "/api/v1/assistant/conversations/{}",
+        chat["id"].as_str().unwrap()
+    );
+    assert_eq!(s.call(&member, "GET", &uri, None).await.0, StatusCode::OK);
+
+    // Their workflow access goes: the conversation is listed, locked, and
+    // can only be deleted.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/roles/{role_id}"),
+            Some(json!({ "name": role["name"], "permissions": ["ai:use", "org:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, problem) = s.call(&member, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .unwrap()
+            .ends_with("conversation-locked"),
+        "{problem}"
+    );
+    let (status, _) = s
+        .call(
+            &member,
+            "POST",
+            &format!("{uri}/messages"),
+            Some(json!({ "text": "and?" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, list) = s
+        .call(&member, "GET", "/api/v1/assistant/conversations", None)
+        .await;
+    assert_eq!(list[0]["locked"], true, "{list}");
+    assert_eq!(
+        s.call(&member, "DELETE", &uri, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+}
+
 /// What a model was given: its system prompt and tool names.
 type Seen = std::sync::Arc<std::sync::Mutex<Option<(String, Vec<String>)>>>;
 

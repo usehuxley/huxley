@@ -16043,6 +16043,8 @@ export interface components {
 		ConversationSummary: {
 			/** Format: uuid */
 			id: string;
+			/** @description It drew on access the user no longer has: it can only be deleted. */
+			locked: boolean;
 			/** Format: uuid */
 			orgId: string;
 			title: string;

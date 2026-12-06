@@ -42831,11 +42831,15 @@
 			},
 			"ConversationSummary": {
 				"type": "object",
-				"required": ["id", "orgId", "title", "updatedAt"],
+				"required": ["id", "orgId", "title", "updatedAt", "locked"],
 				"properties": {
 					"id": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"locked": {
+						"type": "boolean",
+						"description": "It drew on access the user no longer has: it can only be deleted."
 					},
 					"orgId": {
 						"type": "string",
