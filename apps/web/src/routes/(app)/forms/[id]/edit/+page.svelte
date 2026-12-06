@@ -235,7 +235,17 @@
 				<code class="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
 					{item.key}
 				</code>
-				{#if item.archived}<Badge tone="neutral">Archived</Badge>{/if}
+				<!-- Where the workflow editor shows it: by the name. -->
+				{#if item.archived}
+					<Badge tone="neutral">Archived</Badge>
+				{:else if item.currentVersion}
+					<Badge tone="success">Version {item.currentVersion} published</Badge>
+				{:else}
+					<Badge tone="warning">Not published</Badge>
+				{/if}
+				{#if item.currentVersion && item.draftChanged && !unsaved}
+					<Badge tone="warning">Draft not published</Badge>
+				{/if}
 				{#if problems.size > 0 && mode === 'designer'}
 					<Badge tone="warning">
 						{problems.size} field{problems.size === 1 ? '' : 's'} to fix
@@ -286,6 +296,7 @@
 				{unsaved}
 				{canEdit}
 				draftForm="fields-form"
+				badges={false}
 				what="It's filled in as version {(item.currentVersion ?? 0) +
 					1} from then on: here, in the portal and through its links."
 				{blocked}
