@@ -36,6 +36,8 @@ A stocked line can be bought for a ticket or project (`forRefType` and `forRefId
 
 **Settings → Inventory → Purchase order approval** (`procurement:approve`) sets, for each organization, the total above which orders need approval. Leave it empty to approve every order on submit.
 
+The same setting says whether **whoever submits an order may approve it**. It's allowed by default, so a one-person shop isn't stuck. Turn it off to have someone else approve: an order's submitter then can't approve it, even with `procurement:approve`. To have every order approved by someone other than its submitter, set the threshold to 0 and turn self-approval off. The API is `submitterMayApprove` on `PUT /api/v1/purchase-orders/settings`.
+
 ## Reordering
 
 **Reorder low stock** drafts one order per vendor and location for the items at or under a reorder point (see [Inventory](inventory.md#reorder-points)). It skips quantities already on open orders, and orders the reorder quantity, or enough to get back above the point. The API's `GET /api/v1/purchase-orders/suggestions` lists the same suggestions, including items with no matching vendor.

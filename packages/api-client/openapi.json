@@ -55511,6 +55511,10 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"submitterMayApprove": {
+						"type": ["boolean", "null"],
+						"description": "Whoever submitted an order may approve it too (default yes). Left out\nwhen saving: unchanged."
 					}
 				}
 			},
