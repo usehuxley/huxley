@@ -319,7 +319,7 @@ pub fn sign(
     anyhow::ensure!(draft.root == root.public(), "the draft names another root");
     match (&draft.next_root, next) {
         (Some(n), Some(k)) => {
-            anyhow::ensure!(*n == k.public(), "the draft rotates to another root")
+            anyhow::ensure!(*n == k.public(), "the draft rotates to another root");
         }
         (None, None) => {}
         (Some(_), None) => anyhow::bail!("the draft rotates the root: unlock the next root too"),
