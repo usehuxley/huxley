@@ -473,3 +473,155 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
             .any(|m| m == "agents")
     );
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the root and policy flow, in order
+async fn roots_and_policies_go_through_the_api() {
+    use huxley_agent_crypto::{SignatureSuite, SigningKey};
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let client = org(&pools, msp, "Client").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech =
+        huxley_testkit::sign_in(&app, &user(&pools, "technician", Some(msp)).await, PASSWORD).await;
+
+    let key = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let register =
+        json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" });
+    // Technicians can't; a client organization has no root of its own.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &tech,
+        Some(register.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": client, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A dispatch-strength key isn't a root.
+    let weak = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": weak.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (status, view) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(register.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{view}");
+    assert_eq!(view["fingerprint"], key.public().fingerprint().to_string());
+    // Once only.
+    let (status, _) = call(&app, "POST", "/api/v1/agents/root", &owner, Some(register)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The draft, signed offline, uploaded.
+    let (status, policy) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{policy}");
+    assert_eq!(policy["currentVersion"], serde_json::Value::Null);
+    let draft: huxley_agent_proto::policy::Policy =
+        serde_json::from_value(policy["draft"].clone()).unwrap();
+    assert_eq!(draft.version, 1);
+    assert!(draft.approvals.require_post_quantum);
+    assert!(draft.approvals.origins.iter().any(|o| o == "huxley-cli:"));
+    let signed = draft.sign(&[&key]).unwrap();
+    let (status, after) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": signed })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["currentVersion"], 1);
+    assert_eq!(after["draft"]["version"], 2);
+
+    // Replays and policies signed by anything but the root are refused.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": signed })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut next = draft.clone();
+    next.version = 2;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": next.sign(&[&weak]).unwrap() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // New tokens carry the root key for the install config.
+    let (_, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": client, "name": "t", "expiresInDays": 1, "maxUses": 1 })),
+    )
+    .await;
+    assert_eq!(created["rootKey"], key.public().to_text());
+
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE org_id = $1 AND action LIKE 'agent.%' ORDER BY id",
+    )
+    .bind(msp)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    assert!(
+        actions.iter().any(|a| a == "agent.root_registered"),
+        "{actions:?}"
+    );
+    assert!(
+        actions.iter().any(|a| a == "agent.policy_uploaded"),
+        "{actions:?}"
+    );
+}

@@ -2143,6 +2143,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/policy': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The current policy and a draft of the next one, to sign offline. */
+		get: operations['get_agent_policy'];
+		put?: never;
+		/**
+		 * Uploads a policy the root signed. It's checked exactly as agents check
+		 *     it: the registered root's signature (both roots for a rotation), a
+		 *     newer version, this organization.
+		 */
+		post: operations['upload_agent_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/root': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The provider organization's registered root, if any. */
+		get: operations['get_agent_root'];
+		put?: never;
+		/**
+		 * Registers a provider organization's root public key, once. Changing it
+		 *     later takes a rotation signed by both roots.
+		 */
+		post: operations['register_agent_root'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/tokens': {
 		parameters: {
 			query?: never;
@@ -13600,6 +13643,18 @@ export interface components {
 			/** Format: uuid */
 			workflowId: string;
 		};
+		AgentPolicyState: {
+			/** @description The current signed policy, as uploaded. */
+			current?: Record<string, never> | null;
+			/**
+			 * Format: int64
+			 * @description The version agents hold (once they fetch it).
+			 */
+			currentVersion?: number | null;
+			/** @description What the next policy should say, for `huxley-root sign-policy`. */
+			draft?: Record<string, never> | null;
+			root?: components['schemas']['RootView'] | null;
+		};
 		/**
 		 * @description What to aggregate.
 		 * @enum {string}
@@ -16514,6 +16569,11 @@ export interface components {
 			gatewayAddress: string;
 			/** @description The name the gateway's certificate is checked against. */
 			gatewayServerName: string;
+			/**
+			 * @description The provider's root public key (`root_key` in the config), once
+			 *     registered: without it, the device can run no scripts.
+			 */
+			rootKey?: string | null;
 			/** @description Shown once. Goes into the agent's install config. */
 			secret: string;
 			token: components['schemas']['TokenView'];
@@ -22062,6 +22122,14 @@ export interface components {
 			/** @description Shown only now. Each code signs in once if the passkeys are lost. */
 			recoveryCodes: string[];
 		};
+		RegisterRootRequest: {
+			/** @description `offline` (hardware keys) or `kms`. */
+			custody: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description As `huxley-root init` prints it: `<suite>:<base64url>`. */
+			publicKey: string;
+		};
 		RegisteredPasskeyView: {
 			passkey: components['schemas']['PasskeyView'];
 			/** @description Present when this was the user's first second factor. Shown once. */
@@ -22775,6 +22843,21 @@ export interface components {
 			orgId: string;
 			/** Format: uuid */
 			roleId: string;
+		};
+		/** @description A provider organization's registered root. */
+		RootView: {
+			/** @description `offline` or `kms`. */
+			custody: string;
+			/** @description `hxaf_…`, to compare out of band. */
+			fingerprint: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description `<suite>:<base64url>`: what agents pin (`root_key` in their config). */
+			publicKey: string;
+			/** Format: date-time */
+			registeredAt: string;
+			/** Format: date-time */
+			rotatedAt?: string | null;
 		};
 		/** @description Rows, as objects of column values plus `_org_id` and `_synced_at`. */
 		Rows: {
@@ -25418,6 +25501,12 @@ export interface components {
 			displayName?: string | null;
 			/** @description `active` or `disabled`. Disabling signs the user out everywhere. */
 			status?: string | null;
+		};
+		UploadPolicyRequest: {
+			/** Format: uuid */
+			orgId: string;
+			/** @description The policy as `huxley-root sign-policy` wrote it. */
+			signed: Record<string, never>;
 		};
 		UseTemplateRequest: {
 			/** @description Values for the template's bindings (missing ones take defaults). */
@@ -29534,6 +29623,120 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_policy: {
+		parameters: {
+			query: {
+				/** @description A provider organization. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentPolicyState'];
+				};
+			};
+		};
+	};
+	upload_agent_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UploadPolicyRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentPolicyState'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_root: {
+		parameters: {
+			query: {
+				/** @description A provider organization. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RootView'] | null;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	register_agent_root: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RegisterRootRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RootView'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

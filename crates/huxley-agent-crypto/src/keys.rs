@@ -281,6 +281,28 @@ fn verify_slh_dsa(public: &[u8], message: &[u8], signature: &[u8]) -> bool {
     vk.try_verify_with_context(message, b"", &sig).is_ok()
 }
 
+impl PublicKey {
+    /// Text form for configs: `<suite>:<base64url of both halves>`, e.g.
+    /// `ed25519+slh-dsa-sha2-256s:AbC…` (the root key an agent pins).
+    pub fn to_text(&self) -> String {
+        format!(
+            "{}:{}",
+            self.suite.id(),
+            URL_SAFE_NO_PAD.encode(&self.bytes)
+        )
+    }
+
+    pub fn from_text(text: &str) -> CryptoResult<Self> {
+        let (suite, key) = text.trim().split_once(':').ok_or(CryptoError::Malformed(
+            "public key (expected <suite>:<key>)",
+        ))?;
+        let bytes = URL_SAFE_NO_PAD
+            .decode(key)
+            .map_err(|_| CryptoError::Malformed("public key"))?;
+        Self::from_bytes(suite.parse()?, &bytes)
+    }
+}
+
 /// JSON form: `{"suite": "...", "key": "<base64url of both halves>"}`.
 #[derive(Serialize, Deserialize)]
 struct PublicKeyJson {
@@ -401,6 +423,16 @@ mod tests {
         assert!(public.verify("policy v2", b"policy", &sig).is_err());
         // The P-384 suite can't make keys here: its classical half lives in a KMS.
         assert!(SigningKey::generate(suite).is_err());
+    }
+
+    #[test]
+    fn public_keys_round_trip_as_text() {
+        let key = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+        let text = key.public().to_text();
+        assert!(text.starts_with("ed25519+ml-dsa-87:"));
+        assert_eq!(PublicKey::from_text(&text).unwrap(), key.public());
+        assert!(PublicKey::from_text("nonsense").is_err());
+        assert!(PublicKey::from_text(&text.replace("ml-dsa-87", "ml-dsa-65")).is_err());
     }
 
     #[test]

@@ -2376,6 +2376,7 @@ dependencies = [
  "huxley-core",
  "huxley-crypto",
  "huxley-db",
+ "huxley-orgs",
  "interprocess",
  "landlock",
  "libc",
@@ -2457,6 +2458,7 @@ dependencies = [
 name = "huxley-agent-proto"
 version = "0.1.0"
 dependencies = [
+ "huxley-agent-crypto",
  "hyper-util",
  "prost",
  "protox",
@@ -2470,6 +2472,7 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tower",
+ "uuid",
 ]
 
 [[package]]

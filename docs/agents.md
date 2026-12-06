@@ -96,6 +96,25 @@ It goes in `/etc/huxley-agent/agent.toml` on Linux and macOS, and in `huxley-age
 
 The API is under `/api/v1/agents` (tokens, devices, approve, revoke). It answers 404 while agents are off.
 
+## The org root and its policy
+
+Scripts (coming next) run only if the device's **policy** allows them. The policy is signed by your organization's **root key** (design §6.10.3). The root's private key is **never on the Huxley server**: you keep it offline, and Huxley only stores its public key and the policies it signed. So a compromised Huxley server can't change what devices trust.
+
+1. **Make the root** offline. `huxley-root init` (coming next) wraps it under at least two hardware security keys. Register its public key under your provider organization: `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage`, and works once: after that, changing the root takes a rotation.
+2. **Install devices with the root pinned.** The install config in Settings → Huxley agent includes `root_key = "…"` once the root is registered. Deploy it through your own channel, and compare its fingerprint out of band (`huxley-agent status` prints it).
+3. **Sign the policy** offline. `GET /api/v1/agents/policy?orgId=…` returns the current policy and a **draft** of the next one. The draft lists the dispatch keys, approvers and their rules, revoked approvals, and per-client limits. Sign it offline and upload the result with `POST /api/v1/agents/policy`.
+
+The server checks an uploaded policy exactly as devices do, and devices check it again:
+- it must be signed by the pinned root;
+- its version must be newer than the one held, so an old policy can't be replayed;
+- it may list only suites the agent supports.
+
+Devices fetch new policies from the gateway every few minutes.
+
+To **rotate the root**, sign a policy that names the next root (`next_root`) with both the old root and the new one. Devices then pin the new root.
+
+Every policy a device accepts or refuses is recorded in its local audit log.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:

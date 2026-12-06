@@ -42,6 +42,9 @@ pub enum Request {
     HeartbeatInfo,
     /// The device's inventory now.
     Inventory,
+    /// A policy from the gateway; the core verifies it against its pinned
+    /// root before keeping it.
+    Policy { signed_json: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +70,8 @@ pub enum Response {
         ca_pem: String,
         cert_pem: Option<String>,
         cert_expires_at: Option<i64>,
+        /// The policy version held (none yet: 0).
+        policy_version: u64,
     },
     EnrollRequest {
         token: String,

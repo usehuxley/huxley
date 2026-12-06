@@ -43,6 +43,8 @@ struct Raw {
     #[serde(default)]
     enrollment_token: Option<String>,
     #[serde(default)]
+    root_key: Option<String>,
+    #[serde(default)]
     ceiling: Option<String>,
     ca_pem: String,
     #[serde(default)]
@@ -71,6 +73,10 @@ pub struct AgentConfig {
     pub server_name: String,
     /// Needed only until the device has enrolled.
     pub enrollment_token: Option<String>,
+    /// The org root's public key (`<suite>:<base64url>`), pinned at install
+    /// (§6.10.7.2): the only key that can sign this device's policy. Without
+    /// it the agent accepts no policy, so it can run no scripts.
+    pub root_key: Option<huxley_agent_crypto::PublicKey>,
     pub ceiling: Ceiling,
     /// Whether `ceiling` was missing or unrecognised (so `inventory` was used).
     pub ceiling_defaulted: bool,
@@ -137,12 +143,19 @@ impl AgentConfig {
                 "ca_pem must hold the agent CA certificate(s)".into(),
             ));
         }
+        let root_key = raw
+            .root_key
+            .as_deref()
+            .map(huxley_agent_crypto::PublicKey::from_text)
+            .transpose()
+            .map_err(|e| ConfigError::Invalid(format!("root_key: {e}")))?;
         let ceiling = Ceiling::parse_or_inventory(raw.ceiling.as_deref());
         let ceiling_defaulted = raw.ceiling.as_deref().map(str::trim) != Some(ceiling.as_str());
         Ok(Self {
             gateway: raw.gateway,
             server_name: raw.server_name,
             enrollment_token: raw.enrollment_token.filter(|t| !t.trim().is_empty()),
+            root_key,
             ceiling,
             ceiling_defaulted,
             ca_pem: raw.ca_pem,

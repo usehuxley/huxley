@@ -16,8 +16,8 @@ use uuid::Uuid;
 use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
-    HeartbeatRequest, HeartbeatResponse, InventoryRequest, InventoryResponse, RenewRequest,
-    RenewResponse,
+    GetPolicyRequest, GetPolicyResponse, HeartbeatRequest, HeartbeatResponse, InventoryRequest,
+    InventoryResponse, RenewRequest, RenewResponse,
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
@@ -234,6 +234,32 @@ impl AgentGateway for Gateway {
                 .map_err(status)?;
         tx.commit().await.map_err(db_status)?;
         Ok(Response::new(InventoryResponse { changed }))
+    }
+
+    async fn get_policy(
+        &self,
+        request: Request<GetPolicyRequest>,
+    ) -> Result<Response<GetPolicyResponse>, Status> {
+        let device = self.device(&request).await?;
+        let known = request.get_ref().known_version;
+        let Some(provider) = device.provider_org_id else {
+            return Ok(Response::new(GetPolicyResponse::default()));
+        };
+        let mut tx = begin_scoped(&self.db, &OrgScope::Orgs(vec![provider]))
+            .await
+            .map_err(db_status)?;
+        let latest = crate::policy::latest_policy(&mut tx, provider)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(match latest {
+            Some((version, signed)) if version > known => GetPolicyResponse {
+                signed_json: serde_json::to_vec(&signed)
+                    .map_err(|e| Status::internal(e.to_string()))?,
+                version,
+            },
+            _ => GetPolicyResponse::default(),
+        }))
     }
 
     async fn heartbeat(

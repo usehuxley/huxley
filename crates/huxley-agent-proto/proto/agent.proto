@@ -21,6 +21,8 @@ service AgentGateway {
   // The device's inventory (hardware, OS, disks, network, software): the
   // whole snapshot, sent when it changes. Checked against a strict schema.
   rpc PushInventory(InventoryRequest) returns (InventoryResponse);
+  // The provider's newest root-signed policy, if newer than the device's.
+  rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
 }
 
 message EnrollRequest {
@@ -105,4 +107,16 @@ message InventoryRequest {
 message InventoryResponse {
   // False when the snapshot was the same as the last one.
   bool changed = 1;
+}
+
+message GetPolicyRequest {
+  // The version the device holds (0 for none).
+  uint64 known_version = 1;
+}
+
+message GetPolicyResponse {
+  // The signed policy as JSON (huxley_agent_crypto::Signed), empty when
+  // there's nothing newer. The agent verifies it against its pinned root.
+  bytes signed_json = 1;
+  uint64 version = 2;
 }

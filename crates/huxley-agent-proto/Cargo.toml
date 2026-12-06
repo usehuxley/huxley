@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+huxley-agent-crypto.workspace = true
+uuid.workspace = true
 hyper-util.workspace = true
 prost.workspace = true
 serde.workspace = true

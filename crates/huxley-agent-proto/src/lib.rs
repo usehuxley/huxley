@@ -5,6 +5,7 @@
 
 pub mod client;
 pub mod inventory;
+pub mod policy;
 pub mod tls;
 
 /// The largest message either side accepts (an inventory with installed
