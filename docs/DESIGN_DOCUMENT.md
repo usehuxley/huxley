@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 (all open questions resolved) |
+| **Status** | v0.4: kept in step with what's built (open questions in §18.2) |
 | **Website** | usehuxley.io |
-| **Date** | 2026-11-21 |
+| **Date** | 2026-11-21, reviewed 2026-12-05 |
 | **License** | MIT |
 | **Companion** | `IMPLEMENTATION_PLAN.md` (phased roadmap) |
 
@@ -53,7 +53,7 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
 | **One canonical definition** | Workflows, forms, integrations, and dashboards each have one versioned, serializable definition (JSON/YAML). The UI, code, and MCP all produce and consume it. |
 | **Secure by default** | Deny-by-default authorization, encrypted secrets, SSRF protection, sandboxed scripts, audited changes. Insecure options are explicit opt-ins. |
 | **Durable over fast** | A crash, deploy, or restart never loses or duplicates a workflow step's side effects without the user knowing. |
-| **Minimal required infrastructure** | PostgreSQL is required. Valkey is optional for small installs and recommended at scale. Object storage can be the local filesystem. |
+| **Minimal required infrastructure** | PostgreSQL is the only required service: the queue, worker wakeups, live updates and shared rate limits all run on it (ADR-090). Object storage can be the local filesystem. Valkey stays out until large deployments show PostgreSQL is the bottleneck (ADR-002 still allows it). |
 | **Boring, proven tech** | Mature crates and libraries. All dependencies must be MIT-compatible (no AGPL or source-available code). |
 | **API first** | Everything the UI does goes through the public, versioned, OpenAPI-documented API. |
 
@@ -67,23 +67,23 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
 | Async runtime / HTTP | `tokio`, `axum`, `tower`, `tower-http` | |
 | Database | **PostgreSQL 16+** | Extensions: `pgcrypto`, `ltree`, `pg_trgm`, `pgvector` (optional, for AI features) |
 | DB access | `sqlx` (compile-time checked queries), `sqlx migrate` | Repository layer per module. No heavy ORM. |
-| Cache / pub-sub / rate limits | **Valkey** (Redis-compatible) via `fred` or `redis` crate | Optional for single-node installs |
-| Job queue | Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED`) | Transactional enqueue with domain writes. Valkey used only for wakeups and fan-out. |
+| Pub-sub / rate limits / caches | **PostgreSQL** `LISTEN/NOTIFY` and a rate-limit counters table; in-process caches | No Valkey: nothing needed it (ADR-090) |
+| Job queue | Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED`) | Transactional enqueue with domain writes. `LISTEN/NOTIFY` wakes idle workers. |
 | Templating / expressions | **`minijinja`** | Jinja2-compatible, sandboxed, written in Rust |
 | OpenAPI parsing | `oas3` / `openapiv3` | Supports OpenAPI 3.0 and 3.1, plus a Swagger 2.0 converter |
 | API docs / client gen | `utoipa` → OpenAPI → generated TS client | |
 | AuthN | `argon2` (passwords), `openidconnect`, `webauthn-rs`, `totp-rs` | |
-| AuthZ | **Cedar** (`cedar-policy`) behind an internal `Authorizer` trait | Rust-native, Apache-2.0, supports fine-grained ABAC |
+| AuthZ | Role × org-scope grants with inheritance, behind `Principal::can_at_path`; **Cedar** (`cedar-policy`) takes over there when conditions and field-level rules arrive | ADR-006 and its update; §11.3 |
 | Crypto | `aws-lc-rs` (TLS, post-quantum), `ring` (primitives), `rustls` | AES-256-GCM envelope encryption; hybrid post-quantum TLS and signatures (ADR-120) |
 | Object storage | `object_store` crate | S3, DO Spaces, Azure Blob, MinIO, local FS |
 | Email | Microsoft Graph (REST), `async-imap`, `lettre` (SMTP), `mail-parser` | |
 | Observability | **OpenTelemetry** (traces, metrics, logs via OTLP): `opentelemetry`, `opentelemetry-otlp`, `tracing-opentelemetry` | The single instrumentation standard. Optional Prometheus scrape endpoint. See §13.3. |
 | Frontend | **SvelteKit** (Svelte 5 runes), TypeScript | |
 | Canvas | **SvelteFlow** (`@xyflow/svelte`) | Workflow canvas (edges derived from the document, ADR-034) and CMDB dependency maps |
-| UI kit | Tailwind CSS 4, `bits-ui` / `shadcn-svelte`, Lucide icons | |
-| Data fetching | TanStack Query (Svelte), generated typed API client | |
+| UI kit | Tailwind CSS 4, `bits-ui`, Lucide icons; Huxley's own components in `packages/ui` | The Workbench design (design tokens, light and dark) |
+| Data fetching | SvelteKit server `load` functions and form actions, through the generated typed API client (`openapi-fetch`) | The browser never holds an API token |
 | Code editing | CodeMirror 6 (Jinja, YAML, PowerShell, Python, JS/TS, JSON, Markdown) | One shared editor component everywhere code is edited; Monaco ruled out as too heavy (§6.7) |
-| Charts | Apache ECharts or LayerChart | For the widget/dashboard builder |
+| Charts | Huxley's own SVG charts in `packages/widgets` (bar, line, pie, number, table) | For dashboards, shared by web and portal |
 | Script runners | Container images with PowerShell 7, Python 3, Node.js | Isolated from the core (§6.9) |
 | Packaging | Docker (multi-arch), Docker Compose, Helm chart | |
 | CI | GitHub Actions: `cargo clippy/test/deny/audit`, `pnpm lint/test`, Playwright, Grype container scan, Syft SBOM, cosign signing | Actions pinned to commit SHAs. Grype is used instead of Trivy, whose distribution was compromised in 2026. |
@@ -106,9 +106,10 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
                        └───────┬────────────────────────┬───────────────────────┘
                                │                        │
                  ┌─────────────▼──────────┐   ┌─────────▼─────────┐
-                 │ PostgreSQL (primary +  │   │ Valkey (optional) │
-                 │ optional read replicas)│   │ cache, pub/sub,   │
-                 │ data, queue, run state │   │ rate limits, locks│
+                 │ PostgreSQL (primary +  │   │ Object storage    │
+                 │ optional read replicas)│   │ attachments, large│
+                 │ data, queue, run state,│   │ payloads, exports │
+                 │ LISTEN/NOTIFY, limits  │   │                   │
                  └─────────────▲──────────┘   └─────────▲─────────┘
                                │                        │
           ┌────────────────────┴───────┬────────────────┴─────────┐
@@ -118,12 +119,12 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
  │ N replicas      │  │ clocks, leader-   │  │ pwsh / python / js   │
  │                 │  │ elected           │  │ (no DB access)       │
  └─────────────────┘  └───────────────────┘  └──────────────────────┘
-                               │
-                     ┌─────────▼─────────┐        ┌──────────────────────┐
-                     │ Object storage    │        │ External systems     │
-                     │ attachments, large│        │ (RMMs, cloud APIs):  │
-                     │ payloads, exports │        │ on-prem exec via RMM │
-                     └───────────────────┘        └──────────────────────┘
+                                                        │
+                                             ┌──────────▼───────────┐
+                                             │ External systems     │
+                                             │ (RMMs, cloud APIs):  │
+                                             │ on-prem exec via RMM │
+                                             └──────────────────────┘
 ```
 
 ### 4.2 Process model
@@ -139,12 +140,12 @@ huxley runner                           # separate image, script sandbox host
 huxley migrate | huxley admin …         # ops tooling
 ```
 
-`huxley-cli` is a separate binary for developers. It handles push/pull/validate/test of workflows-as-code and talks to the API.
+Developer and operator commands are subcommands of the same binary, talking to the API: `huxley workflows` (validate, test, diff, run, push, pull, codegen, build), `huxley sync` (every kind in Git sync's layout), `huxley pack` and `huxley mcp` (stdio). `huxley-pack` is a small standalone build of the pack commands for pack authors.
 
 ### 4.3 Communication
 
-- **Browser ↔ API**: REST (JSON) under `/api/v1`. WebSocket or SSE carries live updates (run progress, ticket changes, presence). Live events fan out across API replicas via Valkey pub/sub, or via Postgres `LISTEN/NOTIFY` when Valkey isn't deployed.
-- **API ↔ workers**: through the database. The API writes a run and enqueues jobs *in the same transaction* as the triggering change (transactional outbox). Workers claim jobs with `SKIP LOCKED`. A `NOTIFY` or Valkey ping wakes idle workers, so latency stays low without busy polling.
+- **Browser ↔ API**: REST (JSON) under `/api/v1`. WebSocket or SSE carries live updates (run progress, ticket changes, presence). Live events fan out across API replicas through Postgres `LISTEN/NOTIFY` to each process's broadcaster.
+- **API ↔ workers**: through the database. The API writes a run and enqueues jobs *in the same transaction* as the triggering change (transactional outbox). Workers claim jobs with `SKIP LOCKED`. A `NOTIFY` wakes idle workers, so latency stays low without busy polling.
 - **Worker ↔ runner**: gRPC (tonic) over mTLS. Runners never get database credentials. They receive a script, its inputs, and short-lived scoped credentials, then stream back logs and results.
 - **Domain events**: modules publish events such as `ticket.created` and `asset.updated` to an `events` outbox table. A dispatcher matches them against event triggers and starts workflows.
 
@@ -199,7 +200,7 @@ A single-MSP install has no holding layer: the MSP itself is the root.
 
 ### 5.3 Resolution algorithm
 
-To resolve `X` at org `O`, look up the candidate definitions at `O.path` and every ancestor (one indexed query on `ltree @>`), sort by depth descending, and choose the nearest unless a shallower one is `locked`. Results are cached per `(org, resource-kind)` in Valkey or in-process. The cache is invalidated by version bumps.
+To resolve `X` at org `O`, look up the candidate definitions at `O.path` and every ancestor (one indexed query on `ltree @>`), sort by depth descending, and choose the nearest unless a shallower one is `locked`. Results are cached per `(org, resource-kind)` in-process. The cache is invalidated by version bumps.
 
 ---
 
@@ -209,7 +210,7 @@ To resolve `X` at org `O`, look up the candidate definitions at `O.path` and eve
 
 | Concept | Description |
 |---|---|
-| **Workflow** | A named, versioned, directed graph of **steps** with one or more **triggers**. Lifecycle: `draft` → `published` (immutable version) → `archived`. Runs always pin to a published version (or the draft, when testing). |
+| **Workflow** | A named, versioned, directed graph of **steps** with one or more **triggers**. Lifecycle: `draft` → `published` (immutable version) → `archived`. Runs always pin to a published version (or the draft, when testing). Forms, scripts and snippets have the same draft and published versions (ADR-122). |
 | **Trigger** | What starts a run: manual, form submission, schedule (cron/interval), webhook, domain event, integration poll, email received, sub-workflow call, MCP/AI tool call. |
 | **Step (node)** | One unit of work: an integration action, HTTP request, script, transform, control flow, human task, AI call, core platform action, and so on. |
 | **Run** | One execution of a workflow version: its trigger payload, context, step records, status, and timing. |
@@ -287,7 +288,7 @@ ui:
 | `approval` / `human_task` | Park until a user acts, via a form, the ticket UI, email link, or Teams/Slack |
 | `return` / `fail` | End the run with outputs or an error |
 
-**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call an external MCP server tool, later phase).
+**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call an external MCP server tool; a post-1.0 candidate).
 
 ### 6.3 Expressions: Jinja via minijinja
 
@@ -303,7 +304,7 @@ ui:
 - **At-least-once step execution with idempotency support.** Each step attempt gets a deterministic `idempotency_key = hash(run_id, step_path, attempt_group)`. It is exposed to integrations (sent as an `Idempotency-Key` header when the API supports it) and to scripts.
 - **Job queue** (`jobs` table): `id, kind, run_id, step_path, run_at, priority, attempts, locked_by, locked_until, org_id, concurrency_key`. Workers claim with `SKIP LOCKED`, heartbeat by extending `locked_until`, and the reaper reclaims expired locks.
 - **Retries**: per-step policy (`max_attempts`, backoff `fixed|exponential|jitter`, `retry_on` status or error classes, `timeout`). Exhausted retries route to `catch`/`on_error` or fail the run. Failed runs can be **resumed from the failed step** after a fix.
-- **Fairness and limits**: per-org and per-workflow concurrency limits, per-connection rate limits (token bucket in Valkey, or Postgres when Valkey is absent). Weighted fair scheduling stops one noisy client org from starving others.
+- **Fairness and limits**: per-org and per-workflow concurrency limits, per-connection rate limits (in Postgres, shared by every process). Weighted fair scheduling stops one noisy client org from starving others.
 - **Payload handling**: step inputs and outputs above a threshold (default 256 KB) spill to object storage, leaving a reference in Postgres. A hard cap per step output is configurable.
 - **Timers**: `wait` and scheduled triggers are rows with `run_at`. The leader-elected scheduler enqueues due work, so there is no in-memory timer state.
 - **Cancellation**: cooperative. Runners receive a cancel signal and in-flight HTTP calls are aborted.
@@ -326,30 +327,37 @@ ui:
 
 ### 6.6 Reusable building blocks
 
-- **Script library**: versioned scripts (PowerShell, Python, JavaScript/TypeScript, Bash) with a typed parameter schema, a declared output schema, a runner requirement (e.g., `pwsh` + module `ExchangeOnlineManagement`), and tags. Scripts can be shared down the org tree.
+- **Script library**: scripts in PowerShell 7, Python 3 and JavaScript (Node.js), each with a typed parameter schema, a draft and published versions (ADR-122), tags and a folder. Scripts are shared down the org tree. A declared output schema and runner requirements (e.g., `pwsh` + module `ExchangeOnlineManagement`) are later additions.
+- **Snippets**: reusable, versioned text (plain text, Markdown, HTML, JSON, YAML, XML, AI prompts) that workflows read with `snippet('<key>')`, shared down the org tree (ADR-113).
+- **Folders and tags**: workflows, forms, scripts, snippets and datasets are filed in nestable folders per organization, and carry shared tags, which travel by name through packs and Git sync.
 - **Templates**: workflow, form, and dashboard templates. One-click "use template" clones into a draft with bindings to resolve.
-- **Huxley Packs**: a signed, versioned bundle (`.hxpack`, a zip with a manifest) of integrations, workflows, scripts, forms, datasets, and dashboards. Import, export, and upgrade via the UI or CLI. System modules ship their automations as built-in packs. A community pack registry backed by a public git repo comes later.
+- **Huxley Packs**: a signed, versioned bundle (`.hxpack`, a zip with a manifest) of integrations (spec plus a default overlay), workflows, scripts, forms, snippets, datasets, knowledge templates and compliance frameworks. Import, export, and upgrade via the UI or CLI. System modules ship their automations as built-in packs, filed in System folders; other packs' items go into `Packs/<pack name>` folders.
+  - **Signatures:** hybrid Ed25519 + ML-DSA-65, trusted by fingerprint (ADR-120).
+  - **Registries:** static indexes any web server can host (`huxley pack index`). Huxley publishes its own at packs.usehuxley.io; instances use registries only when configured (ADR-093, ADR-118).
+  - **Review before installing:** what a pack adds or changes, the hosts it reaches, scripts, permissions, and each item's contents (a workflow on the canvas, a form as it'll look).
+  - **Upgrades keep the installer's changes:** unpublished drafts, a form's or snippet's settings, and an integration's overlay stay unless the installer chooses the pack's. The review shows what each item would change (a line diff) and whom it breaks (workflow callers, integration actions in use), warns about downgrades and signer changes, lists items the new version dropped (to archive, never deleted), and offers a newer version when a registry has one. The last five installed versions are kept, so an upgrade can be rolled back.
 - **Organization variables**: typed (`string`, `number`, `bool`, `json`, `secret`, `connection-ref`), with description, validation schema, inheritance, and lock (§5). Secret-typed variables are encrypted like connections.
 
 ### 6.7 Three ways to build
 
 1. **Canvas (SvelteFlow)**
    - Node palette with search, grouped by integration, core, and control flow. Integration actions come with icons from imported specs.
-   - Auto-layout (ELK/dagre), minimap, groups/frames, comments/sticky notes, copy/paste between workflows (HWF fragments on the clipboard).
+   - The layout comes from the document: steps follow each other and control-flow nodes fan out into labelled lanes (ADR-020, ADR-034), so there's nothing to arrange by hand. A minimap, top-to-bottom or left-to-right, and a `+` on every edge to insert a step. Groups/frames, sticky notes and copy/paste between workflows are later additions.
+   - The editor's layout (the Workbench design): a top bar (name, version, tags, Visual/YAML, runs, versions, save and publish), the canvas, and a side panel for what's selected: a step's settings, the step picker after a `+`, the triggers (on Start) or the outputs (on Finish).
    - A **schema-aware input panel** for each node. Forms are generated from the action's JSON Schema, and every field has a "switch to expression" toggle.
-   - **Test mode**: run the whole workflow or *from this node*, with pinned sample data. Each node shows its I/O inline, and the run timeline overlays the canvas.
+   - **Test runs** use the saved draft. Each run's steps show their I/O on the run page, and a failed run can be resumed from the failed step. Running *from this node* with pinned sample data is a later addition.
    - Validation runs as you type: unresolved references, type mismatches, missing connections.
-   - Version diff view comparing graphs side by side.
+   - **Compare versions**: a line diff of any two versions' YAML. Publishing shows what the new version changes in the workflow's inputs and outputs and which callers that would break (ADR-114).
 2. **Code**
-   - HWF YAML in a repository. `huxley-cli` provides `validate`, `test` (with fixtures), `push`, `pull`, `diff`, and `run`.
-   - **Git sync** (per org): bidirectional sync with a Git repo (GitHub, GitLab, Azure DevOps). Pushes to a branch publish versions, and UI changes can open PRs. The JSON Schema for HWF is published so editors get autocomplete.
+   - HWF YAML in a repository. `huxley workflows` provides `validate`, `test` (with fixtures), `push`, `pull`, `diff`, and `run`.
+   - **Git sync** (per org, ADR-116): what's published (workflows, forms, scripts, snippets, integrations, knowledge templates) is committed to a repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket Cloud or Azure DevOps, directly or through a pull request kept up to date. Changes come back in through CI (`huxley workflows push --publish`, `huxley sync push`). The JSON Schema for HWF is published so editors get autocomplete.
    - An in-app code view (CodeMirror YAML) that round-trips with the canvas.
    - **TypeScript SDK** (`@usehuxley/sdk`, plan Phase 7) for teams who prefer real code to YAML:
      - Typed builders for steps, control flow, triggers, forms, and inputs.
-     - `huxley-cli codegen` pulls the integrations installed on an instance and generates TypeScript types for their actions. Action inputs and outputs are type-checked, with editor autocomplete.
+     - `huxley workflows codegen` pulls the integrations installed on an instance and generates TypeScript types for their actions. Action inputs and outputs are type-checked, with editor autocomplete.
      - Jinja stays the expression language at runtime. The SDK provides typed helpers that emit Jinja (e.g., `ref(steps.createUser).output.id`), and raw template strings remain available.
-     - **Compile-time only**: `huxley-cli build` compiles TS to HWF with deterministic output, so Git diffs stay clean. The engine only ever executes HWF. The SDK adds no runtime, no new sandbox, and no second execution path.
-     - Works with `huxley-cli test`, push, and Git sync exactly like YAML. Pack authors can write packs in TS.
+     - **Compile-time only**: `huxley workflows build` compiles TS to HWF with deterministic output, so Git diffs stay clean. The engine only ever executes HWF. The SDK adds no runtime, no new sandbox, and no second execution path.
+     - Works with `huxley workflows test`, push, and Git sync exactly like YAML. Pack authors can write packs in TS.
 3. **MCP / AI (BYOK)**
    - Huxley exposes an **MCP server** (§10.2) with tools like `list_integrations`, `describe_action`, `create_workflow_draft`, `update_workflow_draft`, `validate_workflow`, `test_run`, and `get_run`. Any MCP client (Claude Desktop, Claude Code, IDEs) using the user's own AI key can build and debug workflows.
    - The built-in **AI assistant** uses the same tools, with the provider key configured by the org.
@@ -377,13 +385,13 @@ ui:
 
 ### 6.8 Forms
 
-- A **form builder** with drag and drop. The underlying definition is JSON Schema + a UI schema.
-- Field types: text, rich text, number, date/time, select/multi-select, user/contact/org/asset pickers, file upload, password/secret, table/repeater, section, conditional group, markdown help text.
-- **Dynamic options** sourced from an integration action, a dataset query, or a core entity query, evaluated in the submitter's org context. Fields can depend on other fields (cascading selects).
-- Validation: schema rules, regex, cross-field Jinja rules, and optional server-side "validate" workflows.
-- **Audiences**: internal (technicians, filtered by RBAC), client portal (contacts, filtered by portal RBAC), or public link (optional captcha, rate limiting, expiry).
-- Submissions are stored (configurable redaction) and linked to their run. The submitter sees status and results if allowed.
-- **Actions** (client 360): a form flagged `action` and bound to a workflow appears in the technician's client view. Context such as `org`, `contact`, `asset`, or `ticket` is injected automatically, so the technician fills in only what's needed.
+- A **visual form designer**, laid out like the workflow editor: the form drawn on a canvas as people will see it, a `+` between fields and a field-type picker, drag to reorder, the selected field's settings in the side panel, and a Preview that fills it in for real. The definition underneath is JSON Schema plus UI hints, editable as JSON too. Forms have drafts and published versions (ADR-122); a submission records the version it answered.
+- Field types today: text, long text, email, secret (password), number, whole number, date, date and time, checkbox, choice and multiple choice. Rich text, user/contact/org/asset pickers, file upload, tables/repeaters and sections are later additions.
+- **Dynamic options** from a read-only integration action or a dataset, evaluated in the submitter's org context. A field can be shown only for certain answers to another (`show_if`); cascading selects are a later addition.
+- Validation: JSON Schema rules (`minimum`, `pattern`, …), checked again on the server. Cross-field Jinja rules and server-side "validate" workflows are later additions.
+- **Audiences**: internal (technicians, filtered by RBAC), client portal (contacts, filtered by portal RBAC), or public link (rate limited, optional expiry; a captcha is a later addition). Forms that look choices up through an integration can't have public links.
+- Submissions are stored (secret answers redacted) and linked to their runs.
+- **Actions** (client 360): a form flagged as an Action for clients, contacts or tickets appears on that record's page, and the record is passed to the workflow as `trigger.context`, so the technician fills in only what's needed.
 
 ### 6.9 Script execution and sandboxing
 
@@ -785,7 +793,7 @@ All modules can be turned off (§8.0) and share the same patterns:
 
 Everything outside the core platform is a **feature module** that an administrator can turn on or off. An MSP that only wants an automation engine runs Huxley with every module off and never sees ticketing, sales, or billing.
 
-**Always on (core):** organizations, users, RBAC, audit, settings, the automation engine (workflows, triggers, scripts, forms, webhooks, callbacks), integrations and connections, organization variables, datasets, packs, the AI assistant and MCP server, notifications, and analytics over core and dataset data.
+**Always on (core):** organizations, users, RBAC, audit, settings, the automation engine (workflows, triggers, scripts, forms, snippets, webhooks, callbacks), integrations and connections, organization variables, datasets, packs, Git sync, the AI assistant and MCP server, notifications, and analytics over core and dataset data.
 
 **Toggleable modules:**
 
@@ -967,7 +975,7 @@ Guardrails:
   - **On a win:** the WBS becomes the project (phases, tasks, estimates, budget, billing method; §8.14), and the BOM feeds the sales order and purchase orders.
   - **Learning:** when the project closes, estimated hours are compared with actuals by task and role, and the comparison feeds the next WBS.
 
-### 8.11 Invoice generation and accounting sync (later phase, designed now)
+### 8.11 Invoice generation and accounting sync
 
 Huxley **generates** invoices from the work and sales it tracks, then **syncs** them to the MSP's accounting system through integrations. Huxley is the source of truth for *what to bill*. The accounting system is the system of record for posted invoices, payments, AR, and tax filing. Huxley does not process payments itself.
 
@@ -1252,7 +1260,7 @@ Datasets let users pull data from integrations into Huxley so it can be queried,
 
 ### 10.2 MCP server
 
-- **Transport**: Streamable HTTP at `/mcp` (plus stdio via `huxley-cli mcp` for local clients).
+- **Transport**: Streamable HTTP at `/mcp` (plus stdio via `huxley mcp` for local clients).
 - **Auth**: OAuth 2.1 (Huxley as the authorization server, per the MCP auth spec) or a personal access token. **All tool calls run as the authenticated user** and pass through the same RBAC as the API.
 - **Tool groups** (each can be toggled per org/role):
   - *Automation*: integrations/actions catalog, workflow CRUD (drafts), validate, test-run, runs/logs, scripts, forms, variables (non-secret).
@@ -1283,8 +1291,8 @@ A chat panel in `web` (and optionally `portal`, with portal-scoped tools). It us
 
 - **Local accounts**: Argon2id hashing, breached-password check (k-anonymity, optional), lockout and backoff, email verification, password reset with single-use tokens (requested by the user, or sent by an administrator with `user:update`; only owners can send one to an owner).
 - **MFA**: TOTP and WebAuthn/passkeys, enforceable per role or org. Passkey-only login supported.
-- **OIDC SSO**: any OIDC provider, with first-class presets for **Microsoft Entra ID** (multi-tenant or single-tenant, group/app-role claim mapping to Huxley roles), Google, Okta, Authentik, and Keycloak. JIT provisioning with claim → role/team mapping. **SCIM 2.0** provisioning comes later.
-- **Sessions**: server-side sessions stored in Postgres and cached in Valkey. `HttpOnly`, `Secure`, `SameSite=Lax` cookies, rotation on privilege change, idle and absolute timeouts, a device/session list with revoke.
+- **OIDC SSO**: any OIDC provider, with first-class presets for **Microsoft Entra ID** (multi-tenant or single-tenant, group/app-role claim mapping to Huxley roles), Google, Okta, Authentik, and Keycloak. JIT provisioning with claim → role/team mapping. **SCIM 2.0** provisioning (`/scim/v2`, ADR-088). No SAML.
+- **Sessions**: server-side sessions stored in Postgres. `HttpOnly`, `Secure`, `SameSite=Lax` cookies, rotation on privilege change, idle and absolute timeouts, a device/session list with revoke.
 - **API tokens / PATs**: hashed at rest, scoped (subset of the user's permissions), expiring, last-used tracking.
 
 ### 11.3 Authorization (RBAC + scoped ABAC)
@@ -1336,7 +1344,7 @@ Decisions are cached per request.
 
 ### 13.1 Reliability
 
-- Stateless API with health endpoints (`/healthz` liveness, `/readyz` checking DB/Valkey).
+- Stateless API with health endpoints (`/healthz` liveness, `/readyz` checking the database).
 - Graceful shutdown: stop claiming jobs, finish or release in-flight work, drain WebSockets.
 - Durable engine (§6.4): transactional outbox, heartbeats, reaper, idempotency keys, dead-letter view with bulk retry.
 - Database migrations are **expand → migrate → contract**, so rolling deploys work without downtime. Migrations run via `huxley migrate` as an init job.
@@ -1346,12 +1354,11 @@ Decisions are cached per request.
 
 | Tier | Scaling approach |
 |---|---|
-| API | Horizontal (stateless). Sticky sessions not required (WebSocket fan-out via pub/sub). |
+| API | Horizontal (stateless). Sticky sessions not required (live updates fan out through Postgres `LISTEN/NOTIFY`). |
 | Workers | Horizontal, autoscaled on queue depth/latency (KEDA on k8s; CPU-based on Container Apps/App Platform). Workers can be pooled by job class (e.g., `email`, `ai`, `default`) to isolate workloads. |
 | Scheduler | Single active leader (Postgres advisory lock) with hot standby. Its work is lightweight (enqueue only). |
 | Runners | Horizontal pool per language, autoscaled. |
 | PostgreSQL | Vertical first. Read replicas for reporting and analytics. Partitioning for runs, step runs, audit events, and email. PgBouncer for connection pooling. |
-| Valkey | Single instance → replica/sentinel or managed (Azure Cache, DO Managed Caching). |
 
 ### 13.3 Observability (OpenTelemetry)
 
@@ -1364,7 +1371,7 @@ Decisions are cached per request.
 - **What is instrumented**:
   - All Rust roles: api, worker, scheduler, runner.
   - The SvelteKit servers via `@opentelemetry/sdk-node`. The browser SDK is optional and off by default.
-  - Auto-instrumented spans for DB queries (sqlx), Valkey, outbound HTTP, and gRPC.
+  - Auto-instrumented spans for DB queries (sqlx), outbound HTTP, and gRPC.
 - **Workflow runs as traces**:
   - Each run is a span, linked to the trace that triggered it (e.g., webhook request → run, or ticket update → event → run). Each step attempt is a child span.
   - Attributes: `huxley.workflow.key`, `huxley.workflow.version`, `huxley.run.id`, `huxley.step.id`, `huxley.step.type`, `huxley.step.attempt`, `huxley.org.id`, `huxley.integration`, outcome.
@@ -1394,9 +1401,9 @@ Decisions are cached per request.
 
 | Target | Shape |
 |---|---|
-| **Docker Compose** (reference) | `huxley` (roles=all), `web`, `portal`, `runner-pwsh`, `runner-python`, `postgres`, `valkey` (optional), `caddy` (TLS), optional `otel-collector` profile. One-command install script with generated secrets. |
-| **Kubernetes / Helm** | Separate deployments per role, HPA/KEDA, external Postgres/Valkey, Ingress, cert-manager. |
-| **DigitalOcean** | Droplet + Compose (small), or App Platform / DOKS + Managed PostgreSQL + Spaces. Terraform template. 1-Click/Marketplace image later. |
+| **Docker Compose** (reference) | `postgres`, `migrate`, `huxley` (roles=all), `web`, `portal`, `caddy` (TLS), an optional `runner` (with its own Podman for script sandboxes), optional `clamav` (attachment scanning) and `otel-collector` profiles. One-command install script with generated secrets. |
+| **Kubernetes / Helm** | Separate deployments per role, worker pools by job kind, HPA/KEDA, PgBouncer, external Postgres, Ingress, cert-manager. |
+| **DigitalOcean** | Droplet + Compose (small), or App Platform / DOKS + Managed PostgreSQL + Spaces. Terraform template. Marketplace image recipes (Packer) are ready, not yet published. |
 | **Azure** | Azure Container Apps (recommended) or AKS + Azure Database for PostgreSQL Flexible Server + Blob Storage + Key Vault (KEK) + Entra (OIDC). Terraform template. |
 | **AWS** | ECS Fargate (recommended) or EKS + RDS for PostgreSQL + S3 + KMS (KEK) + Secrets Manager + ALB, optionally CloudFront. Terraform template. |
 
@@ -1481,66 +1488,63 @@ A **single monorepo** for the platform, so API, engine, UI, and schema changes l
 huxley/                              # main monorepo (MIT)
 ├── Cargo.toml                       # Rust workspace
 ├── crates/
-│   ├── huxley-server/               # binary: roles, wiring, config
-│   ├── huxley-cli/                  # binary: dev CLI (workflows-as-code, mcp stdio)
-│   ├── huxley-runner/               # binary: script runner host (gRPC)
-│   ├── huxley-core/                 # shared domain types, errors, ids, events
-│   ├── huxley-db/                   # pool, tx helpers, RLS context, migrations
-│   ├── huxley-telemetry/            # OpenTelemetry setup: OTLP traces, metrics, logs
-│   ├── huxley-api/                  # axum routers, DTOs, OpenAPI (utoipa)
-│   ├── huxley-auth/                 # local, OIDC, MFA, sessions, tokens
-│   ├── huxley-authz/                # Cedar-backed Authorizer, policy compiler
+│   ├── huxley-server/               # the `huxley` binary: roles, config, admin, CLI (workflows, sync, mcp)
+│   ├── huxley-api/                  # axum routers, DTOs, OpenAPI (utoipa), MCP
+│   ├── huxley-core/                 # shared domain types, ids, pagination
+│   ├── huxley-db/                   # pool, tx helpers, RLS context, migrations, folders
+│   ├── huxley-telemetry/            # OpenTelemetry: OTLP traces, metrics, logs
 │   ├── huxley-crypto/               # envelope encryption, KMS providers
-│   ├── huxley-orgs/                 # org tree, inheritance resolution
-│   ├── huxley-engine/               # executor, queue, scheduler, triggers
-│   ├── huxley-hwf/                  # workflow format: types, schema, validation
-│   ├── huxley-expr/                 # minijinja env, filters, taint tracking
+│   ├── huxley-storage/              # object storage: local FS, S3-compatible, Azure Blob
+│   ├── huxley-scan/                 # attachment malware scanning (ClamAV, MetaDefender)
+│   ├── huxley-auth/  huxley-sso/    # passwords, sessions, MFA; OIDC, SCIM
+│   ├── huxley-authz/                # permissions, roles, scoped assignments
+│   ├── huxley-orgs/                 # org tree, inheritance
+│   ├── huxley-modules/              # feature module registry and toggles (§8.0)
+│   ├── huxley-entity/               # custom fields and tags
+│   ├── huxley-notify/  huxley-email/  huxley-mail/   # notifications; outgoing and inbound email
+│   ├── huxley-hwf/  huxley-expr/    # workflow format; expressions
+│   ├── huxley-engine/               # queue, journal, walker, workers, scheduler loops
+│   ├── huxley-workflows/  huxley-triggers/  huxley-templates/
+│   ├── huxley-forms/  huxley-scripts/  huxley-snippets/  huxley-variables/  huxley-datasets/
+│   ├── huxley-runners/              # runner identity, gRPC gateway, protocol
 │   ├── huxley-integrations/         # OpenAPI import, overlays, HTTP executor, OAuth
-│   ├── huxley-datasets/             # dataset DDL mgmt, sync, query compiler
-│   ├── huxley-ai/                   # provider abstraction, embeddings
-│   ├── huxley-mcp/                  # MCP server
-│   ├── huxley-mail/                 # Graph/IMAP ingestion, parsing, SMTP
-│   ├── huxley-modules-crm/          # companies, contacts, sites
-│   ├── huxley-modules-servicedesk/  # tickets, queues, SLA
-│   ├── huxley-modules-cmdb/         # assets, relationships, KB
-│   ├── huxley-modules-change/
-│   ├── huxley-modules-projects/     # projects, templates, resource planning
-│   ├── huxley-modules-contracts/    # agreements, warranties
-│   ├── huxley-modules-inventory/
-│   ├── huxley-modules-cx/           # csat, nps, health
-│   ├── huxley-modules-sales/        # pipeline, cpq, orders, POs
-│   ├── huxley-modules-billing/      # invoice generation, accounting sync
-│   ├── huxley-modules-advisory/     # vCIO/vCISO: standards, roadmaps, business reviews
-│   ├── huxley-modules-grc/          # frameworks, controls, evidence, risk, policies
-│   ├── huxley-agent/                # endpoint agent, after 1.0 (§6.10)
-│   ├── huxley-agent-gateway/        # agent gateway service, after 1.0 (§6.10)
-│   └── huxley-modules-reporting/    # semantic layer, widgets, dashboards
-├── migrations/                      # sqlx migrations (ordered, per module prefix)
+│   ├── huxley-packs/  huxley-pack-cli/   # the .hxpack format; `huxley pack` and `huxley-pack`
+│   ├── huxley-ai/  huxley-analytics/     # AI providers; the semantic data layer
+│   ├── huxley-portal/               # the client portal's sign-in realm
+│   ├── huxley-crm/  huxley-servicedesk/  huxley-cmdb/  huxley-knowledge/  huxley-vault/
+│   ├── huxley-contracts/  huxley-inventory/  huxley-sales/  huxley-billing/  huxley-expenses/
+│   └── huxley-cx/  huxley-workforce/  huxley-advisory/  huxley-grc/   # feature modules
+├── migrations/                      # sqlx migrations, in order
 ├── apps/
-│   ├── web/                         # SvelteKit staff app
-│   └── portal/                      # SvelteKit client portal
+│   ├── web/                         # SvelteKit staff app (the workflow canvas and form designer live here)
+│   ├── portal/                      # SvelteKit client portal
+│   └── docs/                        # VitePress site for docs.usehuxley.io, built from docs/
 ├── packages/                        # pnpm workspace
-│   ├── ui/                          # design system (Svelte components, tokens)
+│   ├── ui/                          # design system: components, tokens, CodeEditor, FormRenderer
 │   ├── api-client/                  # generated TS client from OpenAPI
-│   ├── canvas/                      # SvelteFlow workflow canvas components
-│   ├── form-renderer/               # JSON-Schema form renderer (shared web/portal)
 │   ├── widgets/                     # chart/widget renderer (shared web/portal)
 │   └── sdk/                         # @usehuxley/sdk: TypeScript workflows-as-code → HWF
-├── packs/                           # built-in packs (system workflows, integrations)
-├── runners/                         # Dockerfiles for pwsh/python/js runners
+├── packs/                           # integration packs Huxley publishes (msgraph, slack, quickbooks, xero, …)
 ├── deploy/
 │   ├── compose/                     # docker-compose + install script
-│   ├── helm/huxley/
-│   ├── azure/                       # bicep/terraform
-│   └── digitalocean/                # app spec / terraform
-├── docs/                            # architecture, ADRs, threat model
+│   ├── helm/huxley/                 # Helm chart
+│   ├── kubernetes/                  # a script runner with the Kubernetes Jobs sandbox
+│   ├── terraform/                   # AWS, Azure and DigitalOcean templates
+│   ├── marketplace/                 # Packer image recipes
+│   └── observability/               # Grafana dashboards, alert rules, collector config
+├── examples/                        # Git sync CI pipelines, an SDK project
+├── security/                        # penetration test kit
+├── scripts/                         # benchmarks and other tooling
+├── docs/                            # user docs, this design, the plan, ADRs
 └── .github/workflows/
 ```
 
+The endpoint agent (`huxley-agent`, `huxley-agent-gateway`) joins after 1.0 (§6.10).
+
 **Satellite repositories:**
 
-- `huxley-packs`: community integration/workflow packs and the registry index.
-- `huxley-docs`: the documentation website at docs.usehuxley.io (could live in `docs/` initially).
+- `huxley-packs`: Huxley's pack registry, published to packs.usehuxley.io (it also builds the packs in the monorepo's `packs/` from a pinned commit).
+- `website`: the product site at usehuxley.io.
 
 The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lockstep with the HWF schema.
 
@@ -1570,11 +1574,14 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 - **Light/dark themes**, accessible (WCAG 2.2 AA), responsive layouts, localization-ready (i18n keys from day 1).
 - **Empty states that teach**: every module explains what to do next and offers templates.
 - **First-run setup** (ADR-119): a new instance's first owner goes through a wizard before anything else: their name and a new password replacing the generated one, the company name, modules, built-in packs, and packs from configured registries (integrations among them).
+- **One editor layout** for everything with a draft (workflows, forms, scripts, snippets): a top bar (breadcrumb, name with a pencil to rename, key, version, tags, the editor's views, versions, save and publish, a … menu), the canvas or code editor, and a side panel for what's selected or, with nothing selected, an overview.
 - The design system lives in `packages/ui` and is shared by web and portal. The portal is themable.
 
 ---
 
-## 17. Key Decisions (ADRs to record)
+## 17. Key Decisions
+
+The founding decisions, recorded as ADR-001 to ADR-017. Every later decision is an ADR too: there are 122 so far, listed in `docs/adr/README.md`.
 
 | # | Decision | Rationale |
 |---|---|---|
@@ -1583,7 +1590,7 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | ADR-003 | Journal-based durable execution (not deterministic replay) | Easier to reason about for users and for a visual tool. Every step's I/O is inspectable. |
 | ADR-004 | HWF as single canonical workflow format | Lets canvas, code, and MCP coexist with round-tripping. |
 | ADR-005 | minijinja for expressions | Jinja requirement, Rust-native, sandboxed. |
-| ADR-006 | Cedar for authorization evaluation | Granular ABAC, formally analyzable, Rust-native, Apache-2.0. |
+| ADR-006 | Cedar for authorization evaluation (plain role × scope matching until conditions and field rules arrive) | Granular ABAC, formally analyzable, Rust-native, Apache-2.0. |
 | ADR-007 | Scripts run only in isolated runners | Security boundary; PowerShell is a must for MSPs. |
 | ADR-008 | Datasets as generated typed tables | Query performance, indexing, works with the semantic layer. |
 | ADR-009 | Separate SvelteKit apps for staff and portal | Smaller attack surface, independent theming and auth realms, shared packages. |
@@ -1625,6 +1632,10 @@ The TypeScript SDK lives in the monorepo (`packages/sdk`), so it changes in lock
 | Post-quantum cryptography (2026-12-03) | After the NSA's December 2026 guidance: hybrid post-quantum everywhere Huxley chooses the algorithm. TLS moves to aws-lc-rs with X25519MLKEM768; pack and registry signatures to Ed25519 + ML-DSA-65; long-lived roots (agent, TUF) to Ed25519 + SLH-DSA. Symmetric cryptography stays. | §3, §6.10.3, §12, ADR-120 |
 | Integrations and first-run setup (2026-12-02) | Integrations aren't built into the binary: Huxley publishes them as packs in its registry, from `packs/` in the monorepo; registries stay opt-in. A setup wizard takes the first owner through a new password, the company name, modules, built-in packs and registry packs. | §7.3, §16, ADR-118, ADR-119 |
 | System email in the database (2026-12-04) | The instance's own email (SMTP or Microsoft Graph) is set up in the database, not environment variables: a required Email step in the setup wizard, Settings → Email (`platform:email:manage`), or `huxley admin email` for automated installs, with a test send before saving. The password or client secret is sealed with the root org's data key. Administrators can send users a password reset email. The `HUXLEY_EMAIL__*` variables are gone. | §8.4, §11.2, §13.4, ADR-121 |
+| Valkey (2026-11-27) | Out of the stacks: shared rate limits moved to a PostgreSQL table, and nothing else needed it. It comes back only if large deployments show PostgreSQL is the bottleneck. | §2, §3, §4, §13, ADR-090 |
+| Git sync (2026-12-02) | Outbound only: what's published is committed to the organization's repository (six Git hosts, direct or through a pull request); changes come back through CI. | §6.7, ADR-116 |
+| Drafts for forms, scripts and snippets (2026-12-04) | They work like workflows: a draft, published versions with release notes, and earlier versions readable. Their name and description change at once, without a version. | §6.1, §6.6, §6.8, ADR-122 |
+| Editors and pack upgrades (2026-12-05) | Every editor with a draft shares the workflow editor's layout, and forms get a visual designer. Pack upgrades keep what the installer changed unless they choose otherwise, preview each change and whom it breaks, and can be rolled back. | §6.6, §6.8, §16 |
 | vCIO/vCISO and GRC (2026-11-29) | Added before 1.0 as two modules: `advisory` (standards, alignment reviews, recommendations, roadmaps, budgets, QBR/EBR) and `grc` (frameworks, controls, evidence, assessments, risk, policies, vendor risk). Built in Phase 14, GRC first. | §8.17, §8.18, plan Phase 14 |
 
 ### 18.2 Still open

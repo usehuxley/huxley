@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 |
-| **Date** | 2026-11-21 |
+| **Status** | v0.4: Phases 0–14 built; the held 1.0 items remain (§6) |
+| **Date** | 2026-11-21, reviewed 2026-12-05 |
 | **Companion** | `DESIGN_DOCUMENT.md` (architecture and design details; section refs like §6.4 point there) |
 
 ---
@@ -117,10 +117,10 @@ This is a long-term project. The plan follows four rules:
 - **Integration poll trigger** with cursor/dedupe state.
 - **Script library + runners** (§6.9): `huxley-runner` gRPC service, `runner-pwsh` and `runner-python` images, sandbox hardening, credential injection, log streaming, versioned scripts with parameter schemas, the `script` step.
 - **Callbacks**: `wait_for_callback` with signed single-use URLs.
-- **Forms** (§6.8): form builder, JSON-Schema renderer (`packages/form-renderer`), dynamic options from actions, conditional fields, validation, internal and public audiences, submissions linked to runs.
+- **Forms** (§6.8): form builder (since 2026-12-05 a visual designer laid out like the workflow editor), JSON-Schema renderer (`FormRenderer` in `packages/ui`), dynamic options from actions, conditional fields, validation, internal and public audiences, submissions linked to runs.
 - **Approval / human task step** (in-app + email link).
 - **Templates**: workflow and form templates, "use template" flow.
-- **First built-in integration packs**: Microsoft Graph (M365/Entra), Partner Center/GDAP, generic Webhook/HTTP, SMTP/email, Teams/Slack messaging.
+- **First integration packs**: Microsoft Graph (M365/Entra), Partner Center/GDAP, generic Webhook/HTTP, SMTP/email, Teams/Slack messaging. (Since ADR-118 these aren't built into the binary: Huxley publishes them in its pack registry from the monorepo's `packs/`.)
 
 **Exit criteria:** import a third-party OpenAPI spec and run its actions within minutes without code. A technician-facing "Create M365 User" form runs end-to-end against a test tenant using a PowerShell or Graph step. Third-party security review of the runner sandbox and SSRF controls.
 
@@ -136,8 +136,12 @@ This is a long-term project. The plan follows four rules:
 - **AI provider layer** (§10.1): BYOK provider abstraction (Anthropic, OpenAI, Azure OpenAI, OpenAI-compatible), per-org config and inheritance, budgets, call logging, `ai.prompt`/`ai.classify`/`ai.extract` steps. (Embeddings + pgvector moved to Phase 5, where their first consumer is.)
 - **MCP server** (§10.2): Streamable HTTP + stdio, OAuth 2.1 + PAT auth, automation tool group, workflows exposed as `mcp_tool`, drafts-only + human publish.
 - **AI assistant** (§10.3) v1 in the web app: workflow building, debugging failed runs, and Q&A over platform data within the user's permissions.
-- **Workflows-as-code** (§6.7): `huxley-cli` (validate/test/push/pull/diff/run), fixtures-based tests, YAML code view in-app with canvas round-trip, per-org Git sync (GitHub/GitLab/Azure DevOps).
-- **Packs** (§6.6): `.hxpack` format, signing, import/export/upgrade, install review UI (shows egress domains, scripts, permissions), and moving built-in integrations into packs.
+- **Workflows-as-code** (§6.7): `huxley workflows` (validate/test/push/pull/diff/run), fixtures-based tests, YAML code view in-app with canvas round-trip. Git sync was finished later (ADR-116, 2026-12-02): what's published, of every kind, is committed to the organization's repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket Cloud or Azure DevOps, directly or through a pull request; changes come back through CI and `huxley sync`.
+- **Packs** (§6.6): `.hxpack` format, signing, import/export/upgrade, install review UI (shows egress domains, scripts, permissions), and moving built-in integrations into packs. Added 2026-12-05:
+  - each item's contents can be read in the review before installing (a workflow on the canvas, a form as it'll look, every file)
+  - pack workflows arrive published, with every trigger but `manual` switched off, filed under `Packs/<pack name>`
+  - upgrades keep the installer's overlay, unpublished drafts and form/snippet settings unless they choose the pack's; show each item's changes as a diff and whom they break; warn about downgrades and signer changes; list removed items to archive; and drop tags the new version no longer gives
+  - an installed pack says when a newer version is offered, and the last five versions are kept to roll back to
 - **Runner `js`** (Node.js; Deno was the first choice, but its team announced the end of its development in October 2026).
 - **Docs site** v1 at docs.usehuxley.io: concepts, tutorials, integration and pack authoring guide, HWF reference. HWF JSON Schema published at `usehuxley.io/schemas/hwf/v1.json`.
 
@@ -193,9 +197,11 @@ This is a long-term project. The plan follows four rules:
   - **The System folder:** made by Huxley in an organization when a built-in pack first installs workflows there (so clients without any don't get an empty one). It can't be deleted, renamed or moved.
     - It holds the workflows installed from Huxley's built-in packs (their installs are recorded in `pack_installs`): new installs go there automatically, and existing ones are moved there by a migration.
     - It holds only those: your own workflows can't be moved into it, and system workflows stay in it. System workflows can still be published, paused and edited as today.
-  - **Other packs:** a third-party pack's workflows go into a folder named after the pack, created if needed, which can then be renamed, moved or deleted like any folder.
+  - **Other packs:** a third-party pack's items go into `Packs/<pack name>` (since 2026-12-05; before, a top-level folder named after the pack), created if needed, which can then be renamed, moved or deleted like any folder.
+  - **Every kind** (2026-11-28): forms, scripts, snippets and datasets have folders too (`/api/v1/folders?kind=`, which replaced `/workflow-folders`), and built-in packs file into `System/<pack name>`. Counts include subfolders.
+  - **Tags** (2026-12-03): workflows, forms, scripts, snippets and datasets carry shared tags, edited on each item's page and travelling by name through packs and Git sync.
   - **The Workflows list** shows the folder tree beside the list, with counts. Search and status filters cover every folder. Moving workflows works one at a time or in bulk.
-  - **API:** `/api/v1/workflow-folders`, a workflow's `folderId`, and a `folderId` filter on the workflow list. (Done.)
+  - **API:** `/api/v1/folders?kind=workflow`, a workflow's `folderId`, and a `folderId` filter on the workflow list. (Done.)
   - **Workflows as code** keep the folder path: `pull` writes into folders, `push` files workflows by their folder. (Done.)
 
 **Exit criteria:** assets sync from an RMM, map into CIs with relationships, and render in the dependency map. Time entries on tickets correctly evaluate as covered or billable under an agreement. A technician's weekly timesheet is submitted, rejected with a comment, corrected, approved and locked, and only its approved time reaches a billing preview.
@@ -214,11 +220,11 @@ This is a long-term project. The plan follows four rules:
   - **Why here:** by this point the engine has been used for real by the system packs behind service desk, email, SLA, CMDB, and contracts (Phases 5–6), so HWF has settled. Building the SDK earlier would mean chasing format changes. Building it later would delay the code-first audience and community pack authors.
   - Freeze HWF `usehuxley.io/v1`, with a compatibility policy for later additions.
   - `@usehuxley/sdk` (`packages/sdk`): typed builders for steps, control flow, triggers, inputs, and forms. Typed Jinja reference helpers.
-  - `huxley-cli codegen`: generates TS types for an instance's installed integrations and actions.
-  - `huxley-cli build`: deterministic TS → HWF compilation, integrated with `test`, `push`, and Git sync.
+  - `huxley workflows codegen`: generates TS types for an instance's installed integrations and actions.
+  - `huxley workflows build`: deterministic TS → HWF compilation, integrated with `test`, `push`, and Git sync.
   - Rewrite a few built-in packs in TS as reference examples. SDK docs and a starter template repo.
 
-**Exit criteria:** a client contact logs in via their own Entra tenant, sees only their company's permitted tickets and assets, submits a service-catalog form that runs a workflow, and views a published dashboard. A workflow written with `@usehuxley/sdk` against generated integration types compiles to HWF, passes `huxley-cli test`, publishes via Git sync, and opens correctly on the canvas.
+**Exit criteria:** a client contact logs in via their own Entra tenant, sees only their company's permitted tickets and assets, submits a service-catalog form that runs a workflow, and views a published dashboard. A workflow written with `@usehuxley/sdk` against generated integration types compiles to HWF, passes `huxley workflows test`, publishes via Git sync, and opens correctly on the canvas.
 
 ---
 
@@ -379,8 +385,8 @@ This is a long-term project. The plan follows four rules:
 - **Deployment templates**: DigitalOcean (App Platform/DOKS + managed services, Marketplace image), Azure (Container Apps + Flexible Server + Key Vault, Bicep/Terraform).
 - **Security**: external penetration test, ASVS L2 gap review, threat model refresh, SIEM audit streaming, SCIM provisioning.
 - **Post-quantum cryptography (ADR-120)**, before the API freeze:
-  - PQ1: TLS on aws-lc-rs with X25519MLKEM768 for every connection, the ALB's post-quantum policy, and a deployment checklist.
-  - PQ2: hybrid Ed25519 + ML-DSA-65 pack and registry signatures, trusted by fingerprint, with the published registry re-signed.
+  - PQ1: TLS on aws-lc-rs with X25519MLKEM768 for every connection, the ALB's post-quantum policy, and a deployment checklist. Done.
+  - PQ2: hybrid Ed25519 + ML-DSA-65 pack and registry signatures, trusted by fingerprint, with the published registry re-signed. Done.
   - PQ3: rotation for the runner CA, and a CA lifetime cut from ten years to two. Done: the CA rotates yearly by itself (or `huxley admin rotate-runner-ca`), runners get the CA bundle when they renew, and the gateway refreshes its certificate and trust without a restart. Post-quantum runner certificates follow once rustls and webpki can verify them.
 - **Huxley agent groundwork (A0, design §6.10)**: STRIDE threat model, key hierarchy and task envelope spec, external review alongside the penetration test. No code. Before the API freeze, check that the RMM packs' script and job actions (run script, get job, get output) have exactly the shape the Huxley Agent integration will use.
 - **Observability**: production Grafana dashboards and alert rules in `deploy/observability/`, tail-sampling collector config, Azure Monitor wiring in Azure templates.
@@ -389,6 +395,8 @@ This is a long-term project. The plan follows four rules:
 - Accessibility audit (WCAG 2.2 AA), i18n framework with first community translations.
 
 The API freeze, the accessibility audit and the i18n framework run last, after Phase 14, since they cover every screen and API.
+
+**Status (2026-12-05).** Done: Helm with KEDA, worker pools by kind and PgBouncer; retention; benchmarks (`docs/performance.md`); Terraform for AWS, Azure and DigitalOcean, and Packer marketplace recipes (not published); threat model and ASVS L2 review, SIEM audit streaming, SCIM; webhook replay protection, breached-password checks, attachment malware scanning, prompt-injection guards; backup and restore drills in CI; dashboards and alert rules; the pack registry (live at packs.usehuxley.io, opt-in) with authoring docs and contribution guidelines; PQ1–PQ3. Valkey left the stacks (ADR-090). Left: the external penetration test (the kit is in `security/pentest`), the agent groundwork (A0), and the held items above.
 
 ---
 
@@ -511,12 +519,21 @@ Needs from the project owner: a Windows code-signing cert (e.g. Azure Trusted Si
 
 ---
 
-## 6. Immediate Next Steps
+## 6. Where things stand (2026-12-05)
 
-1. All design questions are resolved (design §18.1). The `usehuxley` GitHub org exists. Still to reserve: the `@usehuxley` npm scope, and DNS for `docs.` and `packs.usehuxley.io`.
-2. Create the repositories in `github.com/usehuxley`: `huxley` (monorepo) and `huxley-packs`. Add the MIT license, README, and this design doc + plan under `docs/`.
-3. Record ADR-001 → ADR-016 from the design doc.
-4. Begin **Phase 0**: toolchain, CI, dev compose stack, server skeleton, design system v0.
-5. Prototype the two riskiest pieces early, in parallel with Phase 0/1:
-   - **Engine durability spike**: Postgres queue + journal executor + kill-test.
-   - **Canvas spike**: SvelteFlow node editor with schema-driven config panel and Jinja expression editor round-tripping to HWF YAML.
+Phases 0–14 are built and merged: the automation platform and every module through advisory and GRC. Nothing is released yet; there are no tags, published images or listings until the project owner decides.
+
+**Added along the way**, beyond the phases above:
+- Snippets (ADR-113), interface changes and pack origins (ADR-114), knowledge templates (ADR-115).
+- Git sync for every kind on six Git hosts, and `huxley sync` (ADR-116).
+- Integrations as registry packs (ADR-118), the first-run setup wizard (ADR-119), post-quantum cryptography (ADR-120), system email set up in the database (ADR-121).
+- Drafts and published versions for forms, scripts and snippets (ADR-122).
+- The Workbench redesign: lists, the workflow editor, then the same editor layout for forms (with a visual form designer), scripts and snippets.
+- Pack review and upgrade safety (Phase 4 above).
+
+**Before 1.0:**
+1. The `/api/v1` freeze, deprecation policy and upgrade guides, with a breaking-change check in CI (held until just before 1.0, so pre-1.0 changes stay cheap).
+2. The accessibility audit (WCAG 2.2 AA) and the i18n framework, now that the UI redesign has landed.
+3. The Huxley agent groundwork (A0): threat model, key hierarchy and envelope spec, reviewed alongside the penetration test.
+
+**Needs the project owner:** the external penetration test, QuickBooks Online and Xero sandbox checks, marketplace listings, and the 1.0 release itself.
