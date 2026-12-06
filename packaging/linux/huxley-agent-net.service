@@ -4,6 +4,8 @@
 [Unit]
 Description=Huxley agent (network)
 Documentation=https://docs.usehuxley.io/agents
+# Installed packages wait for the MSP's config before starting.
+ConditionPathExists=/etc/huxley-agent/agent.toml
 Requires=huxley-agent-core.service
 After=huxley-agent-core.service network-online.target
 Wants=network-online.target

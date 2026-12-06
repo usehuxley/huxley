@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Huxley agent's Windows installer (design §6.10.4.1), unsigned for
+  now: Authenticode signing comes with the project's code-signing cert.
+
+    wix extension add -g WixToolset.Util.wixext/5.0.2
+    wix build huxley-agent.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=0.1.0 -d Binary=huxley-agent.exe -o huxley-agent.msi
+
+  Put the agent's config at C:\ProgramData\Huxley\Agent\huxley-agent.toml
+  through your own channel (Intune, GPO, your RMM), before or after
+  installing: the core waits for it.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Huxley agent" Manufacturer="Huxley" Version="$(Version)"
+           UpgradeCode="469baa3d-efab-444f-ad39-5c7b6bfa7869" Scope="perMachine" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the Huxley agent is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Huxley Agent">
+        <Component Id="Agent" Bitness="always64">
+          <File Id="AgentExe" Name="huxley-agent.exe" Source="$(Binary)" KeyPath="yes" />
+
+          <!-- The core: LocalSystem, no network (firewall rules below). -->
+          <ServiceInstall Id="CoreService" Name="HuxleyAgentCore" DisplayName="Huxley agent (core)"
+                          Description="Holds the Huxley agent's keys and checks everything it is sent. No network access."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                          Arguments="core --service" Vital="yes">
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
+          <!-- The network process: its own virtual account, no keys. -->
+          <ServiceInstall Id="NetService" Name="HuxleyAgentNet" DisplayName="Huxley agent (network)"
+                          Description="Connects the Huxley agent to its gateway. Holds no keys."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\HuxleyAgentNet"
+                          Arguments="net --service" Vital="yes">
+            <ServiceDependency Id="HuxleyAgentCore" />
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
+          <ServiceControl Id="ControlCore" Name="HuxleyAgentCore" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="ControlNet" Name="HuxleyAgentNet" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="HuxleyData" Name="Huxley">
+        <Directory Id="DATADIR" Name="Agent">
+          <Component Id="DataFolder" Bitness="always64" Guid="9c4b2e1d-3f5a-4b6c-8d7e-0f1a2b3c4d5e">
+            <!-- SYSTEM and Administrators only: keys, state, local audit log. -->
+            <CreateFolder>
+              <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+            </CreateFolder>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- The core has no network: block its service SID in both directions. -->
+    <SetProperty Id="AddFirewallOut" Before="AddFirewallOut" Sequence="execute"
+                 Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent core: no network (out)&quot; dir=out action=block service=HuxleyAgentCore" />
+    <SetProperty Id="AddFirewallIn" Before="AddFirewallIn" Sequence="execute"
+                 Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent core: no network (in)&quot; dir=in action=block service=HuxleyAgentCore" />
+    <SetProperty Id="RemoveFirewall" Before="RemoveFirewall" Sequence="execute"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (out)&quot; &amp; &quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (in)&quot;&quot;" />
+    <CustomAction Id="AddFirewallOut" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="AddFirewallIn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RemoveFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <!-- Replace any old rules, then add them before the services start. -->
+      <Custom Action="RemoveFirewall" Before="AddFirewallOut" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="AddFirewallOut" Before="StartServices" Condition="NOT REMOVE" />
+      <Custom Action="AddFirewallIn" After="AddFirewallOut" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

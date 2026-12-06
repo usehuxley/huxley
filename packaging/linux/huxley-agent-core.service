@@ -4,6 +4,8 @@
 [Unit]
 Description=Huxley agent (core)
 Documentation=https://docs.usehuxley.io/agents
+# Installed packages wait for the MSP's config before starting.
+ConditionPathExists=/etc/huxley-agent/agent.toml
 
 [Service]
 Type=simple
