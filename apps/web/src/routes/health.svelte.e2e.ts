@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: with the customer experience module, a workflow at a new
 // client scores its health; the client page shows the card (not enough
@@ -9,10 +10,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -31,7 +29,7 @@ test.describe('client health', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		expect((await api.put('/api/v1/modules/cx', { data: { enabled: true } })).status()).toBe(200);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;

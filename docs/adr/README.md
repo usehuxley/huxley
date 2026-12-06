@@ -126,3 +126,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [120](0120-post-quantum-cryptography.md) | Post-quantum cryptography | Accepted |
 | [121](0121-system-email-in-the-database.md) | System email is set up in the database | Accepted |
 | [122](0122-drafts-for-forms-scripts-and-snippets.md) | Forms, scripts and snippets have drafts, like workflows | Accepted |
+| [124](0124-local-sign-ins-require-mfa.md) | Local sign-ins require MFA; staff use passkeys | Accepted |

@@ -6,7 +6,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated, pools, unique};
@@ -22,7 +22,11 @@ fn crypto(pools: &TestPools) -> Crypto {
 }
 
 fn app(pools: &TestPools) -> axum::Router {
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto(pools));
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(pools),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -80,17 +84,7 @@ async fn call(
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 async fn provider_org(pools: &TestPools) -> Uuid {
@@ -539,6 +533,7 @@ async fn dead_jobs_are_listed_and_retried_by_admins() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
 async fn spilled_step_outputs_are_fetched_in_full() {
     // Its own database: an engine in another test process (without this
     // test's store) mustn't run this test's jobs.
@@ -548,7 +543,11 @@ async fn spilled_step_outputs_are_fetched_in_full() {
     let s = setup_in(db.pools.clone()).await;
     // An app and an engine that share one store, spilling anything over 1 KB.
     let storage = huxley_storage::Storage::memory();
-    let auth = AuthService::new(s.pools.app.clone(), AuthConfig::default(), crypto(&s.pools));
+    let auth = AuthService::new(
+        s.pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(&s.pools),
+    );
     let app = router(
         AppState::new(
             s.pools.app.clone(),
@@ -683,7 +682,11 @@ async fn run_streams_follow_a_run_until_it_finishes() {
         return;
     };
     let pools = db.pools.clone();
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto(&pools));
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(&pools),
+    );
     let state = AppState::new(
         pools.app.clone(),
         auth,
@@ -1372,7 +1375,11 @@ fn access_form(org: Uuid, integration: &str) -> Value {
 /// (with a connection) for that API: returns the app and its key.
 async fn lookup_app(s: &Setup) -> (axum::Router, String) {
     // An app whose engine may reach the local vendor API.
-    let auth = AuthService::new(s.pools.app.clone(), AuthConfig::default(), crypto(&s.pools));
+    let auth = AuthService::new(
+        s.pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(&s.pools),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()

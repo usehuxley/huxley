@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Runs only where the crm module is on (the e2e job's service-desk preset);
@@ -10,10 +11,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const preset = process.env.E2E_PRESET ?? 'automation';
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -25,7 +23,7 @@ async function newClient(name: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 		id: string;
 		parentId: string | null;

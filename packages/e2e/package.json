@@ -1,0 +1,17 @@
+{
+	"name": "@usehuxley/e2e",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Helpers for Huxley's end-to-end tests: staff sign-in with a password and a passkey (ADR-124)",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"devDependencies": {
+		"@playwright/test": "^1.65.1",
+		"@types/node": "^26"
+	},
+	"peerDependencies": {
+		"@playwright/test": "^1.65.1"
+	}
+}

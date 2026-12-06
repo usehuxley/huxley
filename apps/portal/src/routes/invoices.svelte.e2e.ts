@@ -1,4 +1,5 @@
 import { expect, request, test } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-078): a client approver sees the company's invoice in
 // the portal, due, and downloads it. Needs the service-desk preset,
@@ -50,9 +51,7 @@ test.describe('invoices in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		for (const module of ['contracts', 'billing']) {
 			await ok(owner.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
 		}

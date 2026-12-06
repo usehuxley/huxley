@@ -36,18 +36,20 @@ impl FromRequestParts<AppState> for Authed {
         };
         let authed = Self::load(user, state).await?;
         if authed.mfa_setup_required() {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "mfa-setup-required",
-                "Two-factor authentication is required",
-            )
-            .with_detail(
-                "Your organization requires two-factor authentication. Add a passkey or an \
-                 authenticator app from your profile to continue.",
-            ));
+            return Err(mfa_setup_required_error());
         }
         Ok(authed)
     }
+}
+
+/// 403 for a session that must add a passkey first ([`Authed::mfa_setup_required`]).
+pub fn mfa_setup_required_error() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "mfa-setup-required",
+        "A passkey is required",
+    )
+    .with_detail("Add a passkey from your profile to continue.")
 }
 
 /// The secret from `Authorization: Bearer …`, if present.
@@ -77,11 +79,14 @@ impl Authed {
         Ok(Self { user, principal })
     }
 
-    /// Policy requires a second factor and the user has none. Service
-    /// accounts are exempt: they have no interactive sign-in to protect.
+    /// The user must add a passkey before doing anything else (ADR-124):
+    /// they signed in with a password, which always needs a passkey, or the
+    /// MFA policy covers them and their single sign-on didn't report MFA.
+    /// Service accounts are exempt: they have no interactive sign-in to
+    /// protect.
     pub fn mfa_setup_required(&self) -> bool {
         self.user.auth.user.kind == huxley_auth::UserKind::Human
-            && self.principal.requires_mfa
+            && (self.user.auth.session_local || self.principal.requires_mfa)
             && !self.user.auth.user.mfa_enabled
             && !self.user.auth.session_mfa
     }

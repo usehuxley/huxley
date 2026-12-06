@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,10 +17,7 @@ const preset = process.env.E2E_PRESET ?? 'automation';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
 async function signIn(page: Page) {
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(ownerEmail!);
-	await page.getByLabel('Password').fill(ownerPassword!);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, ownerEmail, ownerPassword);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -60,7 +58,7 @@ test.describe('the TypeScript SDK', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;

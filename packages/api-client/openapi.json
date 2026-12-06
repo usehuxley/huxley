@@ -7007,7 +7007,7 @@
 		"/api/v1/auth/login/mfa": {
 			"post": {
 				"tags": ["auth"],
-				"summary": "Completes sign-in with a second factor. Send exactly one of `code` or\n`recoveryCode`.",
+				"summary": "Completes sign-in with a second factor. Send exactly one of `passkey` or\n`recoveryCode`.",
 				"operationId": "login_mfa",
 				"requestBody": {
 					"content": {
@@ -7278,144 +7278,6 @@
 					},
 					"409": {
 						"description": "MFA not set up",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"422": {
-						"description": "Wrong password",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v1/auth/mfa/totp": {
-			"post": {
-				"tags": ["auth"],
-				"summary": "Starts setting up an authenticator app. Returns the secret to scan; the\napp isn't required at sign-in until `/totp/confirm` succeeds.",
-				"operationId": "begin_totp",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/PasswordConfirmation"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/TotpEnrollmentView"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Already set up",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"422": {
-						"description": "Wrong password",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v1/auth/mfa/totp/confirm": {
-			"post": {
-				"tags": ["auth"],
-				"summary": "Finishes authenticator setup with a code from the app. Returns recovery\ncodes (shown once) and signs out the user's other sessions.",
-				"operationId": "confirm_totp",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/ConfirmTotpRequest"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/RecoveryCodesView"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Wrong code",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "No setup in progress",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v1/auth/mfa/totp/disable": {
-			"post": {
-				"tags": ["auth"],
-				"summary": "Turns off the authenticator app and deletes recovery codes.",
-				"operationId": "disable_totp",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/PasswordConfirmation"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"204": {
-						"description": "Turned off"
-					},
-					"409": {
-						"description": "Not set up",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -42175,16 +42037,6 @@
 					}
 				}
 			},
-			"ConfirmTotpRequest": {
-				"type": "object",
-				"required": ["code"],
-				"properties": {
-					"code": {
-						"type": "string",
-						"description": "A current six-digit code from the app."
-					}
-				}
-			},
 			"ConnectedAppView": {
 				"type": "object",
 				"description": "An app connected to your account through OAuth.",
@@ -49816,10 +49668,6 @@
 						"type": "string",
 						"description": "From the `mfaRequired` response."
 					},
-					"code": {
-						"type": ["string", "null"],
-						"description": "A six-digit code from the authenticator app."
-					},
 					"passkey": {
 						"oneOf": [
 							{
@@ -50394,7 +50242,7 @@
 			"MfaMethodView": {
 				"type": "string",
 				"description": "Second-factor methods offered for a challenge.",
-				"enum": ["totp", "passkey", "recoveryCode"]
+				"enum": ["passkey", "recoveryCode"]
 			},
 			"MfaPolicy": {
 				"type": "object",
@@ -50424,21 +50272,17 @@
 			},
 			"MfaStatusView": {
 				"type": "object",
-				"required": ["totpEnabled", "passkeys", "recoveryCodesRemaining"],
+				"required": ["passkeys", "recoveryCodesRemaining"],
 				"properties": {
 					"passkeys": {
 						"type": "integer",
 						"format": "int64",
-						"description": "Registered passkeys."
+						"description": "Registered passkeys. Staff who sign in with a password need at least one."
 					},
 					"recoveryCodesRemaining": {
 						"type": "integer",
 						"format": "int64",
 						"description": "Unused recovery codes left."
-					},
-					"totpEnabled": {
-						"type": "boolean",
-						"description": "An authenticator app is set up and required at sign-in."
 					}
 				}
 			},
@@ -56640,7 +56484,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "Shown only now. Each code signs in once if the authenticator is lost."
+						"description": "Shown only now. Each code signs in once if the passkeys are lost."
 					}
 				}
 			},
@@ -64243,20 +64087,6 @@
 					"reimbursable": {
 						"type": "string",
 						"description": "What's to be paid back."
-					}
-				}
-			},
-			"TotpEnrollmentView": {
-				"type": "object",
-				"required": ["secret", "otpauthUri"],
-				"properties": {
-					"otpauthUri": {
-						"type": "string",
-						"description": "`otpauth://` URI to show as a QR code."
-					},
-					"secret": {
-						"type": "string",
-						"description": "Base32 secret, for entering into the app by hand."
 					}
 				}
 			},

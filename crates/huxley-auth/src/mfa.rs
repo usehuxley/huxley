@@ -1,15 +1,18 @@
-//! Multi-factor authentication: TOTP enrollment, the sign-in challenge,
-//! recovery codes, and admin reset (design doc §11.2).
+//! Multi-factor authentication for staff: the sign-in challenge, recovery
+//! codes, and admin reset (design doc §11.2, ADR-124).
+//!
+//! Staff second factors are passkeys, with recovery codes as the fallback for
+//! lost devices. Every password sign-in needs one: a user with a passkey gets
+//! a challenge, and a user without one gets a session limited to adding a
+//! passkey (the API's `mfa-setup-required`).
 //!
 //! Sign-in with MFA is two requests. A correct password yields a short-lived
-//! challenge token instead of a session; the token plus a valid code yields
-//! the session. Wrong codes count toward the same lockout as wrong passwords,
-//! and a challenge allows only a few attempts.
+//! challenge token instead of a session; the token plus a passkey (or a
+//! recovery code) yields the session. Wrong answers count toward the same
+//! lockout as wrong passwords, and a challenge allows only a few attempts.
 
 use huxley_core::{Actor, RequestContext};
-use huxley_crypto::Binding;
 use huxley_db::audit::{self, AuditRecord};
-use huxley_db::{OrgScope, begin_scoped};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -27,17 +30,13 @@ use crate::{
 pub const CHALLENGE_PREFIX: &str = "hxm_";
 /// How long the user has to enter a code after their password.
 const CHALLENGE_TTL: Duration = Duration::minutes(5);
-/// Wrong codes allowed per challenge before it is used up.
+/// Wrong answers allowed per challenge before it is used up.
 const CHALLENGE_MAX_ATTEMPTS: i32 = 5;
-/// Shown by authenticator apps next to the account.
-const TOTP_ISSUER: &str = "Huxley";
-const TOTP_PURPOSE: &str = "user_totp_secret";
 
 /// Second-factor methods a user can complete a challenge with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MfaMethod {
-    Totp,
     Passkey,
     RecoveryCode,
 }
@@ -53,7 +52,6 @@ pub struct MfaChallenge {
 /// What the user submits to complete a challenge.
 #[derive(Debug, Clone, Copy)]
 pub enum SecondFactor<'a> {
-    Totp(&'a str),
     RecoveryCode(&'a str),
     /// The browser's answer to [`AuthService::begin_mfa_passkey`].
     Passkey {
@@ -65,7 +63,6 @@ pub enum SecondFactor<'a> {
 impl SecondFactor<'_> {
     fn label(&self) -> &'static str {
         match self {
-            Self::Totp(_) => "totp",
             Self::RecoveryCode(_) => "recovery_code",
             Self::Passkey { .. } => "passkey",
         }
@@ -75,48 +72,18 @@ impl SecondFactor<'_> {
 /// A user's MFA setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MfaStatus {
-    pub totp_enabled: bool,
     pub passkeys: i64,
     pub recovery_codes_remaining: i64,
 }
 
-/// Shown once when the user starts setting up an authenticator app.
-#[derive(Debug)]
-pub struct TotpEnrollment {
-    /// Base32, for typing into the app by hand.
-    pub secret: String,
-    /// For the QR code.
-    pub otpauth_uri: String,
-}
-
-fn binding(user_id: Uuid) -> Binding<'static> {
-    Binding {
-        purpose: TOTP_PURPOSE,
-        record: user_id,
-    }
-}
-
 /// Whether the user must pass a second factor to sign in.
 pub(crate) async fn has_mfa(conn: &mut PgConnection, user_id: Uuid) -> AuthResult<bool> {
-    Ok(has_totp(conn, user_id).await? || passkey::has_passkeys(conn, user_id).await?)
-}
-
-async fn has_totp(conn: &mut PgConnection, user_id: Uuid) -> AuthResult<bool> {
-    let row: Option<(bool,)> = sqlx::query_as(
-        "SELECT true FROM user_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL",
-    )
-    .bind(user_id)
-    .fetch_optional(conn)
-    .await?;
-    Ok(row.is_some())
+    passkey::has_passkeys(conn, user_id).await
 }
 
 /// The methods a user can answer a challenge with.
 async fn available_methods(conn: &mut PgConnection, user_id: Uuid) -> AuthResult<Vec<MfaMethod>> {
     let mut methods = Vec::new();
-    if has_totp(conn, user_id).await? {
-        methods.push(MfaMethod::Totp);
-    }
     if passkey::has_passkeys(conn, user_id).await? {
         methods.push(MfaMethod::Passkey);
     }
@@ -189,8 +156,8 @@ async fn remaining_recovery_codes(conn: &mut PgConnection, user_id: Uuid) -> Aut
 }
 
 /// Removes every second factor of `user_id` and signs them out everywhere.
-/// For an administrator helping a user who lost their authenticator and
-/// recovery codes. Runs in the caller's transaction. Returns whether the user
+/// For an administrator helping a user who lost their passkeys and recovery
+/// codes; they add a new passkey at their next sign-in. Runs in the caller's transaction. Returns whether the user
 /// had MFA set up.
 pub async fn reset_mfa(
     conn: &mut PgConnection,
@@ -198,10 +165,6 @@ pub async fn reset_mfa(
     user_id: Uuid,
 ) -> AuthResult<bool> {
     let had = has_mfa(conn, user_id).await?;
-    sqlx::query("DELETE FROM user_totp WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
     sqlx::query("DELETE FROM user_passkeys WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *conn)
@@ -242,17 +205,6 @@ pub async fn reset_mfa(
 }
 
 impl AuthService {
-    /// The root organization, whose data key protects user-level secrets.
-    async fn root_org(&self) -> AuthResult<Uuid> {
-        let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
-        let root: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM organizations WHERE parent_id IS NULL")
-                .fetch_optional(&mut *tx)
-                .await?;
-        tx.commit().await?;
-        Ok(root.ok_or(AuthError::NoRootOrg)?.0)
-    }
-
     pub(crate) async fn issue_challenge(
         &self,
         conn: &mut PgConnection,
@@ -330,7 +282,6 @@ impl AuthService {
         }
 
         let ok = match factor {
-            SecondFactor::Totp(code) => self.check_totp(&mut tx, user_id, code, now).await?,
             SecondFactor::RecoveryCode(code) => use_recovery_code(&mut tx, user_id, code).await?,
             SecondFactor::Passkey {
                 ceremony,
@@ -379,7 +330,6 @@ impl AuthService {
             .await?;
         }
         let method = match factor {
-            SecondFactor::Totp(_) => "password+totp",
             SecondFactor::RecoveryCode(_) => "password+recovery_code",
             SecondFactor::Passkey { .. } => "password+passkey",
         };
@@ -390,182 +340,12 @@ impl AuthService {
         Ok(success)
     }
 
-    /// Verifies a TOTP code against the user's confirmed authenticator and
-    /// records its time step so it can't be replayed.
-    async fn check_totp(
-        &self,
-        conn: &mut PgConnection,
-        user_id: Uuid,
-        code: &str,
-        now: OffsetDateTime,
-    ) -> AuthResult<bool> {
-        let row: Option<(Vec<u8>, Option<i64>)> = sqlx::query_as(
-            "SELECT secret_enc, last_used_step FROM user_totp \
-              WHERE user_id = $1 AND confirmed_at IS NOT NULL FOR UPDATE",
-        )
-        .bind(user_id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some((secret_enc, last_used_step)) = row else {
-            return Ok(false);
-        };
-        let secret = self.crypto.decrypt(binding(user_id), &secret_enc).await?;
-        let Some(step) = totp::verify(&secret, code, now.unix_timestamp(), last_used_step) else {
-            return Ok(false);
-        };
-        sqlx::query("UPDATE user_totp SET last_used_step = $2 WHERE user_id = $1")
-            .bind(user_id)
-            .bind(step)
-            .execute(conn)
-            .await?;
-        Ok(true)
-    }
-
     pub async fn mfa_status(&self, user_id: Uuid) -> AuthResult<MfaStatus> {
         let mut conn = self.db.acquire().await?;
         Ok(MfaStatus {
-            totp_enabled: has_totp(&mut conn, user_id).await?,
             passkeys: passkey::passkey_count(&mut conn, user_id).await?,
             recovery_codes_remaining: remaining_recovery_codes(&mut conn, user_id).await?,
         })
-    }
-
-    /// Starts authenticator setup after re-checking the password. Replaces any
-    /// unfinished setup. Fails if an authenticator is already confirmed.
-    pub async fn begin_totp(
-        &self,
-        ctx: &RequestContext,
-        user_id: Uuid,
-        account: &str,
-        password: &str,
-    ) -> AuthResult<TotpEnrollment> {
-        let root = self.root_org().await?;
-        let mut tx = self.db.begin().await?;
-        self.reauthenticate(&mut tx, ctx, user_id, password).await?;
-        if has_totp(&mut tx, user_id).await? {
-            return Err(AuthError::MfaAlreadyEnabled);
-        }
-        let secret = totp::generate_secret();
-        let secret_enc = self.crypto.encrypt(root, binding(user_id), &secret).await?;
-        sqlx::query(
-            "INSERT INTO user_totp (user_id, secret_enc) VALUES ($1, $2) \
-             ON CONFLICT (user_id) DO UPDATE SET secret_enc = excluded.secret_enc, \
-                 created_at = now(), last_used_step = NULL \
-             WHERE user_totp.confirmed_at IS NULL",
-        )
-        .bind(user_id)
-        .bind(&secret_enc)
-        .execute(&mut *tx)
-        .await?;
-        audit::record(
-            &mut tx,
-            ctx,
-            AuditRecord::new("auth.mfa_enrollment_started")
-                .target("user", user_id)
-                .details(json!({ "method": "totp" })),
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(TotpEnrollment {
-            secret: totp::base32_encode(&secret),
-            otpauth_uri: totp::otpauth_uri(TOTP_ISSUER, account, &secret),
-        })
-    }
-
-    /// Finishes authenticator setup with a code from the app. Returns a fresh
-    /// set of recovery codes (shown once) and signs out every other session.
-    pub async fn confirm_totp(
-        &self,
-        ctx: &RequestContext,
-        user_id: Uuid,
-        keep_session: Uuid,
-        code: &str,
-    ) -> AuthResult<Vec<String>> {
-        let mut tx = self.db.begin().await?;
-        let row: Option<(Vec<u8>,)> = sqlx::query_as(
-            "SELECT secret_enc FROM user_totp WHERE user_id = $1 AND confirmed_at IS NULL FOR UPDATE",
-        )
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((secret_enc,)) = row else {
-            return Err(if has_totp(&mut tx, user_id).await? {
-                AuthError::MfaAlreadyEnabled
-            } else {
-                AuthError::NoPendingEnrollment
-            });
-        };
-        let secret = self.crypto.decrypt(binding(user_id), &secret_enc).await?;
-        let now = OffsetDateTime::now_utc().unix_timestamp();
-        let Some(step) = totp::verify(&secret, code, now, None) else {
-            return Err(AuthError::InvalidMfaCode);
-        };
-        sqlx::query(
-            "UPDATE user_totp SET confirmed_at = now(), last_used_step = $2 WHERE user_id = $1",
-        )
-        .bind(user_id)
-        .bind(step)
-        .execute(&mut *tx)
-        .await?;
-        let codes = replace_recovery_codes(&mut tx, user_id).await?;
-        let revoked = revoke_other_sessions(&mut tx, user_id, keep_session).await?;
-        audit::record(
-            &mut tx,
-            ctx,
-            AuditRecord::new("auth.mfa_enabled")
-                .target("user", user_id)
-                .details(json!({ "method": "totp", "otherSessionsRevoked": revoked })),
-        )
-        .await?;
-        crate::notify_security(
-            &mut tx,
-            user_id,
-            huxley_notify::kinds::MFA_CHANGED,
-            "An authenticator app was turned on",
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(codes)
-    }
-
-    /// Turns off the authenticator and deletes recovery codes after
-    /// re-checking the password.
-    pub async fn disable_totp(
-        &self,
-        ctx: &RequestContext,
-        user_id: Uuid,
-        password: &str,
-    ) -> AuthResult<()> {
-        let mut tx = self.db.begin().await?;
-        self.reauthenticate(&mut tx, ctx, user_id, password).await?;
-        if !has_totp(&mut tx, user_id).await? {
-            return Err(AuthError::MfaNotEnabled);
-        }
-        sqlx::query("DELETE FROM user_totp WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        // Recovery codes stay while a passkey still protects the account.
-        if !passkey::has_passkeys(&mut tx, user_id).await? {
-            delete_recovery_codes(&mut tx, user_id).await?;
-        }
-        audit::record(
-            &mut tx,
-            ctx,
-            AuditRecord::new("auth.mfa_disabled")
-                .target("user", user_id)
-                .details(json!({ "method": "totp" })),
-        )
-        .await?;
-        crate::notify_security(
-            &mut tx,
-            user_id,
-            huxley_notify::kinds::MFA_CHANGED,
-            "Your authenticator app was turned off",
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     /// Replaces the recovery codes after re-checking the password.
@@ -636,19 +416,4 @@ async fn use_recovery_code(conn: &mut PgConnection, user_id: Uuid, code: &str) -
     .await?
     .rows_affected();
     Ok(used == 1)
-}
-
-async fn revoke_other_sessions(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    keep: Uuid,
-) -> AuthResult<u64> {
-    Ok(sqlx::query(
-        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
-    )
-    .bind(user_id)
-    .bind(keep)
-    .execute(conn)
-    .await?
-    .rows_affected())
 }

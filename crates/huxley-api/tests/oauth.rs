@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tower::ServiceExt as _;
 
 const PASSWORD: &str = "oauth api passphrase";
-const ISSUER: &str = "https://huxley.test";
+const ISSUER: &str = huxley_testkit::ORIGIN;
 const REDIRECT: &str = "http://127.0.0.1:47123/callback";
 const VERIFIER: &str = "a-long-enough-pkce-code-verifier-0123456789-abcdefgh";
 
@@ -38,7 +38,7 @@ async fn setup() -> Option<Setup> {
         pools.app.clone(),
         AuthConfig {
             public_url: Some(format!("{ISSUER}/")),
-            ..AuthConfig::default()
+            ..huxley_testkit::auth_config()
         },
         crypto(),
     );
@@ -67,17 +67,7 @@ async fn owner(pools: &TestPools) -> String {
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 async fn send(app: &axum::Router, req: Request<Body>) -> (StatusCode, http::HeaderMap, Value) {
@@ -211,7 +201,7 @@ async fn discovery_points_clients_at_the_authorization_server() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(
         headers["www-authenticate"],
-        "Bearer realm=\"huxley\", resource_metadata=\"https://huxley.test/.well-known/oauth-protected-resource/mcp\""
+        "Bearer realm=\"huxley\", resource_metadata=\"https://huxley.example.com/.well-known/oauth-protected-resource/mcp\""
     );
 
     for path in [
@@ -220,7 +210,7 @@ async fn discovery_points_clients_at_the_authorization_server() {
     ] {
         let (status, resource) = s.get(path).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(resource["resource"], "https://huxley.test/mcp");
+        assert_eq!(resource["resource"], "https://huxley.example.com/mcp");
         assert_eq!(resource["authorization_servers"], json!([ISSUER]));
     }
     let (status, server) = s.get("/.well-known/oauth-authorization-server").await;
@@ -228,12 +218,15 @@ async fn discovery_points_clients_at_the_authorization_server() {
     assert_eq!(server["issuer"], ISSUER);
     assert_eq!(
         server["authorization_endpoint"],
-        "https://huxley.test/oauth/authorize"
+        "https://huxley.example.com/oauth/authorize"
     );
-    assert_eq!(server["token_endpoint"], "https://huxley.test/oauth/token");
+    assert_eq!(
+        server["token_endpoint"],
+        "https://huxley.example.com/oauth/token"
+    );
     assert_eq!(
         server["registration_endpoint"],
-        "https://huxley.test/oauth/register"
+        "https://huxley.example.com/oauth/register"
     );
     assert_eq!(server["code_challenge_methods_supported"], json!(["S256"]));
 

@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -84,9 +85,7 @@ test.describe('calendars', () => {
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
 		try {
-			await api.post('/api/v1/auth/login', {
-				data: { email: ownerEmail, password: ownerPassword }
-			});
+			await signInApi(api, ownerEmail, ownerPassword);
 			const me = (await json<{ id: string }>(api.get('/api/v1/auth/me'))).id;
 			const orgs = await json<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
 			const root = orgs.find((o) => o.parentId === null)!.id;
@@ -126,10 +125,7 @@ test.describe('calendars', () => {
 			server.close();
 		}
 
-		await page.goto('/login');
-		await page.getByLabel('Email').fill(ownerEmail!);
-		await page.getByLabel('Password').fill(ownerPassword!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signInPage(page, ownerEmail, ownerPassword);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

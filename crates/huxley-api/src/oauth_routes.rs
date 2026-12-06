@@ -670,11 +670,7 @@ pub async fn authorization(
     let user_id = user.auth.user.id;
     let authed = Authed::load(user, &state).await?;
     if authed.mfa_setup_required() {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "mfa-setup-required",
-            "Two-factor authentication is required",
-        ));
+        return Err(crate::authz::mfa_setup_required_error());
     }
     let checked = match check(&state, &body.params).await {
         Ok(checked) => checked,

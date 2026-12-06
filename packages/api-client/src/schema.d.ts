@@ -2721,7 +2721,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Completes sign-in with a second factor. Send exactly one of `code` or
+		 * Completes sign-in with a second factor. Send exactly one of `passkey` or
 		 *     `recoveryCode`.
 		 */
 		post: operations['login_mfa'];
@@ -2867,63 +2867,6 @@ export interface paths {
 		put?: never;
 		/** Replaces the recovery codes. The old ones stop working. */
 		post: operations['regenerate_recovery_codes'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Starts setting up an authenticator app. Returns the secret to scan; the
-		 *     app isn't required at sign-in until `/totp/confirm` succeeds.
-		 */
-		post: operations['begin_totp'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp/confirm': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Finishes authenticator setup with a code from the app. Returns recovery
-		 *     codes (shown once) and signs out the user's other sessions.
-		 */
-		post: operations['confirm_totp'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/mfa/totp/disable': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Turns off the authenticator app and deletes recovery codes. */
-		post: operations['disable_totp'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -15770,10 +15713,6 @@ export interface components {
 			/** @description From the emailed link. */
 			token: string;
 		};
-		ConfirmTotpRequest: {
-			/** @description A current six-digit code from the app. */
-			code: string;
-		};
 		/** @description An app connected to your account through OAuth. */
 		ConnectedAppView: {
 			/** Format: date-time */
@@ -18943,8 +18882,6 @@ export interface components {
 		LoginMfaRequest: {
 			/** @description From the `mfaRequired` response. */
 			challenge: string;
-			/** @description A six-digit code from the authenticator app. */
-			code?: string | null;
 			passkey?: components['schemas']['PasskeyAnswer'] | null;
 			/** @description One of the user's recovery codes. Each works once. */
 			recoveryCode?: string | null;
@@ -19183,7 +19120,7 @@ export interface components {
 		 * @description Second-factor methods offered for a challenge.
 		 * @enum {string}
 		 */
-		MfaMethodView: 'totp' | 'passkey' | 'recoveryCode';
+		MfaMethodView: 'passkey' | 'recoveryCode';
 		/** @description The whole MFA policy at a glance. */
 		MfaPolicy: {
 			/** @description Every user must have a second factor (set on the root organization). */
@@ -19196,7 +19133,7 @@ export interface components {
 		MfaStatusView: {
 			/**
 			 * Format: int64
-			 * @description Registered passkeys.
+			 * @description Registered passkeys. Staff who sign in with a password need at least one.
 			 */
 			passkeys: number;
 			/**
@@ -19204,8 +19141,6 @@ export interface components {
 			 * @description Unused recovery codes left.
 			 */
 			recoveryCodesRemaining: number;
-			/** @description An authenticator app is set up and required at sign-in. */
-			totpEnabled: boolean;
 		};
 		/**
 		 * @description When an SSO sign-in counts as multi-factor for the MFA policy.
@@ -21735,7 +21670,7 @@ export interface components {
 		/** @enum {string} */
 		RecommendationStatus: 'draft' | 'proposed' | 'approved' | 'deferred' | 'declined' | 'done';
 		RecoveryCodesView: {
-			/** @description Shown only now. Each code signs in once if the authenticator is lost. */
+			/** @description Shown only now. Each code signs in once if the passkeys are lost. */
 			recoveryCodes: string[];
 		};
 		RegisteredPasskeyView: {
@@ -24837,12 +24772,6 @@ export interface components {
 			currency: string;
 			/** @description What's to be paid back. */
 			reimbursable: string;
-		};
-		TotpEnrollmentView: {
-			/** @description `otpauth://` URI to show as a QR code. */
-			otpauthUri: string;
-			/** @description Base32 secret, for entering into the app by hand. */
-			secret: string;
 		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
@@ -30732,128 +30661,6 @@ export interface operations {
 				};
 			};
 			/** @description MFA not set up */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Wrong password */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	begin_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PasswordConfirmation'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TotpEnrollmentView'];
-				};
-			};
-			/** @description Already set up */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Wrong password */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	confirm_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['ConfirmTotpRequest'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RecoveryCodesView'];
-				};
-			};
-			/** @description Wrong code */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description No setup in progress */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	disable_totp: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PasswordConfirmation'];
-			};
-		};
-		responses: {
-			/** @description Turned off */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Not set up */
 			409: {
 				headers: {
 					[name: string]: unknown;

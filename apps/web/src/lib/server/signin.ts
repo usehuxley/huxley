@@ -21,7 +21,7 @@ export const OIDC_COOKIE_OPTIONS = {
 	sameSite: 'lax'
 } as const;
 
-export type MfaMethod = 'totp' | 'passkey' | 'recoveryCode';
+export type MfaMethod = 'passkey' | 'recoveryCode';
 
 export function setChallenge(
 	cookies: Cookies,

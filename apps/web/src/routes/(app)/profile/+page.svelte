@@ -17,16 +17,13 @@
 		>
 	);
 
-	type MfaForm = {
-		error?: string;
-		enrollment?: { secret: string; otpauthUri: string; qr: string };
-		recoveryCodes?: string[];
-		enabled?: boolean;
-		disabled?: boolean;
-	};
+	type MfaForm = { error?: string; recoveryCodes?: string[] };
 	let mfaForm = $derived((form && 'mfa' in form ? form.mfa : {}) as MfaForm);
-	/** Groups the base32 secret in fours so it's easier to type. */
-	const grouped = (secret: string) => secret.replace(/(.{4})/g, '$1 ').trim();
+	let removeError = $derived(
+		form && 'passkeys' in form && form.passkeys && 'error' in form.passkeys
+			? String(form.passkeys.error)
+			: null
+	);
 
 	let tokenForm = $derived(
 		(form && 'tokens' in form ? form.tokens : {}) as {
@@ -123,8 +120,8 @@
 		<div>
 			<h1 class="text-2xl font-semibold text-fg">Your profile</h1>
 			<p class="mt-1 text-fg-muted">
-				Manage your password, passkeys, two-factor authentication, API tokens, connected apps, and
-				where you're signed in.
+				Manage your password, passkeys, recovery codes, API tokens, connected apps, and where you're
+				signed in.
 			</p>
 		</div>
 		<!-- On phones the top bar has no Sign out: it's here. -->
@@ -139,10 +136,10 @@
 			class="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-fg"
 			data-testid="mfa-required"
 		>
-			<p class="font-medium">Two-factor authentication is required</p>
+			<p class="font-medium">Add a passkey to continue</p>
 			<p class="mt-1 text-fg-muted">
-				Your organization requires a second factor. Add a passkey or set up an authenticator app
-				below to continue using Huxley.
+				Huxley asks for a passkey every time you sign in with your password: your fingerprint, face,
+				device PIN or a security key. Add one below to continue.
 			</p>
 		</div>
 	{/if}
@@ -242,11 +239,11 @@
 
 	<Card
 		title="Passkeys"
-		description="Sign in with your fingerprint, face, or device PIN instead of a password and code."
+		description="Your fingerprint, face, device PIN or a security key. Huxley asks for one after your password, and you can also sign in with one alone. Add a second one in case you lose a device."
 	>
 		<div class="flex flex-col gap-4">
-			{#if passkeyError}
-				<p role="alert" class="text-sm text-danger">{passkeyError}</p>
+			{#if passkeyError ?? removeError}
+				<p role="alert" class="text-sm text-danger">{passkeyError ?? removeError}</p>
 			{/if}
 			{#if data.passkeys.length > 0}
 				<ul class="flex flex-col divide-y divide-border">
@@ -295,109 +292,14 @@
 		</div>
 	</Card>
 
-	<Card
-		title="Authenticator app"
-		description="Enter a six-digit code from an app when you sign in."
-	>
-		<div class="flex flex-col gap-4">
-			{#if mfaForm.error}
-				<p role="alert" class="text-sm text-danger">{mfaForm.error}</p>
-			{/if}
-
-			{#if data.mfa.totpEnabled}
-				<p class="flex items-center gap-2 text-sm text-fg">
-					<Badge tone="success">On</Badge> Codes from your authenticator app are accepted.
-				</p>
-				<div>
-					<form
-						method="POST"
-						action="?/disableTotp"
-						class="flex items-end gap-2"
-						use:enhance={() =>
-							async ({ result, update }) => {
-								await update();
-								if (result.type === 'success') {
-									toast.push({ title: 'Two-factor authentication turned off' });
-								}
-							}}
-					>
-						<Field label="Password" for="disablePassword">
-							<Input
-								id="disablePassword"
-								name="password"
-								type="password"
-								autocomplete="current-password"
-								required
-							/>
-						</Field>
-						<Button type="submit" variant="danger">Turn off</Button>
-					</form>
-				</div>
-			{:else if mfaForm.enrollment}
-				<ol class="flex flex-col gap-4 text-sm text-fg">
-					<li>
-						<p>
-							1. Scan this code with your authenticator app (Microsoft Authenticator, 1Password, …).
-						</p>
-						<!-- Generated on our server from the otpauth URI; contains no user-controlled markup. -->
-						<div class="mt-3 size-44 rounded-control bg-white p-2" aria-hidden="true">
-							<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-							{@html mfaForm.enrollment.qr}
-						</div>
-						<p class="mt-2 text-fg-muted">
-							Can't scan it? Enter this key instead:
-							<code class="font-mono text-fg" data-testid="totp-secret">
-								{grouped(mfaForm.enrollment.secret)}
-							</code>
-						</p>
-					</li>
-					<li>
-						<p>2. Enter the six-digit code the app shows.</p>
-						<form
-							method="POST"
-							action="?/confirmTotp"
-							class="mt-3 flex items-end gap-2"
-							use:enhance
-						>
-							<input type="hidden" name="secret" value={mfaForm.enrollment.secret} />
-							<input type="hidden" name="otpauthUri" value={mfaForm.enrollment.otpauthUri} />
-							<Field label="Code" for="totpCode">
-								<Input
-									id="totpCode"
-									name="code"
-									inputmode="numeric"
-									autocomplete="one-time-code"
-									maxlength={7}
-									required
-								/>
-							</Field>
-							<Button type="submit" variant="primary">Turn on</Button>
-						</form>
-					</li>
-				</ol>
-			{:else}
-				<p class="flex items-center gap-2 text-sm text-fg-muted"><Badge>Off</Badge> Not set up.</p>
-				<form method="POST" action="?/startTotp" class="flex items-end gap-2" use:enhance>
-					<Field label="Password" for="totpPassword">
-						<Input
-							id="totpPassword"
-							name="password"
-							type="password"
-							autocomplete="current-password"
-							required
-						/>
-					</Field>
-					<Button type="submit" variant="primary">Set up authenticator app</Button>
-				</form>
-			{/if}
-		</div>
-	</Card>
-
-	{#if shownCodes || data.mfa.totpEnabled || data.mfa.passkeys > 0}
+	{#if shownCodes || data.mfa.passkeys > 0}
 		<Card
 			title="Recovery codes"
-			description="Each code signs you in once if you lose your passkeys and authenticator."
+			description="Each code signs you in once if you lose your passkeys."
 		>
+			{#if mfaForm.error}
+				<p role="alert" class="mb-4 text-sm text-danger">{mfaForm.error}</p>
+			{/if}
 			<div class="flex flex-col gap-4">
 				{#if shownCodes}
 					<div class="rounded-control border border-warning/40 bg-warning-soft p-4">

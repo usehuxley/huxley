@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack with real email: with the customer experience module and the
@@ -17,7 +18,7 @@ async function staff() {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(api, ownerEmail, ownerPassword);
 	return api;
 }
 

@@ -227,6 +227,9 @@ importers:
       '@usehuxley/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@usehuxley/e2e':
+        specifier: workspace:*
+        version: link:../../packages/e2e
       '@usehuxley/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -318,12 +321,12 @@ importers:
       '@types/node':
         specifier: ^26
         version: 26.6.6
-      '@types/qrcode':
-        specifier: ^1.5.6
-        version: 1.5.6
       '@usehuxley/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@usehuxley/e2e':
+        specifier: workspace:*
+        version: link:../../packages/e2e
       '@usehuxley/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -357,9 +360,6 @@ importers:
       prettier-plugin-tailwindcss:
         specifier: ^0.8.1
         version: 0.8.1(prettier-plugin-svelte@4.2.0(prettier@3.10.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0)))(prettier@3.10.1)
-      qrcode:
-        specifier: ^1.5.4
-        version: 1.5.4
       svelte:
         specifier: ^5.57.3
         version: 5.59.1(@typescript-eslint/types@8.73.0)
@@ -413,6 +413,15 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+
+  packages/e2e:
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.65.1
+        version: 1.65.1
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
 
   packages/sdk:
     devDependencies:

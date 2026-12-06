@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { signInApi } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -124,13 +125,7 @@ test.describe('single sign-on', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		expect(
-			(
-				await api.post('/api/v1/auth/login', {
-					data: { email: ownerEmail, password: ownerPassword }
-				})
-			).ok()
-		).toBe(true);
+		expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
 		const roles = (await (await api.get('/api/v1/roles')).json()) as { id: string; key: string }[];
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;

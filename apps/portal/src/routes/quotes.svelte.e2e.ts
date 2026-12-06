@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-065): a client approver opens a quote in the portal,
 // takes an option, signs and accepts it; staff see the signature and the
@@ -53,9 +54,7 @@ test.describe('quotes in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		for (const module of ['contracts', 'sales']) {
 			await json(owner.put(`/api/v1/modules/${module}`, { data: { enabled: true } }), 200);
 		}

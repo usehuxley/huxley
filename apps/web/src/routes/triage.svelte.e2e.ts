@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -123,9 +124,7 @@ test.describe('AI triage', () => {
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
 		try {
-			await api.post('/api/v1/auth/login', {
-				data: { email: ownerEmail, password: ownerPassword }
-			});
+			await signInApi(api, ownerEmail, ownerPassword);
 			const { clientId, hardware, network } = await setUp(api, stamp, ai.port);
 			for (const [text, queueId, priority] of [
 				['My laptop will not start', hardware.id, 'p2'],
@@ -137,10 +136,7 @@ test.describe('AI triage', () => {
 				);
 			}
 
-			await page.goto('/login');
-			await page.getByLabel('Email').fill(ownerEmail!);
-			await page.getByLabel('Password').fill(ownerPassword!);
-			await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+			await signInPage(page, ownerEmail, ownerPassword);
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 				/^Good (morning|afternoon|evening), /
 			);

@@ -7,7 +7,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
-use huxley_auth::{AuthConfig, AuthService};
+use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, pools, unique};
@@ -22,7 +22,11 @@ fn crypto(pools: &TestPools) -> Crypto {
 }
 
 fn app(pools: &TestPools) -> axum::Router {
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto(pools));
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto(pools),
+    );
     router(AppState::new(
         pools.app.clone(),
         auth,

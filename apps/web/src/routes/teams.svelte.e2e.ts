@@ -1,4 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -8,10 +9,7 @@ const PASSWORD = 'team e2e passphrase';
 
 async function signIn(browser: Browser, email: string, password: string): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email);
-	await page.getByLabel('Password').fill(password);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -30,7 +28,7 @@ test.describe('teams', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+		await signInApi(api, ownerEmail, ownerPassword);
 		const memberEmail = `teammate-${suffix}@example.com`;
 		const memberName = `Terry ${suffix}`;
 		expect(

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { signInApi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
@@ -129,9 +130,7 @@ test.describe('sentiment', () => {
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
 		try {
-			await api.post('/api/v1/auth/login', {
-				data: { email: ownerEmail, password: ownerPassword }
-			});
+			await signInApi(api, ownerEmail, ownerPassword);
 			const email = await setUp(api, stamp, ai.port);
 			const link = new URL(await linkIn(email));
 			await page.goto(link.pathname + link.search);

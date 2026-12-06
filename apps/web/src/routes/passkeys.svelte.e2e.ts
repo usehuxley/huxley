@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner, HUXLEY_API_URL, and
 // HUXLEY_AUTH__PUBLIC_URL=http://localhost:4173 on the API (see the CI job).
@@ -13,11 +14,7 @@ async function createUser(): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	expect(
-		(
-			await api.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } })
-		).ok()
-	).toBe(true);
+	expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
 	const methods = (await (await api.get('/api/v1/auth/methods')).json()) as { passkeys: boolean };
 	test.skip(!methods.passkeys, 'the API has no auth.public_url, so passkeys are off');
 	const email = `passkey-${Date.now().toString(36)}@example.com`;
@@ -57,27 +54,36 @@ test.describe('passkeys', () => {
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL with a running API'
 	);
 
-	test('add a passkey, use it as a second factor, then sign in with it alone', async ({ page }) => {
+	test('a password sign-in needs a passkey: add one, use it, then sign in with it alone', async ({
+		page
+	}) => {
 		const email = await createUser();
 		await addVirtualAuthenticator(page);
 
+		// Without a passkey, the password leads straight to adding one.
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-			/^Good (morning|afternoon|evening), /
-		);
+		await expect(page).toHaveURL(/\/profile$/);
+		await expect(page.getByTestId('mfa-required')).toContainText('Add a passkey to continue');
+		await expect(page.getByText('Authenticator app')).toHaveCount(0);
+		await page.goto('/tickets');
+		await expect(page).toHaveURL(/\/profile$/);
 
-		// Add a passkey from the profile. It's the first second factor, so
-		// recovery codes come with it.
-		await page.goto('/profile');
+		// It's the first passkey, so recovery codes come with it.
 		await page.locator('#passkeyName').fill('Test laptop');
 		await page.locator('#passkeyPassword').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Add a passkey' }).click();
 		await expect(page.getByText('Save your recovery codes')).toBeVisible();
 		await expect(page.getByText('Test laptop')).toBeVisible();
 		await expect(page.getByText('10 recovery codes left')).toBeVisible();
+		const recoveryCode = (await page.locator('ul.font-mono li').first().innerText()).trim();
+		await expect(page.getByTestId('mfa-required')).toHaveCount(0);
+
+		// The only passkey can't be removed.
+		await page.getByRole('button', { name: 'Remove Test laptop' }).click();
+		await expect(page.getByRole('alert')).toContainText('last passkey');
 
 		// Password sign-in now asks for the passkey.
 		await signOut(page);
@@ -88,6 +94,23 @@ test.describe('passkeys', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
+
+		// A recovery code works instead of the passkey, once.
+		await signOut(page);
+		await page.getByLabel('Email').fill(email);
+		await page.getByLabel('Password').fill(PASSWORD);
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('button', { name: 'Use a recovery code' }).click();
+		await page.getByLabel('Recovery code').fill('AAAAA-AAAAA');
+		await page.getByRole('button', { name: 'Verify' }).click();
+		await expect(page.getByRole('alert')).toHaveText('That recovery code is not valid.');
+		await page.getByLabel('Recovery code').fill(recoveryCode);
+		await page.getByRole('button', { name: 'Verify' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			/^Good (morning|afternoon|evening), /
+		);
+		await page.goto('/profile');
+		await expect(page.getByText('9 recovery codes left')).toBeVisible();
 
 		// And the passkey alone signs in, returning to the requested page.
 		await signOut(page);

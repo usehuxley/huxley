@@ -18,10 +18,7 @@ use crate::desk_routes;
 use crate::entity_routes::{self, ArchiveRequest, SetValuesRequest};
 use crate::health::{self, HealthStatus};
 use crate::kb_routes;
-use crate::mfa_routes::{
-    self, ConfirmTotpRequest, MfaStatusView, PasswordConfirmation, RecoveryCodesView,
-    TotpEnrollmentView,
-};
+use crate::mfa_routes::{self, MfaStatusView, PasswordConfirmation, RecoveryCodesView};
 use crate::module_routes::{self, SetModuleRequest, SetModuleResponse};
 use crate::notification_routes::{self, NotificationPage, UnreadCount};
 use crate::oauth_routes::{
@@ -83,9 +80,6 @@ use crate::workforce_routes;
         passkey_routes::rename,
         passkey_routes::remove,
         mfa_routes::status,
-        mfa_routes::begin_totp,
-        mfa_routes::confirm_totp,
-        mfa_routes::disable_totp,
         mfa_routes::regenerate_recovery_codes,
         auth_routes::logout,
         auth_routes::me,
@@ -1055,8 +1049,6 @@ use crate::workforce_routes;
         MfaMethodView,
         MfaStatusView,
         PasswordConfirmation,
-        TotpEnrollmentView,
-        ConfirmTotpRequest,
         RecoveryCodesView,
         huxley_orgs::Organization,
         huxley_orgs::OrgKind,

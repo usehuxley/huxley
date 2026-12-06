@@ -25,7 +25,7 @@ use sqlx::{PgConnection, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-pub use mfa::{MfaChallenge, MfaMethod, MfaStatus, SecondFactor, TotpEnrollment};
+pub use mfa::{MfaChallenge, MfaMethod, MfaStatus, SecondFactor};
 pub use passkey::{Ceremony, PasskeyInfo, RegisteredPasskey};
 pub use password::PasswordPolicyError;
 pub use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
@@ -121,7 +121,7 @@ pub struct User {
     /// The user proved they receive mail at `email` (a verification link, a
     /// password reset, or an identity provider vouching for it).
     pub email_verified: bool,
-    /// Has a confirmed second factor.
+    /// Has a second factor: for staff, at least one passkey (ADR-124).
     pub mfa_enabled: bool,
 }
 
@@ -145,6 +145,9 @@ pub struct Authenticated {
     /// or SSO the provider reported as MFA). Satisfies the MFA policy even
     /// for users with no Huxley second factor.
     pub session_mfa: bool,
+    /// The session began with a password (ADR-124): a local sign-in, which
+    /// needs a passkey whatever the MFA policy says.
+    pub session_local: bool,
     /// Set when the request authenticated with an API token rather than a
     /// session; `session_id` is then the token's id.
     pub token: Option<api_tokens::TokenGrant>,
@@ -203,12 +206,11 @@ pub enum AuthError {
     InvalidMfaChallenge,
     #[error("invalid authentication code")]
     InvalidMfaCode,
-    #[error("an authenticator app is already set up")]
-    MfaAlreadyEnabled,
-    #[error("no authenticator app is set up")]
+    #[error("no passkey is set up")]
     MfaNotEnabled,
-    #[error("no authenticator setup is in progress")]
-    NoPendingEnrollment,
+    /// Removing it would leave a password sign-in with no second factor.
+    #[error("this is your last passkey; add another before removing it")]
+    LastPasskey,
     #[error("auth.public_url must be an absolute http(s) URL with a host name")]
     InvalidPublicUrl,
     #[error("passkeys are not configured: set auth.public_url")]
@@ -294,9 +296,7 @@ macro_rules! select_user {
         concat!(
             "SELECT id, email, display_name, status, last_login_at, created_at, kind, \
                     email_verified_at IS NOT NULL AS email_verified, \
-                    (EXISTS (SELECT 1 FROM user_totp t \
-                             WHERE t.user_id = users.id AND t.confirmed_at IS NOT NULL) \
-                     OR EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = users.id)) AS mfa_enabled \
+                    EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = users.id) AS mfa_enabled \
                FROM users ",
             $rest
         )
@@ -432,9 +432,7 @@ pub async fn update_user(
           WHERE id = $1 \
          RETURNING id, email, display_name, status, last_login_at, created_at, kind, \
                    email_verified_at IS NOT NULL AS email_verified, \
-                   (EXISTS (SELECT 1 FROM user_totp t \
-                             WHERE t.user_id = users.id AND t.confirmed_at IS NOT NULL) \
-                     OR EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = users.id)) AS mfa_enabled",
+                   EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = users.id) AS mfa_enabled",
     )
     .bind(id)
     .bind(display_name.as_deref())
@@ -784,18 +782,32 @@ impl AuthService {
             return Ok(None);
         }
         let hash = token::hash(secret);
-        let row: Option<(Uuid, Uuid, Option<OffsetDateTime>, OffsetDateTime, bool)> =
-            sqlx::query_as(
-                "SELECT s.id, s.user_id, s.last_seen_at, s.absolute_expires_at, s.mfa \
+        let row: Option<(
+            Uuid,
+            Uuid,
+            Option<OffsetDateTime>,
+            OffsetDateTime,
+            bool,
+            bool,
+        )> = sqlx::query_as(
+            "SELECT s.id, s.user_id, s.last_seen_at, s.absolute_expires_at, s.mfa, \
+                        coalesce(s.auth_method LIKE 'password%', false) \
                FROM sessions s JOIN users u ON u.id = s.user_id \
               WHERE s.token_hash = $1 AND s.revoked_at IS NULL \
                 AND s.idle_expires_at > now() AND s.absolute_expires_at > now() \
                 AND u.status = 'active'",
-            )
-            .bind(&hash)
-            .fetch_optional(&self.db)
-            .await?;
-        let Some((session_id, user_id, last_seen_at, absolute_expires_at, session_mfa)) = row
+        )
+        .bind(&hash)
+        .fetch_optional(&self.db)
+        .await?;
+        let Some((
+            session_id,
+            user_id,
+            last_seen_at,
+            absolute_expires_at,
+            session_mfa,
+            session_local,
+        )) = row
         else {
             return Ok(None);
         };
@@ -820,6 +832,7 @@ impl AuthService {
                 session_id,
                 user,
                 session_mfa,
+                session_local,
                 token: None,
             }))
     }

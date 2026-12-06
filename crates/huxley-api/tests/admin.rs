@@ -16,7 +16,11 @@ const PASSWORD: &str = "admin api passphrase";
 
 fn app(pools: &TestPools) -> axum::Router {
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
@@ -71,17 +75,7 @@ async fn call(
 }
 
 async fn login(app: &axum::Router, email: &str) -> String {
-    let req = Request::post("/api/v1/auth/login")
-        .header("x-requested-with", "huxley")
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": PASSWORD }).to_string(),
-        ))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
+    huxley_testkit::sign_in(app, email, PASSWORD).await
 }
 
 #[tokio::test]
@@ -342,7 +336,7 @@ async fn module_toggles_need_permission_and_gate_disabled_modules() {
         pools.app.clone(),
         AuthService::new(
             pools.app.clone(),
-            AuthConfig::default(),
+            huxley_testkit::auth_config(),
             Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
         ),
         Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
@@ -351,27 +345,6 @@ async fn module_toggles_need_permission_and_gate_disabled_modules() {
     let gate = huxley_api::module_routes::require_module(&state, "no-such-module").await;
     let err = gate.expect_err("an unknown module must be gated");
     assert_eq!(err.kind, "https://usehuxley.io/problems/module-disabled");
-}
-
-fn base32_decode(s: &str) -> Vec<u8> {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let (mut buffer, mut bits, mut out) = (0u32, 0u32, Vec::new());
-    for c in s.bytes() {
-        let value = u32::try_from(ALPHABET.iter().position(|&a| a == c).unwrap()).unwrap();
-        buffer = (buffer << 5) | value;
-        bits += 5;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((buffer >> bits) & 0xff).unwrap());
-        }
-    }
-    out
-}
-
-fn totp_now(secret: &[u8], offset: i64) -> String {
-    use huxley_auth::totp::{code_at_step, step_at};
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    code_at_step(secret, step_at(now) + offset)
 }
 
 /// POSTs JSON without a session; returns status, the session cookie if one
@@ -431,82 +404,123 @@ async fn admin_user(
     (email, id, cookie)
 }
 
-/// Sets up TOTP for the signed-in user and returns the secret.
-async fn enroll_totp(app: &axum::Router, cookie: &str) -> Vec<u8> {
-    let (status, mfa) = call(app, "GET", "/api/v1/auth/mfa", Some(cookie), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(mfa["totpEnabled"], false);
-    let wrong = json!({ "password": "wrong password!!" });
-    let (status, err) = call(
-        app,
-        "POST",
-        "/api/v1/auth/mfa/totp",
-        Some(cookie),
-        Some(wrong),
+/// A session as single sign-on would start it (ADR-124 exempts these from
+/// the passkey rule; the MFA policy still covers them). Returns the cookie.
+async fn sso_session(pools: &TestPools, email: &str) -> String {
+    let token = huxley_auth::token::generate(huxley_auth::token::SESSION_PREFIX);
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at, \
+                               auth_method, mfa) \
+         SELECT gen_random_uuid(), id, $2, now() + interval '1 day', now() + interval '1 day', \
+                'sso:test', false FROM users WHERE email = $1",
     )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{err}");
-    let right = json!({ "password": PASSWORD });
-    let (status, enrollment) = call(
-        app,
-        "POST",
-        "/api/v1/auth/mfa/totp",
-        Some(cookie),
-        Some(right),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{enrollment}");
-    let secret = base32_decode(enrollment["secret"].as_str().unwrap());
-    let code = json!({ "code": totp_now(&secret, 0) });
-    let (status, codes) = call(
-        app,
-        "POST",
-        "/api/v1/auth/mfa/totp/confirm",
-        Some(cookie),
-        Some(code),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{codes}");
-    assert_eq!(codes["recoveryCodes"].as_array().unwrap().len(), 10);
-    secret
+    .bind(email)
+    .bind(&token.hash)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    format!("hx_session={}", token.secret)
 }
 
 #[tokio::test]
-async fn mfa_sign_in_over_http() {
+async fn a_password_sign_in_needs_a_passkey() {
     let Some(pools) = pools().await else { return };
-    let root = ensure_root(&pools).await;
+    ensure_root(&pools).await;
     let app = app(&pools);
-    let owner = login(&app, &user(&pools, true).await).await;
-    let (email, _, cookie) = admin_user(&app, &pools, &owner, root).await;
-    let secret = enroll_totp(&app, &cookie).await;
+    let email = user(&pools, true).await;
 
-    // Password sign-in now returns a challenge and no cookie.
+    // Without a passkey, the password gives a session that can only add one.
     let credentials = json!({ "email": email, "password": PASSWORD });
+    let (status, cookie, body) =
+        post_anonymous(&app, "/api/v1/auth/login", credentials.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "signedIn");
+    let cookie = cookie.unwrap();
+    let (status, me) = call(&app, "GET", "/api/v1/auth/me", Some(&cookie), None).await;
+    assert_eq!(
+        (status, me["mfaSetupRequired"].clone()),
+        (StatusCode::OK, json!(true))
+    );
+    let (status, err) = call(&app, "GET", "/api/v1/orgs", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        err["type"],
+        "https://usehuxley.io/problems/mfa-setup-required"
+    );
+    // Not even a token that would outlive the session.
+    let token = json!({ "name": "ci", "scopes": ["org:read"], "expiresInDays": 30 });
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/tokens",
+        Some(&cookie),
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Authenticator apps are gone for staff.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/mfa/totp",
+        Some(&cookie),
+        Some(json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert!(status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED);
+
+    // Adding a passkey (with recovery codes) lifts the limit.
+    let codes = huxley_testkit::register_passkey(&app, &cookie, &email, PASSWORD).await;
+    assert_eq!(codes.map(|c| c.len()), Some(10));
+    let (status, _) = call(&app, "GET", "/api/v1/orgs", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, mfa) = call(&app, "GET", "/api/v1/auth/mfa", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (mfa["passkeys"].clone(), mfa.get("totpEnabled")),
+        (json!(1), None)
+    );
+
+    // The last passkey of someone with a password can't be removed.
+    let (_, keys) = call(&app, "GET", "/api/v1/auth/passkeys", Some(&cookie), None).await;
+    let uri = format!("/api/v1/auth/passkeys/{}", keys[0]["id"].as_str().unwrap());
+    let (status, _) = call(&app, "DELETE", &uri, Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // From now on, the password leads to a challenge and no cookie.
     let (status, cookie, body) = post_anonymous(&app, "/api/v1/auth/login", credentials).await;
     assert_eq!(status, StatusCode::OK);
     assert!(cookie.is_none());
     assert_eq!(body["status"], "mfaRequired");
-    assert_eq!(body["methods"], json!(["totp", "recoveryCode"]));
-    let challenge = body["challenge"].as_str().unwrap().to_owned();
-
+    assert_eq!(body["methods"], json!(["passkey", "recoveryCode"]));
+    let challenge = body["challenge"].clone();
     let mfa = "/api/v1/auth/login/mfa";
     let (status, _, _) = post_anonymous(&app, mfa, json!({ "challenge": challenge })).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let wrong = json!({ "challenge": challenge, "code": "000000" });
+    let (status, _, _) = post_anonymous(
+        &app,
+        mfa,
+        json!({ "challenge": challenge, "code": "000000" }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "codes are no longer a factor"
+    );
+    let wrong = json!({ "challenge": challenge, "recoveryCode": "AAAAA-AAAAA" });
     let (status, _, err) = post_anonymous(&app, mfa, wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(
         err["type"],
         "https://usehuxley.io/problems/invalid-mfa-code"
     );
-
-    let right = json!({ "challenge": challenge, "code": totp_now(&secret, 1) });
-    let (status, cookie, body) = post_anonymous(&app, mfa, right).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["status"], "signedIn");
-    assert_eq!(body["user"]["email"], email.as_str());
-    let (status, _) = call(&app, "GET", "/api/v1/auth/me", cookie.as_deref(), None).await;
-    assert_eq!(status, StatusCode::OK);
+    let cookie = huxley_testkit::answer_challenge(&app, &email, &challenge).await;
+    let (status, me) = call(&app, "GET", "/api/v1/auth/me", Some(&cookie), None).await;
+    assert_eq!(
+        (status, me["mfaSetupRequired"].clone()),
+        (StatusCode::OK, json!(false))
+    );
 }
 
 #[tokio::test]
@@ -516,7 +530,6 @@ async fn admin_mfa_reset_protects_owners() {
     let app = app(&pools);
     let owner = login(&app, &user(&pools, true).await).await;
     let (email, admin_id, admin) = admin_user(&app, &pools, &owner, root).await;
-    enroll_totp(&app, &admin).await;
 
     // The admin can't reset an owner's MFA, or their own through this route.
     let (_, owner_me) = call(&app, "GET", "/api/v1/auth/me", Some(&owner), None).await;
@@ -533,6 +546,7 @@ async fn admin_mfa_reset_protects_owners() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = call(&app, "GET", "/api/v1/auth/me", Some(&admin), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Their next sign-in asks for a new passkey.
     login(&app, &email).await;
 }
 
@@ -540,7 +554,13 @@ async fn admin_mfa_reset_protects_owners() {
 async fn passkey_endpoints_without_a_public_url() {
     let Some(pools) = pools().await else { return };
     ensure_root(&pools).await;
-    let app = app(&pools);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto, config));
     let (status, methods) = call(&app, "GET", "/api/v1/auth/methods", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(methods["passkeys"], false);
@@ -549,7 +569,9 @@ async fn passkey_endpoints_without_a_public_url() {
         post_anonymous(&app, "/api/v1/auth/login/passkey/options", json!({})).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{err}");
 
-    let cookie = login(&app, &user(&pools, false).await).await;
+    let credentials = json!({ "email": user(&pools, false).await, "password": PASSWORD });
+    let (_, cookie, _) = post_anonymous(&app, "/api/v1/auth/login", credentials).await;
+    let cookie = cookie.unwrap();
     let (status, list) = call(&app, "GET", "/api/v1/auth/passkeys", Some(&cookie), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list, json!([]));
@@ -565,13 +587,21 @@ async fn passkey_endpoints_without_a_public_url() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 
     // Two answers at once are refused before anything else happens.
-    let both = json!({ "challenge": "hxm_x", "code": "123456", "recoveryCode": "AAAAA-AAAAA" });
+    let both = json!({
+        "challenge": "hxm_x",
+        "recoveryCode": "AAAAA-AAAAA",
+        "passkey": { "ceremony": uuid::Uuid::now_v7(), "credential": {
+            "id": "AA", "rawId": "AA", "type": "public-key",
+            "response": { "authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA" },
+            "extensions": {}
+        } },
+    });
     let (status, _, _) = post_anonymous(&app, "/api/v1/auth/login/mfa", both).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
-async fn mfa_policy_blocks_until_a_second_factor_is_set_up() {
+async fn mfa_policy_blocks_sso_sessions_until_a_passkey_is_set_up() {
     let Some(pools) = pools().await else { return };
     let root = ensure_root(&pools).await;
     let app = app(&pools);
@@ -590,7 +620,7 @@ async fn mfa_policy_blocks_until_a_second_factor_is_set_up() {
     .await
     .unwrap();
     let email = user(&pools, false).await;
-    let member = login(&app, &email).await;
+    let member = sso_session(&pools, &email).await;
     let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&member), None).await;
     let member_id = me["id"].as_str().unwrap().to_owned();
     let grant = json!({ "userId": member_id, "roleId": role_id, "orgId": root });
@@ -629,7 +659,8 @@ async fn mfa_policy_blocks_until_a_second_factor_is_set_up() {
             .any(|r| r == &json!(role_id))
     );
 
-    // The member's existing session is now limited to setting up MFA.
+    // The member's single sign-on session (no MFA reported) is now limited
+    // to adding a passkey.
     let (status, err) = call(&app, "GET", "/api/v1/orgs", Some(&member), None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
@@ -642,8 +673,8 @@ async fn mfa_policy_blocks_until_a_second_factor_is_set_up() {
     let (status, _) = call(&app, "GET", "/api/v1/auth/sessions", Some(&member), None).await;
     assert_eq!(status, StatusCode::OK);
 
-    // Setting up an authenticator lifts the block.
-    enroll_totp(&app, &member).await;
+    // Adding a passkey lifts the block.
+    huxley_testkit::register_passkey(&app, &member, &email, PASSWORD).await;
     let (status, _) = call(&app, "GET", "/api/v1/orgs", Some(&member), None).await;
     assert_eq!(status, StatusCode::OK);
     let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&member), None).await;
@@ -1030,7 +1061,7 @@ fn app_with_mail(
         pools.app.clone(),
         AuthConfig {
             public_url: Some("https://huxley.example.com".into()),
-            ..AuthConfig::default()
+            ..huxley_testkit::auth_config()
         },
         crypto.clone(),
     )
@@ -1146,6 +1177,16 @@ async fn notifications_over_http() {
     let member = login(&app, &user(&pools, false).await).await;
     let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&member), None).await;
     let member_id = me["id"].as_str().unwrap().to_owned();
+    // Clear the notice about the passkey they added at their first sign-in.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/notifications/read-all",
+        Some(&member),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     // Being given a role notifies you.
     let (_, roles) = call(&app, "GET", "/api/v1/roles", Some(&owner), None).await;
@@ -1572,7 +1613,11 @@ async fn uploads_over_the_limit_are_refused() {
     let Some(pools) = pools().await else { return };
     let root = ensure_root(&pools).await;
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let auth = AuthService::new(pools.app.clone(), AuthConfig::default(), crypto.clone());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()

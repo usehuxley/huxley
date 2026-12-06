@@ -1,4 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
+import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (workforce, tickets).
@@ -10,10 +11,7 @@ const PASSWORD = 'timesheet e2e passphrase';
 
 async function signIn(browser: Browser, email: string, password: string): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
-	await page.goto('/login');
-	await page.getByLabel('Email').fill(email);
-	await page.getByLabel('Password').fill(password);
-	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await signInPage(page, email, password);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), /
 	);
@@ -34,7 +32,7 @@ async function setUp(stamp: string, monday: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await owner.post('/api/v1/auth/login', { data: { email: ownerEmail, password: ownerPassword } });
+	await signInApi(owner, ownerEmail, ownerPassword);
 	const email = `tim-${stamp}@example.com`;
 	const created = await owner.post('/api/v1/users', {
 		data: { email, displayName: `Tim ${stamp}`, password: PASSWORD }
@@ -61,7 +59,7 @@ async function setUp(stamp: string, monday: string): Promise<string> {
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 	});
-	await tech.post('/api/v1/auth/login', { data: { email, password: PASSWORD } });
+	await signInApi(tech, email, PASSWORD);
 	const types = (await (await tech.get('/api/v1/work-types')).json()) as {
 		id: string;
 		name: string;

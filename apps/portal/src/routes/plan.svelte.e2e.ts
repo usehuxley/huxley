@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-109): staff propose a recommendation on a client's
 // roadmap; their approver approves it in the portal. Needs the
@@ -53,9 +54,7 @@ test.describe('the technology plan in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/advisory', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
@@ -120,9 +119,7 @@ test.describe('the technology plan in the portal', () => {
 			baseURL: apiUrl,
 			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 		});
-		await owner.post('/api/v1/auth/login', {
-			data: { email: ownerEmail, password: ownerPassword }
-		});
+		await signInApi(owner, ownerEmail, ownerPassword);
 		await json(owner.put('/api/v1/modules/advisory', { data: { enabled: true } }), 200);
 		const orgs = await json<{ id: string; parentId: string | null }[]>(
 			owner.get('/api/v1/orgs'),
