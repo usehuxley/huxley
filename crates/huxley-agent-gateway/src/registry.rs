@@ -225,6 +225,23 @@ pub async fn ensure_ca(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResu
     Ok(true)
 }
 
+/// The trusted CA certificates (no keys) as one PEM bundle, newest first:
+/// what an install pins for the gateway. Empty before the first CA exists.
+pub async fn ca_bundle(conn: &mut PgConnection) -> RegistryResult<String> {
+    let pems: Vec<String> = sqlx::query_scalar(
+        "SELECT cert_pem FROM agent_ca WHERE LEAST(COALESCE(retire_at, not_after), not_after) > now() \
+          ORDER BY created_at DESC",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(pems
+        .iter()
+        .map(|p| p.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if pems.is_empty() { "" } else { "\n" })
+}
+
 /// Loads the trusted CAs. The gateway never makes them.
 pub async fn cas(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<Cas> {
     let rows = trusted(conn).await?;
@@ -261,7 +278,7 @@ pub struct NewToken {
     pub hostname_pattern: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenView {
     pub id: Uuid,
@@ -362,6 +379,16 @@ pub async fn list_tokens(conn: &mut PgConnection) -> RegistryResult<Vec<TokenVie
     .await?)
 }
 
+pub async fn get_token(conn: &mut PgConnection, id: Uuid) -> RegistryResult<TokenView> {
+    let found: Option<TokenView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {TOKEN_VIEW} FROM agent_enrollment_tokens WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    found.ok_or(RegistryError::NotFound)
+}
+
 pub async fn revoke_token(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -391,7 +418,7 @@ pub async fn revoke_token(
 // Devices (server side)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema, sqlx::Type)]
 #[sqlx(type_name = "agent_device_status", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceStatus {
@@ -412,7 +439,7 @@ impl DeviceStatus {
     }
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceView {
     pub id: Uuid,

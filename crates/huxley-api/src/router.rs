@@ -15,10 +15,10 @@ use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::{
-    ApiError, AppState, ai_routes, approval_routes, assistant_routes, audit_routes, auth_routes,
-    cmdb_routes, connection_routes, crm_routes, csrf, dataset_routes, desk_routes, entity_routes,
-    form_routes, health, hook_routes, integration_routes, kb_routes, mcp, mfa_routes,
-    module_routes, notification_routes, oauth_routes, openapi, org_routes, pack_routes,
+    ApiError, AppState, agent_routes, ai_routes, approval_routes, assistant_routes, audit_routes,
+    auth_routes, cmdb_routes, connection_routes, crm_routes, csrf, dataset_routes, desk_routes,
+    entity_routes, form_routes, health, hook_routes, integration_routes, kb_routes, mcp,
+    mfa_routes, module_routes, notification_routes, oauth_routes, openapi, org_routes, pack_routes,
     passkey_routes, public_form_routes, runner_routes, script_routes, search_routes,
     security_routes, setup_routes, snippet_routes, sso_routes, team_routes, template_routes,
     token_routes, user_routes, variable_routes, vault_routes, workflow_routes, workforce_routes,
@@ -68,10 +68,11 @@ fn business_routes() -> Router<AppState> {
         .merge(crate::grc_policy_routes::routes())
 }
 
-/// Instance administration: data retention, audit streaming and upload
-/// scanning.
+/// Instance administration: data retention, audit streaming, upload
+/// scanning and the Huxley agent.
 fn platform_routes() -> Router<AppState> {
     Router::new()
+        .nest("/agents", agent_routes::routes())
         .merge(crate::retention_routes::routes())
         .merge(crate::email_routes::routes())
         .merge(crate::audit_stream_routes::routes())

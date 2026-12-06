@@ -10,6 +10,7 @@ mod advisory_dashboard_routes;
 mod advisory_plan_routes;
 mod advisory_review_routes;
 mod advisory_routes;
+pub mod agent_routes;
 pub mod agreement_routes;
 mod ai_routes;
 pub mod analytics_routes;
@@ -215,6 +216,9 @@ pub struct AppState {
     /// Passkeys for portal accounts, bound to `portal_public_url` (ADR-124).
     /// `None` without a portal URL.
     pub portal_webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
+    /// The Huxley agent, when `agents.enabled`; its routes answer 404
+    /// otherwise.
+    pub agents: Option<Arc<agent_routes::AgentsApi>>,
 }
 
 /// Requests to public form links one client address may make a minute.
@@ -242,6 +246,7 @@ impl AppState {
             .and_then(huxley_portal::passkey::relying_party)
             .map(Arc::new);
         Self {
+            agents: None,
             portal_webauthn,
             db,
             sso: SsoService::new(auth.clone(), crypto.clone())

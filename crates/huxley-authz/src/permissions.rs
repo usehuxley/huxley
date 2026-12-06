@@ -101,6 +101,8 @@ permissions! {
     VAULT_REVEAL = "vault:reveal", Org, "Reveal credential vault secrets (each reveal is logged and audited)";
     ASSET_READ = "asset:read", Org, "View assets, their relationships and impact";
     ASSET_WRITE = "asset:write", Org, "Add, change, relate and delete assets";
+    AGENT_READ = "agent:read", Org, "See Huxley agent devices and enrolment tokens";
+    AGENT_MANAGE = "agent:manage", Org, "Create enrolment tokens, and approve and revoke Huxley agent devices";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";

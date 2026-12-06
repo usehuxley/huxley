@@ -1,0 +1,46 @@
+import { signInPage } from '@usehuxley/e2e';
+import { expect, test } from '@playwright/test';
+
+// Full-stack: the API runs with agents.enabled and the scheduler making the
+// agent CA (see the e2e job). No gateway runs here; enrolling and approving
+// devices is covered by crates/huxley-agent-gateway and the API tests.
+const email = process.env.E2E_EMAIL;
+const password = process.env.E2E_PASSWORD;
+
+test.describe('Huxley agent settings', () => {
+	test.skip(!email || !password, 'set E2E_EMAIL and E2E_PASSWORD');
+
+	test('a token comes with an install config only once a ceiling is chosen', async ({ page }) => {
+		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		await signInPage(page, email, password);
+		await page.goto('/settings/agents');
+		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
+
+		// The scheduler makes the agent CA as the API starts, long before this.
+		await page.getByLabel('Name', { exact: true }).fill(name);
+		await page.getByLabel('Devices it can enrol').fill('3');
+		await page.getByRole('button', { name: 'Create token' }).click();
+		await expect(page.getByTestId('agent-token')).toBeVisible();
+
+		const secret = (await page.getByTestId('agent-token').textContent())?.trim() ?? '';
+		expect(secret).toMatch(/^hxae_/);
+		// No config until the ceiling is chosen, on purpose.
+		await expect(page.getByTestId('agent-config')).toHaveCount(0);
+		await page.getByLabel('Capability ceiling for these installs').selectOption('inventory');
+		const config = page.getByTestId('agent-config');
+		await expect(config).toContainText(`enrollment_token = "${secret}"`);
+		await expect(config).toContainText('ceiling = "inventory"');
+		await expect(config).toContainText('BEGIN CERTIFICATE');
+		await expect(config).toContainText(':8444"');
+
+		// It's listed, and can be revoked.
+		await page.goto('/settings/agents');
+		const row = page
+			.getByRole('list', { name: 'Enrolment tokens' })
+			.locator('li', { hasText: name });
+		await expect(row).toContainText('used 0 of 3');
+		await row.getByRole('button', { name: 'Revoke' }).click();
+		await expect(page.getByText(`Revoked the token ${name}.`)).toBeVisible();
+		await expect(row.getByText('Revoked', { exact: true })).toBeVisible();
+	});
+});

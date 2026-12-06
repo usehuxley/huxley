@@ -146,6 +146,7 @@ export const SETTINGS_SECTIONS = [
 		permission: 'platform:runners:manage',
 		group: 'Platform'
 	},
+	{ key: 'agents', label: 'Huxley agent', permission: 'agent:read', group: 'Platform' },
 	{ key: 'jobs', label: 'Workflow jobs', permission: 'platform:jobs:manage', group: 'Platform' }
 ] as const;
 

@@ -87,6 +87,30 @@ pub struct AgentGatewayConfig {
     pub database_url: Option<secrecy::SecretString>,
     /// Connections the gateway keeps to the database.
     pub max_connections: u32,
+    /// Where agents connect, `host:port`, written into install configs.
+    /// Default: the first of `hosts` and the port of `bind`.
+    pub public_address: Option<String>,
+}
+
+impl AgentGatewayConfig {
+    /// `public_address`, or the first host and the bind port.
+    pub fn address(&self) -> String {
+        self.public_address.clone().unwrap_or_else(|| {
+            format!(
+                "{}:{}",
+                self.hosts.first().map_or("localhost", String::as_str),
+                self.bind.port()
+            )
+        })
+    }
+
+    /// The name agents check the gateway's certificate against.
+    pub fn server_name(&self) -> String {
+        let address = self.address();
+        address
+            .rsplit_once(':')
+            .map_or(address.clone(), |(host, _)| host.to_owned())
+    }
 }
 
 impl Default for AgentGatewayConfig {
@@ -96,6 +120,7 @@ impl Default for AgentGatewayConfig {
             hosts: vec!["localhost".into()],
             database_url: None,
             max_connections: 10,
+            public_address: None,
         }
     }
 }

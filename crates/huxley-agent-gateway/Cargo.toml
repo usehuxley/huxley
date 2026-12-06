@@ -33,6 +33,7 @@ tower.workspace = true
 hyper-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+utoipa.workspace = true
 x509-parser.workspace = true
 aws-lc-rs.workspace = true
 zeroize.workspace = true

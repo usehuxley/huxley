@@ -1,0 +1,221 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { MonitorSmartphone } from '@lucide/svelte';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+
+	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
+	const orgName = (id: string) =>
+		data.orgs.find((o) => o.id === id)?.name ?? 'another organization';
+	const STATUS_TONE = {
+		pending: 'warning',
+		active: 'success',
+		quarantined: 'danger',
+		revoked: 'neutral'
+	} as const;
+	const CEILINGS = [
+		{ value: 'inventory', label: 'Inventory only: no code can run on the device' },
+		{ value: 'scripts', label: 'Approved scripts' },
+		{ value: 'scripts+adhoc', label: 'Approved scripts and passkey-approved ad-hoc scripts' }
+	];
+
+	// The ceiling is chosen for each install, on purpose: it lives in the
+	// device's own config, where Huxley can't raise it.
+	let ceiling = $state('');
+	const created = $derived(form && 'created' in form ? form.created : null);
+	const config = $derived(
+		created && ceiling
+			? [
+					`gateway = "${created.gatewayAddress}"`,
+					`server_name = "${created.gatewayServerName}"`,
+					`enrollment_token = "${created.secret}"`,
+					`ceiling = "${ceiling}"`,
+					`ca_pem = """`,
+					created.caPem.trimEnd(),
+					`"""`
+				].join('\n')
+			: ''
+	);
+	const needsAction = $derived(
+		data.devices.filter((d) => d.status === 'pending' || d.status === 'quarantined')
+	);
+</script>
+
+<svelte:head>
+	<title>Huxley agent · Settings · Huxley</title>
+</svelte:head>
+
+<div class="flex flex-col gap-6">
+	<header>
+		<h2 class="text-xl font-semibold text-fg">Huxley agent</h2>
+		<p class="mt-1 text-sm text-fg-muted">
+			Devices with the agent connect to the agent gateway with their own certificate. New devices
+			wait here for approval, unless their token approves them.
+		</p>
+	</header>
+
+	{#if !data.enabled}
+		<Card title="The agent is off">
+			<p class="text-sm text-fg-muted">
+				Set <code>agents.enabled</code> and run the agent gateway to use it. See the
+				<a class="underline" href="https://docs.usehuxley.io/agents">agent documentation</a>.
+			</p>
+		</Card>
+	{:else}
+		{#if form && 'message' in form && form.message}
+			<p class="text-sm text-fg" role="status">{form.message}</p>
+		{/if}
+
+		<Card title="Devices">
+			{#if data.devices.length === 0}
+				<EmptyState title="No devices yet" description="Create an enrolment token below.">
+					{#snippet icon()}<MonitorSmartphone size={20} />{/snippet}
+				</EmptyState>
+			{:else}
+				{#if needsAction.length}
+					<p class="mb-3 text-sm text-fg">
+						{needsAction.length} waiting for a decision.
+					</p>
+				{/if}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Devices">
+					{#each data.devices as device (device.id)}
+						<li class="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+							<div class="min-w-0 text-sm">
+								<p class="font-medium text-fg">
+									{device.hostname}
+									<Badge tone={STATUS_TONE[device.status]}>{device.status}</Badge>
+								</p>
+								<p class="text-xs text-fg-muted">
+									{orgName(device.orgId)} · {device.os}{#if device.osVersion}&nbsp;{device.osVersion}{/if}
+									· last seen {when(device.lastSeenAt)}
+									{#if device.agentVersion}· agent {device.agentVersion}{/if}
+									{#if device.ceiling}· ceiling {device.ceiling}{/if}
+								</p>
+								{#if device.statusReason}
+									<p class="text-xs text-fg-muted">{device.statusReason}</p>
+								{/if}
+							</div>
+							{#if device.status !== 'revoked'}
+								<div class="flex items-center gap-2">
+									{#if device.status !== 'active'}
+										<form method="POST" action="?/approve" use:enhance>
+											<input type="hidden" name="id" value={device.id} />
+											<Button type="submit" size="sm">Approve</Button>
+										</form>
+									{/if}
+									<form method="POST" action="?/revoke" use:enhance>
+										<input type="hidden" name="id" value={device.id} />
+										<Button type="submit" variant="danger" size="sm">Revoke</Button>
+									</form>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+
+		<Card
+			title="Enrolment tokens"
+			description="A token lets devices join one organization. Devices wait for approval unless the token approves them."
+		>
+			{#if data.tokens.length}
+				<ul class="mb-4 flex flex-col divide-y divide-border" aria-label="Enrolment tokens">
+					{#each data.tokens as token (token.id)}
+						<li class="flex items-center justify-between gap-4 py-2 text-sm">
+							<div class="min-w-0">
+								<p class="font-medium text-fg">
+									{token.name}
+									{#if token.revokedAt}<Badge tone="neutral">Revoked</Badge>{/if}
+								</p>
+								<p class="text-xs text-fg-muted">
+									{orgName(token.orgId)} · used {token.uses} of {token.maxUses} · expires {when(
+										token.expiresAt
+									)}
+									{#if token.autoApproveMax}· approves the first {token.autoApproveMax}{#if token.hostnamePattern}&nbsp;matching
+											{token.hostnamePattern}{/if}{/if}
+								</p>
+							</div>
+							{#if !token.revokedAt}
+								<form method="POST" action="?/revokeToken" use:enhance>
+									<input type="hidden" name="id" value={token.id} />
+									<Button type="submit" variant="secondary" size="sm">Revoke</Button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+
+			{#if created}
+				<div class="flex flex-col gap-3 text-sm" role="status">
+					<p class="text-fg">
+						Token <strong>{created.token.name}</strong>, shown once:
+					</p>
+					<pre
+						class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"
+						data-testid="agent-token">{created.secret}</pre>
+					<Field
+						label="Capability ceiling for these installs"
+						for="agent-ceiling"
+						hint="Set on the device. Huxley can lower it later, but only an administrator on the device can raise it."
+					>
+						<Select
+							id="agent-ceiling"
+							bind:value={ceiling}
+							options={[{ value: '', label: 'Choose…' }, ...CEILINGS]}
+						/>
+					</Field>
+					{#if config}
+						<p class="text-fg-muted">
+							The agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux and macOS,
+							<code>huxley-agent.toml</code> next to the MSI on Windows.
+						</p>
+						<pre
+							class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"
+							data-testid="agent-config">{config}</pre>
+					{/if}
+				</div>
+			{:else}
+				<form method="POST" action="?/createToken" use:enhance class="grid gap-4 md:grid-cols-2">
+					<Field label="Organization" for="token-org">
+						<Select
+							id="token-org"
+							name="orgId"
+							required
+							options={data.orgs.map((o) => ({ value: o.id, label: o.name }))}
+						/>
+					</Field>
+					<Field label="Name" for="token-name" hint="e.g. Acme laptops">
+						<Input id="token-name" name="name" required maxlength={200} />
+					</Field>
+					<Field label="Expires after (days)" for="token-days">
+						<Input id="token-days" name="expiresInDays" type="number" min={1} max={365} value="7" />
+					</Field>
+					<Field label="Devices it can enrol" for="token-uses">
+						<Input id="token-uses" name="maxUses" type="number" min={1} max={100000} value="10" />
+					</Field>
+					<Field
+						label="Approve the first … devices automatically"
+						for="token-auto"
+						hint="Leave empty to approve every device yourself."
+					>
+						<Input id="token-auto" name="autoApproveMax" type="number" min={0} />
+					</Field>
+					<Field
+						label="Only hostnames matching"
+						for="token-pattern"
+						hint="For automatic approval, e.g. ACME-*"
+					>
+						<Input id="token-pattern" name="hostnamePattern" maxlength={200} />
+					</Field>
+					<div class="md:col-span-2">
+						<Button type="submit">Create token</Button>
+					</div>
+				</form>
+			{/if}
+		</Card>
+	{/if}
+</div>

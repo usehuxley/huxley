@@ -1,0 +1,100 @@
+import { error, fail } from '@sveltejs/kit';
+import { formString } from '#lib/forms.ts';
+import { api } from '#lib/server/api.ts';
+import { problemMessage } from '#lib/server/problems.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async (event) => {
+	const client = api(event);
+	const [devices, tokens, orgs] = await Promise.all([
+		client.GET('/api/v1/agents/devices'),
+		client.GET('/api/v1/agents/tokens'),
+		client.GET('/api/v1/orgs')
+	]);
+	// 404 means agents are off (agents.enabled).
+	if (devices.response.status === 404) {
+		return { enabled: false as const, devices: [], tokens: [], orgs: [] };
+	}
+	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley agent.');
+	if (!devices.data || !tokens.data) error(503, 'Could not load the Huxley agent.');
+	return {
+		enabled: true as const,
+		devices: devices.data,
+		tokens: tokens.data,
+		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name }))
+	};
+};
+
+function optionalInt(form: FormData, name: string): number | null {
+	const raw = formString(form, name).trim();
+	return raw === '' ? null : Number.parseInt(raw, 10);
+}
+
+export const actions: Actions = {
+	createToken: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const pattern = formString(form, 'hostnamePattern').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/tokens', {
+			body: {
+				orgId,
+				name: formString(form, 'name').trim(),
+				expiresInDays: optionalInt(form, 'expiresInDays') ?? 7,
+				maxUses: optionalInt(form, 'maxUses') ?? 1,
+				autoApproveMax: optionalInt(form, 'autoApproveMax'),
+				hostnamePattern: pattern === '' ? null : pattern
+			}
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });
+		}
+		return { created: data };
+	},
+	revokeToken: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/tokens/{id}/revoke', { params: { path: { id } } });
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
+		}
+		return { message: `Revoked the token ${data.name}.` };
+	},
+	approve: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/devices/{id}/approve', { params: { path: { id } } });
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not approve it.') });
+		}
+		return {
+			message: `Approved ${data.hostname}. It gets its certificate when it next checks in.`
+		};
+	},
+	revoke: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const reason = formString(form, 'reason').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/devices/{id}/revoke', {
+			params: { path: { id } },
+			body: { reason: reason === '' ? null : reason }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
+		}
+		return { message: `Revoked ${data.hostname}.` };
+	}
+};

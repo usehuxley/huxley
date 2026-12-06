@@ -190,6 +190,12 @@ async fn spawn_api(
             .with_storage(storage);
     let state = huxley_api::AppState {
         runner_gateway_url: config.runners.public_url.clone(),
+        agents: config.agents.enabled.then(|| {
+            Arc::new(huxley_api::agent_routes::AgentsApi {
+                gateway_address: config.agents.gateway.address(),
+                gateway_server_name: config.agents.gateway.server_name(),
+            })
+        }),
         trusted_pack_keys: Arc::new(config.packs.trusted_keys.clone()),
         pack_registries: Arc::new(huxley_api::pack_registry::PackRegistries::new(
             config.packs.registries.clone(),

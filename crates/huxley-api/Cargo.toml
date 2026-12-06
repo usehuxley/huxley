@@ -34,6 +34,7 @@ huxley-forms.workspace = true
 huxley-scripts.workspace = true
 huxley-snippets.workspace = true
 huxley-runners.workspace = true
+huxley-agent-gateway.workspace = true
 huxley-templates.workspace = true
 huxley-packs.workspace = true
 huxley-crm.workspace = true
@@ -96,6 +97,7 @@ zip.workspace = true
 huxley-db = { workspace = true, features = ["testing"] }
 huxley-auth.workspace = true
 huxley-testkit.workspace = true
+huxley-agent-crypto.workspace = true
 http-body-util = "0.1"
 sha2.workspace = true
 tokio-util.workspace = true

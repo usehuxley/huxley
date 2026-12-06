@@ -67,6 +67,8 @@ The gateway refuses to start with the server's own database login. If the agent 
 
 ## Enrolment
 
+Everything below is in **Settings → Huxley agent**. Seeing it needs `agent:read` at the organization (technicians and read-only users have it). Creating tokens and approving or revoking devices needs `agent:manage` (owners and admins).
+
 1. An admin creates an **enrolment token** for a client organization. A token has an expiry, a use limit, and optionally auto-approval for its first N devices whose hostname matches a pattern such as `ACME-*`.
 2. The agent sends a certificate request for its identity key (hardware-backed where possible), its post-quantum KEM public key and some device facts.
 3. The device is **pending** until an admin approves it, unless the token's auto-approval matches. A device whose key, hardware facts or TPM endorsement key match one already enrolled in the organization is **quarantined** (a clone or a re-image) until an admin decides.
@@ -74,6 +76,25 @@ The gateway refuses to start with the server's own database login. If the agent 
 5. Revoking a device takes effect on its next call.
 
 Every enrolment, approval, certificate and revocation is in the audit log.
+
+### The install config
+
+When you create a token, Settings shows it once, together with the agent's config. You must choose the device's **capability ceiling** before the config appears. The ceiling lives on the device, where Huxley can lower it but never raise it (design §6.10.3.6):
+
+```toml
+gateway = "agents.example.com:8444"
+server_name = "agents.example.com"
+enrollment_token = "hxae_…"
+ceiling = "inventory"            # or "scripts", "scripts+adhoc"
+ca_pem = """
+-----BEGIN CERTIFICATE-----
+…
+"""
+```
+
+It goes in `/etc/huxley-agent/agent.toml` on Linux and macOS, and in `huxley-agent.toml` next to the MSI on Windows. Deploy it through your own channel (MDM, GPO, Intune, your RMM) rather than fetching it from Huxley. `ca_pem` pins the gateway's CA, and the org root fingerprint will be pinned the same way once signed scripts arrive.
+
+The API is under `/api/v1/agents` (tokens, devices, approve, revoke). It answers 404 while agents are off.
 
 ## Backups
 
