@@ -247,7 +247,8 @@ pub fn collect(hostname: &str) -> Inventory {
     let uptime = os
         .as_ref()
         .and_then(|o| o.last_boot_up_time.as_ref())
-        .and_then(|boot| u64::try_from((now - boot.0).whole_seconds()).ok());
+        // WMIDateTime wraps a chrono time: compare Unix seconds.
+        .and_then(|boot| u64::try_from(now.unix_timestamp() - boot.0.timestamp()).ok());
     // ProductType 1 is a workstation; 2 (domain controller) and 3 servers.
     let role = match os.as_ref().and_then(|o| o.product_type) {
         Some(2 | 3) => "server",
