@@ -107,7 +107,9 @@ const DEFAULT_STATE: &str = "/var/lib/huxley-agent";
 
 #[cfg(target_os = "macos")]
 const DEFAULT_SOCKET: &str = "/var/run/huxley-agent/core.sock";
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const DEFAULT_SOCKET: &str = r"\\.\pipe\huxley-agent-core";
+#[cfg(not(any(target_os = "macos", windows)))]
 const DEFAULT_SOCKET: &str = "/run/huxley-agent/core.sock";
 
 impl AgentConfig {

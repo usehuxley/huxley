@@ -43,11 +43,8 @@ impl SigningKey for CoreKey {
 impl Signer for CoreSigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rustls::Error> {
         let fail = |e: String| rustls::Error::General(format!("the core didn't sign: {e}"));
-        let mut stream = std::os::unix::net::UnixStream::connect(&self.socket)
-            .map_err(|e| fail(e.to_string()))?;
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
-            .map_err(|e| fail(e.to_string()))?;
+        let mut stream =
+            crate::transport::connect_blocking(&self.socket).map_err(|e| fail(e.to_string()))?;
         let request = Request::Sign {
             message: URL_SAFE_NO_PAD.encode(message),
         };

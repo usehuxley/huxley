@@ -30,6 +30,36 @@ pub struct Store {
     dir: PathBuf,
 }
 
+/// Key files on Windows are also encrypted with DPAPI for the account the
+/// core runs as (SYSTEM): only that account on this machine can read them.
+/// Elsewhere the file's permissions (0600, root) do that job.
+#[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))] // DPAPI can fail
+fn protect(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        windows_dpapi::encrypt_data(bytes, windows_dpapi::Scope::User, Some(b"huxley-agent"))
+            .map_err(|e| std::io::Error::other(e.to_string()))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(bytes.to_vec())
+    }
+}
+
+#[cfg_attr(not(windows), allow(clippy::unnecessary_wraps))] // DPAPI can fail
+fn unprotect(bytes: &[u8]) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    #[cfg(windows)]
+    {
+        windows_dpapi::decrypt_data(bytes, windows_dpapi::Scope::User, Some(b"huxley-agent"))
+            .map(Zeroizing::new)
+            .map_err(|e| std::io::Error::other(e.to_string()))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(Zeroizing::new(bytes.to_vec()))
+    }
+}
+
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     {
@@ -68,11 +98,19 @@ impl Store {
     /// The identity key (ECDSA P-256, PKCS#8 PEM), made on first use.
     pub fn identity_key(&self) -> anyhow::Result<rcgen::KeyPair> {
         let path = self.path("identity.key");
-        match std::fs::read_to_string(&path) {
-            Ok(pem) => Ok(rcgen::KeyPair::from_pem(&Zeroizing::new(pem))?),
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let plain = unprotect(&bytes)?;
+                let pem = std::str::from_utf8(&plain)
+                    .map_err(|_| anyhow::anyhow!("identity.key isn't readable"))?;
+                Ok(rcgen::KeyPair::from_pem(pem)?)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
-                write_private(&path, Zeroizing::new(key.serialize_pem()).as_bytes())?;
+                write_private(
+                    &path,
+                    &protect(Zeroizing::new(key.serialize_pem()).as_bytes())?,
+                )?;
                 Ok(key)
             }
             Err(e) => Err(e.into()),
@@ -83,10 +121,10 @@ impl Store {
     pub fn kem_key(&self) -> anyhow::Result<DeviceKemKey> {
         let path = self.path("kem.key");
         match std::fs::read(&path) {
-            Ok(bytes) => Ok(DeviceKemKey::from_bytes(&Zeroizing::new(bytes))?),
+            Ok(bytes) => Ok(DeviceKemKey::from_bytes(&unprotect(&bytes)?)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let key = DeviceKemKey::generate()?;
-                write_private(&path, &key.to_bytes()?)?;
+                write_private(&path, &protect(&key.to_bytes()?)?)?;
                 Ok(key)
             }
             Err(e) => Err(e.into()),

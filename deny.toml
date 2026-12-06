@@ -39,6 +39,10 @@ allow = [
   "Zlib",
   "CDLA-Permissive-2.0",
   "Unlicense",
+  # Public-domain equivalent (no conditions at all), like Unlicense. Used by
+  # interprocess's small dependencies (recvmsg, doctest-file) for the agent's
+  # Windows named pipes.
+  "0BSD",
 ]
 # Reviewed exceptions (ADR-012). MPL-2.0 is file-level copyleft: using these
 # crates unmodified doesn't affect Huxley's MIT license. Scoped to the

@@ -1,0 +1,56 @@
+# Installs the Huxley agent as two Windows services (design §6.10.4.2).
+# Run as Administrator. The signed MSI does the same; this script is for
+# testing and for deployment tools that prefer a script.
+#
+#   .\install.ps1 -Binary .\huxley-agent.exe -Config .\huxley-agent.toml
+#
+# - HuxleyAgentCore runs as LocalSystem with no network: a Windows Firewall
+#   rule blocks every connection from its service SID.
+# - HuxleyAgentNet runs as its own virtual account (NT SERVICE\HuxleyAgentNet)
+#   and is the only part on the network. The core's named pipe admits only
+#   SYSTEM and that account.
+
+param(
+    [Parameter(Mandatory)] [string] $Binary,
+    [Parameter(Mandatory)] [string] $Config
+)
+$ErrorActionPreference = 'Stop'
+
+$programFiles = Join-Path $env:ProgramFiles 'Huxley Agent'
+$data = Join-Path $env:ProgramData 'Huxley\Agent'
+$exe = Join-Path $programFiles 'huxley-agent.exe'
+
+New-Item -ItemType Directory -Force -Path $programFiles, $data | Out-Null
+Copy-Item -Force $Binary $exe
+Copy-Item -Force $Config (Join-Path $data 'huxley-agent.toml')
+
+# Only SYSTEM and Administrators can change the program or read the state;
+# the config stays readable by local admins so they can audit it.
+icacls $programFiles /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
+icacls $data /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+
+foreach ($name in 'HuxleyAgentNet', 'HuxleyAgentCore') {
+    if (Get-Service $name -ErrorAction SilentlyContinue) {
+        Stop-Service $name -Force -ErrorAction SilentlyContinue
+        sc.exe delete $name | Out-Null
+    }
+}
+
+sc.exe create HuxleyAgentCore binPath= "`"$exe`" core --service" obj= LocalSystem start= auto DisplayName= "Huxley agent (core)" | Out-Null
+sc.exe sidtype HuxleyAgentCore unrestricted | Out-Null
+sc.exe description HuxleyAgentCore "Holds the Huxley agent's keys and checks everything it is sent. No network access." | Out-Null
+
+sc.exe create HuxleyAgentNet binPath= "`"$exe`" net --service" obj= "NT SERVICE\HuxleyAgentNet" start= auto depend= HuxleyAgentCore DisplayName= "Huxley agent (network)" | Out-Null
+sc.exe sidtype HuxleyAgentNet unrestricted | Out-Null
+sc.exe description HuxleyAgentNet "Connects the Huxley agent to its gateway. Holds no keys." | Out-Null
+
+# The core has no network: block its service SID in both directions.
+Get-NetFirewallRule -Group 'Huxley agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+foreach ($direction in 'Outbound', 'Inbound') {
+    New-NetFirewallRule -DisplayName "Huxley agent core: no network ($direction)" -Group 'Huxley agent' `
+        -Direction $direction -Action Block -Service HuxleyAgentCore -Profile Any | Out-Null
+}
+
+Start-Service HuxleyAgentCore
+Start-Service HuxleyAgentNet
+& $exe status --config (Join-Path $data 'huxley-agent.toml')

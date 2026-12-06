@@ -72,7 +72,13 @@ pub fn forbid_network() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+pub fn forbid_network() -> anyhow::Result<()> {
+    tracing::info!("network isolation comes from the firewall rule for the core's service SID");
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn forbid_network() -> anyhow::Result<()> {
     tracing::warn!("the core's network isolation isn't implemented on this platform yet");
     Ok(())
