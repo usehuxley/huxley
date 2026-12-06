@@ -434,6 +434,7 @@ pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     input: &NewReview,
+    reach: crate::budget::Reach,
 ) -> AdvisoryResult<BusinessReview> {
     let t = template(&mut *conn, input.template_id).await?;
     let ok: bool = sqlx::query_scalar(
@@ -497,7 +498,7 @@ pub async fn create(
             .details(json!({ "title": title, "template": t.key })),
     )
     .await?;
-    assemble(&mut *conn, ctx, id).await?;
+    assemble(&mut *conn, ctx, id, reach).await?;
     get(conn, id).await
 }
 
@@ -622,11 +623,14 @@ async fn emit(
 }
 
 /// Assembles the review's snapshot from live data (not once delivered).
+/// Sections drawing on modules outside `reach` (what the person assembling
+/// it may read) are left out, marked `{"restricted": true}`.
 #[allow(clippy::too_many_lines)] // one query per section, in order
 pub async fn assemble(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
+    reach: crate::budget::Reach,
 ) -> AdvisoryResult<Value> {
     let r = get(&mut *conn, id).await?;
     if matches!(r.status, Status::Delivered | Status::Cancelled) {
@@ -643,6 +647,9 @@ pub async fn assemble(
     let mut sections = Vec::new();
     for s in &t.sections {
         let data = match s.kind {
+            SectionKind::Service if !reach.tickets => json!({ "restricted": true }),
+            SectionKind::Health if !reach.health => json!({ "restricted": true }),
+            SectionKind::Security if !reach.compliance => json!({ "restricted": true }),
             SectionKind::Summary => json!({}),
             SectionKind::Text => json!({ "body": s.body }),
             SectionKind::Service => {
@@ -795,7 +802,7 @@ pub async fn assemble(
                 .bind(to)
                 .fetch_all(&mut *conn)
                 .await?;
-                let b = crate::budget::budget(&mut *conn, org, None, 1).await?;
+                let b = crate::budget::budget(&mut *conn, org, None, 1, reach).await?;
                 let total = |v: &[rust_decimal::Decimal]| {
                     v.iter()
                         .copied()
@@ -908,12 +915,13 @@ pub async fn deliver(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
+    reach: crate::budget::Reach,
 ) -> AdvisoryResult<BusinessReview> {
     let r = get(&mut *conn, id).await?;
     if !matches!(r.status, Status::Preparing | Status::Ready) {
         return Err(AdvisoryError::Conflict("the review is closed".into()));
     }
-    assemble(&mut *conn, ctx, id).await?;
+    assemble(&mut *conn, ctx, id, reach).await?;
     sqlx::query("UPDATE adv_business_reviews SET status = 'delivered', delivered_at = now(), updated_at = now() WHERE id = $1")
         .bind(id)
         .execute(&mut *conn)
@@ -1371,6 +1379,9 @@ pub async fn reminders(
                 owner_id: d.vcio_id,
                 due_on: Some(due_on),
             },
+            // No one is behind this: only advisory's own data. Whoever
+            // prepares it assembles it again with what they may read.
+            crate::budget::Reach::default(),
         )
         .await?;
         emit(&mut *conn, "review.due", &review, json!({})).await?;

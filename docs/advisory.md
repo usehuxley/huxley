@@ -118,6 +118,8 @@ A client's **Budget** page lists their assets coming due, from the asset list (p
 - **hardware coming due**, by asset type, until replacement recommendations are on the plan. Then it's counted there instead.
 - **budget lines** added on the page, for costs that are in neither, such as a licence increase
 
+What you see depends on what you may read: agreements need `agreement:read`, hardware coming due `asset:read`, invoiced totals `billing:read`, and committed quotes `sales:read`, at that client. Without them, those parts are left out rather than shown through advisory. The replacement forecast and drafting replacements need `asset:read` too.
+
 Two **scenarios**: *recommended* has everything; *minimum* leaves out recommendations the client hasn't approved yet, and budget lines marked recommended only. Under the totals, **Invoiced** (approved and sent invoices, by issue date) and **Committed by accepted quotes** show the actuals. **Export CSV** downloads the budget, a row per line and a column per quarter.
 
 ## Business reviews (QBR, EBR and security reviews)
@@ -142,11 +144,13 @@ Each is a list of sections:
 - **actions**: action items, open and done
 - **text**: your own text
 
+A review is assembled with what the person assembling it may read: the service section needs `ticket:read`, health `crm:read`, security `grc:read`, and the roadmap's budget follows the budget's rules above. A section they can't read says it isn't included, in the app, the PDF and the portal. A review the cadence pack creates has only advisory's own data until someone assembles it again.
+
 Templates can be added and changed through the API (`advisory:manage`).
 
 **Advisory → Standards → Business review cadence** sets how often each service tier gets each kind of review. The **Business review cadence** pack runs every weekday morning (the **Find business reviews due** step, `core.advisory.reviews_due`). For each client that's due within the lead time (three weeks), with no review already being prepared, it:
 - creates the next review, assigned to the client's vCIO
-- assembles it from that period's data
+- assembles it from that period's advisory data (the vCIO assembles it again for the rest)
 - raises `review.due` and tells the vCIO
 
 It also tells owners about action items past their due date (`action_item.overdue`), once each.

@@ -2098,6 +2098,7 @@ async fn presence_shows_who_else_is_on_a_ticket() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // booking, the board and who sees it
 async fn appointments_book_people_once_and_show_on_the_board() {
     let Some(s) = setup().await else { return };
     let (tech_id, _) = user(&s.pools, Some(("technician", s.provider))).await;
@@ -2169,7 +2170,19 @@ async fn appointments_book_people_once_and_show_on_the_board() {
         ),
         (json!(tech_id), 2)
     );
+    // The queue is the provider's, so its members aren't theirs to see; the
+    // people booked on tickets they can read are, with only those bookings.
     let theirs = s.ok(&acme_tech, "GET", &board, None).await;
+    assert_eq!(theirs, json!([]));
+    let theirs = s
+        .ok(
+            &acme_tech,
+            "GET",
+            "/api/v1/dispatch/board?from=2099-03-02&days=7",
+            None,
+        )
+        .await;
+    assert_eq!(theirs.as_array().unwrap().len(), 1, "{theirs}");
     let refs: Vec<&Value> = theirs[0]["appointments"]
         .as_array()
         .unwrap()
@@ -2181,6 +2194,30 @@ async fn appointments_book_people_once_and_show_on_the_board() {
         .call(&s.owner, "GET", "/api/v1/dispatch/board?from=soon", None)
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Someone who can't read tickets anywhere doesn't get the board at all.
+    let nobody = {
+        let email = format!("{}@example.com", unique("nobody").replace(' ', "."));
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        huxley_auth::create_user(&mut tx, &ctx, &email, "No Roles", PASSWORD)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        login(&s.app, &email).await
+    };
+    let (status, _) = s.call(&nobody, "GET", &board, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nor the desk's configuration.
+    for path in [
+        "/api/v1/servicedesk/types",
+        "/api/v1/servicedesk/sla-policies",
+        "/api/v1/servicedesk/priority-matrix",
+    ] {
+        let (status, _) = s.call(&nobody, "GET", path, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        let (status, _) = s.call(&acme_tech, "GET", path, None).await;
+        assert!(status.is_success(), "{path}: {status}");
+    }
     // Moved, then cancelled; the ticket's history has both.
     let aurl = format!("/api/v1/appointments/{}", first["id"].as_str().unwrap());
     let moved = s

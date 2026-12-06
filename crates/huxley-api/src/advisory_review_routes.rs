@@ -188,9 +188,10 @@ pub async fn create_business_review(
     Json(body): Json<NewReview>,
 ) -> ApiResult<(StatusCode, Json<BusinessReview>)> {
     client_at(&state, &authed, body.org_id, permissions::ADVISORY_ADVISE).await?;
+    let reach = crate::advisory_routes::reach(&state, &authed, body.org_id).await;
     let ctx = authed.user.ctx.clone();
     let r = scoped(&state, &OrgScope::System, async |tx| {
-        reviews::create(tx, &ctx, &body).await
+        reviews::create(tx, &ctx, &body, reach).await
     })
     .await?;
     Ok((StatusCode::CREATED, Json(r)))
@@ -297,10 +298,11 @@ pub async fn assemble_business_review(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<BusinessReviewDetail>> {
-    review_at(&state, &authed, id, permissions::ADVISORY_ADVISE).await?;
+    let org = review_at(&state, &authed, id, permissions::ADVISORY_ADVISE).await?;
+    let reach = crate::advisory_routes::reach(&state, &authed, org).await;
     let ctx = authed.user.ctx.clone();
     scoped(&state, &OrgScope::System, async |tx| {
-        reviews::assemble(tx, &ctx, id).await
+        reviews::assemble(tx, &ctx, id, reach).await
     })
     .await?;
     Ok(Json(detail(&state, id).await?))
@@ -339,11 +341,12 @@ pub async fn deliver_business_review(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<BusinessReview>> {
-    review_at(&state, &authed, id, permissions::ADVISORY_ADVISE).await?;
+    let org = review_at(&state, &authed, id, permissions::ADVISORY_ADVISE).await?;
+    let reach = crate::advisory_routes::reach(&state, &authed, org).await;
     let ctx = authed.user.ctx.clone();
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            reviews::deliver(tx, &ctx, id).await
+            reviews::deliver(tx, &ctx, id, reach).await
         })
         .await?,
     ))
@@ -414,6 +417,11 @@ pub(crate) fn render_pdf(r: &BusinessReview, snapshot: &Value, items: &[ActionIt
         let d = &sec["data"];
         let (columns, rows): (Vec<&str>, Vec<Vec<Cell>>) = match sec["kind"].as_str().unwrap_or("")
         {
+            // Left out when assembled (the assembler couldn't read it).
+            _ if d["restricted"].as_bool() == Some(true) => (
+                vec!["", ""],
+                two(vec![(String::new(), "Not included in this review.".into())]),
+            ),
             "summary" => {
                 let mut rows = vec![("Summary".to_owned(), r.summary.clone().unwrap_or_default())];
                 if let Some(t) = &r.talking_points {

@@ -200,7 +200,7 @@ pub async fn search(
         hits.extend(scoped(&state, &scope, async |tx| workflows(tx, &q).await).await?);
     }
     let workforce = module_active(&state, huxley_workforce::MODULE).await?
-        && granted.contains(&permissions::WORKFORCE_READ);
+        && crate::workforce_routes::staff_reader(&state, &authed).await?;
     if workforce || granted.contains(&permissions::USER_READ) {
         hits.extend(scoped(&state, &OrgScope::System, async |tx| people(tx, &q).await).await?);
     }

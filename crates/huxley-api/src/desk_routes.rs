@@ -185,9 +185,10 @@ async fn scoped<T>(
     responses((status = 200, body = Vec<TicketType>)))]
 pub async fn list_types(
     State(state): State<AppState>,
-    _authed: Authed,
+    authed: Authed,
 ) -> ApiResult<Json<Vec<TicketType>>> {
     require_module(&state, MODULE).await?;
+    ticket_reader(&state, &authed).await?;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
             config::types(tx).await
@@ -201,9 +202,10 @@ pub async fn list_types(
     responses((status = 200, body = Vec<MatrixCell>)))]
 pub async fn priority_matrix(
     State(state): State<AppState>,
-    _authed: Authed,
+    authed: Authed,
 ) -> ApiResult<Json<Vec<MatrixCell>>> {
     require_module(&state, MODULE).await?;
+    ticket_reader(&state, &authed).await?;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
             config::matrix(tx).await
@@ -393,6 +395,18 @@ pub async fn create_ticket(
     Ok((StatusCode::CREATED, Json(ticket)))
 }
 
+/// The desk's configuration lists are for people who work tickets: those
+/// holding `ticket:read` somewhere the module is on.
+async fn ticket_reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
+    match authed
+        .module_scope(state, permissions::TICKET_READ, MODULE)
+        .await?
+    {
+        OrgScope::Orgs(orgs) if orgs.is_empty() => Err(ApiError::forbidden()),
+        _ => Ok(()),
+    }
+}
+
 /// The ticket's organization, after checking the module and `permission`.
 async fn ticket_access(
     state: &AppState,
@@ -513,9 +527,10 @@ pub async fn list_activity(
     responses((status = 200, body = Vec<Policy>)))]
 pub async fn list_policies(
     State(state): State<AppState>,
-    _authed: Authed,
+    authed: Authed,
 ) -> ApiResult<Json<Vec<Policy>>> {
     require_module(&state, MODULE).await?;
+    ticket_reader(&state, &authed).await?;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
             sla::policies(tx).await
@@ -1491,6 +1506,7 @@ pub async fn update_time(
 ) -> ApiResult<Json<TimeEntry>> {
     require_module(&state, MODULE).await?;
     let me = authed.user.auth.user.id;
+    own_entry_access(&state, &authed, id).await?;
     // Yours, whichever organization's ticket it's on.
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
@@ -1498,6 +1514,27 @@ pub async fn update_time(
         })
         .await?,
     ))
+}
+
+/// Changing a time entry on a ticket still needs `ticket:write` there, as
+/// logging it did (yours, with no ticket, needs nothing more). Someone else's
+/// entry, or none, is left for the update or delete to report as not found.
+async fn own_entry_access(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<()> {
+    let me = authed.user.auth.user.id;
+    let ticket: Option<Option<Uuid>> = scoped(state, &OrgScope::System, async |tx| {
+        sqlx::query_scalar("SELECT ticket_id FROM sd_time_entries WHERE id = $1 AND user_id = $2")
+            .bind(id)
+            .bind(me)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(huxley_servicedesk::DeskError::Sqlx)
+    })
+    .await?;
+    if let Some(Some(ticket)) = ticket {
+        let org = owner(state, "sd_tickets", ticket).await?;
+        allow(state, authed, permissions::TICKET_WRITE, org).await?;
+    }
+    Ok(())
 }
 
 /// Deletes one of your time entries.
@@ -1510,6 +1547,7 @@ pub async fn delete_time(
 ) -> ApiResult<StatusCode> {
     require_module(&state, MODULE).await?;
     let me = authed.user.auth.user.id;
+    own_entry_access(&state, &authed, id).await?;
     scoped(&state, &OrgScope::System, async |tx| {
         time_entries::delete(tx, me, id).await
     })
@@ -1717,7 +1755,9 @@ pub struct BoardPerson {
 
 /// The dispatch board: people (a queue's members, or everyone in a queue,
 /// and anyone booked), with their appointments, working hours and time off
-/// over some days. Appointments are those on tickets you can read.
+/// over some days. Appointments are those on tickets you can read, and the
+/// queues those in organizations where you may read tickets. Calendar event
+/// titles show only to the person and to dispatchers (`ticket:write`).
 #[utoipa::path(get, path = "/api/v1/dispatch/board", tag = "servicedesk", params(BoardParams),
     responses((status = 200, body = Vec<BoardPerson>), (status = 422, body = ApiError, content_type = "application/problem+json")))]
 pub async fn dispatch_board(
@@ -1729,6 +1769,16 @@ pub async fn dispatch_board(
     let scope = authed
         .module_scope(&state, permissions::TICKET_READ, MODULE)
         .await?;
+    let OrgScope::Orgs(readable) = &scope else {
+        return Err(ApiError::forbidden());
+    };
+    if readable.is_empty() {
+        return Err(ApiError::forbidden());
+    }
+    let dispatcher = matches!(
+        authed.module_scope(&state, permissions::TICKET_WRITE, MODULE).await?,
+        OrgScope::Orgs(ref orgs) if !orgs.is_empty()
+    );
     let from = time::Date::parse(
         params.from.trim(),
         time::macros::format_description!("[year]-[month]-[day]"),
@@ -1746,13 +1796,32 @@ pub async fn dispatch_board(
     })
     .await?;
     let workforce = huxley_modules_active(&state, "workforce").await?;
-    let people = board_people(&state, params.queue_id, &booked, workforce, from, to).await?;
+    let people = board_people(
+        &state,
+        params.queue_id,
+        readable,
+        &booked,
+        workforce,
+        from,
+        to,
+    )
+    .await?;
     let busy = if workforce {
         let ids: Vec<Uuid> = people.iter().map(|p| p.user_id).collect();
-        crate::workforce_routes::system(&state, async |tx| {
+        let mut blocks = crate::workforce_routes::system(&state, async |tx| {
             huxley_workforce::calendar::between(tx, &ids, from, to).await
         })
-        .await?
+        .await?;
+        // Titles are the person's and dispatchers' to see (design §8.15).
+        if !dispatcher {
+            let me = authed.user.ctx.actor.id();
+            for block in &mut blocks {
+                if Some(block.user_id) != me {
+                    block.subject = None;
+                }
+            }
+        }
+        blocks
     } else {
         Vec::new()
     };
@@ -1785,10 +1854,12 @@ async fn huxley_modules_active(state: &AppState, key: &str) -> ApiResult<bool> {
     .await
 }
 
-/// The board's rows: who, with hours and time off (system scope).
+/// The board's rows: who, with hours and time off (system scope). Queue
+/// members come only from queues in `orgs` (a queue outside them has none).
 async fn board_people(
     state: &AppState,
     queue: Option<Uuid>,
+    orgs: &[Uuid],
     booked: &[Appointment],
     workforce: bool,
     from: time::OffsetDateTime,
@@ -1800,10 +1871,11 @@ async fn board_people(
             "WITH members AS ( \
                SELECT m.user_id FROM sd_queue_members m JOIN sd_queues q ON q.id = m.queue_id \
                 WHERE m.user_id IS NOT NULL AND q.archived_at IS NULL AND ($1::uuid IS NULL OR q.id = $1) \
+                  AND q.org_id = ANY($3) \
                UNION \
                SELECT tm.user_id FROM sd_queue_members m JOIN sd_queues q ON q.id = m.queue_id \
                  JOIN team_members tm ON tm.team_id = m.team_id \
-                WHERE q.archived_at IS NULL AND ($1::uuid IS NULL OR q.id = $1) \
+                WHERE q.archived_at IS NULL AND ($1::uuid IS NULL OR q.id = $1) AND q.org_id = ANY($3) \
                UNION \
                SELECT unnest($2::uuid[]) WHERE $1::uuid IS NULL) \
              SELECT u.id, u.display_name FROM members JOIN users u ON u.id = members.user_id \
@@ -1811,6 +1883,7 @@ async fn board_people(
         )
         .bind(queue)
         .bind(&booked_ids)
+        .bind(orgs)
         .fetch_all(&mut *tx)
         .await?;
         let mut people = Vec::with_capacity(rows.len());

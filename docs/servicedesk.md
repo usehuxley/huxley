@@ -237,7 +237,7 @@ An open ticket's page lists the three people best placed to take it, each with a
   - their working hours, or "Off" on days they don't work
   - their time off (both come from the [Workforce](workforce.md) module, when it's on)
 
-You see the appointments on tickets you can read.
+It needs `ticket:read`. You see the appointments on tickets you can read, and the members of queues in organizations where you can read tickets. Calendar event titles (where an organization keeps them) show only to the person themselves and to dispatchers, those with `ticket:write`; everyone else sees the time as busy.
 
 ## Notifications
 

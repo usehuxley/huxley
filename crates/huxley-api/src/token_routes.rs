@@ -406,7 +406,38 @@ pub async fn create_account_token(
         .await
         .map_err(map_auth)?
         .ok_or_else(ApiError::not_found)?;
+    // The token acts with the account's grants: whoever mints it must hold
+    // them too (narrowed to the token's scopes), so it's no way up.
+    let account = huxley_authz::load_principal(&mut tx, id)
+        .await
+        .map_err(crate::authz::map_authz)?;
     tx.commit().await.map_err(db_err)?;
+    let scopes = validate_scopes(&body.scopes)?;
+    let mut missing: Vec<&str> = Vec::new();
+    for grant in &account.grants {
+        let granted: Vec<String> = if scopes.iter().any(|s| s == "*") {
+            grant.permissions.clone()
+        } else if grant.permissions.iter().any(|p| p == "*") {
+            scopes.clone()
+        } else {
+            grant
+                .permissions
+                .iter()
+                .filter(|p| scopes.contains(p))
+                .cloned()
+                .collect()
+        };
+        for key in authed.principal.lacks_at_path(&granted, &grant.org_path) {
+            if !missing.contains(&key) {
+                missing.push(key);
+            }
+        }
+    }
+    if !missing.is_empty() && !authed.principal.is_owner() {
+        return Err(crate::authz::map_authz(
+            huxley_authz::AuthzError::Escalation(missing.join(", ")),
+        ));
+    }
     create_token(&state, &authed.user.ctx, &owner, &body).await
 }
 

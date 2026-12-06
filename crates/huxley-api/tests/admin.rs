@@ -1690,6 +1690,142 @@ async fn custom_roles_and_the_explainer_over_http() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // grants, removals and tokens, one lead
+async fn granting_never_hands_out_more_than_you_hold() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools);
+    let owner = login(&app, &user(&pools, true).await).await;
+    let lead = login(&app, &user(&pools, false).await).await;
+    let other = login(&app, &user(&pools, false).await).await;
+    let id_of = async |cookie: &str| {
+        let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(cookie), None).await;
+        me["id"].as_str().unwrap().to_owned()
+    };
+    let (lead_id, other_id) = (id_of(&lead).await, id_of(&other).await);
+    let make_role = async |perms: &[&str]| {
+        let body = json!({ "name": unique("Role"), "permissions": perms });
+        let (status, role) = call(&app, "POST", "/api/v1/roles", Some(&owner), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        role["id"].as_str().unwrap().to_owned()
+    };
+    let grant = async |by: &str, user: &str, role: &str| {
+        let body = json!({ "userId": user, "roleId": role, "orgId": root });
+        call(
+            &app,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(by),
+            Some(body),
+        )
+        .await
+    };
+    // A lead who may assign roles and manage service accounts, and read orgs.
+    let lead_role = make_role(&[
+        "role_assignment:manage",
+        "service_account:manage",
+        "org:read",
+        "user:read",
+    ])
+    .await;
+    assert_eq!(
+        grant(&owner, &lead_id, &lead_role).await.0,
+        StatusCode::CREATED
+    );
+    let (_, roles) = call(&app, "GET", "/api/v1/roles", Some(&owner), None).await;
+    let admin = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "admin")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Not Admin, for themselves or anyone: it carries more than they hold.
+    let (status, problem) = grant(&lead, &lead_id, &admin).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    assert!(
+        problem["detail"].as_str().unwrap().contains("audit:read"),
+        "{problem}"
+    );
+    assert_eq!(
+        grant(&lead, &other_id, &admin).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // A role within what they hold, yes.
+    let viewer = make_role(&["org:read"]).await;
+    assert_eq!(
+        grant(&lead, &other_id, &viewer).await.0,
+        StatusCode::CREATED
+    );
+    // Nor can they take Admin away from someone.
+    let (status, assigned) = grant(&owner, &other_id, &admin).await;
+    assert_eq!(status, StatusCode::CREATED, "{assigned}");
+    let uri = format!(
+        "/api/v1/role-assignments/{}",
+        assigned["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        call(&app, "DELETE", &uri, Some(&lead), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // A service account with Admin: the lead can't mint it an all-powerful
+    // token, only one narrowed to what they hold.
+    let body = json!({ "name": unique("Sync"), "description": "" });
+    let (_, sa) = call(
+        &app,
+        "POST",
+        "/api/v1/service-accounts",
+        Some(&owner),
+        Some(body),
+    )
+    .await;
+    let sa_id = sa["id"].as_str().unwrap().to_owned();
+    assert_eq!(grant(&owner, &sa_id, &admin).await.0, StatusCode::CREATED);
+    let uri = format!("/api/v1/service-accounts/{sa_id}/tokens");
+    let (status, _) = call(
+        &app,
+        "POST",
+        &uri,
+        Some(&lead),
+        Some(json!({ "name": "all", "scopes": ["*"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &uri,
+        Some(&lead),
+        Some(json!({ "name": "audit", "scopes": ["audit:read"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, created) = call(
+        &app,
+        "POST",
+        &uri,
+        Some(&lead),
+        Some(json!({ "name": "orgs", "scopes": ["org:read"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    // The owner may.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "all", "scopes": ["*"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
 async fn raw_get(
     app: &axum::Router,
     uri: &str,

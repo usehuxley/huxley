@@ -10774,7 +10774,7 @@
 		"/api/v1/datasets/{id}/rows/delete": {
 			"post": {
 				"tags": ["datasets"],
-				"summary": "Deletes the rows matching equality filters (in your scope).",
+				"summary": "Deletes the rows matching equality filters (of organizations where you\nhold `dataset:manage`).",
 				"operationId": "delete_dataset_rows",
 				"parameters": [
 					{
@@ -10822,7 +10822,7 @@
 		"/api/v1/datasets/{id}/rows/query": {
 			"post": {
 				"tags": ["datasets"],
-				"summary": "Rows matching equality filters (those of organizations in your scope).",
+				"summary": "Rows matching equality filters (those of organizations where you hold\n`dataset:read`).",
 				"operationId": "query_dataset_rows",
 				"parameters": [
 					{
@@ -10983,7 +10983,7 @@
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read.",
+				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
 				"operationId": "dispatch_board",
 				"parameters": [
 					{
@@ -11744,7 +11744,7 @@
 		"/api/v1/expenses": {
 			"get": {
 				"tags": ["expenses"],
-				"summary": "Expenses, newest first: everyone's where you have `expense:read`;\notherwise just yours.",
+				"summary": "Expenses, newest first: everyone's where you have `expense:read`, and\nyour own wherever they are.",
 				"operationId": "list_expenses",
 				"parameters": [
 					{

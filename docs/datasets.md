@@ -108,8 +108,8 @@ How a sync works:
 | `POST /api/v1/datasets` | `{ orgId, dataset: { key, name, columns, primaryKey } }` |
 | `GET`, `PUT`, `DELETE /api/v1/datasets/{id}` | read, change (migrating the table) or delete it and its rows |
 | `POST /api/v1/datasets/{id}/rows` | `{ orgId, rows: [ … ], replace }`: add rows (updating those whose key exists), or with `replace: true` replace all of that organization's rows |
-| `POST /api/v1/datasets/{id}/rows/query` | `{ filters: { column: value }, orgId, orderBy: "-column", limit, offset }`: rows and the total that match |
-| `POST /api/v1/datasets/{id}/rows/delete` | `{ filters, orgId }`: delete matching rows |
+| `POST /api/v1/datasets/{id}/rows/query` | `{ filters: { column: value }, orgId, orderBy: "-column", limit, offset }`: rows and the total that match, from organizations where you hold `dataset:read` |
+| `POST /api/v1/datasets/{id}/rows/delete` | `{ filters, orgId }`: delete matching rows, in organizations where you hold `dataset:manage` |
 | `GET`, `PUT /api/v1/datasets/{id}/sync` | its sync settings, next and last run; set or stop them |
 | `POST /api/v1/datasets/{id}/sync/run` | sync now: one run per target organization |
 

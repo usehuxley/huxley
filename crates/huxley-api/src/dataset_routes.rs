@@ -227,7 +227,8 @@ pub async fn write_rows(
     Ok(Json(WrittenRows { written }))
 }
 
-/// Rows matching equality filters (those of organizations in your scope).
+/// Rows matching equality filters (those of organizations where you hold
+/// `dataset:read`).
 #[utoipa::path(post, path = "/api/v1/datasets/{id}/rows/query", operation_id = "query_dataset_rows", tag = "datasets",
     params(("id" = Uuid, Path)), request_body = Query,
     responses((status = 200, body = Rows), (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -238,9 +239,10 @@ pub async fn query_rows(
     Json(body): Json<Query>,
 ) -> ApiResult<Json<Rows>> {
     let dataset = authorize(&state, &authed, permissions::DATASET_READ, id).await?;
-    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
-        .await
-        .map_err(db_err)?;
+    let scope = authed
+        .permission_scope(&state, permissions::DATASET_READ, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
     let rows = huxley_datasets::query(&mut tx, &dataset, &body)
         .await
         .map_err(map_err)?;
@@ -248,7 +250,8 @@ pub async fn query_rows(
     Ok(Json(rows))
 }
 
-/// Deletes the rows matching equality filters (in your scope).
+/// Deletes the rows matching equality filters (of organizations where you
+/// hold `dataset:manage`).
 #[utoipa::path(post, path = "/api/v1/datasets/{id}/rows/delete", operation_id = "delete_dataset_rows", tag = "datasets",
     params(("id" = Uuid, Path)), request_body = Query,
     responses((status = 200, body = WrittenRows), (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -259,9 +262,10 @@ pub async fn delete_rows(
     Json(body): Json<Query>,
 ) -> ApiResult<Json<WrittenRows>> {
     let dataset = authorize(&state, &authed, permissions::DATASET_MANAGE, id).await?;
-    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
-        .await
-        .map_err(db_err)?;
+    let scope = authed
+        .permission_scope(&state, permissions::DATASET_MANAGE, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
     let written = huxley_datasets::delete_rows(&mut tx, &dataset, &body)
         .await
         .map_err(map_err)?;

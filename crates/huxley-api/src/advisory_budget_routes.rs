@@ -96,6 +96,10 @@ pub async fn get_lifecycle(
     Query(q): Query<YearsQuery>,
 ) -> ApiResult<Json<Vec<LifecycleItem>>> {
     client_at(&state, &authed, id, permissions::ADVISORY_READ).await?;
+    // The forecast is the client's assets.
+    authed
+        .require_at(&state, permissions::ASSET_READ, id)
+        .await?;
     let years = q.years.unwrap_or(3).clamp(1, 5);
     let today = time::OffsetDateTime::now_utc().date();
     let through = today.replace_year(today.year() + years).unwrap_or(today);
@@ -123,6 +127,9 @@ pub async fn recommend_replacements(
     Query(q): Query<YearsQuery>,
 ) -> ApiResult<Json<ReplacementsDrafted>> {
     client_at(&state, &authed, id, permissions::ADVISORY_ADVISE).await?;
+    authed
+        .require_at(&state, permissions::ASSET_READ, id)
+        .await?;
     let ctx = authed.user.ctx.clone();
     let drafted = scoped(&state, &OrgScope::System, async |tx| {
         budget::recommend_replacements(tx, &ctx, id, q.years.unwrap_or(3)).await
@@ -150,9 +157,10 @@ pub async fn get_budget(
     Query(q): Query<BudgetQuery>,
 ) -> ApiResult<Json<Budget>> {
     client_at(&state, &authed, id, permissions::ADVISORY_READ).await?;
+    let reach = crate::advisory_routes::reach(&state, &authed, id).await;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            budget::budget(tx, id, q.from.as_deref(), q.years.unwrap_or(3)).await
+            budget::budget(tx, id, q.from.as_deref(), q.years.unwrap_or(3), reach).await
         })
         .await?,
     ))
@@ -167,8 +175,9 @@ pub async fn export_budget(
     Query(q): Query<BudgetQuery>,
 ) -> ApiResult<impl IntoResponse> {
     client_at(&state, &authed, id, permissions::ADVISORY_READ).await?;
+    let reach = crate::advisory_routes::reach(&state, &authed, id).await;
     let b = scoped(&state, &OrgScope::System, async |tx| {
-        budget::budget(tx, id, q.from.as_deref(), q.years.unwrap_or(3)).await
+        budget::budget(tx, id, q.from.as_deref(), q.years.unwrap_or(3), reach).await
     })
     .await?;
     Ok((
