@@ -19,7 +19,10 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use serde_json::Value;
+
 use crate::authz::Authed;
+use crate::costs::CostView;
 use crate::module_routes::require_module;
 use crate::sales_routes::{access_at, org_of, scoped};
 use crate::{ApiError, ApiResult, AppState};
@@ -59,14 +62,13 @@ pub async fn list_quotes(
     State(state): State<AppState>,
     authed: Authed,
     Query(filter): Query<quotes::Filter>,
-) -> ApiResult<Json<Vec<Quote>>> {
+) -> ApiResult<Json<Value>> {
     require_module(&state, MODULE).await?;
     let scope = authed
         .module_scope(&state, permissions::SALES_READ, MODULE)
         .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| quotes::list(tx, &filter).await).await?,
-    ))
+    let list = scoped(&state, &scope, async |tx| quotes::list(tx, &filter).await).await?;
+    Ok(Json(CostView::load(&state, &authed).await?.each(&list)?))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -85,14 +87,22 @@ pub async fn create_quote(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<CreateQuoteRequest>,
-) -> ApiResult<(StatusCode, Json<Quote>)> {
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let scope = access_at(&state, &authed, body.org_id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
+    let costs = CostView::load(&state, &authed).await?;
+    let mut input = body.quote;
+    // Lines take their catalog cost unless someone who sees costs set one.
+    if !costs.sees(body.org_id) {
+        for line in &mut input.lines {
+            line.unit_cost = None;
+        }
+    }
     let q = scoped(&state, &scope, async |tx| {
-        quotes::create(tx, &ctx, body.org_id, &body.quote).await
+        quotes::create(tx, &ctx, body.org_id, &input).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(q)))
+    Ok((StatusCode::CREATED, Json(costs.one(q.org_id, &q)?)))
 }
 
 #[utoipa::path(get, path = "/api/v1/quotes/{id}", operation_id = "get_quote", tag = "sales",
@@ -101,10 +111,11 @@ pub async fn get_quote(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Quote>> {
+) -> ApiResult<Json<Value>> {
     let scope = quote_access(&state, &authed, id, permissions::SALES_READ).await?;
+    let q = scoped(&state, &scope, async |tx| quotes::get(tx, id).await).await?;
     Ok(Json(
-        scoped(&state, &scope, async |tx| quotes::get(tx, id).await).await?,
+        CostView::load(&state, &authed).await?.one(q.org_id, &q)?,
     ))
 }
 
@@ -118,15 +129,27 @@ pub async fn update_quote(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<QuoteInput>,
-) -> ApiResult<Json<Quote>> {
+) -> ApiResult<Json<Value>> {
     let scope = quote_access(&state, &authed, id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            quotes::update(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let costs = CostView::load(&state, &authed).await?;
+    let mut input = body;
+    let q = scoped(&state, &scope, async |tx| {
+        let current = quotes::get(tx, id).await?;
+        // Someone who can't see costs keeps each line's cost as it is (a new
+        // line takes its catalog cost).
+        if !costs.sees(current.org_id) {
+            for line in &mut input.lines {
+                line.unit_cost = line
+                    .id
+                    .and_then(|l| current.lines.iter().find(|c| c.id == l))
+                    .map(|c| c.unit_cost);
+            }
+        }
+        quotes::update(tx, &ctx, id, &input).await
+    })
+    .await?;
+    Ok(Json(costs.one(q.org_id, &q)?))
 }
 
 /// Deletes a quote that was never sent.
@@ -167,7 +190,7 @@ pub async fn send_quote(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SendQuoteRequest>,
-) -> ApiResult<Json<Quote>> {
+) -> ApiResult<Json<Value>> {
     let scope = quote_access(&state, &authed, id, permissions::SALES_WRITE).await?;
     if body.override_review {
         let org = org_of(&state, async |tx| quotes::org_of(tx, id).await).await?;
@@ -176,11 +199,12 @@ pub async fn send_quote(
             .await?;
     }
     let ctx = authed.user.ctx.clone();
+    let q = scoped(&state, &scope, async |tx| {
+        quotes::send(tx, &ctx, id, body.version, body.override_review).await
+    })
+    .await?;
     Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            quotes::send(tx, &ctx, id, body.version, body.override_review).await
-        })
-        .await?,
+        CostView::load(&state, &authed).await?.one(q.org_id, &q)?,
     ))
 }
 
@@ -194,14 +218,15 @@ pub async fn decide_quote(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<DecisionInput>,
-) -> ApiResult<Json<Quote>> {
+) -> ApiResult<Json<Value>> {
     let scope = quote_access(&state, &authed, id, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
+    let q = scoped(&state, &scope, async |tx| {
+        quotes::decide(tx, &ctx, id, &body).await
+    })
+    .await?;
     Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            quotes::decide(tx, &ctx, id, &body).await
-        })
-        .await?,
+        CostView::load(&state, &authed).await?.one(q.org_id, &q)?,
     ))
 }
 
@@ -212,10 +237,12 @@ pub async fn quote_revisions(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Vec<Revision>>> {
+) -> ApiResult<Json<Value>> {
     let scope = quote_access(&state, &authed, id, permissions::SALES_READ).await?;
+    let org = org_of(&state, async |tx| quotes::org_of(tx, id).await).await?;
+    let list = scoped(&state, &scope, async |tx| quotes::revisions(tx, id).await).await?;
     Ok(Json(
-        scoped(&state, &scope, async |tx| quotes::revisions(tx, id).await).await?,
+        CostView::load(&state, &authed).await?.one(org, &list)?,
     ))
 }
 
@@ -428,6 +455,10 @@ async fn review_view(
     })
     .await?;
     let org = org_of(state, async |tx| quotes::org_of(tx, id).await).await?;
+    let mut review = review;
+    if !CostView::load(state, authed).await?.sees(org) {
+        review.hide_costs();
+    }
     let can_override = authed
         .require_at(state, permissions::SALES_OVERRIDE, org)
         .await

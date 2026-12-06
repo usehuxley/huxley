@@ -25,7 +25,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use serde_json::Value;
+
 use crate::authz::Authed;
+use crate::costs::{CostView, costed_purchase};
 use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
@@ -221,11 +224,10 @@ pub async fn list_orders(
     State(state): State<AppState>,
     authed: Authed,
     Query(filter): Query<Filter>,
-) -> ApiResult<Json<Vec<Order>>> {
+) -> ApiResult<Json<Value>> {
     let scope = reading(&state, &authed).await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| orders::list(tx, &filter).await).await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| orders::list(tx, &filter).await).await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -236,6 +238,16 @@ pub struct CreateOrderRequest {
     pub order: OrderInput,
 }
 
+/// A purchase order's lines are costs: writing them needs `cost:read` too.
+async fn costs_needed(state: &AppState, authed: &Authed, org: Uuid) -> ApiResult<()> {
+    if CostView::load(state, authed).await?.sees(org) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden()
+            .with_detail("Purchase order lines carry costs: writing them needs cost:read too."))
+    }
+}
+
 /// Drafts a purchase order.
 #[utoipa::path(post, path = "/api/v1/purchase-orders", operation_id = "create_purchase_order", tag = "purchasing",
     request_body = CreateOrderRequest,
@@ -244,14 +256,18 @@ pub async fn create_order(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<CreateOrderRequest>,
-) -> ApiResult<(StatusCode, Json<Order>)> {
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let scope = access_at(&state, &authed, body.org_id, permissions::PROCUREMENT_WRITE).await?;
+    costs_needed(&state, &authed, body.org_id).await?;
     let ctx = authed.user.ctx.clone();
     let o = scoped(&state, &scope, async |tx| {
         orders::create(tx, &ctx, body.org_id, &body.order).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(o)))
+    Ok((
+        StatusCode::CREATED,
+        costed_purchase(&state, &authed, &o).await?,
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/purchase-orders/{id}", operation_id = "get_purchase_order", tag = "purchasing",
@@ -260,14 +276,13 @@ pub async fn get_order(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     let (_, scope) = access(&state, &authed, permissions::PROCUREMENT_READ, async |tx| {
         orders::org_of(tx, id).await
     })
     .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| orders::get(tx, id).await).await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| orders::get(tx, id).await).await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 /// Changes a draft (send the version you read).
@@ -279,21 +294,21 @@ pub async fn update_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<OrderInput>,
-) -> ApiResult<Json<Order>> {
-    let (_, scope) = access(
+) -> ApiResult<Json<Value>> {
+    let (org, scope) = access(
         &state,
         &authed,
         permissions::PROCUREMENT_WRITE,
         async |tx| orders::org_of(tx, id).await,
     )
     .await?;
+    costs_needed(&state, &authed, org).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            orders::update(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| {
+        orders::update(tx, &ctx, id, &body).await
+    })
+    .await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 #[utoipa::path(delete, path = "/api/v1/purchase-orders/{id}", operation_id = "delete_purchase_order",
@@ -329,7 +344,7 @@ pub async fn step_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<StepInput>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     let permission = match body.step {
         Step::Approve | Step::Reject => permissions::PROCUREMENT_APPROVE,
         _ => permissions::PROCUREMENT_WRITE,
@@ -339,12 +354,11 @@ pub async fn step_order(
     })
     .await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            orders::step(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| {
+        orders::step(tx, &ctx, id, &body).await
+    })
+    .await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 /// Takes in a delivery, in part or in full.
@@ -357,7 +371,7 @@ pub async fn receive_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<ReceiptInput>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     let (_, scope) = access(
         &state,
         &authed,
@@ -366,12 +380,11 @@ pub async fn receive_order(
     )
     .await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            orders::receive(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| {
+        orders::receive(tx, &ctx, id, &body).await
+    })
+    .await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 #[utoipa::path(get, path = "/api/v1/purchase-orders/{id}/receipts", operation_id = "purchase_order_receipts",
@@ -509,15 +522,14 @@ pub async fn draft_reorders(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<OrgBody>,
-) -> ApiResult<Json<Vec<Order>>> {
+) -> ApiResult<Json<Value>> {
     access_at(&state, &authed, body.org_id, permissions::PROCUREMENT_WRITE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            orders::draft_reorders(tx, &ctx, body.org_id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        orders::draft_reorders(tx, &ctx, body.org_id).await
+    })
+    .await?;
+    costed_purchase(&state, &authed, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

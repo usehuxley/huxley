@@ -82,7 +82,7 @@ pub struct Product {
     /// ISO 4217, e.g. `USD`.
     pub currency: String,
     #[serde(serialize_with = "plain")]
-    #[schema(value_type = Option<String>)]
+    #[schema(required = false, value_type = Option<String>)]
     pub cost: Option<Decimal>,
     #[serde(serialize_with = "plain")]
     #[schema(value_type = Option<String>)]

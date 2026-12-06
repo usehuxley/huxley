@@ -18152,6 +18152,11 @@ export interface components {
 			lot: string;
 			name: string;
 			note?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The item's organization.
+			 */
+			orgId: string;
 			quantity: string;
 			/** Format: uuid */
 			refId?: string | null;
@@ -21137,7 +21142,7 @@ export interface components {
 			status: components['schemas']['PurchaseOrderStatus'];
 			/** Format: date-time */
 			submittedAt?: string | null;
-			total: string;
+			total?: string;
 			/** Format: date-time */
 			updatedAt: string;
 			vendorEmail?: string | null;
@@ -21179,9 +21184,9 @@ export interface components {
 			quantity: string;
 			received: string;
 			sku?: string | null;
-			total: string;
+			total?: string;
 			tracking?: components['schemas']['Tracking'] | null;
-			unitCost: string;
+			unitCost?: string;
 		};
 		PurchaseOrderLineInput: {
 			/** Format: uuid */
@@ -21543,7 +21548,7 @@ export interface components {
 			/** @description Quantity × price, less the discount (per charge). */
 			total: string;
 			unit: string;
-			unitCost: string;
+			unitCost?: string;
 			unitPrice: string;
 		};
 		QuoteLineInput: {
@@ -21594,7 +21599,7 @@ export interface components {
 			/** @description One-time + 12 months of recurring. */
 			firstYear: string;
 			/** @description The cost of the first year. */
-			firstYearCost: string;
+			firstYearCost?: string;
 			/** @description Margin on the first year, as a percent (none without revenue). */
 			marginPct?: string | null;
 			/** @description Recurring lines, per month. */
@@ -22692,7 +22697,7 @@ export interface components {
 			tracking?: components['schemas']['Tracking'] | null;
 			unit: string;
 			/** @description What was quoted as its cost (what it's bought at, by default). */
-			unitCost: string;
+			unitCost?: string;
 			unitPrice: string;
 		};
 		SalesOrderProjectRequest: {
