@@ -15,7 +15,8 @@
 		canEdit,
 		draftForm,
 		what,
-		blocked
+		blocked,
+		badges = true
 	}: {
 		/** The published version (none: never published). */
 		currentVersion: number | null | undefined;
@@ -30,6 +31,8 @@
 		what: string;
 		/** Why the draft can't be saved as it is, if it can't. */
 		blocked?: string;
+		/** Shows what's published here (off when the page shows it by the title). */
+		badges?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -38,16 +41,18 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-	{#if currentVersion}
-		<Badge tone="success">Version {currentVersion} published</Badge>
-	{:else}
-		<Badge tone="warning">Not published</Badge>
-	{/if}
-	{#if currentVersion && draftChanged && !unsaved}
-		<Badge tone="warning">Draft not published</Badge>
+	{#if badges}
+		{#if currentVersion}
+			<Badge tone="success">Version {currentVersion} published</Badge>
+		{:else}
+			<Badge tone="warning">Not published</Badge>
+		{/if}
+		{#if currentVersion && draftChanged && !unsaved}
+			<Badge tone="warning">Draft not published</Badge>
+		{/if}
 	{/if}
 	{#if canEdit}
-		<span class="mx-0.5 h-[22px] w-px bg-border" aria-hidden="true"></span>
+		{#if badges}<span class="mx-0.5 h-[22px] w-px bg-border" aria-hidden="true"></span>{/if}
 		{#if unsaved}
 			<span class="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-warning">
 				<span class="size-1.5 rounded-full bg-warning"></span> Unsaved changes

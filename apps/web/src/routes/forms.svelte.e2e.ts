@@ -176,6 +176,22 @@ spec:
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
+		// Renamed from the title, at once; where it's offered stays.
+		await page.getByRole('button', { name: 'Rename or describe the form' }).click();
+		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		await rename.getByLabel('Name').fill(`${formName} v2`);
+		await rename.getByLabel('Description').fill('For new starters.');
+		await rename.getByRole('button', { name: 'Save' }).click();
+		await expect(rename).toBeHidden();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${formName} v2`);
+		await expect(page.getByRole('button', { name: 'Form settings' })).toContainText(
+			'For new starters.'
+		);
+		await page.getByRole('button', { name: 'Rename or describe the form' }).click();
+		await rename.getByLabel('Name').fill(formName);
+		await rename.getByRole('button', { name: 'Save' }).click();
+		await expect(rename).toBeHidden();
+
 		// The JSON behind it.
 		await page.getByRole('tab', { name: 'JSON' }).click();
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
