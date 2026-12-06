@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { openNew, openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
-import { publishVersion } from '#lib/testing/workflows.ts';
+import { openMore, publishVersion } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API (with its workers) and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -19,6 +19,28 @@ async function signIn(browser: Browser): Promise<Page> {
 	return page;
 }
 
+/** The fields on the designer's canvas (the buttons that select them). */
+const fieldCards = (page: Page) =>
+	page.getByRole('list', { name: 'Fields' }).getByRole('button', { name: /^Field / });
+
+/** Adds a field of a kind ("Text", "Choice"…) at the end; it's then selected. */
+async function addField(page: Page, kind: string) {
+	await page.getByRole('button', { name: 'Add a field at the end' }).click();
+	await page
+		.getByRole('group', { name: 'Field types' })
+		.getByRole('button', { name: new RegExp(`^${kind} `) })
+		.click();
+}
+
+/** Removes every field (a new form has a starter one). */
+async function clearFields(page: Page) {
+	const cards = fieldCards(page);
+	while ((await cards.count()) > 0) {
+		await cards.first().click();
+		await page.getByRole('button', { name: 'Remove this field' }).click();
+	}
+}
+
 test.describe('forms', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
 
@@ -28,13 +50,13 @@ test.describe('forms', () => {
 		const formName = `Laptop request ${suffix}`;
 		const formKey = `laptop-request-${suffix}`;
 
-		// Create the form and give it two fields.
+		// Create the form and give it two fields, as JSON.
 		await openFromMenu(page, 'Forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
-		await page.getByRole('button', { name: 'JSON', exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
+		await page.getByRole('tab', { name: 'JSON' }).click();
 		await page.getByLabel('Schema').fill(
 			JSON.stringify({
 				type: 'object',
@@ -48,6 +70,9 @@ test.describe('forms', () => {
 		await expect(page.getByLabel('How many?')).toBeVisible();
 		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
+		// The designer shows them.
+		await page.getByRole('tab', { name: 'Designer' }).click();
+		await expect(fieldCards(page)).toHaveCount(2);
 		// Published, it's what people fill in.
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
@@ -92,7 +117,7 @@ spec:
 		await expect(page.getByLabel('Run outputs')).toContainText('"order": "2 for Ada"');
 	});
 
-	test('the builder makes a form without JSON', async ({ browser }) => {
+	test('the designer makes a form without JSON', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const formName = `Onboarding ${suffix}`;
@@ -100,31 +125,51 @@ spec:
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
+		await clearFields(page);
+		const panel = page.getByRole('group', { name: 'Field settings' });
 
-		// Start from nothing: drop the starter field.
-		const remove = page.getByRole('button', { name: 'Remove field' });
-		while ((await remove.count()) > 0) await remove.first().click();
+		// A required text field: its label names it.
+		await addField(page, 'Text');
+		await panel.getByLabel('Label').fill('Full name');
+		await expect(panel.getByLabel('Name in workflows')).toHaveValue('full_name');
+		await panel.getByLabel('Required').check();
+		await expect(page.getByRole('button', { name: 'Field Full name' })).toBeVisible();
 
-		// A required text field, and a choice.
-		await page.getByRole('button', { name: 'Add field' }).click();
-		const first = page.getByRole('group', { name: 'Field 1' });
-		await first.getByLabel('Label').fill('Full name');
-		await expect(first.getByLabel('Name in workflows')).toHaveValue('full_name');
-		await first.getByLabel('Required').check();
-		await page.getByRole('button', { name: 'Add field' }).click();
-		const second = page.getByRole('group', { name: 'Field 2' });
-		await second.getByLabel('Label').fill('Department');
-		await second.getByLabel('Type').selectOption('select');
-		// No choices yet: it can't be saved.
-		await expect(second.getByRole('alert')).toHaveText('Add at least one choice.');
+		// A choice, which needs choices to save.
+		await addField(page, 'Choice');
+		await panel.getByLabel('Label').fill('Department');
+		await panel.getByRole('button', { name: 'Remove choice 2' }).click();
+		await panel.getByRole('button', { name: 'Remove choice 1' }).click();
+		await expect(panel.getByRole('alert')).toHaveText('Add at least one choice.');
 		await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
-		await second.getByLabel('Choices, one per line').fill('Sales\nSupport');
-		// Department first.
-		await second.getByRole('button', { name: 'Move up' }).click();
-		await expect(page.getByRole('group', { name: 'Field 1' }).getByLabel('Label')).toHaveValue(
-			'Department'
-		);
+		await panel.getByRole('button', { name: 'Add a choice' }).click();
+		await panel.getByLabel('Choice 1', { exact: true }).fill('Sales');
+		await panel.getByRole('button', { name: 'Add a choice' }).click();
+		await panel.getByLabel('Choice 2', { exact: true }).fill('Support');
+
+		// Department first: dragged above Full name, then down and up again.
+		await page
+			.getByRole('listitem')
+			.filter({ has: page.getByRole('button', { name: 'Field Department' }) })
+			.dragTo(
+				page
+					.getByRole('listitem')
+					.filter({ has: page.getByRole('button', { name: 'Field Full name' }) }),
+				{ targetPosition: { x: 40, y: 4 } }
+			);
+		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Department');
+		const tools = page.getByRole('toolbar', { name: 'Department tools' });
+		await tools.getByRole('button', { name: 'Move down' }).click();
+		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Full name');
+		await tools.getByRole('button', { name: 'Move up' }).click();
+		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Department');
+
+		// Preview fills it in for real.
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect(page.locator('#preview-full_name')).toBeVisible();
+		await page.getByRole('radio', { name: 'Design' }).click();
+
 		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		// Published, it's what people fill in.
@@ -132,7 +177,7 @@ spec:
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// The JSON behind it.
-		await page.getByRole('button', { name: 'JSON', exact: true }).click();
+		await page.getByRole('tab', { name: 'JSON' }).click();
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			required: string[];
 			properties: Record<string, unknown>;
@@ -159,21 +204,22 @@ spec:
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
-		const remove = page.getByRole('button', { name: 'Remove field' });
-		while ((await remove.count()) > 0) await remove.first().click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
+		await clearFields(page);
+		const panel = page.getByRole('group', { name: 'Field settings' });
 
-		await page.getByRole('button', { name: 'Add field' }).click();
-		const first = page.getByRole('group', { name: 'Field 1' });
-		await first.getByLabel('Label').fill('Needs a laptop');
-		await first.getByLabel('Type').selectOption('boolean');
-		await page.getByRole('button', { name: 'Add field' }).click();
-		const second = page.getByRole('group', { name: 'Field 2' });
-		await second.getByLabel('Label').fill('Laptop model');
-		await second.getByLabel('Required').check();
-		await second.getByLabel('Show only when').selectOption('needs_a_laptop');
-		await second.getByLabel('…is (comma-separated; empty: answered)').fill('true');
+		await addField(page, 'Checkbox');
+		await panel.getByLabel('Label').fill('Needs a laptop');
+		await addField(page, 'Text');
+		await panel.getByLabel('Label').fill('Laptop model');
+		await panel.getByLabel('Required').check();
+		await panel.getByLabel('Show only when').selectOption('needs_a_laptop');
+		await panel.getByLabel('…is').fill('true');
+		await expect(page.getByRole('list', { name: 'Fields' })).toContainText(
+			'shown when needs_a_laptop is true'
+		);
 		// The preview follows the rule.
+		await page.getByRole('radio', { name: 'Preview' }).click();
 		await expect(page.locator('#preview-laptop_model')).toBeHidden();
 		await page.locator('#preview-needs_a_laptop').check();
 		await expect(page.locator('#preview-laptop_model')).toBeVisible();
@@ -200,8 +246,9 @@ spec:
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(`Visitor ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit form');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Visitor ${suffix}`);
 		await publishVersion(page, 1);
+		await openMore(page, 'Public links…');
 		await page.getByLabel('Link name').fill('Website');
 		await page.getByRole('button', { name: 'Make a link' }).click();
 		const url = (await page.getByTestId('form-link').textContent())!.trim();
@@ -218,6 +265,7 @@ spec:
 		// Turned off: the link stops working.
 		await expect(page.getByText('last used never')).toBeVisible();
 		await page.reload();
+		await openMore(page, 'Public links…');
 		await page.getByRole('button', { name: 'Turn off' }).click();
 		await expect(page.getByText('The link no longer works.')).toBeVisible();
 		const gone = await visitor.goto(url);
