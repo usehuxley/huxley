@@ -40,7 +40,65 @@ async fn allowed(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<Conve
     authed
         .require_at(state, permissions::AI_USE, conversation.org_id)
         .await?;
+    // A conversation shows what its tools found: it stays readable only
+    // while the user still has the access it drew on.
+    let now = current_access(state, authed).await?;
+    let before = still_there(state, assistant::access(state, id).await?).await?;
+    if !now.covers(&before) {
+        return Err(locked());
+    }
+    assistant::record_access(state, id, &now.union(&before)).await?;
     Ok(conversation)
+}
+
+/// What a conversation drew on, less organizations since deleted and
+/// permissions that no longer exist (their data is gone with them).
+async fn still_there(
+    state: &AppState,
+    mut access: assistant::Access,
+) -> ApiResult<assistant::Access> {
+    access.permissions.retain(|p| permissions::is_known(p));
+    if !access.orgs.is_empty() {
+        let ids: Vec<Uuid> = access.orgs.iter().copied().collect();
+        let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let found: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM organizations WHERE id = ANY($1)")
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+        access.orgs.retain(|o| found.contains(o));
+    }
+    Ok(access)
+}
+
+/// The permissions and organizations the caller holds now.
+async fn current_access(state: &AppState, authed: &Authed) -> ApiResult<assistant::Access> {
+    let orgs = match authed.scope(state).await? {
+        huxley_db::OrgScope::System => std::collections::BTreeSet::default(),
+        huxley_db::OrgScope::Orgs(orgs) => orgs.into_iter().collect(),
+    };
+    Ok(assistant::Access {
+        permissions: authed
+            .principal
+            .granted_anywhere()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        orgs,
+    })
+}
+
+fn locked() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "conversation-locked",
+        "This conversation used access you no longer have",
+    )
+    .with_detail("Delete it, or start a new one.")
 }
 
 /// What to do before answering.
@@ -177,7 +235,17 @@ pub async fn list(
     State(state): State<AppState>,
     authed: Authed,
 ) -> ApiResult<Json<Vec<ConversationSummary>>> {
-    Ok(Json(assistant::list(&state, user(&authed)).await?))
+    let now = current_access(&state, &authed).await?;
+    let mut list = assistant::list(&state, user(&authed)).await?;
+    for c in &mut list {
+        let before: assistant::Access = c
+            .access
+            .take()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        c.locked = !now.covers(&still_there(&state, before).await?);
+    }
+    Ok(Json(list))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -292,6 +360,7 @@ pub async fn start(
     let title: String = text.chars().take(80).collect();
     let id =
         assistant::create(&state, user(&authed), body.org_id, &title, context.as_ref()).await?;
+    assistant::record_access(&state, id, &current_access(&state, &authed).await?).await?;
     let origin = Origin::new(internal, headers, peer);
     let work = Work::Say(text.to_owned());
     answer(state, origin, &authed, id, work, StatusCode::CREATED).await

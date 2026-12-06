@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { Badge, Button, Card } from '@usehuxley/ui';
 	import { formString } from '#lib/forms.ts';
 	import { readEvents } from '#lib/sse.ts';
@@ -10,6 +11,10 @@
 	let { data, form }: PageProps = $props();
 	let busy = $state(false);
 	let conversation = $derived(data.conversation);
+	// Opened, but it drew on access the person no longer has: it can only go.
+	let lockedOpen = $derived(
+		data.conversations.find((c) => c.locked && c.id === page.url.searchParams.get('c')) ?? null
+	);
 	const labels: Record<string, string> = {
 		create_workflow_draft: 'Create a workflow draft',
 		update_workflow_draft: 'Change a workflow draft',
@@ -169,6 +174,7 @@
 							: ''}"
 					>
 						{c.title}
+						{#if c.locked}<span class="text-xs text-fg-subtle">· locked</span>{/if}
 					</a>
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 				</li>
@@ -190,7 +196,18 @@
 			<p class="text-sm text-danger" role="alert">{form.message}</p>
 		{/if}
 
-		{#if conversation}
+		{#if lockedOpen}
+			<Card title={lockedOpen.title}>
+				<p class="text-sm text-fg" role="status">
+					This conversation used access you no longer have, so it can't be opened or continued.
+					Delete it, or start a new one.
+				</p>
+				<form method="POST" action="?/delete" use:enhance class="mt-3">
+					<input type="hidden" name="id" value={lockedOpen.id} />
+					<Button type="submit" variant="secondary" size="sm">Delete conversation</Button>
+				</form>
+			</Card>
+		{:else if conversation}
 			<ol class="flex flex-col gap-3" aria-label="Messages">
 				{#each conversation.messages as m, i (i)}
 					{#if m.role === 'user'}

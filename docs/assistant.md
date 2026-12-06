@@ -9,6 +9,7 @@
 - **Drafts only.** It saves workflows as drafts: a person publishes them.
 - **Your key, your budget.** It uses the organization's AI provider (Settings → AI) and counts toward its monthly budget. Each turn is in the AI call log as `assistant`.
 - **Your conversations.** They're kept per person, and only you can see yours. Delete them any time.
+- **They lock when your access goes.** A conversation shows what the assistant's tools found with your permissions. It records the permissions and organizations you held while it ran, and if you later lose any of them (a role changed, an organization taken away), it's **locked**: listed, but it can't be opened or continued, only deleted (`403 conversation-locked` in the API, `locked: true` in the list).
 - **Answers appear as they're written,** and each tool call shows while it runs. An answer finishes and is saved even if you leave the page.
 
 - **From a ticket or a client:** **Ask the assistant** on a ticket or client page opens a conversation about it (ADR-053). It knows which ticket or client "this" is and reads it with its tools: it can summarize a ticket, find similar ones and say who should take it. With your approval, it can add an internal note or change the priority, queue or assignee.
