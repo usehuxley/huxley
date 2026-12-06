@@ -18,6 +18,9 @@ service AgentGateway {
   rpc Renew(RenewRequest) returns (RenewResponse);
   // Proves the connection works and the device is still allowed in.
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // The device's inventory (hardware, OS, disks, network, software): the
+  // whole snapshot, sent when it changes. Checked against a strict schema.
+  rpc PushInventory(InventoryRequest) returns (InventoryResponse);
 }
 
 message EnrollRequest {
@@ -90,4 +93,16 @@ message HeartbeatResponse {
   string device_id = 1;
   string org_id = 2;
   int64 certificate_expires_at = 3;
+}
+
+message InventoryRequest {
+  // The inventory as JSON (huxley_agent_proto::inventory::Inventory).
+  bytes inventory_json = 1;
+  // Unix seconds when the device collected it.
+  int64 collected_at = 2;
+}
+
+message InventoryResponse {
+  // False when the snapshot was the same as the last one.
+  bool changed = 1;
 }

@@ -4,10 +4,12 @@
 //! endpoint agent links only what it needs.
 
 pub mod client;
+pub mod inventory;
 pub mod tls;
 
-/// The largest message either side accepts.
-pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// The largest message either side accepts (an inventory with installed
+/// software is the biggest). Each RPC checks its own fields' sizes too.
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
 pub mod proto {
     #![allow(clippy::all, clippy::pedantic, clippy::nursery)]

@@ -41,6 +41,8 @@ A rule has:
 
 **Preview** shows what a sync would do without keeping anything. **Sync now** runs it. Both report rows created, updated, unchanged and skipped, with the first problems and why. To sync on a schedule, add a `core.asset.sync` step after the step that fills the dataset, in the same workflow. With `dataset: <key>` it runs every rule on that dataset that's on, so a pack's sync workflow picks up the rules you add.
 
+Devices with the [Huxley agent](./agents.md#inventory) are another source, `huxley_agent`, kept in step automatically with the same matching and merging; no rule to set up.
+
 Every asset field remembers where its value came from: `manual`, or the source. The asset page marks synced fields with their source, and lists the asset's ids in other systems and when it was last synced.
 
 ## Relationships and impact

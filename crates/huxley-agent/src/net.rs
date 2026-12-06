@@ -15,7 +15,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
-    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, RenewRequest,
+    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, InventoryRequest, RenewRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
@@ -34,6 +34,10 @@ pub struct Timing {
     pub renew_before: Duration,
     pub backoff_min: Duration,
     pub backoff_max: Duration,
+    /// How often to collect the inventory (sent only when it changed).
+    pub inventory_check: Duration,
+    /// Send it anyway after this long.
+    pub inventory_resend: Duration,
 }
 
 impl Default for Timing {
@@ -44,6 +48,8 @@ impl Default for Timing {
             renew_before: Duration::from_secs(2 * 24 * 3600),
             backoff_min: Duration::from_secs(5),
             backoff_max: Duration::from_secs(300),
+            inventory_check: Duration::from_secs(15 * 60),
+            inventory_resend: Duration::from_secs(24 * 3600),
         }
     }
 }
@@ -207,6 +213,51 @@ async fn device_client(
     Ok(client::connect(&h.gateway, &h.server_name, config).await?)
 }
 
+/// What was last sent, kept for the life of the network process.
+#[derive(Debug, Default)]
+struct InventoryState {
+    last_check: Option<std::time::Instant>,
+    sent_hash: Option<String>,
+    sent_at: Option<std::time::Instant>,
+}
+
+/// Collects the inventory when due, and sends it if it changed (or the
+/// last one is old).
+async fn inventory(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+    state: &mut InventoryState,
+    timing: Timing,
+) -> anyhow::Result<()> {
+    if state
+        .last_check
+        .is_some_and(|t| t.elapsed() < timing.inventory_check)
+    {
+        return Ok(());
+    }
+    state.last_check = Some(std::time::Instant::now());
+    let Response::Inventory { json, hash } = core.call(&Request::Inventory).await? else {
+        anyhow::bail!("the core has no inventory");
+    };
+    let resend_due = state
+        .sent_at
+        .is_none_or(|t| t.elapsed() >= timing.inventory_resend);
+    if state.sent_hash.as_deref() == Some(hash.as_str()) && !resend_due {
+        return Ok(());
+    }
+    let reply = gateway
+        .push_inventory(InventoryRequest {
+            inventory_json: json.into_bytes(),
+            collected_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+        })
+        .await?
+        .into_inner();
+    tracing::info!(changed = reply.changed, "sent the inventory");
+    state.sent_hash = Some(hash);
+    state.sent_at = Some(std::time::Instant::now());
+    Ok(())
+}
+
 /// Checks in until something changes: the certificate is renewed (return
 /// to pick it up), or the gateway refuses the device.
 async fn check_in(
@@ -217,6 +268,7 @@ async fn check_in(
     stop: &CancellationToken,
 ) -> anyhow::Result<()> {
     let mut gateway = device_client(h, socket).await?;
+    let mut sent = InventoryState::default();
     loop {
         let expires = h.cert_expires_at.unwrap_or(0);
         let left = expires - time::OffsetDateTime::now_utc().unix_timestamp();
@@ -266,6 +318,10 @@ async fn check_in(
                 );
             }
             Err(status) => return Err(status.into()),
+        }
+        // A failed inventory isn't a reason to stop checking in.
+        if let Err(e) = inventory(core, &mut gateway, &mut sent, timing).await {
+            tracing::warn!(error = %e, "couldn't send the inventory");
         }
         if sleep_or_stop(jitter(timing.heartbeat), stop).await {
             return Ok(());

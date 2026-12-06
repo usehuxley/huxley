@@ -16,7 +16,8 @@ use uuid::Uuid;
 use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
-    HeartbeatRequest, HeartbeatResponse, RenewRequest, RenewResponse,
+    HeartbeatRequest, HeartbeatResponse, InventoryRequest, InventoryResponse, RenewRequest,
+    RenewResponse,
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
@@ -32,6 +33,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Gateway {
     db: PgPool,
     cas: Arc<RwLock<Arc<Cas>>>,
+    /// Inventory pushes per device in the current hour (per replica).
+    inventory_counts:
+        Arc<std::sync::Mutex<(std::time::Instant, std::collections::HashMap<Uuid, u32>)>>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -68,7 +72,24 @@ impl Gateway {
         Self {
             db,
             cas: Arc::new(RwLock::new(Arc::new(cas))),
+            inventory_counts: Arc::new(std::sync::Mutex::new((
+                std::time::Instant::now(),
+                std::collections::HashMap::new(),
+            ))),
         }
+    }
+
+    /// Counts an inventory push; false past [`INVENTORY_PER_HOUR`].
+    fn inventory_allowed(&self, device: Uuid) -> bool {
+        let mut guard = self.inventory_counts.lock().expect("not poisoned");
+        let (since, counts) = &mut *guard;
+        if since.elapsed() > Duration::from_secs(3600) {
+            *since = std::time::Instant::now();
+            counts.clear();
+        }
+        let n = counts.entry(device).or_insert(0);
+        *n += 1;
+        *n <= INVENTORY_PER_HOUR
     }
 
     /// Swaps in freshly loaded CAs (after a rotation).
@@ -195,6 +216,26 @@ impl AgentGateway for Gateway {
         }))
     }
 
+    async fn push_inventory(
+        &self,
+        request: Request<InventoryRequest>,
+    ) -> Result<Response<InventoryResponse>, Status> {
+        let device = self.device(&request).await?;
+        if !self.inventory_allowed(device.id) {
+            return Err(Status::resource_exhausted(
+                "too many inventories; try later",
+            ));
+        }
+        let r = request.into_inner();
+        let mut tx = self.scoped(&device).await?;
+        let changed =
+            registry::store_inventory(&mut tx, &device, &r.inventory_json, r.collected_at)
+                .await
+                .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(InventoryResponse { changed }))
+    }
+
     async fn heartbeat(
         &self,
         request: Request<HeartbeatRequest>,
@@ -227,6 +268,9 @@ impl AgentGateway for Gateway {
         }))
     }
 }
+
+/// Inventories one device may push an hour, beyond which they're refused.
+const INVENTORY_PER_HOUR: u32 = 12;
 
 /// Serves the gateway on `listener` until `shutdown`. Each new connection
 /// uses the latest configuration in `config`, so a refreshed server

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use huxley_agent_crypto::DeviceKemKey;
 use huxley_agent_gateway::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_gateway::proto::{
-    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, RenewRequest,
+    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, InventoryRequest, RenewRequest,
 };
 use huxley_agent_gateway::registry::{self, NewToken};
 use huxley_agent_gateway::{ca, client, service, tls};
@@ -230,6 +230,54 @@ async fn enrol_approve_certificate_heartbeat_renew_revoke() {
     assert_eq!(beat.device_id, enrolled.device_id);
     assert_eq!(beat.org_id, org.to_string());
 
+    // Inventory: stored once, the same one again changes nothing, a
+    // hostile one is refused, and a device can't flood the gateway.
+    let inventory = serde_json::json!({
+        "version": 1, "role": "workstation", "hostname": "ws-01",
+        "os": { "family": "linux", "name": "Debian 13", "arch": "x86_64" },
+        "hardware": { "serial": "SN-GW-1" },
+    });
+    let push = |json: serde_json::Value| InventoryRequest {
+        inventory_json: serde_json::to_vec(&json).unwrap(),
+        collected_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+    };
+    assert!(
+        dev.push_inventory(push(inventory.clone()))
+            .await
+            .unwrap()
+            .into_inner()
+            .changed
+    );
+    assert!(
+        !dev.push_inventory(push(inventory.clone()))
+            .await
+            .unwrap()
+            .into_inner()
+            .changed
+    );
+    let mut hostile = inventory.clone();
+    hostile["exploit"] = serde_json::json!("<script>");
+    assert_eq!(
+        dev.push_inventory(push(hostile)).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    let mut flooded = false;
+    for _ in 0..20 {
+        if let Err(e) = dev.push_inventory(push(inventory.clone())).await {
+            assert_eq!(e.code(), Code::ResourceExhausted);
+            flooded = true;
+            break;
+        }
+    }
+    assert!(flooded, "inventory pushes are limited");
+    let stored: String =
+        sqlx::query_scalar("SELECT data ->> 'hostname' FROM agent_inventory WHERE device_id = $1")
+            .bind(device_id)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(stored, "ws-01");
+
     // Renewal must use the same identity key.
     let (_, other_csr) = ca::device_key_and_csr().unwrap();
     let refused = dev
@@ -370,7 +418,7 @@ async fn bad_input_is_refused_before_the_token_is_spent() {
     huge.serial = "x".repeat(service::MAX_MESSAGE_BYTES);
     let refused = anon
         .clone()
-        .max_encoding_message_size(1 << 20)
+        .max_encoding_message_size(4 << 20)
         .enroll(huge)
         .await
         .unwrap_err();

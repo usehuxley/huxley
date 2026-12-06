@@ -654,7 +654,7 @@ async fn sync_row(
         }
         Ok(None) if m.create_missing => {
             match create_asset(conn, ctx, m, ty, org, &incoming, external.as_deref()).await? {
-                Ok(()) => result.created += 1,
+                Ok(_) => result.created += 1,
                 Err(why) => result.skip(n, why),
             }
         }
@@ -762,7 +762,7 @@ async fn create_asset(
     org: Uuid,
     incoming: &Map<String, Json>,
     external: Option<&str>,
-) -> CmdbResult<Result<(), String>> {
+) -> CmdbResult<Result<Uuid, String>> {
     let text_of = |f: &str| {
         incoming
             .get(f)
@@ -830,7 +830,7 @@ async fn create_asset(
         json!({ "source": m.source }),
     )
     .await?;
-    Ok(Ok(()))
+    Ok(Ok(id))
 }
 
 /// Announces a run's result (for workflows), outside previews.
@@ -847,4 +847,89 @@ pub async fn announce(conn: &mut PgConnection, m: &Mapping, result: &SyncResult)
     )
     .await?;
     Ok(())
+}
+
+/// A built-in source (the Huxley agent) that feeds assets record by record,
+/// with the same matching and merging as a mapping rule (§6.10.4.7).
+#[derive(Debug, Clone)]
+pub struct SourceRule {
+    /// Where ids and field sources are kept, e.g. `huxley_agent`.
+    pub source: String,
+    pub type_id: Uuid,
+    pub match_keys: Vec<MatchKey>,
+    pub fields: FieldMap,
+    /// `manual_wins` or `source_wins`.
+    pub conflict: String,
+    pub create_missing: bool,
+}
+
+/// What [`sync_record`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordOutcome {
+    Created(Uuid),
+    Updated(Uuid),
+    Unchanged(Uuid),
+    /// Matched nothing, and the rule doesn't create assets.
+    NotFound,
+    Skipped(String),
+}
+
+impl RecordOutcome {
+    /// The asset the record is now kept on, if any.
+    pub const fn asset_id(&self) -> Option<Uuid> {
+        match self {
+            Self::Created(id) | Self::Updated(id) | Self::Unchanged(id) => Some(*id),
+            Self::NotFound | Self::Skipped(_) => None,
+        }
+    }
+}
+
+/// Matches `row` to an asset of `org` and merges it, exactly as a mapping
+/// rule would, in the caller's transaction (system scope).
+pub async fn sync_record(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    rule: &SourceRule,
+    org: Uuid,
+    row: &Map<String, Json>,
+) -> CmdbResult<RecordOutcome> {
+    let ty = types::get(conn, rule.type_id).await?;
+    let m = Mapping {
+        id: Uuid::nil(),
+        dataset_id: Uuid::nil(),
+        dataset_name: String::new(),
+        name: rule.source.clone(),
+        source: rule.source.clone(),
+        type_id: rule.type_id,
+        type_name: ty.name.clone(),
+        match_keys: sqlx::types::Json(rule.match_keys.clone()),
+        fields: sqlx::types::Json(rule.fields.clone()),
+        conflict: rule.conflict.clone(),
+        create_missing: rule.create_missing,
+        enabled: true,
+        org_match: None,
+        last_run_at: None,
+        last_result: None,
+        version: 0,
+    };
+    let incoming = values(&m, row);
+    let external = external_column(&m).and_then(|c| as_text(row.get(c)));
+    Ok(match find(conn, &m, org, row).await? {
+        Err(why) => RecordOutcome::Skipped(why),
+        Ok(Some(id)) => {
+            let asset = assets::get(conn, id).await?;
+            match apply_row(conn, ctx, &m, &asset, &incoming, external.as_deref()).await? {
+                Ok(true) => RecordOutcome::Updated(id),
+                Ok(false) => RecordOutcome::Unchanged(id),
+                Err(why) => RecordOutcome::Skipped(why),
+            }
+        }
+        Ok(None) if m.create_missing => {
+            match create_asset(conn, ctx, &m, &ty, org, &incoming, external.as_deref()).await? {
+                Ok(id) => RecordOutcome::Created(id),
+                Err(why) => RecordOutcome::Skipped(why),
+            }
+        }
+        Ok(None) => RecordOutcome::NotFound,
+    })
 }

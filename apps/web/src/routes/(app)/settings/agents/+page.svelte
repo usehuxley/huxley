@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
 	import { MonitorSmartphone } from '@lucide/svelte';
 	import type { PageProps } from './$types';
@@ -93,6 +94,16 @@
 									{#if device.agentVersion}· agent {device.agentVersion}{/if}
 									{#if device.ceiling}· ceiling {device.ceiling}{/if}
 								</p>
+								{#if device.assetId}
+									<p class="text-xs">
+										<a
+											class="text-accent underline"
+											href={resolve('/(app)/assets/[id]', { id: device.assetId })}
+										>
+											Asset and inventory
+										</a>
+									</p>
+								{/if}
 								{#if device.statusReason}
 									<p class="text-xs text-fg-muted">{device.statusReason}</p>
 								{/if}

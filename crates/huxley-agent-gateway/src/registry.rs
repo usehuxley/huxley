@@ -455,6 +455,8 @@ pub struct DeviceView {
     pub agent_version: Option<String>,
     pub ceiling: Option<String>,
     pub suites: Vec<String>,
+    /// The CMDB asset its inventory is kept on.
+    pub asset_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub cert_expires_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -466,7 +468,7 @@ pub struct DeviceView {
 }
 
 const DEVICE_VIEW: &str = "id, org_id, status, status_reason, hostname, os, os_version, arch, \
-                           serial, kem_fingerprint, agent_version, ceiling, suites, \
+                           serial, kem_fingerprint, agent_version, ceiling, suites, asset_id, \
                            cert_expires_at, last_seen_at, approved_at, created_at";
 
 pub async fn list_devices(conn: &mut PgConnection) -> RegistryResult<Vec<DeviceView>> {
@@ -482,6 +484,36 @@ pub async fn get_device(conn: &mut PgConnection, id: Uuid) -> RegistryResult<Dev
         "SELECT {DEVICE_VIEW} FROM agent_devices WHERE id = $1"
     )))
     .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    found.ok_or(RegistryError::NotFound)
+}
+
+/// A device's latest inventory, as the server keeps it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryView {
+    pub device_id: Uuid,
+    /// The inventory (see the agent docs for its fields).
+    #[schema(value_type = Object)]
+    pub data: serde_json::Value,
+    #[serde(with = "time::serde::rfc3339")]
+    pub collected_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub received_at: OffsetDateTime,
+    /// When it last reached the CMDB.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub synced_at: Option<OffsetDateTime>,
+    /// Why it couldn't, if it couldn't.
+    pub sync_problem: Option<String>,
+}
+
+pub async fn get_inventory(conn: &mut PgConnection, device: Uuid) -> RegistryResult<InventoryView> {
+    let found: Option<InventoryView> = sqlx::query_as(
+        "SELECT device_id, data, collected_at, received_at, synced_at, sync_problem \
+           FROM agent_inventory WHERE device_id = $1",
+    )
+    .bind(device)
     .fetch_optional(conn)
     .await?;
     found.ok_or(RegistryError::NotFound)
@@ -1017,6 +1049,42 @@ pub async fn heartbeat(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Stores a device's inventory after checking it (hostile input,
+/// §6.10.5.3). Returns whether it changed since the last one.
+pub async fn store_inventory(
+    conn: &mut PgConnection,
+    device: &DeviceIdentity,
+    json_bytes: &[u8],
+    collected_at: i64,
+) -> RegistryResult<bool> {
+    let inventory = huxley_agent_proto::inventory::Inventory::parse(json_bytes)
+        .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+    let now = OffsetDateTime::now_utc();
+    // A device's clock may be off; never in the future, never years old.
+    let collected = OffsetDateTime::from_unix_timestamp(collected_at)
+        .ok()
+        .filter(|t| *t <= now + Duration::minutes(10) && *t > now - Duration::days(30))
+        .unwrap_or(now);
+    let hash = huxley_agent_crypto::sha384(&[json_bytes]).to_vec();
+    let changed: Option<bool> = sqlx::query_scalar(
+        "INSERT INTO agent_inventory (device_id, org_id, data, hash, collected_at) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (device_id) DO UPDATE SET \
+             data = EXCLUDED.data, hash = EXCLUDED.hash, collected_at = EXCLUDED.collected_at, \
+             received_at = now() \
+         WHERE agent_inventory.hash <> EXCLUDED.hash \
+         RETURNING true",
+    )
+    .bind(device.id)
+    .bind(device.org_id)
+    .bind(sqlx::types::Json(&inventory))
+    .bind(&hash)
+    .bind(collected)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(changed.unwrap_or(false))
 }
 
 #[cfg(test)]

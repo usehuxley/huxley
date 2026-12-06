@@ -40,6 +40,8 @@ pub enum Request {
     Sign { message: String },
     /// What to report in a heartbeat.
     HeartbeatInfo,
+    /// The device's inventory now.
+    Inventory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +100,12 @@ pub enum Response {
         hostname: String,
         os_version: String,
         suites: Vec<String>,
+    },
+    Inventory {
+        /// The inventory as JSON.
+        json: String,
+        /// base64url SHA-384 of `json`, to tell when it changed.
+        hash: String,
     },
     Ok,
     Error {

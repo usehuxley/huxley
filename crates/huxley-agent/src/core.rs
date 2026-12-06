@@ -39,6 +39,9 @@ const CERTIFICATE_VERIFY_PREFIX: &[u8] = b"TLS 1.3, client CertificateVerify\0";
 
 /// Where the core gets device facts: the real device, or a test's.
 pub type FactSource = Box<dyn Fn() -> crate::facts::Facts + Send + Sync>;
+/// Where the core gets the inventory: the real device, or a test's.
+pub type InventorySource =
+    Box<dyn Fn(&str) -> huxley_agent_proto::inventory::Inventory + Send + Sync>;
 
 pub struct Core {
     config: AgentConfig,
@@ -51,6 +54,7 @@ pub struct Core {
     state: Mutex<State>,
     log: Mutex<LocalLog>,
     facts: FactSource,
+    inventory: InventorySource,
 }
 
 impl std::fmt::Debug for Core {
@@ -117,6 +121,7 @@ impl Core {
             state: Mutex::new(state),
             log: Mutex::new(log),
             facts: Box::new(crate::facts::collect),
+            inventory: Box::new(crate::inventory::collect),
         })
     }
 
@@ -125,6 +130,13 @@ impl Core {
     #[must_use]
     pub fn with_facts(mut self, facts: FactSource) -> Self {
         self.facts = facts;
+        self
+    }
+
+    /// Uses `inventory` instead of collecting the device's own (tests).
+    #[must_use]
+    pub fn with_inventory(mut self, inventory: InventorySource) -> Self {
+        self.inventory = inventory;
         self
     }
 
@@ -381,6 +393,24 @@ impl Core {
                         signature: URL_SAFE_NO_PAD.encode(sig.as_ref()),
                     },
                     Err(_) => error("signing failed"),
+                }
+            }
+            Request::Inventory => {
+                if Self::phase(&*self.state.lock().await) != Phase::Active {
+                    return error("not active");
+                }
+                let hostname = (self.facts)().hostname;
+                let inventory = (self.inventory)(&hostname);
+                if let Err(e) = inventory.check() {
+                    return error(format!("the collected inventory isn't valid: {e}"));
+                }
+                match serde_json::to_string(&inventory) {
+                    Ok(json) => Response::Inventory {
+                        hash: URL_SAFE_NO_PAD
+                            .encode(huxley_agent_crypto::sha384(&[json.as_bytes()])),
+                        json,
+                    },
+                    Err(e) => error(e.to_string()),
                 }
             }
             Request::HeartbeatInfo => {

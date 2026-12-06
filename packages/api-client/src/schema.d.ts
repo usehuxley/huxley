@@ -2089,6 +2089,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/devices/{id}/inventory': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The device's latest inventory: hardware, OS, disks, network, software. */
+		get: operations['get_agent_device_inventory'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/devices/{id}/revoke': {
 		parameters: {
 			query?: never;
@@ -16730,6 +16747,11 @@ export interface components {
 			/** Format: date-time */
 			approvedAt?: string | null;
 			arch?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The CMDB asset its inventory is kept on.
+			 */
+			assetId?: string | null;
 			ceiling?: string | null;
 			/** Format: date-time */
 			certExpiresAt?: string | null;
@@ -18441,6 +18463,24 @@ export interface components {
 		};
 		/** @enum {string} */
 		InventoryUnitStatus: 'in_stock' | 'allocated' | 'consumed' | 'rma' | 'returned';
+		/** @description A device's latest inventory, as the server keeps it. */
+		InventoryView: {
+			/** Format: date-time */
+			collectedAt: string;
+			/** @description The inventory (see the agent docs for its fields). */
+			data: Record<string, never>;
+			/** Format: uuid */
+			deviceId: string;
+			/** Format: date-time */
+			receivedAt: string;
+			/** @description Why it couldn't, if it couldn't. */
+			syncProblem?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When it last reached the CMDB.
+			 */
+			syncedAt?: string | null;
+		};
 		InvitePortalContact: {
 			role: components['schemas']['PortalRole'];
 		};
@@ -29350,6 +29390,35 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_device_inventory: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InventoryView'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
