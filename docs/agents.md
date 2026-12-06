@@ -96,6 +96,31 @@ It goes in `/etc/huxley-agent/agent.toml` on Linux and macOS, and in `huxley-age
 
 The API is under `/api/v1/agents` (tokens, devices, approve, revoke). It answers 404 while agents are off.
 
+## Running the agent (Linux)
+
+The agent is one binary, `huxley-agent`, run as two services. Packages (`.deb`, `.rpm`) and the Windows and macOS builds come later. For now the units are in `packaging/linux/`.
+
+| Service | Runs as | Does |
+|---|---|---|
+| `huxley-agent-core` | root | Holds the identity key, the post-quantum KEM key, the state and the local audit log in `/var/lib/huxley-agent` (0700). **It has no network.** The agent refuses IP sockets itself with seccomp, and with Landlock on Linux 6.7+, so this holds on any init system. The unit adds `IPAddressDeny=any`. |
+| `huxley-agent-net` | `huxley-agent` | The only part on the network. It holds no keys: the core signs its TLS handshakes, and signs nothing but TLS 1.3 client `CertificateVerify` messages. It refuses to run as root. |
+
+They talk over `/run/huxley-agent/core.sock`: 0660, owned by the `huxley-agent` group, and the core checks the caller's uid as well. The core checks everything the network process brings back. A certificate must chain to a pinned CA, carry this device's key, and name this device. A new CA bundle is accepted only if it shares a CA with the trusted one.
+
+```sh
+install -m 0755 huxley-agent /usr/bin/
+install -m 0644 packaging/linux/huxley-agent.sysusers /usr/lib/sysusers.d/huxley-agent.conf
+systemd-sysusers
+install -m 0644 packaging/linux/huxley-agent-*.service /etc/systemd/system/
+install -d -m 0755 /etc/huxley-agent
+install -m 0644 agent.toml /etc/huxley-agent/agent.toml   # from Settings → Huxley agent
+systemctl enable --now huxley-agent-core huxley-agent-net
+```
+
+On the device:
+- `huxley-agent status` shows the enrolment state, organization, certificate expiry, capability ceiling and the pinned CA's SHA-384 fingerprint. Compare the fingerprint out of band.
+- `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, each certificate stored or refused, status changes, and any signing request it refused.
+
 ## Backups
 
 The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dump` doesn't carry it. After a restore, run `huxley admin prepare-restore` (it creates the `huxley_agent_gateway` role), then recreate the login as [backup.md](./backup.md) describes.

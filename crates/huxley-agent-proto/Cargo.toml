@@ -1,0 +1,27 @@
+[package]
+name = "huxley-agent-proto"
+description = "The Huxley agent protocol and its post-quantum TLS client, shared by the agent and the gateway (no server dependencies)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+hyper-util.workspace = true
+prost.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tonic = { workspace = true, features = ["tls-connect-info"] }
+tonic-prost.workspace = true
+tower.workspace = true
+
+[build-dependencies]
+protox.workspace = true
+tonic-prost-build.workspace = true
+
+[lints]
+workspace = true

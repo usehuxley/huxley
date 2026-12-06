@@ -1,0 +1,211 @@
+//! `agent.toml` (design §6.10.7): written by the MSP's deployment channel,
+//! readable by local admins, writable only by root. Huxley can't change it.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// What the agent may do on this device (§6.10.3.6). Set at install; only a
+/// local administrator (or a root-signed policy, later) can raise it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ceiling {
+    /// Inventory and health only: no code execution of any kind.
+    Inventory,
+    Scripts,
+    ScriptsAdhoc,
+}
+
+impl Ceiling {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Inventory => "inventory",
+            Self::Scripts => "scripts",
+            Self::ScriptsAdhoc => "scripts+adhoc",
+        }
+    }
+
+    /// Anything unknown or missing means `inventory` (decided 2026-12-02):
+    /// a typo must never raise the ceiling.
+    pub fn parse_or_inventory(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some("scripts") => Self::Scripts,
+            Some("scripts+adhoc") => Self::ScriptsAdhoc,
+            _ => Self::Inventory,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Raw {
+    gateway: String,
+    server_name: String,
+    #[serde(default)]
+    enrollment_token: Option<String>,
+    #[serde(default)]
+    ceiling: Option<String>,
+    ca_pem: String,
+    #[serde(default)]
+    state_dir: Option<PathBuf>,
+    #[serde(default)]
+    socket: Option<PathBuf>,
+    #[serde(default)]
+    net_uid: Option<u32>,
+    #[serde(default)]
+    net_user: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentConfig {
+    /// `host:port` of the agent gateway.
+    pub gateway: String,
+    /// The name the gateway's certificate must carry.
+    pub server_name: String,
+    /// Needed only until the device has enrolled.
+    pub enrollment_token: Option<String>,
+    pub ceiling: Ceiling,
+    /// Whether `ceiling` was missing or unrecognised (so `inventory` was used).
+    pub ceiling_defaulted: bool,
+    /// The agent CAs pinned at install, for the gateway.
+    pub ca_pem: String,
+    /// Keys, state and the local audit log. Root only.
+    pub state_dir: PathBuf,
+    /// The core's socket, which the network process connects to.
+    pub socket: PathBuf,
+    /// The uid the network process runs as; the core accepts only it (and
+    /// its own uid). Unset: looked up from `net_user`.
+    pub net_uid: Option<u32>,
+    /// The user the network process runs as (default `huxley-agent`), used
+    /// when `net_uid` isn't set and the user exists.
+    pub net_user: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("can't read {0}: {1}")]
+    Read(PathBuf, std::io::Error),
+    #[error("{0} isn't valid: {1}")]
+    Parse(PathBuf, String),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+#[cfg(target_os = "windows")]
+const DEFAULT_STATE: &str = r"C:\ProgramData\Huxley\Agent";
+#[cfg(target_os = "macos")]
+const DEFAULT_STATE: &str = "/Library/Application Support/Huxley Agent";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const DEFAULT_STATE: &str = "/var/lib/huxley-agent";
+
+#[cfg(target_os = "macos")]
+const DEFAULT_SOCKET: &str = "/var/run/huxley-agent/core.sock";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_SOCKET: &str = "/run/huxley-agent/core.sock";
+
+impl AgentConfig {
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text =
+            std::fs::read_to_string(path).map_err(|e| ConfigError::Read(path.to_owned(), e))?;
+        Self::parse(&text).map_err(|e| match e {
+            ConfigError::Parse(_, m) => ConfigError::Parse(path.to_owned(), m),
+            other => other,
+        })
+    }
+
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| ConfigError::Parse(PathBuf::new(), e.to_string()))?;
+        if raw
+            .gateway
+            .rsplit_once(':')
+            .is_none_or(|(h, p)| h.is_empty() || p.parse::<u16>().is_err())
+        {
+            return Err(ConfigError::Invalid("gateway must be host:port".into()));
+        }
+        if huxley_agent_proto::tls::certs(&raw.ca_pem).map_or(true, |c| c.is_empty()) {
+            return Err(ConfigError::Invalid(
+                "ca_pem must hold the agent CA certificate(s)".into(),
+            ));
+        }
+        let ceiling = Ceiling::parse_or_inventory(raw.ceiling.as_deref());
+        let ceiling_defaulted = raw.ceiling.as_deref().map(str::trim) != Some(ceiling.as_str());
+        Ok(Self {
+            gateway: raw.gateway,
+            server_name: raw.server_name,
+            enrollment_token: raw.enrollment_token.filter(|t| !t.trim().is_empty()),
+            ceiling,
+            ceiling_defaulted,
+            ca_pem: raw.ca_pem,
+            state_dir: raw
+                .state_dir
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE)),
+            socket: raw.socket.unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET)),
+            net_uid: raw.net_uid,
+            net_user: raw.net_user.unwrap_or_else(|| "huxley-agent".into()),
+        })
+    }
+}
+
+/// A user's uid from `/etc/passwd` (no NSS lookup: the agent's user is a
+/// local system account).
+pub fn uid_of(user: &str, passwd: &str) -> Option<u32> {
+    passwd.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next()? == user).then_some(())?;
+        fields.nth(1)?.parse().ok()
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn ca_pem() -> String {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params.self_signed(&key).unwrap().pem()
+    }
+
+    fn config(ceiling: &str) -> String {
+        format!(
+            "gateway = \"agents.example.com:8444\"\nserver_name = \"agents.example.com\"\n{ceiling}\nca_pem = \"\"\"\n{}\"\"\"\n",
+            ca_pem()
+        )
+    }
+
+    #[test]
+    fn a_missing_or_mistyped_ceiling_means_inventory() {
+        for (line, expected, defaulted) in [
+            ("", Ceiling::Inventory, true),
+            ("ceiling = \"inventory\"", Ceiling::Inventory, false),
+            ("ceiling = \"scripts\"", Ceiling::Scripts, false),
+            ("ceiling = \"scripts+adhoc\"", Ceiling::ScriptsAdhoc, false),
+            ("ceiling = \"script\"", Ceiling::Inventory, true),
+            ("ceiling = \"SCRIPTS\"", Ceiling::Inventory, true),
+        ] {
+            let c = AgentConfig::parse(&config(line)).unwrap();
+            assert_eq!(c.ceiling, expected, "{line}");
+            assert_eq!(c.ceiling_defaulted, defaulted, "{line}");
+        }
+    }
+
+    #[test]
+    fn users_are_found_in_passwd() {
+        let passwd =
+            "root:x:0:0:root:/root:/bin/sh\nhuxley-agent:x:987:987::/var/empty:/usr/sbin/nologin\n";
+        assert_eq!(uid_of("huxley-agent", passwd), Some(987));
+        assert_eq!(uid_of("root", passwd), Some(0));
+        assert_eq!(uid_of("huxley", passwd), None);
+    }
+
+    #[test]
+    fn bad_configs_are_refused() {
+        assert!(AgentConfig::parse("gateway = \"x\"").is_err());
+        let good = config("");
+        assert!(AgentConfig::parse(&good.replace("agents.example.com:8444", "nohost")).is_err());
+        assert!(AgentConfig::parse(&format!("{good}\nsurprise = 1\n")).is_err());
+        let no_ca = "gateway = \"a:1\"\nserver_name = \"a\"\nca_pem = \"nope\"\n";
+        assert!(AgentConfig::parse(no_ca).is_err());
+    }
+}
