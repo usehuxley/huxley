@@ -127,15 +127,18 @@ CREATE POLICY agent_ca_system ON agent_ca FOR ALL TO huxley_app
 
 ALTER TABLE agent_enrollment_tokens ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agent_enrollment_tokens_scope ON agent_enrollment_tokens FOR ALL TO huxley_app
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 ALTER TABLE agent_devices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agent_devices_scope ON agent_devices FOR ALL TO huxley_app
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 ALTER TABLE agent_device_events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agent_device_events_scope ON agent_device_events FOR ALL TO huxley_app
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 -- The gateway: least privilege, still scoped by org.
 GRANT SELECT ON agent_ca TO huxley_agent_gateway;
@@ -148,7 +151,8 @@ CREATE POLICY data_keys_agent_gateway ON data_keys FOR SELECT TO huxley_agent_ga
 
 GRANT SELECT, UPDATE (uses) ON agent_enrollment_tokens TO huxley_agent_gateway;
 CREATE POLICY agent_enrollment_tokens_gateway ON agent_enrollment_tokens FOR ALL TO huxley_agent_gateway
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 -- No UPDATE of status: approving, quarantining and revoking are the
 -- server's (audited) decisions.
@@ -156,8 +160,10 @@ GRANT SELECT, INSERT, UPDATE (pending_csr, poll_secret_hash, cert_serial,
     cert_expires_at, agent_version, ceiling, suites, last_seen_at, last_ip, hostname, os_version)
     ON agent_devices TO huxley_agent_gateway;
 CREATE POLICY agent_devices_gateway ON agent_devices FOR ALL TO huxley_agent_gateway
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 GRANT SELECT, INSERT ON agent_device_events TO huxley_agent_gateway;
 CREATE POLICY agent_device_events_gateway ON agent_device_events FOR ALL TO huxley_agent_gateway
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
