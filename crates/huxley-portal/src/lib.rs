@@ -184,6 +184,8 @@ mod tests {
         assert!(!Role::ClientUser.can(Perm::Approve));
         assert!(Role::ClientApprover.can(Perm::Approve));
         assert!(!Role::ClientApprover.can(Perm::ManageContacts));
+        assert!(!Role::ClientApprover.can(Perm::Agents));
+        assert!(!Role::ClientUser.can(Perm::Agents));
         assert_eq!(
             Role::ClientAdmin.permissions(),
             [
@@ -197,7 +199,8 @@ mod tests {
                 "portal.quote:read",
                 "portal.invoice:read",
                 "portal.compliance:read",
-                "portal.plan:read"
+                "portal.plan:read",
+                "portal.agent:read"
             ]
         );
         assert!(Role::ClientApprover.can(Perm::Compliance));
