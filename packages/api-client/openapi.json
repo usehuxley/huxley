@@ -5260,6 +5260,152 @@
 				}
 			}
 		},
+		"/api/v1/agents/policy": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "The current policy and a draft of the next one, to sign offline.",
+				"operationId": "get_agent_policy",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "A provider organization.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentPolicyState"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Uploads a policy the root signed. It's checked exactly as agents check\nit: the registered root's signature (both roots for a rotation), a\nnewer version, this organization.",
+				"operationId": "upload_agent_policy",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UploadPolicyRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentPolicyState"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/root": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "The provider organization's registered root, if any.",
+				"operationId": "get_agent_root",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "A provider organization.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"oneOf": [
+										{
+											"$ref": "#/components/schemas/RootView"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Registers a provider organization's root public key, once. Changing it\nlater takes a rotation signed by both roots.",
+				"operationId": "register_agent_root",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RegisterRootRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RootView"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/tokens": {
 			"get": {
 				"tags": ["agents"],
@@ -36607,6 +36753,35 @@
 					}
 				}
 			},
+			"AgentPolicyState": {
+				"type": "object",
+				"properties": {
+					"current": {
+						"type": ["object", "null"],
+						"description": "The current signed policy, as uploaded."
+					},
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "The version agents hold (once they fetch it).",
+						"minimum": 0
+					},
+					"draft": {
+						"type": ["object", "null"],
+						"description": "What the next policy should say, for `huxley-root sign-policy`."
+					},
+					"root": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RootView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
 			"Aggregate": {
 				"type": "string",
 				"description": "What to aggregate.",
@@ -43855,6 +44030,10 @@
 					"gatewayServerName": {
 						"type": "string",
 						"description": "The name the gateway's certificate is checked against."
+					},
+					"rootKey": {
+						"type": ["string", "null"],
+						"description": "The provider's root public key (`root_key` in the config), once\nregistered: without it, the device can run no scripts."
 					},
 					"secret": {
 						"type": "string",
@@ -57389,6 +57568,25 @@
 					}
 				}
 			},
+			"RegisterRootRequest": {
+				"type": "object",
+				"required": ["orgId", "publicKey", "custody"],
+				"properties": {
+					"custody": {
+						"type": "string",
+						"description": "`offline` (hardware keys) or `kms`."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"publicKey": {
+						"type": "string",
+						"description": "As `huxley-root init` prints it: `<suite>:<base64url>`."
+					}
+				},
+				"additionalProperties": false
+			},
 			"RegisteredPasskeyView": {
 				"type": "object",
 				"required": ["passkey"],
@@ -59270,6 +59468,37 @@
 					"roleId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				}
+			},
+			"RootView": {
+				"type": "object",
+				"description": "A provider organization's registered root.",
+				"required": ["orgId", "publicKey", "fingerprint", "custody", "registeredAt"],
+				"properties": {
+					"custody": {
+						"type": "string",
+						"description": "`offline` or `kms`."
+					},
+					"fingerprint": {
+						"type": "string",
+						"description": "`hxaf_…`, to compare out of band."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"publicKey": {
+						"type": "string",
+						"description": "`<suite>:<base64url>`: what agents pin (`root_key` in their config)."
+					},
+					"registeredAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"rotatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
 					}
 				}
 			},
@@ -65586,6 +65815,21 @@
 						"description": "`active` or `disabled`. Disabling signs the user out everywhere."
 					}
 				}
+			},
+			"UploadPolicyRequest": {
+				"type": "object",
+				"required": ["orgId", "signed"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"signed": {
+						"type": "object",
+						"description": "The policy as `huxley-root sign-policy` wrote it."
+					}
+				},
+				"additionalProperties": false
 			},
 			"UseTemplateRequest": {
 				"type": "object",

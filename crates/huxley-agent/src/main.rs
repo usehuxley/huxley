@@ -208,6 +208,18 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
             .unwrap_or_default();
         println!("cert until {at}");
     }
+    match state
+        .pinned_root
+        .as_deref()
+        .and_then(|t| huxley_agent_crypto::PublicKey::from_text(t).ok())
+        .or(config.root_key.clone())
+    {
+        Some(root) => println!("root:      {}", root.fingerprint()),
+        None => println!("root:      none pinned (no scripts can be approved)"),
+    }
+    if let Some(v) = state.policy_version {
+        println!("policy:    version {v}");
+    }
     for cert in huxley_agent_proto::tls::certs(ca)? {
         let digest = huxley_agent_crypto::sha384(&[cert.as_ref()]);
         let hex = digest.iter().fold(String::new(), |mut out, b| {

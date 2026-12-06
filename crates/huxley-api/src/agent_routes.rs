@@ -31,6 +31,8 @@ pub fn routes() -> Router<AppState> {
         .route("/devices/{id}/inventory", get(get_inventory))
         .route("/devices/{id}/approve", post(approve_device))
         .route("/devices/{id}/revoke", post(revoke_device))
+        .route("/root", get(get_root).post(register_root))
+        .route("/policy", get(get_policy).post(upload_policy))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -106,6 +108,9 @@ pub struct CreatedAgentToken {
     pub gateway_server_name: String,
     /// The CA certificates the agent pins for the gateway (PEM).
     pub ca_pem: String,
+    /// The provider's root public key (`root_key` in the config), once
+    /// registered: without it, the device can run no scripts.
+    pub root_key: Option<String>,
 }
 
 /// A new enrolment token. The secret is returned once.
@@ -132,6 +137,13 @@ pub async fn create_token(
         .await
         .map_err(db_err)?;
     let ca_pem = registry::ca_bundle(&mut tx).await.map_err(map_err)?;
+    let provider = huxley_agent_gateway::policy::provider_of(&mut tx, body.org_id)
+        .await
+        .map_err(map_err)?;
+    let root_key = huxley_agent_gateway::policy::get_root(&mut tx, provider)
+        .await
+        .map_err(map_err)?
+        .map(|r| r.public_key);
     if ca_pem.is_empty() {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -163,6 +175,7 @@ pub async fn create_token(
             gateway_address: agents.gateway_address,
             gateway_server_name: agents.gateway_server_name,
             ca_pem,
+            root_key,
         }),
     ))
 }
@@ -315,4 +328,220 @@ pub async fn revoke_device(
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(device))
+}
+
+// ---------------------------------------------------------------------------
+// The org root and its policy (§6.10.3.2, §6.10.3.5)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query, rename_all = "camelCase")]
+pub struct OrgParam {
+    /// A provider organization.
+    pub org_id: Uuid,
+}
+
+/// Checks `agent:manage` at a provider organization.
+async fn provider_admin(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<()> {
+    authed
+        .require_at(state, permissions::AGENT_MANAGE, org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let provider = huxley_agent_gateway::policy::provider_of(&mut tx, org_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    if provider != org_id {
+        return Err(ApiError::validation()
+            .with_detail("The org root belongs to a provider organization, not a client."));
+    }
+    Ok(())
+}
+
+/// The provider organization's registered root, if any.
+#[utoipa::path(get, path = "/api/v1/agents/root", operation_id = "get_agent_root", tag = "agents",
+    params(OrgParam),
+    responses((status = 200, body = Option<huxley_agent_gateway::policy::RootView>),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn get_root(
+    State(state): State<AppState>,
+    authed: Authed,
+    axum::extract::Query(q): axum::extract::Query<OrgParam>,
+) -> ApiResult<Json<Option<huxley_agent_gateway::policy::RootView>>> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_READ, q.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let root = huxley_agent_gateway::policy::get_root(&mut tx, q.org_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(root))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RegisterRootRequest {
+    pub org_id: Uuid,
+    /// As `huxley-root init` prints it: `<suite>:<base64url>`.
+    pub public_key: String,
+    /// `offline` (hardware keys) or `kms`.
+    pub custody: String,
+}
+
+/// Registers a provider organization's root public key, once. Changing it
+/// later takes a rotation signed by both roots.
+#[utoipa::path(post, path = "/api/v1/agents/root", operation_id = "register_agent_root", tag = "agents",
+    request_body = RegisterRootRequest,
+    responses((status = 201, body = huxley_agent_gateway::policy::RootView),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn register_root(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<RegisterRootRequest>,
+) -> ApiResult<(StatusCode, Json<huxley_agent_gateway::policy::RootView>)> {
+    enabled(&state)?;
+    provider_admin(&state, &authed, body.org_id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let root = huxley_agent_gateway::policy::register_root(
+        &mut tx,
+        &authed.user.ctx,
+        body.org_id,
+        &body.public_key,
+        &body.custody,
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(root)))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPolicyState {
+    pub root: Option<huxley_agent_gateway::policy::RootView>,
+    /// The version agents hold (once they fetch it).
+    pub current_version: Option<u64>,
+    /// The current signed policy, as uploaded.
+    #[schema(value_type = Option<Object>)]
+    pub current: Option<huxley_agent_crypto::Signed>,
+    /// What the next policy should say, for `huxley-root sign-policy`.
+    #[schema(value_type = Option<Object>)]
+    pub draft: Option<huxley_agent_proto::policy::Policy>,
+}
+
+/// The current policy and a draft of the next one, to sign offline.
+#[utoipa::path(get, path = "/api/v1/agents/policy", operation_id = "get_agent_policy", tag = "agents",
+    params(OrgParam), responses((status = 200, body = AgentPolicyState)))]
+pub async fn get_policy(
+    State(state): State<AppState>,
+    authed: Authed,
+    axum::extract::Query(q): axum::extract::Query<OrgParam>,
+) -> ApiResult<Json<AgentPolicyState>> {
+    enabled(&state)?;
+    provider_admin(&state, &authed, q.org_id).await?;
+    let public_url = state
+        .auth
+        .public_url()
+        .unwrap_or_default()
+        .trim_end_matches('/')
+        .to_owned();
+    let rp_id = url_host(&public_url);
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let root = huxley_agent_gateway::policy::get_root(&mut tx, q.org_id)
+        .await
+        .map_err(map_err)?;
+    let current = huxley_agent_gateway::policy::latest_policy(&mut tx, q.org_id)
+        .await
+        .map_err(map_err)?;
+    let draft = if root.is_some() {
+        Some(
+            huxley_agent_gateway::policy::draft(
+                &mut tx,
+                q.org_id,
+                &rp_id,
+                vec![
+                    public_url,
+                    huxley_agent_crypto::webauthn::CLI_ORIGIN.to_owned(),
+                ],
+            )
+            .await
+            .map_err(map_err)?,
+        )
+    } else {
+        None
+    };
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(AgentPolicyState {
+        root,
+        current_version: current.as_ref().map(|(v, _)| *v),
+        current: current.map(|(_, s)| s),
+        draft,
+    }))
+}
+
+/// The host of a URL like `https://huxley.example.com:8443/x`.
+fn url_host(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadPolicyRequest {
+    pub org_id: Uuid,
+    /// The policy as `huxley-root sign-policy` wrote it.
+    #[schema(value_type = Object)]
+    pub signed: huxley_agent_crypto::Signed,
+}
+
+/// Uploads a policy the root signed. It's checked exactly as agents check
+/// it: the registered root's signature (both roots for a rotation), a
+/// newer version, this organization.
+#[utoipa::path(post, path = "/api/v1/agents/policy", operation_id = "upload_agent_policy", tag = "agents",
+    request_body = UploadPolicyRequest,
+    responses((status = 200, body = AgentPolicyState),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn upload_policy(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<UploadPolicyRequest>,
+) -> ApiResult<Json<AgentPolicyState>> {
+    enabled(&state)?;
+    provider_admin(&state, &authed, body.org_id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_agent_gateway::policy::upload_policy(
+        &mut tx,
+        &authed.user.ctx,
+        body.org_id,
+        &body.signed,
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    get_policy(
+        State(state),
+        authed,
+        axum::extract::Query(OrgParam {
+            org_id: body.org_id,
+        }),
+    )
+    .await
 }

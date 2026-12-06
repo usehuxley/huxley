@@ -16,6 +16,7 @@
 
 pub mod ca;
 pub mod cmdb_sync;
+pub mod policy;
 pub mod registry;
 pub mod run;
 pub mod service;

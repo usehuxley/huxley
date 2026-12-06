@@ -54,6 +54,7 @@ seccompiler.workspace = true
 [dev-dependencies]
 huxley-agent-gateway.workspace = true
 huxley-core.workspace = true
+huxley-orgs.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
 sqlx.workspace = true

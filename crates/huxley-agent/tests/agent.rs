@@ -83,9 +83,22 @@ async fn token(pools: &TestPools, org: Uuid) -> (Uuid, String) {
 }
 
 fn config(dir: &Path, gateway: &str, ca_pem: &str, token: &str) -> AgentConfig {
+    config_with_root(dir, gateway, ca_pem, token, None)
+}
+
+fn config_with_root(
+    dir: &Path,
+    gateway: &str,
+    ca_pem: &str,
+    token: &str,
+    root: Option<&huxley_agent_crypto::PublicKey>,
+) -> AgentConfig {
+    let root = root.map_or(String::new(), |r| {
+        format!("root_key = \"{}\"\n", r.to_text())
+    });
     let text = format!(
         "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
-         ceiling = \"inventory\"\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n",
+         ceiling = \"inventory\"\n{root}state_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n",
         dir.join("state").display(),
         dir.join("run/core.sock").display(),
     );
@@ -101,6 +114,7 @@ fn fast(renew_before: Duration) -> Timing {
         backoff_max: Duration::from_millis(500),
         inventory_check: Duration::from_millis(150),
         inventory_resend: Duration::from_secs(3600),
+        policy_check: Duration::from_millis(150),
     }
 }
 
@@ -475,5 +489,144 @@ async fn the_core_refuses_what_the_network_process_cannot_prove() {
     assert!(log.contains("certificate.refused"));
     assert!(log.contains("signature.refused"));
     assert!(log.contains("certificate.stored"));
+    stop.cancel();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // the policy's whole path, in order
+async fn the_agent_takes_policy_only_from_its_pinned_root() {
+    use huxley_agent_crypto::{SignatureSuite, SigningKey};
+    let Some(pools) = pools().await else { return };
+    let root_org = ensure_root(&pools).await;
+    // A provider of its own, so its root and policies don't meet other tests'.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root_org,
+        huxley_orgs::OrgKind::Provider,
+        &huxley_db::testing::unique("Policy MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+
+    let stop = CancellationToken::new();
+    let (address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, provider).await;
+
+    // The MSP's root: registered on the server, pinned in the device's config.
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_agent_gateway::policy::register_root(
+        &mut tx,
+        &ctx,
+        provider,
+        &root.public().to_text(),
+        "offline",
+    )
+    .await
+    .unwrap();
+    let draft = huxley_agent_gateway::policy::draft(
+        &mut tx,
+        provider,
+        "huxley.example.com",
+        vec!["https://huxley.example.com".into()],
+    )
+    .await
+    .unwrap();
+    huxley_agent_gateway::policy::upload_policy(
+        &mut tx,
+        &ctx,
+        provider,
+        &draft.sign(&[&root]).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_with_root(dir.path(), &address, &ca_pem, &secret, Some(&root.public()));
+    let socket = config.socket.clone();
+    let state_dir = config.state_dir.clone();
+    let core = Arc::new(Core::open(config).unwrap().with_facts(test_device()));
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        stop.child_token(),
+    ));
+    let (device, _, _) =
+        wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &ctx, device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let policy_version = |dir: std::path::PathBuf| async move {
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).ok()?).ok()?;
+        state["policy_version"].as_u64()
+    };
+    // Version 1 arrives through the gateway and the core keeps it.
+    wait_for("policy 1", || async {
+        policy_version(state_dir.clone()).await.filter(|v| *v == 1)
+    })
+    .await;
+
+    // A new version reaches it too.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let next = huxley_agent_gateway::policy::draft(&mut tx, provider, "huxley.example.com", vec![])
+        .await
+        .unwrap();
+    assert_eq!(next.version, 2);
+    huxley_agent_gateway::policy::upload_policy(
+        &mut tx,
+        &ctx,
+        provider,
+        &next.sign(&[&root]).unwrap(),
+    )
+    .await
+    .unwrap();
+    // The server refuses a replay of version 1.
+    let replay = huxley_agent_gateway::policy::upload_policy(
+        &mut tx,
+        &ctx,
+        provider,
+        &draft.sign(&[&root]).unwrap(),
+    )
+    .await;
+    assert!(replay.is_err());
+    tx.commit().await.unwrap();
+    wait_for("policy 2", || async {
+        policy_version(state_dir.clone()).await.filter(|v| *v == 2)
+    })
+    .await;
+
+    // Straight to the core: a policy from another root, or an old version,
+    // is refused (a compromised server or gateway can't make one).
+    let other = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let mut forged = next.clone();
+    forged.version = 99;
+    forged.root = other.public();
+    let refused = core
+        .handle(Request::Policy {
+            signed_json: serde_json::to_string(&forged.sign(&[&other]).unwrap()).unwrap(),
+        })
+        .await;
+    assert!(matches!(refused, Response::Error { .. }), "{refused:?}");
+    let refused = core
+        .handle(Request::Policy {
+            signed_json: serde_json::to_string(&draft.sign(&[&root]).unwrap()).unwrap(),
+        })
+        .await;
+    assert!(matches!(refused, Response::Error { .. }), "{refused:?}");
+    let log = std::fs::read_to_string(state_dir.join("audit.log")).unwrap();
+    assert!(log.contains("policy.accepted"));
+    assert!(log.contains("policy.refused"));
     stop.cancel();
 }

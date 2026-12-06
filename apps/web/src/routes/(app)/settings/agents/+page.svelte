@@ -33,6 +33,7 @@
 					`server_name = "${created.gatewayServerName}"`,
 					`enrollment_token = "${created.secret}"`,
 					`ceiling = "${ceiling}"`,
+					...(created.rootKey ? [`root_key = "${created.rootKey}"`] : []),
 					`ca_pem = """`,
 					created.caPem.trimEnd(),
 					`"""`

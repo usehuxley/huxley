@@ -15,7 +15,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
-    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, InventoryRequest, RenewRequest,
+    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, HeartbeatRequest, InventoryRequest,
+    RenewRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
@@ -38,6 +39,8 @@ pub struct Timing {
     pub inventory_check: Duration,
     /// Send it anyway after this long.
     pub inventory_resend: Duration,
+    /// How often to ask for a newer policy.
+    pub policy_check: Duration,
 }
 
 impl Default for Timing {
@@ -50,6 +53,7 @@ impl Default for Timing {
             backoff_max: Duration::from_secs(300),
             inventory_check: Duration::from_secs(15 * 60),
             inventory_resend: Duration::from_secs(24 * 3600),
+            policy_check: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -85,6 +89,7 @@ struct Hello {
     ca_pem: String,
     cert_pem: Option<String>,
     cert_expires_at: Option<i64>,
+    policy_version: u64,
 }
 
 async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
@@ -96,6 +101,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             ca_pem,
             cert_pem,
             cert_expires_at,
+            policy_version,
         } => Ok(Hello {
             phase,
             gateway,
@@ -103,6 +109,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             ca_pem,
             cert_pem,
             cert_expires_at,
+            policy_version,
         }),
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
     }
@@ -258,6 +265,28 @@ async fn inventory(
     Ok(())
 }
 
+/// Asks for a policy newer than `known`, and hands it to the core, which
+/// decides whether to keep it. Returns the version it now holds.
+async fn fetch_policy(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+    known: u64,
+) -> anyhow::Result<Option<u64>> {
+    let reply = gateway
+        .get_policy(GetPolicyRequest {
+            known_version: known,
+        })
+        .await?
+        .into_inner();
+    if reply.signed_json.is_empty() {
+        return Ok(None);
+    }
+    let signed_json = String::from_utf8(reply.signed_json)?;
+    expect_ok(core.call(&Request::Policy { signed_json }).await?)?;
+    tracing::info!(version = reply.version, "accepted a new policy");
+    Ok(Some(reply.version))
+}
+
 /// Checks in until something changes: the certificate is renewed (return
 /// to pick it up), or the gateway refuses the device.
 async fn check_in(
@@ -269,7 +298,17 @@ async fn check_in(
 ) -> anyhow::Result<()> {
     let mut gateway = device_client(h, socket).await?;
     let mut sent = InventoryState::default();
+    let mut policy_version = h.policy_version;
+    let mut policy_checked: Option<std::time::Instant> = None;
     loop {
+        if policy_checked.is_none_or(|t| t.elapsed() >= timing.policy_check) {
+            policy_checked = Some(std::time::Instant::now());
+            match fetch_policy(core, &mut gateway, policy_version).await {
+                Ok(Some(v)) => policy_version = v,
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "couldn't update the policy"),
+            }
+        }
         let expires = h.cert_expires_at.unwrap_or(0);
         let left = expires - time::OffsetDateTime::now_utc().unix_timestamp();
         if left < i64::try_from(timing.renew_before.as_secs()).unwrap_or(i64::MAX) {

@@ -243,6 +243,7 @@ impl Core {
                     ca_pem: state.ca_pem.clone().unwrap_or_default(),
                     cert_pem: state.cert_pem.clone(),
                     cert_expires_at: state.cert_expires_at,
+                    policy_version: state.policy_version.unwrap_or(0),
                 }
             }
             Request::EnrollRequest => {
@@ -418,6 +419,7 @@ impl Core {
                     Err(e) => error(e.to_string()),
                 }
             }
+            Request::Policy { signed_json } => self.accept_policy(&signed_json).await,
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
                 Response::HeartbeatInfo {
@@ -429,6 +431,62 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// Verifies and keeps a policy (§6.10.3.5): signed by the pinned root,
+    /// newer than the one held. After a rotation the next root is pinned.
+    async fn accept_policy(&self, signed_json: &str) -> Response {
+        let mut state = self.state.lock().await;
+        let pinned = match state.pinned_root.as_deref() {
+            Some(text) => huxley_agent_crypto::PublicKey::from_text(text).ok(),
+            None => self.config.root_key.clone(),
+        };
+        let Some(pinned) = pinned else {
+            drop(state);
+            self.record(
+                "policy.refused",
+                json!({ "reason": "no root_key in the config" }),
+            )
+            .await;
+            return error("no root_key is pinned in the config");
+        };
+        let verified = serde_json::from_str::<huxley_agent_crypto::Signed>(signed_json)
+            .map_err(|e| e.to_string())
+            .and_then(|signed| {
+                huxley_agent_proto::policy::Policy::verify(&signed, &pinned, state.policy_version)
+                    .map(|(policy, pin)| (signed, policy, pin))
+                    .map_err(|e| e.to_string())
+            });
+        let (signed, policy, pin) = match verified {
+            Ok(v) => v,
+            Err(why) => {
+                drop(state);
+                self.record("policy.refused", json!({ "reason": why }))
+                    .await;
+                return error(format!("policy refused: {why}"));
+            }
+        };
+        let rotated = pin != pinned;
+        state.pinned_root = Some(pin.to_text());
+        state.policy = Some(signed);
+        state.policy_version = Some(policy.version);
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        self.record(
+            "policy.accepted",
+            json!({
+                "version": policy.version,
+                "rootRotated": rotated,
+                "rootFingerprint": pin.fingerprint().to_string(),
+                "dispatchKeys": policy.dispatch_keys.len(),
+                "approvers": policy.approvers.len(),
+                "requirePostQuantum": policy.approvals.require_post_quantum,
+            }),
+        )
+        .await;
+        Response::Ok
     }
 
     /// The network process's uid (Unix), for the transport's peer check.

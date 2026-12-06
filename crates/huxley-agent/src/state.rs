@@ -23,6 +23,15 @@ pub struct State {
     pub cert_expires_at: Option<i64>,
     /// The CA bundle trusted for the gateway now (starts as the install's).
     pub ca_pem: Option<String>,
+    /// The root pinned now (`<suite>:<base64url>`): the config's, or the
+    /// next root after a rotation.
+    #[serde(default)]
+    pub pinned_root: Option<String>,
+    /// The policy accepted last, as signed, and its version.
+    #[serde(default)]
+    pub policy: Option<huxley_agent_crypto::Signed>,
+    #[serde(default)]
+    pub policy_version: Option<u64>,
 }
 
 #[derive(Debug, Clone)]

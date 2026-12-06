@@ -339,10 +339,12 @@ pub async fn create_token(
     }
     let secret = random_secret(TOKEN_PREFIX);
     let id = huxley_core::new_id();
+    let provider = crate::policy::provider_of(&mut *conn, org_id).await?;
     let view: TokenView = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO agent_enrollment_tokens \
-            (id, org_id, name, token_hash, expires_at, max_uses, auto_approve_max, hostname_pattern, created_by) \
-         VALUES ($1, $2, $3, $4, now() + $5, $6, $7, $8, $9) RETURNING {TOKEN_VIEW}"
+            (id, org_id, name, token_hash, expires_at, max_uses, auto_approve_max, hostname_pattern, created_by, \
+             provider_org_id) \
+         VALUES ($1, $2, $3, $4, now() + $5, $6, $7, $8, $9, $10) RETURNING {TOKEN_VIEW}"
     )))
     .bind(id)
     .bind(org_id)
@@ -353,6 +355,7 @@ pub async fn create_token(
     .bind(new.auto_approve_max)
     .bind(pattern)
     .bind(ctx.actor.id())
+    .bind(provider)
     .fetch_one(&mut *conn)
     .await?;
     audit::record(
@@ -724,6 +727,7 @@ pub fn hostname_matches(pattern: &str, hostname: &str) -> bool {
 struct TokenRow {
     id: Uuid,
     org_id: Uuid,
+    provider_org_id: Option<Uuid>,
     uses: i32,
     auto_approve_max: Option<i32>,
     hostname_pattern: Option<String>,
@@ -764,7 +768,7 @@ pub async fn enroll(
     let tpm_ek_hash = (!input.tpm_ek.is_empty()).then(|| sha256(&input.tpm_ek));
 
     let token: Option<TokenRow> = sqlx::query_as(
-        "SELECT id, org_id, uses, auto_approve_max, hostname_pattern FROM agent_enrollment_tokens \
+        "SELECT id, org_id, provider_org_id, uses, auto_approve_max, hostname_pattern FROM agent_enrollment_tokens \
           WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses \
           FOR UPDATE",
     )
@@ -815,9 +819,9 @@ pub async fn enroll(
         "INSERT INTO agent_devices (id, org_id, status, status_reason, hostname, os, os_version, arch, \
              serial, hardware_hash, tpm_ek_hash, kem_public, kem_fingerprint, identity_key_hash, \
              pending_csr, poll_secret_hash, agent_version, ceiling, suites, enrollment_token_id, \
-             last_ip, approved_at) \
+             last_ip, approved_at, provider_org_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-                 $19, $20, $21::inet, CASE WHEN $3 = 'active'::agent_device_status THEN now() END)",
+                 $19, $20, $21::inet, CASE WHEN $3 = 'active'::agent_device_status THEN now() END, $22)",
     )
     .bind(id)
     .bind(token.org_id)
@@ -840,6 +844,7 @@ pub async fn enroll(
     .bind(suites(&input.suites))
     .bind(token.id)
     .bind(ip.map(|a| a.to_string()))
+    .bind(token.provider_org_id)
     .execute(&mut *conn)
     .await?;
     event(
@@ -940,6 +945,8 @@ pub async fn enrollment_status(
 pub struct DeviceIdentity {
     pub id: Uuid,
     pub org_id: Uuid,
+    /// Whose root and policy the device follows.
+    pub provider_org_id: Option<Uuid>,
     pub identity_key_hash: Vec<u8>,
     pub cert_expires_at: Option<OffsetDateTime>,
 }
@@ -976,7 +983,7 @@ pub async fn identify(
         _ => return Ok(None),
     };
     let found: Option<DeviceIdentity> = sqlx::query_as(
-        "SELECT id, org_id, identity_key_hash, cert_expires_at FROM agent_devices \
+        "SELECT id, org_id, provider_org_id, identity_key_hash, cert_expires_at FROM agent_devices \
           WHERE id = $1 AND cert_serial = $2 AND status = 'active'",
     )
     .bind(id)
