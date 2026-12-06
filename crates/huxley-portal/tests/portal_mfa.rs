@@ -1,4 +1,5 @@
-//! Two-factor sign-in for portal accounts, against a real PostgreSQL.
+//! Two-factor sign-in for portal accounts (ADR-124: always required after
+//! a link or password), against a real PostgreSQL.
 
 use huxley_auth::totp;
 use huxley_core::{RequestContext, Via};
@@ -6,7 +7,8 @@ use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_portal::signin::{self, NewSession, SignedIn};
-use huxley_portal::{PortalError, PortalPrincipal, Role, accounts, mfa};
+use huxley_portal::{PortalError, PortalPrincipal, Role, accounts, mfa, passkey};
+use huxley_testkit::Device;
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -76,7 +78,16 @@ impl World {
 
     async fn complete(&self, challenge: &str, code: &str) -> Result<NewSession, PortalError> {
         let mut tx = self.tx().await;
-        let r = mfa::complete(&mut tx, &self.crypto, &ctx(), challenge, code, None, None).await;
+        let r = mfa::complete(
+            &mut tx,
+            &self.crypto,
+            &ctx(),
+            challenge,
+            mfa::Answer::Code(code),
+            None,
+            None,
+        )
+        .await;
         tx.commit().await.unwrap();
         r
     }
@@ -84,7 +95,7 @@ impl World {
 
 fn challenge_of(signed_in: SignedIn) -> String {
     match signed_in {
-        SignedIn::MfaRequired { challenge } => challenge,
+        SignedIn::MfaRequired { challenge, .. } => challenge,
         SignedIn::Session(_) => panic!("expected a code to be asked for"),
     }
 }
@@ -111,14 +122,14 @@ async fn codes_are_asked_for_once_set_up() {
         .id;
     tx.commit().await.unwrap();
 
-    // Set up from a signed-in session.
+    // Without a second factor, a link gives a session that can only set one up.
     let me = w
         .link(account)
         .await
         .session()
         .expect("no code before setup")
         .principal;
-    assert!(!me.mfa_setup_required);
+    assert!(me.mfa_setup_required);
     let mut tx = w.tx().await;
     let enrollment = mfa::begin(&mut tx, &w.crypto, &ctx(), &me, "Acme support")
         .await
@@ -153,7 +164,15 @@ async fn codes_are_asked_for_once_set_up() {
     .unwrap();
     assert_eq!(codes.len(), 10);
     let status = mfa::status(&mut tx, &me).await.unwrap();
-    assert!(status.enabled && !status.required && status.recovery_codes_left == 10);
+    assert!(status.enabled && status.totp && status.recovery_codes_left == 10);
+    // Confirming lifted this session's limit.
+    let session_ok: bool =
+        sqlx::query_scalar("SELECT NOT mfa_setup_required FROM portal_sessions WHERE id = $1")
+            .bind(me.session_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(session_ok);
     tx.commit().await.unwrap();
 
     // Now a link asks for a code.
@@ -182,48 +201,12 @@ async fn codes_are_asked_for_once_set_up() {
         Err(PortalError::BadCode)
     ));
 
-    required_and_reset(&w, acme, account, &session.principal).await;
+    last_factor_and_reset(&w, account, &session.principal).await;
 }
 
-/// A company requiring it: newcomers can only set it up; it can't be turned
-/// off; staff reset it.
-async fn required_and_reset(w: &World, acme: Uuid, ada: Uuid, ada_me: &PortalPrincipal) {
+/// The only second factor can't be turned off; staff reset it.
+async fn last_factor_and_reset(w: &World, ada: Uuid, ada_me: &PortalPrincipal) {
     let mut tx = w.tx().await;
-    huxley_orgs::settings::set(
-        &mut tx,
-        &ctx(),
-        acme,
-        huxley_orgs::settings::PORTAL_REQUIRE_MFA,
-        "TRUE",
-        false,
-    )
-    .await
-    .unwrap();
-    let bea = contact(&mut tx, acme, "Bea", "bea@acme.example").await;
-    let bea = accounts::invite(&mut tx, &ctx(), bea, Role::ClientUser)
-        .await
-        .unwrap()
-        .id;
-    tx.commit().await.unwrap();
-    let session = w.link(bea).await.session().unwrap();
-    assert!(session.principal.mfa_setup_required);
-    // Setting it up lifts the limit on this session.
-    let mut tx = w.tx().await;
-    let enrollment = mfa::begin(&mut tx, &w.crypto, &ctx(), &session.principal, "Acme")
-        .await
-        .unwrap();
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let code = totp::code_at_step(&base32_decode(&enrollment.secret), totp::step_at(now));
-    mfa::confirm(&mut tx, &w.crypto, &ctx(), &session.principal, &code)
-        .await
-        .unwrap();
-    let me = signin::authenticate(&mut tx, &session.secret)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!me.mfa_setup_required);
-
-    // Ada can't turn it off while it's required.
     let off = mfa::disable(&mut tx, &w.crypto, &ctx(), ada_me, "123456").await;
     assert!(matches!(off, Err(PortalError::Invalid { .. })), "{off:?}");
     // Staff reset it: her sessions end, and she must set it up again.
@@ -232,4 +215,124 @@ async fn required_and_reset(w: &World, acme: Uuid, ada: Uuid, ada_me: &PortalPri
     tx.commit().await.unwrap();
     let again = w.link(ada).await.session().expect("no code after a reset");
     assert!(again.principal.mfa_setup_required);
+}
+
+const PORTAL: &str = "https://support.example.com";
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one contact, start to finish
+async fn a_passkey_works_as_the_second_factor() {
+    let Some(db) = isolated("portal_passkey").await else {
+        return;
+    };
+    let root = ensure_root(&db.pools).await;
+    let w = World {
+        pools: db.pools.clone(),
+        crypto: Crypto::new(db.pools.app.clone(), huxley_crypto::testing::key_ring()),
+    };
+    let webauthn = passkey::relying_party(PORTAL).unwrap();
+    let mut tx = w.tx().await;
+    let acme = huxley_orgs::create(&mut tx, &ctx(), root, huxley_orgs::OrgKind::Client, "Acme")
+        .await
+        .unwrap()
+        .id;
+    let cy = contact(&mut tx, acme, "Cy", "cy@acme.example").await;
+    let account = accounts::invite(&mut tx, &ctx(), cy, Role::ClientUser)
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+
+    // The first sign-in adds a passkey, which comes with recovery codes.
+    let first = w.link(account).await.session().unwrap();
+    assert!(first.principal.mfa_setup_required);
+    let mut device = Device::at(PORTAL);
+    let mut tx = w.tx().await;
+    let ceremony = passkey::begin_registration(&mut tx, &webauthn, &first.principal)
+        .await
+        .unwrap();
+    assert_eq!(
+        ceremony.options["publicKey"]["rp"]["id"],
+        "support.example.com"
+    );
+    let credential = serde_json::from_value(device.register(&ceremony.options).await).unwrap();
+    let added = passkey::finish_registration(
+        &mut tx,
+        &webauthn,
+        &ctx(),
+        &first.principal,
+        ceremony.ceremony,
+        "Laptop",
+        &credential,
+    )
+    .await
+    .unwrap();
+    assert_eq!(added.recovery_codes.map(|c| c.len()), Some(10));
+    let me = signin::authenticate(&mut tx, &first.secret)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!me.mfa_setup_required);
+    let status = mfa::status(&mut tx, &me).await.unwrap();
+    assert!(status.enabled && !status.totp && status.passkeys == 1);
+    // It's the only factor, so it stays.
+    let only = passkey::remove(&mut tx, &ctx(), &me, added.passkey.id).await;
+    assert!(matches!(only, Err(PortalError::Conflict(_))), "{only:?}");
+    tx.commit().await.unwrap();
+
+    // Next time, a link asks for it.
+    let SignedIn::MfaRequired { challenge, methods } = w.link(account).await else {
+        panic!("expected a challenge");
+    };
+    assert_eq!(
+        methods,
+        vec![mfa::Method::Passkey, mfa::Method::RecoveryCode]
+    );
+    let mut tx = w.tx().await;
+    let ceremony = mfa::begin_passkey(&mut tx, &webauthn, &challenge)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let answer = serde_json::from_value(device.sign(&ceremony.options).await).unwrap();
+    let mut tx = w.tx().await;
+    let session = mfa::complete(
+        &mut tx,
+        &w.crypto,
+        &ctx(),
+        &challenge,
+        mfa::Answer::Passkey {
+            webauthn: &webauthn,
+            ceremony: ceremony.ceremony,
+            credential: &answer,
+        },
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(session.principal.account_id, account);
+    assert!(!session.principal.mfa_setup_required);
+
+    // The answer can't be replayed.
+    let SignedIn::MfaRequired { challenge, .. } = w.link(account).await else {
+        panic!("expected a challenge");
+    };
+    let mut tx = w.tx().await;
+    let replay = mfa::complete(
+        &mut tx,
+        &w.crypto,
+        &ctx(),
+        &challenge,
+        mfa::Answer::Passkey {
+            webauthn: &webauthn,
+            ceremony: ceremony.ceremony,
+            credential: &answer,
+        },
+        None,
+        None,
+    )
+    .await;
+    tx.commit().await.unwrap();
+    assert!(matches!(replay, Err(PortalError::BadCode)), "{replay:?}");
 }

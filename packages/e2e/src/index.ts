@@ -16,6 +16,7 @@
 
 import {
 	createHash,
+	createHmac,
 	createPrivateKey,
 	generateKeyPairSync,
 	randomBytes,
@@ -467,4 +468,104 @@ export async function pageAs(
 	const page = await context.newPage();
 	await signInPage(page, email, password);
 	return page;
+}
+
+// ------------------------------------------------------------------ portal
+
+interface PortalTotp {
+	secret: string;
+	lastStep: number;
+	recoveryCodes: string[];
+}
+
+function base32Decode(text: string): Buffer {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+	let bits = 0;
+	let value = 0;
+	const out: number[] = [];
+	for (const char of text.replace(/[\s=]/g, "")) {
+		value = (value << 5) | alphabet.indexOf(char);
+		bits += 5;
+		if (bits >= 8) {
+			bits -= 8;
+			out.push((value >>> bits) & 0xff);
+		}
+	}
+	return Buffer.from(out);
+}
+
+/** RFC 6238 code for a 30-second time step. */
+export function totpAt(secret: Buffer, step: number): string {
+	const counter = Buffer.alloc(8);
+	counter.writeBigUInt64BE(BigInt(step));
+	const digest = createHmac("sha1", secret).update(counter).digest();
+	const offset = digest[digest.length - 1] & 0x0f;
+	const binary = digest.readUInt32BE(offset) & 0x7fffffff;
+	return String(binary % 1_000_000).padStart(6, "0");
+}
+
+const nowStep = () => Math.floor(Date.now() / 30000);
+const portalKey = (email: string) => `portal-${fileKey(email)}`;
+
+/** The next code for `email`'s authenticator: an unused step near now, else
+ * a recovery code (a step's code works once). */
+function portalCode(email: string): string {
+	const held = load<PortalTotp>(portalKey(email));
+	if (!held) throw new Error(`no authenticator is known for ${email}`);
+	const step = Math.max(nowStep() - 1, held.lastStep + 1);
+	if (step <= nowStep() + 1) {
+		save(portalKey(email), { ...held, lastStep: step });
+		return totpAt(base32Decode(held.secret), step);
+	}
+	const code = held.recoveryCodes.pop();
+	if (!code) throw new Error(`${email} signed in to the portal too often`);
+	save(portalKey(email), held);
+	return code;
+}
+
+/**
+ * Signs a contact in to the portal with an emailed link (`link`, for
+ * `email`), then the second step ADR-124 requires: the first time, an
+ * authenticator app is set up; after that, its code is entered. Ends on the
+ * portal's home page.
+ */
+export async function portalLinkIn(
+	page: Page,
+	link: URL | string,
+	email: string,
+) {
+	const url = typeof link === "string" ? new URL(link) : link;
+	await page.goto(url.pathname + url.search);
+	await page.getByRole("button", { name: "Sign in" }).click();
+	await page.waitForURL((u) => u.pathname !== "/auth/link");
+	const path = new URL(page.url()).pathname;
+	if (path === "/auth/code") {
+		await page.getByLabel("Code", { exact: true }).fill(portalCode(email));
+		await page.getByRole("button", { name: "Sign in" }).click();
+		await page.waitForURL((u) => u.pathname !== "/auth/code");
+	} else if (path === "/profile/security") {
+		await page
+			.getByRole("button", { name: "Set up an authenticator app" })
+			.click();
+		const secret = (await page.locator("code").first().innerText()).replace(
+			/\s/g,
+			"",
+		);
+		const step = nowStep();
+		await page
+			.getByLabel("Code from the app")
+			.fill(totpAt(base32Decode(secret), step));
+		await page.getByRole("button", { name: "Turn on" }).click();
+		const list = page.getByRole("list", { name: "Recovery codes" });
+		await list.waitFor();
+		const recoveryCodes = (await list.locator("li").allInnerTexts()).map((c) =>
+			c.trim(),
+		);
+		save(portalKey(email), {
+			secret,
+			lastStep: step,
+			recoveryCodes,
+		} satisfies PortalTotp);
+		await page.goto("/");
+	}
 }

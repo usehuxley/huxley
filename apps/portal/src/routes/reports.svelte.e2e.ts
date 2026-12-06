@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a technician submits a dashboard for the
 // portal, the owner approves it, and a client admin sees it with their
@@ -147,8 +147,7 @@ test.describe('portal reports', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const email = await setUp(stamp);
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Gil?');
 
 		await page.getByRole('link', { name: 'Reports', exact: true }).click();

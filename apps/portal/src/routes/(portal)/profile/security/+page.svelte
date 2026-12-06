@@ -1,14 +1,67 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { onMount } from 'svelte';
 	import { Button, Card, Field, Input } from '@usehuxley/ui';
+	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	let setup = $derived(form && 'setup' in form ? form.setup : undefined);
-	let codes = $derived(form && 'recoveryCodes' in form ? form.recoveryCodes : undefined);
 	let message = $derived(form && 'message' in form ? form.message : undefined);
+	/** Recovery codes from a first passkey, shown once. */
+	let passkeyCodes = $state<string[] | null>(null);
+	let codes = $derived(
+		passkeyCodes ?? (form && 'recoveryCodes' in form ? form.recoveryCodes : undefined)
+	);
+	let supported = $state(false);
+	let passkeyName = $state('Passkey');
+	let adding = $state(false);
+	let passkeyError = $state<string | null>(null);
+
+	onMount(() => {
+		supported = passkeysSupported();
+	});
+
+	async function addPasskey(event: SubmitEvent) {
+		event.preventDefault();
+		adding = true;
+		passkeyError = null;
+		try {
+			const start = await postJson<{ ceremony: string; options: never; detail?: string }>(
+				'/profile/security/passkeys/options'
+			);
+			if (!start.ok) {
+				passkeyError = start.data.detail ?? 'Could not start adding a passkey.';
+				return;
+			}
+			const credential = await createPasskey(start.data.options);
+			const done = await postJson<{
+				recoveryCodes?: string[] | null;
+				detail?: string;
+				errors?: { message: string }[];
+			}>('/profile/security/passkeys', {
+				ceremony: start.data.ceremony,
+				name: passkeyName,
+				credential
+			});
+			if (!done.ok) {
+				passkeyError =
+					done.data.errors?.[0]?.message ?? done.data.detail ?? 'Could not add the passkey.';
+				return;
+			}
+			passkeyCodes = done.data.recoveryCodes ?? null;
+			await invalidateAll();
+		} catch (error) {
+			if (!isCancelled(error)) passkeyError = 'Your browser couldn’t create a passkey.';
+		} finally {
+			adding = false;
+		}
+	}
+
+	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 </script>
 
 <svelte:head>
@@ -21,15 +74,17 @@
 		<p
 			class="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm text-fg"
 			role="status"
+			data-testid="mfa-required"
 		>
-			Your organization requires two-factor sign-in. Set it up to continue.
+			Signing in with a link or password needs a second step: add a passkey or an authenticator app
+			to continue.
 		</p>
 	{/if}
 
 	{#if codes}
 		<Card
 			title="Your recovery codes"
-			description="Keep them somewhere safe. Each signs you in once if you lose your phone. They won’t be shown again."
+			description="Keep them somewhere safe. Each signs you in once if you lose your device. They won’t be shown again."
 		>
 			<ul class="grid grid-cols-2 gap-2 font-mono text-sm text-fg" aria-label="Recovery codes">
 				{#each codes as c (c)}<li>{c}</li>{/each}
@@ -38,28 +93,65 @@
 				Done
 			</a>
 		</Card>
-	{:else if data.mfa.enabled}
+	{/if}
+
+	<Card
+		title="Passkeys"
+		description="Your fingerprint, face, device PIN or a security key, asked for after your link or password."
+	>
+		<div class="flex flex-col gap-4">
+			{#if data.passkeys.length > 0}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Passkeys">
+					{#each data.passkeys as passkey (passkey.id)}
+						<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+							<div class="min-w-0">
+								<p class="text-sm font-medium text-fg">{passkey.name}</p>
+								<p class="text-sm text-fg-muted">
+									Added {dateFormat.format(new Date(passkey.createdAt))}
+								</p>
+							</div>
+							<form method="POST" action="?/removePasskey" use:enhance>
+								<input type="hidden" name="id" value={passkey.id} />
+								<Button type="submit" size="sm" aria-label="Remove {passkey.name}">Remove</Button>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if !supported}
+				<p class="text-sm text-fg-muted">This browser doesn’t support passkeys.</p>
+			{:else}
+				<form class="flex flex-wrap items-end gap-2" onsubmit={addPasskey}>
+					<Field label="Name" for="passkeyName">
+						<Input id="passkeyName" bind:value={passkeyName} maxlength={100} required />
+					</Field>
+					<Button type="submit" variant="primary" disabled={adding}>
+						{adding ? 'Waiting for your device…' : 'Add a passkey'}
+					</Button>
+				</form>
+			{/if}
+			{#if passkeyError}<p class="text-sm text-danger" role="alert">{passkeyError}</p>{/if}
+		</div>
+	</Card>
+
+	{#if data.mfa.totp}
 		<Card
-			title="On"
-			description="You’re asked for a code from your authenticator app when you sign in."
+			title="Authenticator app: on"
+			description="You can enter a code from your authenticator app when you sign in."
 		>
-			<p class="text-sm text-fg-muted">
-				{data.mfa.recoveryCodesLeft} recovery codes left.
-			</p>
-			<form method="POST" action="?/regenerate" class="mt-3" use:enhance>
-				<Button type="submit" variant="secondary" size="sm">Replace recovery codes</Button>
-			</form>
-		</Card>
-		{#if !data.mfa.required}
-			<Card title="Turn it off" description="Enter a current code from your app.">
+			{#if data.mfa.passkeys > 0}
 				<form method="POST" action="?/disable" class="flex flex-wrap items-end gap-3" use:enhance>
 					<Field label="Code" for="off-code">
 						<Input id="off-code" name="code" autocomplete="one-time-code" required class="w-40" />
 					</Field>
-					<Button type="submit" variant="danger">Turn off</Button>
+					<Button type="submit" variant="danger">Remove the app</Button>
 				</form>
-			</Card>
-		{/if}
+			{:else}
+				<p class="text-sm text-fg-muted">
+					It’s your only second step, so it stays. Add a passkey to be able to remove it.
+				</p>
+			{/if}
+		</Card>
 	{:else if setup}
 		<Card
 			title="Scan this with your authenticator app"
@@ -92,11 +184,22 @@
 		</Card>
 	{:else}
 		<Card
-			title={form && 'disabled' in form ? 'Turned off' : 'Off'}
-			description="Add a code from an authenticator app to signing in with a link or password."
+			title={form && 'disabled' in form ? 'Authenticator app: removed' : 'Authenticator app'}
+			description="Or use a six-digit code from an authenticator app on your phone."
 		>
 			<form method="POST" action="?/begin" use:enhance>
-				<Button type="submit" variant="primary">Set up an authenticator app</Button>
+				<Button type="submit" variant={data.mfa.enabled ? 'secondary' : 'primary'}>
+					Set up an authenticator app
+				</Button>
+			</form>
+		</Card>
+	{/if}
+
+	{#if data.mfa.enabled}
+		<Card title="Recovery codes" description="Each signs you in once if you lose your device.">
+			<p class="text-sm text-fg-muted">{data.mfa.recoveryCodesLeft} recovery codes left.</p>
+			<form method="POST" action="?/regenerate" class="mt-3" use:enhance>
+				<Button type="submit" variant="secondary" size="sm">Replace recovery codes</Button>
 			</form>
 		</Card>
 	{/if}

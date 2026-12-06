@@ -212,6 +212,9 @@ pub struct AppState {
     pub public_limiter: Arc<RateLimiter>,
     /// OAuth registration, token and revocation requests, per client address.
     pub oauth_limiter: Arc<RateLimiter>,
+    /// Passkeys for portal accounts, bound to `portal_public_url` (ADR-124).
+    /// `None` without a portal URL.
+    pub portal_webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
 }
 
 /// Requests to public form links one client address may make a minute.
@@ -233,7 +236,13 @@ impl AppState {
         let engine = huxley_engine::Engine::new(db.clone(), crypto.clone())
             .with_public_url(auth.config().public_url.clone())
             .with_portal_url(config.portal_public_url.clone());
+        let portal_webauthn = config
+            .portal_public_url
+            .as_deref()
+            .and_then(huxley_portal::passkey::relying_party)
+            .map(Arc::new);
         Self {
+            portal_webauthn,
             db,
             sso: SsoService::new(auth.clone(), crypto.clone())
                 .expect("the HTTP client for single sign-on builds"),

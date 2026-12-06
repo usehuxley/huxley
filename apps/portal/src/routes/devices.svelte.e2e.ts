@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a contact sees the device assigned to them and
 // raises a ticket about it, which staff see linked to the device.
@@ -92,8 +92,7 @@ test.describe('portal devices', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const email = await setUp(stamp);
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Ed?');
 
 		await page.getByRole('link', { name: 'Devices' }).first().click();

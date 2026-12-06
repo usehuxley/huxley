@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-078): a client approver sees the company's invoice in
 // the portal, due, and downloads it. Needs the service-desk preset,
@@ -112,8 +112,7 @@ test.describe('invoices in the portal', () => {
 		await owner.dispose();
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Invoices' }).click();
 		const list = page.getByRole('list', { name: 'Invoices' });
 		const row = list.getByRole('listitem').filter({ hasText: `INV-${invoice.number}` });

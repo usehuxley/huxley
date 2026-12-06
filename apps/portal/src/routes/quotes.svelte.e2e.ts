@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-065): a client approver opens a quote in the portal,
 // takes an option, signs and accepts it; staff see the signature and the
@@ -107,8 +107,7 @@ test.describe('quotes in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Quotes' }).click();
 		await page.getByRole('link', { name: `Laptops for the new team ${stamp}` }).click();
 		const totals = page.getByLabel('Totals');
