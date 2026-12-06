@@ -15,7 +15,11 @@ use crate::config::Config;
 /// restoring into a new server without them loses every grant.
 pub async fn prepare(db_config: &huxley_db::DatabaseConfig) -> anyhow::Result<()> {
     let owner = huxley_db::connect_owner(db_config)?;
-    for role in ["huxley_app", "huxley_datasets_reader"] {
+    for role in [
+        "huxley_app",
+        "huxley_datasets_reader",
+        "huxley_agent_gateway",
+    ] {
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
                 .bind(role)
@@ -33,7 +37,7 @@ pub async fn prepare(db_config: &huxley_db::DatabaseConfig) -> anyhow::Result<()
             println!("Created role {role}.");
         }
     }
-    sqlx::query("GRANT huxley_app TO CURRENT_USER")
+    sqlx::query("GRANT huxley_app, huxley_agent_gateway TO CURRENT_USER")
         .execute(&owner)
         .await?;
     let tables: i64 = sqlx::query_scalar(

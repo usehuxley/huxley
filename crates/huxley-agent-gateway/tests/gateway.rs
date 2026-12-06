@@ -1,0 +1,470 @@
+//! The agent gateway end to end: a real PostgreSQL, the gateway running as
+//! its own database role, and agents connecting over post-quantum TLS.
+
+use std::sync::Arc;
+
+use huxley_agent_crypto::DeviceKemKey;
+use huxley_agent_gateway::proto::agent_gateway_client::AgentGatewayClient;
+use huxley_agent_gateway::proto::{
+    EnrollRequest, EnrollmentStatusRequest, HeartbeatRequest, RenewRequest,
+};
+use huxley_agent_gateway::registry::{self, NewToken};
+use huxley_agent_gateway::{ca, client, service, tls};
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools};
+use huxley_db::{OrgScope, begin_scoped};
+use rustls::pki_types::pem::PemObject as _;
+use sqlx::Executor as _;
+use sqlx::postgres::PgPoolOptions;
+use time::Duration;
+use tokio_util::sync::CancellationToken;
+use tonic::Code;
+use tonic::transport::Channel;
+use uuid::Uuid;
+
+/// A pool that runs as the gateway's role, like the real gateway's login.
+fn gateway_pool() -> sqlx::PgPool {
+    let url = std::env::var("HUXLEY_TEST_DATABASE_URL").expect("checked by pools()");
+    PgPoolOptions::new()
+        .max_connections(4)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                conn.execute("SET ROLE huxley_agent_gateway").await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(&url)
+        .expect("valid URL")
+}
+
+struct Running {
+    address: String,
+    ca_pem: String,
+    stop: CancellationToken,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+async fn start(pools: &TestPools) -> Running {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::ensure_ca(
+        &mut tx,
+        &Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Everything from here runs as the gateway's role, decrypting the CA
+    // key with only what that role can read.
+    let db = gateway_pool();
+    let crypto = Crypto::new(db.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
+    let cas = registry::cas(&mut tx, &crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let material = tls::gateway_tls(&cas, &["localhost".to_owned()]).unwrap();
+    let config = tls::server_config(&material).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let stop = CancellationToken::new();
+    tokio::spawn(service::serve(
+        service::Gateway::new(db, cas),
+        listener,
+        config,
+        stop.clone(),
+    ));
+    Running {
+        address,
+        ca_pem: material.ca_bundle_pem,
+        stop,
+    }
+}
+
+async fn anonymous(gw: &Running) -> AgentGatewayClient<Channel> {
+    client::connect(
+        &gw.address,
+        "localhost",
+        tls::client_config(&gw.ca_pem, None).unwrap(),
+    )
+    .await
+    .unwrap()
+}
+
+async fn as_device(gw: &Running, cert: &str, key: &str) -> AgentGatewayClient<Channel> {
+    client::connect(
+        &gw.address,
+        "localhost",
+        tls::client_config(&gw.ca_pem, Some((cert, key))).unwrap(),
+    )
+    .await
+    .unwrap()
+}
+
+fn admin() -> RequestContext {
+    RequestContext::system(Via::System)
+}
+
+async fn token(pools: &TestPools, org: Uuid, new: NewToken) -> String {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let (_, secret) = registry::create_token(&mut tx, &admin(), org, &new)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    secret
+}
+
+fn new_token(max_uses: i32, auto: Option<i32>, pattern: Option<&str>) -> NewToken {
+    NewToken {
+        name: "test token".into(),
+        expires_in: Duration::hours(1),
+        max_uses,
+        auto_approve_max: auto,
+        hostname_pattern: pattern.map(str::to_owned),
+    }
+}
+
+fn enroll_request(token: &str, csr: &str, hostname: &str, board: &str) -> EnrollRequest {
+    EnrollRequest {
+        token: token.to_owned(),
+        csr_pem: csr.to_owned(),
+        kem_public: DeviceKemKey::generate()
+            .unwrap()
+            .public()
+            .unwrap()
+            .to_bytes(),
+        hostname: hostname.to_owned(),
+        os: "linux".into(),
+        os_version: "Debian 13".into(),
+        arch: "x86_64".into(),
+        serial: String::new(),
+        hardware: [("board".to_owned(), board.to_owned())].into(),
+        tpm_ek: Vec::new(),
+        agent_version: "0.1.0".into(),
+        ceiling: "inventory".into(),
+        suites: vec!["ed25519+ml-dsa-87".into()],
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one device's whole life, in order
+async fn enrol_approve_certificate_heartbeat_renew_revoke() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let gw = start(&pools).await;
+    let token = token(&pools, org, new_token(5, None, None)).await;
+
+    let (key, csr) = ca::device_key_and_csr().unwrap();
+    let mut anon = anonymous(&gw).await;
+    let board = Uuid::now_v7().to_string();
+    let enrolled = anon
+        .enroll(enroll_request(&token, &csr, "ws-01", &board))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(enrolled.status, "pending");
+    let device_id: Uuid = enrolled.device_id.parse().unwrap();
+
+    // Pending: no certificate yet; a wrong poll secret is refused.
+    let poll = |secret: &str| EnrollmentStatusRequest {
+        device_id: enrolled.device_id.clone(),
+        poll_secret: secret.to_owned(),
+    };
+    let pending = anon
+        .enrollment_status(poll(&enrolled.poll_secret))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(pending.status, "pending");
+    assert_eq!(pending.certificate_pem, "");
+    let wrong = anon
+        .enrollment_status(poll("hxap_wrong"))
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.code(), Code::PermissionDenied);
+
+    // An admin approves it (as the app, audited).
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &admin(), device_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let active = anon
+        .enrollment_status(poll(&enrolled.poll_secret))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(active.status, "active");
+    assert!(active.certificate_pem.contains("BEGIN CERTIFICATE"));
+    assert_eq!(active.org_id, org.to_string());
+    // The certificate is handed out once; the poll secret is spent.
+    let again = anon
+        .enrollment_status(poll(&enrolled.poll_secret))
+        .await
+        .unwrap_err();
+    assert_eq!(again.code(), Code::PermissionDenied);
+
+    // Without a certificate, device calls are refused.
+    let unauth = anon
+        .heartbeat(HeartbeatRequest::default())
+        .await
+        .unwrap_err();
+    assert_eq!(unauth.code(), Code::Unauthenticated);
+
+    let mut dev = as_device(&gw, &active.certificate_pem, &key).await;
+    let beat = dev
+        .heartbeat(HeartbeatRequest {
+            agent_version: "0.1.1".into(),
+            ceiling: "scripts".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(beat.device_id, enrolled.device_id);
+    assert_eq!(beat.org_id, org.to_string());
+
+    // Renewal must use the same identity key.
+    let (_, other_csr) = ca::device_key_and_csr().unwrap();
+    let refused = dev
+        .renew(RenewRequest { csr_pem: other_csr })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    let renewed = dev
+        .renew(RenewRequest {
+            csr_pem: ca::csr_for_key(&key).unwrap(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    // The old certificate stops working; the new one works.
+    let stale = as_device(&gw, &active.certificate_pem, &key)
+        .await
+        .heartbeat(HeartbeatRequest::default())
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code(), Code::PermissionDenied);
+    let mut dev = as_device(&gw, &renewed.certificate_pem, &key).await;
+    dev.heartbeat(HeartbeatRequest::default()).await.unwrap();
+
+    // Revoked: refused on the next call.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::revoke_device(&mut tx, &admin(), device_id, Some("lost laptop"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let revoked = dev
+        .heartbeat(HeartbeatRequest::default())
+        .await
+        .unwrap_err();
+    assert_eq!(revoked.code(), Code::PermissionDenied);
+
+    // The gateway recorded what happened for the audit log.
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM agent_device_events WHERE device_id = $1 ORDER BY created_at",
+    )
+    .bind(device_id)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(kinds, ["agent.device_enrolled", "agent.certificate_issued"]);
+}
+
+#[tokio::test]
+async fn auto_approval_token_limits_and_clones() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let gw = start(&pools).await;
+    let token = token(&pools, org, new_token(3, Some(2), Some("acme-*"))).await;
+    let mut anon = anonymous(&gw).await;
+
+    // Matches the pattern, within the auto-approval count: active at once.
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let board = Uuid::now_v7().to_string();
+    let first = anon
+        .enroll(enroll_request(&token, &csr, "ACME-WS01", &board))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(first.status, "active");
+
+    // Same hardware again (a clone or a re-image): quarantined.
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let clone = anon
+        .enroll(enroll_request(&token, &csr, "acme-ws02", &board))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(clone.status, "quarantined");
+
+    // Doesn't match the pattern: pending.
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let other = anon
+        .enroll(enroll_request(
+            &token,
+            &csr,
+            "evil-01",
+            &Uuid::now_v7().to_string(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(other.status, "pending");
+
+    // Three uses spent: the token stops working, and says nothing more.
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let spent = anon
+        .enroll(enroll_request(
+            &token,
+            &csr,
+            "acme-ws03",
+            &Uuid::now_v7().to_string(),
+        ))
+        .await
+        .unwrap_err();
+    assert_eq!(spent.code(), Code::PermissionDenied);
+    let unknown = anon
+        .enroll(enroll_request("hxae_nope", &csr, "acme-ws03", "x"))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code(), Code::PermissionDenied);
+    assert_eq!(spent.message(), unknown.message());
+}
+
+#[tokio::test]
+async fn bad_input_is_refused_before_the_token_is_spent() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let gw = start(&pools).await;
+    let token = token(&pools, org, new_token(1, None, None)).await;
+    let mut anon = anonymous(&gw).await;
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+
+    let mut bad_kem = enroll_request(&token, &csr, "ws", "b");
+    bad_kem.kem_public = vec![0; 10];
+    assert_eq!(
+        anon.enroll(bad_kem).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    let mut bad_os = enroll_request(&token, &csr, "ws", "b");
+    bad_os.os = "plan9".into();
+    assert_eq!(
+        anon.enroll(bad_os).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    let mut bad_csr = enroll_request(&token, "garbage", "ws", "b");
+    bad_csr.csr_pem = "garbage".into();
+    assert_eq!(
+        anon.enroll(bad_csr).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    // Oversized requests never reach the handler.
+    let mut huge = enroll_request(&token, &csr, "ws", "b");
+    huge.serial = "x".repeat(service::MAX_MESSAGE_BYTES);
+    let refused = anon
+        .clone()
+        .max_encoding_message_size(1 << 20)
+        .enroll(huge)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused.code(), Code::OutOfRange | Code::ResourceExhausted),
+        "{refused:?}"
+    );
+
+    // The single use is still there.
+    let ok = anon
+        .enroll(enroll_request(
+            &token,
+            &csr,
+            "ws",
+            &Uuid::now_v7().to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(ok.into_inner().status, "pending");
+}
+
+#[tokio::test]
+async fn classical_only_clients_cannot_connect() {
+    let Some(pools) = pools().await else { return };
+    let gw = start(&pools).await;
+    // A client offering only X25519 (no ML-KEM) fails the handshake.
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::CertificateDer::pem_slice_iter(gw.ca_pem.as_bytes()) {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let tcp = tokio::net::TcpStream::connect(&gw.address).await.unwrap();
+    let handshake = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect("localhost".try_into().unwrap(), tcp)
+        .await;
+    assert!(handshake.is_err(), "a classical-only handshake must fail");
+
+    // And the post-quantum client negotiates X25519MLKEM768.
+    let tcp = tokio::net::TcpStream::connect(&gw.address).await.unwrap();
+    let tls = tokio_rustls::TlsConnector::from(tls::client_config(&gw.ca_pem, None).unwrap())
+        .connect("localhost".try_into().unwrap(), tcp)
+        .await
+        .unwrap();
+    assert_eq!(
+        tls.get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .unwrap()
+            .name(),
+        rustls::NamedGroup::X25519MLKEM768
+    );
+}
+
+#[tokio::test]
+async fn the_gateway_role_reaches_only_agent_tables() {
+    let Some(pools) = pools().await else { return };
+    ensure_root(&pools).await;
+    let db = gateway_pool();
+    let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
+    for table in [
+        "users",
+        "organizations",
+        "vault_items",
+        "workflows",
+        "api_tokens",
+        "audit_events",
+        "runner_ca",
+    ] {
+        let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
+        let denied = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT 1 FROM {table} LIMIT 1"
+        )))
+        .execute(&mut *sp)
+        .await;
+        assert!(denied.is_err(), "the gateway role can read {table}");
+        sp.rollback().await.unwrap();
+    }
+    // It can't approve devices or edit tokens beyond counting uses.
+    let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
+    let approve = sqlx::query("UPDATE agent_devices SET status = 'active'")
+        .execute(&mut *sp)
+        .await;
+    assert!(approve.is_err(), "the gateway role can approve devices");
+    sp.rollback().await.unwrap();
+    let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
+    let extend = sqlx::query("UPDATE agent_enrollment_tokens SET max_uses = 100000")
+        .execute(&mut *sp)
+        .await;
+    assert!(extend.is_err());
+    sp.rollback().await.unwrap();
+}

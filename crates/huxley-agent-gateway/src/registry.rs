@@ -1,0 +1,1020 @@
+//! The agent registry: the agent CA, enrolment tokens and devices
+//! (§6.10.4.4, §6.10.5).
+//!
+//! Two kinds of caller use it:
+//!
+//! - **The Huxley server** (as `huxley_app`): makes and rotates the CA,
+//!   creates and revokes enrolment tokens, approves, quarantines and revokes
+//!   devices. Those writes are audited. Callers check `agent:manage`.
+//! - **The agent gateway** (as `huxley_agent_gateway`): loads the CA,
+//!   enrols devices, hands out certificates, identifies callers, renews and
+//!   records heartbeats. It can't write the audit log, so it records
+//!   [`agent_device_events`](event) for the engine to forward.
+//!
+//! The device and organization always come from the certificate, never
+//! from a request.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent_crypto::DeviceKemPublic;
+use huxley_core::RequestContext;
+use huxley_crypto::{Binding, Crypto, CryptoError};
+use huxley_db::audit::{self, AuditRecord};
+use serde::Serialize;
+use serde_json::json;
+use sqlx::PgConnection;
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use x509_parser::prelude::{FromDer, X509Certificate};
+use zeroize::Zeroizing;
+
+use crate::ca::{self, Ca, CaError};
+
+const CA_PURPOSE: &str = "agent_ca_key";
+/// A CA is replaced once it's this old, or has this little time left.
+pub const ROTATE_AFTER_DAYS: i64 = 365;
+/// How long a replaced CA stays trusted, so devices learn its successor
+/// when they renew (weekly).
+pub const OVERLAP_DAYS: i64 = 365;
+/// The gateway's certificate comes from the oldest trusted CA with at least
+/// this much trust left.
+pub const SERVER_MARGIN_DAYS: i64 = 120;
+/// Token prefix: "huxley agent enrolment".
+pub const TOKEN_PREFIX: &str = "hxae_";
+/// Longest a token may live.
+pub const MAX_TOKEN_DAYS: i64 = 365;
+const MAX_HARDWARE_FACTS: usize = 32;
+const MAX_FACT_LEN: usize = 256;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegistryError {
+    #[error("not found")]
+    NotFound,
+    /// Deliberately vague: unknown, expired, revoked and used-up tokens look
+    /// the same to the caller.
+    #[error("this enrolment token can't be used")]
+    BadToken,
+    #[error("this enrolment can't be checked")]
+    BadPoll,
+    #[error("{0}")]
+    Invalid(String),
+    #[error("there is no agent CA yet; the Huxley server makes it on start")]
+    NoCa,
+    #[error("there is no root organization")]
+    NoRoot,
+    #[error(transparent)]
+    Ca(#[from] CaError),
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
+pub type RegistryResult<T> = Result<T, RegistryError>;
+
+#[allow(clippy::needless_pass_by_value)] // used as map_err(db)
+fn db(e: huxley_db::DbError) -> RegistryError {
+    RegistryError::Invalid(e.to_string())
+}
+
+fn sha256(bytes: &[u8]) -> Vec<u8> {
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes)
+        .as_ref()
+        .to_vec()
+}
+
+fn random_secret(prefix: &str) -> String {
+    use aws_lc_rs::rand::SecureRandom as _;
+    let mut bytes = [0u8; 32];
+    aws_lc_rs::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("the OS random source works");
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// The serial of a DER certificate, as stored in `cert_serial`.
+pub fn serial_of(der: &[u8]) -> Option<String> {
+    X509Certificate::from_der(der)
+        .ok()
+        .map(|(_, c)| c.raw_serial_as_string())
+}
+
+// ---------------------------------------------------------------------------
+// The CA
+// ---------------------------------------------------------------------------
+
+/// The trusted agent CAs.
+#[derive(Debug)]
+pub struct Cas {
+    /// Issues device certificates: the newest CA.
+    pub issuer: Ca,
+    /// Issues the gateway's certificate.
+    pub server: Ca,
+    /// Every trusted CA, newest first: what the gateway trusts for devices
+    /// and devices trust for the gateway.
+    pub bundle_pem: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct CaRow {
+    org_id: Uuid,
+    cert_pem: String,
+    key_sealed: Vec<u8>,
+    not_after: OffsetDateTime,
+    retire_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
+}
+
+impl CaRow {
+    fn trusted_until(&self) -> OffsetDateTime {
+        self.retire_at
+            .map_or(self.not_after, |r| r.min(self.not_after))
+    }
+
+    fn due(&self, now: OffsetDateTime) -> bool {
+        let year = Duration::days(ROTATE_AFTER_DAYS);
+        now - self.created_at >= year || self.not_after - now <= year
+    }
+
+    async fn load(&self, crypto: &Crypto) -> RegistryResult<Ca> {
+        let binding = Binding {
+            purpose: CA_PURPOSE,
+            record: self.org_id,
+        };
+        let key = Zeroizing::new(crypto.decrypt(binding, &self.key_sealed).await?);
+        let key = std::str::from_utf8(&key)
+            .map_err(|_| RegistryError::Invalid("the agent CA key isn't text".into()))?;
+        Ok(Ca::load(&self.cert_pem, key)?)
+    }
+}
+
+async fn trusted(conn: &mut PgConnection) -> RegistryResult<Vec<CaRow>> {
+    Ok(sqlx::query_as(
+        "SELECT org_id, cert_pem, key_sealed, not_after, retire_at, created_at \
+           FROM agent_ca WHERE LEAST(COALESCE(retire_at, not_after), not_after) > now() \
+          ORDER BY created_at DESC",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Makes the first agent CA, or a new one when the newest is due. Run by
+/// the Huxley server (it holds the data keys) in system scope.
+pub async fn ensure_ca(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<bool> {
+    let now = OffsetDateTime::now_utc();
+    if !trusted(&mut *conn)
+        .await?
+        .first()
+        .is_none_or(|r| r.due(now))
+    {
+        return Ok(false);
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley.agent_ca'))")
+        .execute(&mut *conn)
+        .await?;
+    if !trusted(&mut *conn)
+        .await?
+        .first()
+        .is_none_or(|r| r.due(now))
+    {
+        return Ok(false);
+    }
+    let root: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+            .fetch_optional(&mut *conn)
+            .await?;
+    let root = root.ok_or(RegistryError::NoRoot)?;
+    let new = ca::create()?;
+    let sealed = crypto
+        .encrypt(
+            root,
+            Binding {
+                purpose: CA_PURPOSE,
+                record: root,
+            },
+            new.key_pem.as_bytes(),
+        )
+        .await?;
+    let id = huxley_core::new_id();
+    sqlx::query(
+        "UPDATE agent_ca SET retire_at = LEAST(not_after, now() + make_interval(days => $1)) \
+          WHERE retire_at IS NULL",
+    )
+    .bind(i32::try_from(OVERLAP_DAYS).unwrap_or(365))
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO agent_ca (id, org_id, cert_pem, key_sealed, not_after) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(root)
+    .bind(&new.cert_pem)
+    .bind(&sealed)
+    .bind(new.not_after)
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        &RequestContext::system(huxley_core::Via::System),
+        AuditRecord::new("agent.ca_created").target("agent_ca", id),
+    )
+    .await
+    .map_err(db)?;
+    Ok(true)
+}
+
+/// Loads the trusted CAs. The gateway never makes them.
+pub async fn cas(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<Cas> {
+    let rows = trusted(conn).await?;
+    let newest = rows.first().ok_or(RegistryError::NoCa)?;
+    let margin = OffsetDateTime::now_utc() + Duration::days(SERVER_MARGIN_DAYS);
+    let server = rows
+        .iter()
+        .rev()
+        .find(|r| r.trusted_until() > margin)
+        .unwrap_or(newest);
+    let bundle_pem = rows
+        .iter()
+        .map(|r| r.cert_pem.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    Ok(Cas {
+        issuer: newest.load(crypto).await?,
+        server: server.load(crypto).await?,
+        bundle_pem,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Enrolment tokens (server side)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct NewToken {
+    pub name: String,
+    pub expires_in: Duration,
+    pub max_uses: i32,
+    pub auto_approve_max: Option<i32>,
+    pub hostname_pattern: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenView {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    pub max_uses: i32,
+    pub uses: i32,
+    pub auto_approve_max: Option<i32>,
+    pub hostname_pattern: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+const TOKEN_VIEW: &str = "id, org_id, name, expires_at, max_uses, uses, auto_approve_max, \
+                          hostname_pattern, revoked_at, created_at";
+
+/// Creates a token for devices of `org_id`; returns it and its secret,
+/// which is shown once.
+pub async fn create_token(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    new: &NewToken,
+) -> RegistryResult<(TokenView, String)> {
+    let name = new.name.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err(RegistryError::Invalid(
+            "a token needs a name of up to 200 characters".into(),
+        ));
+    }
+    if new.expires_in <= Duration::ZERO || new.expires_in > Duration::days(MAX_TOKEN_DAYS) {
+        return Err(RegistryError::Invalid(format!(
+            "a token expires within {MAX_TOKEN_DAYS} days"
+        )));
+    }
+    if !(1..=100_000).contains(&new.max_uses) {
+        return Err(RegistryError::Invalid("uses must be 1 to 100000".into()));
+    }
+    if new
+        .auto_approve_max
+        .is_some_and(|n| n < 0 || n > new.max_uses)
+    {
+        return Err(RegistryError::Invalid(
+            "auto-approval can cover at most the token's uses".into(),
+        ));
+    }
+    let pattern = new
+        .hostname_pattern
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    if pattern.is_some_and(|p| p.len() > 200) {
+        return Err(RegistryError::Invalid("hostname pattern too long".into()));
+    }
+    let secret = random_secret(TOKEN_PREFIX);
+    let id = huxley_core::new_id();
+    let view: TokenView = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO agent_enrollment_tokens \
+            (id, org_id, name, token_hash, expires_at, max_uses, auto_approve_max, hostname_pattern, created_by) \
+         VALUES ($1, $2, $3, $4, now() + $5, $6, $7, $8, $9) RETURNING {TOKEN_VIEW}"
+    )))
+    .bind(id)
+    .bind(org_id)
+    .bind(name)
+    .bind(sha256(secret.as_bytes()))
+    .bind(new.expires_in)
+    .bind(new.max_uses)
+    .bind(new.auto_approve_max)
+    .bind(pattern)
+    .bind(ctx.actor.id())
+    .fetch_one(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.enrollment_token_created")
+            .org(org_id)
+            .target("agent_enrollment_token", id)
+            .details(json!({
+                "name": name, "maxUses": new.max_uses,
+                "autoApproveMax": new.auto_approve_max, "hostnamePattern": pattern,
+            })),
+    )
+    .await
+    .map_err(db)?;
+    Ok((view, secret))
+}
+
+pub async fn list_tokens(conn: &mut PgConnection) -> RegistryResult<Vec<TokenView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {TOKEN_VIEW} FROM agent_enrollment_tokens ORDER BY created_at DESC"
+    )))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn revoke_token(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+) -> RegistryResult<TokenView> {
+    let view: Option<TokenView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE agent_enrollment_tokens SET revoked_at = COALESCE(revoked_at, now()) \
+          WHERE id = $1 RETURNING {TOKEN_VIEW}"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let view = view.ok_or(RegistryError::NotFound)?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.enrollment_token_revoked")
+            .org(view.org_id)
+            .target("agent_enrollment_token", id),
+    )
+    .await
+    .map_err(db)?;
+    Ok(view)
+}
+
+// ---------------------------------------------------------------------------
+// Devices (server side)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[sqlx(type_name = "agent_device_status", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceStatus {
+    Pending,
+    Active,
+    Quarantined,
+    Revoked,
+}
+
+impl DeviceStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::Quarantined => "quarantined",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceView {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub status: DeviceStatus,
+    pub status_reason: Option<String>,
+    pub hostname: String,
+    pub os: String,
+    pub os_version: Option<String>,
+    pub arch: Option<String>,
+    pub serial: Option<String>,
+    pub kem_fingerprint: String,
+    pub agent_version: Option<String>,
+    pub ceiling: Option<String>,
+    pub suites: Vec<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub cert_expires_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_seen_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+const DEVICE_VIEW: &str = "id, org_id, status, status_reason, hostname, os, os_version, arch, \
+                           serial, kem_fingerprint, agent_version, ceiling, suites, \
+                           cert_expires_at, last_seen_at, approved_at, created_at";
+
+pub async fn list_devices(conn: &mut PgConnection) -> RegistryResult<Vec<DeviceView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {DEVICE_VIEW} FROM agent_devices ORDER BY hostname, created_at"
+    )))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn get_device(conn: &mut PgConnection, id: Uuid) -> RegistryResult<DeviceView> {
+    let found: Option<DeviceView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {DEVICE_VIEW} FROM agent_devices WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    found.ok_or(RegistryError::NotFound)
+}
+
+/// Approves a pending or quarantined device. It gets its certificate on its
+/// next poll.
+pub async fn approve_device(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+) -> RegistryResult<DeviceView> {
+    let device = get_device(&mut *conn, id).await?;
+    match device.status {
+        DeviceStatus::Pending | DeviceStatus::Quarantined => {}
+        DeviceStatus::Active => return Ok(device),
+        DeviceStatus::Revoked => {
+            return Err(RegistryError::Invalid(
+                "a revoked device must enrol again".into(),
+            ));
+        }
+    }
+    sqlx::query(
+        "UPDATE agent_devices SET status = 'active', status_reason = NULL, \
+                approved_by = $2, approved_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.device_approved")
+            .org(device.org_id)
+            .target("agent_device", id)
+            .details(json!({ "hostname": device.hostname, "was": device.status.as_str() })),
+    )
+    .await
+    .map_err(db)?;
+    get_device(conn, id).await
+}
+
+/// Revokes a device: its certificate stops working on its next call.
+pub async fn revoke_device(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    reason: Option<&str>,
+) -> RegistryResult<DeviceView> {
+    let device = get_device(&mut *conn, id).await?;
+    let reason = reason
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(|r| r.chars().take(500).collect::<String>());
+    sqlx::query(
+        "UPDATE agent_devices SET status = 'revoked', status_reason = $2, cert_serial = NULL, \
+                pending_csr = NULL, poll_secret_hash = NULL WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&reason)
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.device_revoked")
+            .org(device.org_id)
+            .target("agent_device", id)
+            .details(json!({ "hostname": device.hostname, "reason": reason })),
+    )
+    .await
+    .map_err(db)?;
+    get_device(conn, id).await
+}
+
+// ---------------------------------------------------------------------------
+// The gateway side
+// ---------------------------------------------------------------------------
+
+/// Records something that happened to a device, for the engine to forward
+/// to the audit log and events.
+pub async fn event(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    device_id: Option<Uuid>,
+    kind: &str,
+    detail: serde_json::Value,
+    ip: Option<IpAddr>,
+) -> RegistryResult<()> {
+    sqlx::query(
+        "INSERT INTO agent_device_events (id, org_id, device_id, kind, detail, ip) \
+         VALUES ($1, $2, $3, $4, $5, $6::inet)",
+    )
+    .bind(huxley_core::new_id())
+    .bind(org_id)
+    .bind(device_id)
+    .bind(kind)
+    .bind(detail)
+    .bind(ip.map(|a| a.to_string()))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// What an agent sends to enrol, checked here.
+#[derive(Debug, Clone, Default)]
+pub struct EnrollInput {
+    pub token: String,
+    pub csr_pem: String,
+    pub kem_public: Vec<u8>,
+    pub hostname: String,
+    pub os: String,
+    pub os_version: String,
+    pub arch: String,
+    pub serial: String,
+    pub hardware: BTreeMap<String, String>,
+    pub tpm_ek: Vec<u8>,
+    pub agent_version: String,
+    pub ceiling: String,
+    pub suites: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Enrolled {
+    pub device_id: Uuid,
+    pub poll_secret: String,
+    pub status: DeviceStatus,
+}
+
+fn short(field: &str, value: &str, max: usize) -> RegistryResult<Option<String>> {
+    let v = value.trim();
+    if v.chars().any(char::is_control) {
+        return Err(RegistryError::Invalid(format!(
+            "{field} has control characters"
+        )));
+    }
+    if v.len() > max {
+        return Err(RegistryError::Invalid(format!("{field} is too long")));
+    }
+    Ok((!v.is_empty()).then(|| v.to_owned()))
+}
+
+fn ceiling(value: &str) -> Option<&'static str> {
+    match value {
+        "inventory" => Some("inventory"),
+        "scripts" => Some("scripts"),
+        "scripts+adhoc" => Some("scripts+adhoc"),
+        _ => None,
+    }
+}
+
+fn suites(values: &[String]) -> Vec<String> {
+    values
+        .iter()
+        .filter(|s| {
+            s.len() <= 64
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+-".contains(c))
+        })
+        .take(16)
+        .cloned()
+        .collect()
+}
+
+/// SHA-384 over the sorted hardware facts.
+fn hardware_hash(facts: &BTreeMap<String, String>) -> RegistryResult<Option<Vec<u8>>> {
+    if facts.is_empty() {
+        return Ok(None);
+    }
+    if facts.len() > MAX_HARDWARE_FACTS
+        || facts
+            .iter()
+            .any(|(k, v)| k.len() > MAX_FACT_LEN || v.len() > MAX_FACT_LEN)
+    {
+        return Err(RegistryError::Invalid(
+            "too many or too long hardware facts".into(),
+        ));
+    }
+    let mut text = String::new();
+    for (k, v) in facts {
+        text.push_str(k.trim());
+        text.push('=');
+        text.push_str(v.trim());
+        text.push('\n');
+    }
+    Ok(Some(
+        huxley_agent_crypto::sha384(&[b"huxley-agent\nhardware\n", text.as_bytes()]).to_vec(),
+    ))
+}
+
+/// `*` matches any run of characters, `?` one; case-insensitive.
+pub fn hostname_matches(pattern: &str, hostname: &str) -> bool {
+    fn go(p: &[char], h: &[char]) -> bool {
+        match p.split_first() {
+            None => h.is_empty(),
+            Some(('*', rest)) => (0..=h.len()).any(|i| go(rest, &h[i..])),
+            Some(('?', rest)) => !h.is_empty() && go(rest, &h[1..]),
+            Some((c, rest)) => h.first() == Some(c) && go(rest, &h[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.to_lowercase().chars().take(200).collect();
+    let h: Vec<char> = hostname.to_lowercase().chars().take(255).collect();
+    go(&p, &h)
+}
+
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    id: Uuid,
+    org_id: Uuid,
+    uses: i32,
+    auto_approve_max: Option<i32>,
+    hostname_pattern: Option<String>,
+}
+
+/// Enrols a device with a token. Run by the gateway in system scope; the
+/// whole thing is one transaction, so a token's uses can't be overspent.
+#[allow(clippy::too_many_lines)] // validation, token, clone check, insert, in order
+pub async fn enroll(
+    conn: &mut PgConnection,
+    input: &EnrollInput,
+    ip: Option<IpAddr>,
+) -> RegistryResult<Enrolled> {
+    // Check everything that doesn't need the database first.
+    let csr = ca::parse_csr(&input.csr_pem)?;
+    let kem = DeviceKemPublic::from_bytes(&input.kem_public)
+        .map_err(|e| RegistryError::Invalid(format!("KEM public key: {e}")))?;
+    let hostname = short("hostname", &input.hostname, 255)?
+        .ok_or_else(|| RegistryError::Invalid("a hostname is required".into()))?;
+    let os = match input.os.as_str() {
+        "windows" | "macos" | "linux" => input.os.clone(),
+        _ => {
+            return Err(RegistryError::Invalid(
+                "os must be windows, macos or linux".into(),
+            ));
+        }
+    };
+    let os_version = short("os_version", &input.os_version, 200)?;
+    let arch = short("arch", &input.arch, 32)?;
+    let serial = short("serial", &input.serial, 200)?;
+    let agent_version = short("agent_version", &input.agent_version, 64)?;
+    let hardware = hardware_hash(&input.hardware)?;
+    if input.tpm_ek.len() > 4096 {
+        return Err(RegistryError::Invalid(
+            "TPM endorsement key too large".into(),
+        ));
+    }
+    let tpm_ek_hash = (!input.tpm_ek.is_empty()).then(|| sha256(&input.tpm_ek));
+
+    let token: Option<TokenRow> = sqlx::query_as(
+        "SELECT id, org_id, uses, auto_approve_max, hostname_pattern FROM agent_enrollment_tokens \
+          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses \
+          FOR UPDATE",
+    )
+    .bind(sha256(input.token.trim().as_bytes()))
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(token) = token else {
+        return Err(RegistryError::BadToken);
+    };
+    let uses = token.uses + 1;
+    sqlx::query("UPDATE agent_enrollment_tokens SET uses = $2 WHERE id = $1")
+        .bind(token.id)
+        .bind(uses)
+        .execute(&mut *conn)
+        .await?;
+
+    // The same hardware or identity key already enrolled in this org:
+    // a clone or a re-image. Quarantine until an admin decides.
+    let duplicate: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM agent_devices WHERE org_id = $1 AND status <> 'revoked' \
+            AND (identity_key_hash = $2 OR ($3::bytea IS NOT NULL AND hardware_hash = $3) \
+                 OR ($4::bytea IS NOT NULL AND tpm_ek_hash = $4)) LIMIT 1",
+    )
+    .bind(token.org_id)
+    .bind(&csr.key_hash)
+    .bind(&hardware)
+    .bind(&tpm_ek_hash)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let auto = token.auto_approve_max.is_some_and(|max| uses <= max)
+        && token
+            .hostname_pattern
+            .as_deref()
+            .is_none_or(|p| hostname_matches(p, &hostname));
+    let (status, reason) = match (duplicate, auto) {
+        (Some(other), _) => (
+            DeviceStatus::Quarantined,
+            Some(format!("same hardware or key as device {other}")),
+        ),
+        (None, true) => (DeviceStatus::Active, None),
+        (None, false) => (DeviceStatus::Pending, None),
+    };
+
+    let id = huxley_core::new_id();
+    let poll_secret = random_secret("hxap_");
+    sqlx::query(
+        "INSERT INTO agent_devices (id, org_id, status, status_reason, hostname, os, os_version, arch, \
+             serial, hardware_hash, tpm_ek_hash, kem_public, kem_fingerprint, identity_key_hash, \
+             pending_csr, poll_secret_hash, agent_version, ceiling, suites, enrollment_token_id, \
+             last_ip, approved_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
+                 $19, $20, $21::inet, CASE WHEN $3 = 'active'::agent_device_status THEN now() END)",
+    )
+    .bind(id)
+    .bind(token.org_id)
+    .bind(status)
+    .bind(&reason)
+    .bind(&hostname)
+    .bind(&os)
+    .bind(&os_version)
+    .bind(&arch)
+    .bind(&serial)
+    .bind(&hardware)
+    .bind(&tpm_ek_hash)
+    .bind(kem.to_bytes())
+    .bind(kem.fingerprint().to_string())
+    .bind(&csr.key_hash)
+    .bind(&input.csr_pem)
+    .bind(sha256(poll_secret.as_bytes()))
+    .bind(&agent_version)
+    .bind(ceiling(&input.ceiling))
+    .bind(suites(&input.suites))
+    .bind(token.id)
+    .bind(ip.map(|a| a.to_string()))
+    .execute(&mut *conn)
+    .await?;
+    event(
+        &mut *conn,
+        token.org_id,
+        Some(id),
+        "agent.device_enrolled",
+        json!({ "hostname": hostname, "os": os, "status": status.as_str(),
+                "tokenId": token.id, "reason": reason }),
+        ip,
+    )
+    .await?;
+    Ok(Enrolled {
+        device_id: id,
+        poll_secret,
+        status,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct EnrollmentStatus {
+    pub status: DeviceStatus,
+    pub org_id: Uuid,
+    /// The first certificate, once, when the device is active.
+    pub certificate: Option<ca::Issued>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PollRow {
+    org_id: Uuid,
+    status: DeviceStatus,
+    pending_csr: Option<String>,
+    poll_secret_hash: Option<Vec<u8>>,
+}
+
+/// A pending device asks whether it's been approved. When it has, its
+/// first certificate is issued, and the poll secret stops working.
+pub async fn enrollment_status(
+    conn: &mut PgConnection,
+    cas: &Cas,
+    device_id: Uuid,
+    poll_secret: &str,
+) -> RegistryResult<EnrollmentStatus> {
+    let row: Option<PollRow> = sqlx::query_as(
+        "SELECT org_id, status, pending_csr, poll_secret_hash FROM agent_devices \
+          WHERE id = $1 FOR UPDATE",
+    )
+    .bind(device_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let row = row.ok_or(RegistryError::BadPoll)?;
+    let given = sha256(poll_secret.trim().as_bytes());
+    let ok = row
+        .poll_secret_hash
+        .as_deref()
+        .is_some_and(|h| aws_lc_rs::constant_time::verify_slices_are_equal(h, &given).is_ok());
+    if !ok {
+        return Err(RegistryError::BadPoll);
+    }
+    if row.status != DeviceStatus::Active {
+        return Ok(EnrollmentStatus {
+            status: row.status,
+            org_id: row.org_id,
+            certificate: None,
+        });
+    }
+    let csr_pem = row.pending_csr.ok_or(RegistryError::BadPoll)?;
+    let issued = cas
+        .issuer
+        .issue_device(ca::parse_csr(&csr_pem)?, row.org_id, device_id)?;
+    sqlx::query(
+        "UPDATE agent_devices SET cert_serial = $2, cert_expires_at = $3, pending_csr = NULL, \
+                poll_secret_hash = NULL, last_seen_at = now() WHERE id = $1",
+    )
+    .bind(device_id)
+    .bind(&issued.serial)
+    .bind(issued.expires_at)
+    .execute(&mut *conn)
+    .await?;
+    event(
+        &mut *conn,
+        row.org_id,
+        Some(device_id),
+        "agent.certificate_issued",
+        json!({ "expiresAt": issued.expires_at.unix_timestamp() }),
+        None,
+    )
+    .await?;
+    Ok(EnrollmentStatus {
+        status: row.status,
+        org_id: row.org_id,
+        certificate: Some(issued),
+    })
+}
+
+/// Who a caller is, from its certificate.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct DeviceIdentity {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub identity_key_hash: Vec<u8>,
+    pub cert_expires_at: Option<OffsetDateTime>,
+}
+
+/// The active device a certificate belongs to: it must carry the device's
+/// current serial and the URI binding its device and organization. `None`
+/// for anything else, including revoked, pending and quarantined devices.
+pub async fn identify(
+    conn: &mut PgConnection,
+    cert_der: &[u8],
+) -> RegistryResult<Option<DeviceIdentity>> {
+    let Ok((_, cert)) = X509Certificate::from_der(cert_der) else {
+        return Ok(None);
+    };
+    let Some(id) = cert
+        .subject()
+        .iter_common_name()
+        .next()
+        .and_then(|c| c.as_str().ok())
+        .and_then(|c| c.parse::<Uuid>().ok())
+    else {
+        return Ok(None);
+    };
+    let uris: Vec<&str> = match cert.subject_alternative_name() {
+        Ok(Some(san)) => san
+            .value
+            .general_names
+            .iter()
+            .filter_map(|n| match n {
+                x509_parser::extensions::GeneralName::URI(u) => Some(*u),
+                _ => None,
+            })
+            .collect(),
+        _ => return Ok(None),
+    };
+    let found: Option<DeviceIdentity> = sqlx::query_as(
+        "SELECT id, org_id, identity_key_hash, cert_expires_at FROM agent_devices \
+          WHERE id = $1 AND cert_serial = $2 AND status = 'active'",
+    )
+    .bind(id)
+    .bind(cert.raw_serial_as_string())
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.filter(|d| uris == [ca::device_uri(d.org_id, d.id).as_str()]))
+}
+
+/// A new certificate for the device's same identity key. Older
+/// certificates stop working.
+pub async fn renew(
+    conn: &mut PgConnection,
+    cas: &Cas,
+    device: &DeviceIdentity,
+    csr_pem: &str,
+) -> RegistryResult<ca::Issued> {
+    let csr = ca::parse_csr(csr_pem)?;
+    if aws_lc_rs::constant_time::verify_slices_are_equal(&csr.key_hash, &device.identity_key_hash)
+        .is_err()
+    {
+        return Err(RegistryError::Invalid(
+            "renewal must use the device's enrolled identity key".into(),
+        ));
+    }
+    let issued = cas.issuer.issue_device(csr, device.org_id, device.id)?;
+    sqlx::query(
+        "UPDATE agent_devices SET cert_serial = $2, cert_expires_at = $3, last_seen_at = now() \
+          WHERE id = $1 AND status = 'active'",
+    )
+    .bind(device.id)
+    .bind(&issued.serial)
+    .bind(issued.expires_at)
+    .execute(&mut *conn)
+    .await?;
+    Ok(issued)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Heartbeat {
+    pub agent_version: String,
+    pub ceiling: String,
+    pub suites: Vec<String>,
+    pub hostname: String,
+    pub os_version: String,
+}
+
+/// Records that the device checked in, and what it reports about itself.
+pub async fn heartbeat(
+    conn: &mut PgConnection,
+    device: &DeviceIdentity,
+    beat: &Heartbeat,
+    ip: Option<IpAddr>,
+) -> RegistryResult<()> {
+    let hostname = short("hostname", &beat.hostname, 255)?;
+    sqlx::query(
+        "UPDATE agent_devices SET last_seen_at = now(), last_ip = $2::inet, \
+                agent_version = COALESCE($3, agent_version), ceiling = COALESCE($4, ceiling), \
+                suites = CASE WHEN cardinality($5::text[]) > 0 THEN $5 ELSE suites END, \
+                hostname = COALESCE($6, hostname), os_version = COALESCE($7, os_version) \
+          WHERE id = $1",
+    )
+    .bind(device.id)
+    .bind(ip.map(|a| a.to_string()))
+    .bind(short("agent_version", &beat.agent_version, 64)?)
+    .bind(ceiling(&beat.ceiling))
+    .bind(suites(&beat.suites))
+    .bind(hostname)
+    .bind(short("os_version", &beat.os_version, 200)?)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hostname_globs() {
+        assert!(hostname_matches("ACME-*", "acme-ws01"));
+        assert!(hostname_matches("acme-??", "ACME-01"));
+        assert!(!hostname_matches("acme-??", "acme-001"));
+        assert!(!hostname_matches("ACME-*", "evil-acme-1"));
+        assert!(hostname_matches("*", "anything"));
+        assert!(hostname_matches("*-srv-*", "acme-srv-db1"));
+    }
+
+    #[test]
+    fn hardware_hash_is_order_independent_and_bounded() {
+        let mut a = BTreeMap::new();
+        a.insert("board".to_owned(), "123".to_owned());
+        a.insert("mac".to_owned(), "aa:bb".to_owned());
+        let b: BTreeMap<_, _> = a.clone().into_iter().rev().collect();
+        assert_eq!(hardware_hash(&a).unwrap(), hardware_hash(&b).unwrap());
+        assert_eq!(hardware_hash(&BTreeMap::new()).unwrap(), None);
+        let big: BTreeMap<_, _> = (0..40).map(|i| (i.to_string(), "x".to_owned())).collect();
+        assert!(hardware_hash(&big).is_err());
+    }
+}

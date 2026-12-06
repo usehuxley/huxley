@@ -77,11 +77,13 @@ Restore with **the same Huxley version** the backup came from, or a newer one, t
 
    It exits non-zero if anything is wrong, and says what.
 
-7. **Recreate logins that live outside the database,** such as the datasets SQL console's login (`datasets.console_url`):
+7. **Recreate logins that live outside the database,** such as the datasets SQL console's login (`datasets.console_url`) and the agent gateway's:
 
    ```sql
    CREATE ROLE huxley_console LOGIN PASSWORD '…';
    GRANT huxley_datasets_reader TO huxley_console;
+   CREATE ROLE huxley_gateway LOGIN PASSWORD '…';
+   GRANT huxley_agent_gateway TO huxley_gateway;
    ```
 
    Then start Huxley.

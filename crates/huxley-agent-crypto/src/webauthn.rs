@@ -10,7 +10,7 @@
 //! 2. `authenticatorData` names the expected RP ID and has user presence
 //!    (and user verification, when required);
 //! 3. the signature over `authenticatorData ‖ SHA-256(clientDataJSON)`
-//!    verifies with the credential's key (ES256 or EdDSA).
+//!    verifies with the credential's key (ES256 or `EdDSA`).
 //!
 //! Signature counters aren't checked: the agent can't see every use of a
 //! credential, and many passkeys report zero.
@@ -51,7 +51,7 @@ pub struct PasskeyCredential {
     /// base64url credential ID.
     pub credential_id: String,
     pub algorithm: CoseAlgorithm,
-    /// base64url public key: SEC1 uncompressed for ES256, raw for EdDSA.
+    /// base64url public key: SEC1 uncompressed for ES256, raw for `EdDSA`.
     pub public_key: String,
 }
 
@@ -183,6 +183,7 @@ pub mod testing {
 
     use super::*;
 
+    #[allow(missing_debug_implementations)]
     pub struct SoftPasskey {
         pub id: Vec<u8>,
         key: EcdsaKeyPair,
