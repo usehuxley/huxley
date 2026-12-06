@@ -26,6 +26,8 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// Costs and margins come only to those who may see them (cost:read).
+	let showCosts = $derived(data.quote.totals.firstYearCost !== undefined);
 	let q = $derived(data.quote);
 	let editable = $derived(data.canWrite && (q.status === 'draft' || q.status === 'sent'));
 
@@ -78,7 +80,7 @@
 			billing: l.billing,
 			quantity: l.quantity,
 			unit: l.unit,
-			unitCost: l.unitCost,
+			unitCost: l.unitCost ?? '',
 			unitPrice: l.unitPrice,
 			discountPct: l.discountPct,
 			optional: l.optional,
@@ -207,7 +209,8 @@
 				billing: r.billing,
 				quantity: r.quantity || '0',
 				unit: r.unit || 'each',
-				unitCost: r.unitCost || '0',
+				// Costs only from someone who sees them (the server keeps them otherwise).
+				unitCost: showCosts ? r.unitCost || '0' : undefined,
 				unitPrice: r.unitPrice || '0',
 				discountPct: r.discountPct || '0',
 				optional: r.optional,
@@ -402,7 +405,7 @@
 							<th scope="col" class="w-16 px-2 py-2.5">Qty</th>
 							<th scope="col" class="w-24 px-2 py-2.5">Unit price</th>
 							<th scope="col" class="w-16 px-2 py-2.5">Disc %</th>
-							<th scope="col" class="w-24 px-2 py-2.5">Unit cost</th>
+							{#if showCosts}<th scope="col" class="w-24 px-2 py-2.5">Unit cost</th>{/if}
 							<th scope="col" class="w-28 px-2 py-2.5 text-right">Total</th>
 							<th scope="col" class="w-16 px-2 py-2.5 text-center">Option</th>
 							<th scope="col" class="w-10 px-2 py-2.5"><span class="sr-only">Remove</span></th>
@@ -440,7 +443,7 @@
 									{/if}
 								</td>
 								{#if r.kind === 'heading'}
-									<td class="px-2 py-1.5" colspan="8">
+									<td class="px-2 py-1.5" colspan={showCosts ? 8 : 7}>
 										<input
 											class="{cell} font-bold"
 											aria-label="Section heading"
@@ -514,16 +517,18 @@
 											disabled={!editable}
 										/>
 									</td>
-									<td class="px-2 py-1.5">
-										<input
-											class="{cell} text-right text-fg-muted tabular-nums"
-											aria-label="Unit cost"
-											inputmode="decimal"
-											bind:value={r.unitCost}
-											oninput={change}
-											disabled={!editable}
-										/>
-									</td>
+									{#if showCosts}
+										<td class="px-2 py-1.5">
+											<input
+												class="{cell} text-right text-fg-muted tabular-nums"
+												aria-label="Unit cost"
+												inputmode="decimal"
+												bind:value={r.unitCost}
+												oninput={change}
+												disabled={!editable}
+											/>
+										</td>
+									{/if}
 									<td
 										class="px-2 py-2.5 text-right font-mono font-semibold tabular-nums {r.optional
 											? 'text-fg-subtle'
@@ -560,7 +565,10 @@
 							</tr>
 						{:else}
 							<tr>
-								<td colspan="10" class="px-4 py-8 text-center text-sm text-fg-subtle">
+								<td
+									colspan={showCosts ? 10 : 9}
+									class="px-4 py-8 text-center text-sm text-fg-subtle"
+								>
 									Nothing quoted yet. Add from the catalog, or write a line.
 								</td>
 							</tr>
@@ -665,10 +673,12 @@
 					<dd class="text-right font-mono font-semibold tabular-nums">
 						{money(totals.firstYear, q.currency)}
 					</dd>
-					<dt class="text-fg-muted">Margin</dt>
-					<dd class="text-right font-mono tabular-nums">
-						{totals.margin != null ? `${totals.margin}%` : '—'}
-					</dd>
+					{#if showCosts}
+						<dt class="text-fg-muted">Margin</dt>
+						<dd class="text-right font-mono tabular-nums">
+							{totals.margin != null ? `${totals.margin}%` : '—'}
+						</dd>
+					{/if}
 				</dl>
 				{#if options.length > 0}
 					<p class="mt-3 text-xs text-fg-subtle">Options count once the client takes them.</p>

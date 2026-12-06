@@ -64,7 +64,7 @@ pub struct Line {
     pub discount_pct: Decimal,
     /// What was quoted as its cost (what it's bought at, by default).
     #[serde(serialize_with = "crate::plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub unit_cost: Decimal,
     #[serde(serialize_with = "crate::plain")]
     #[schema(value_type = String)]

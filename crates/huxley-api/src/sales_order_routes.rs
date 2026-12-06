@@ -22,7 +22,10 @@ use time::Date;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use serde_json::Value;
+
 use crate::authz::Authed;
+use crate::costs::costed;
 use crate::module_routes::{require_module, require_module_at};
 use crate::sales_routes::{org_of, scoped};
 use crate::{ApiError, ApiResult, AppState};
@@ -69,14 +72,13 @@ pub async fn list_orders(
     State(state): State<AppState>,
     authed: Authed,
     Query(filter): Query<Filter>,
-) -> ApiResult<Json<Vec<Order>>> {
+) -> ApiResult<Json<Value>> {
     require_module(&state, MODULE).await?;
     let scope = authed
         .module_scope(&state, permissions::SALES_READ, MODULE)
         .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| orders::list(tx, &filter).await).await?,
-    ))
+    let out = scoped(&state, &scope, async |tx| orders::list(tx, &filter).await).await?;
+    costed(&state, &authed, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -95,7 +97,7 @@ pub async fn create_order(
     State(state): State<AppState>,
     authed: Authed,
     Json(body): Json<CreateSalesOrderRequest>,
-) -> ApiResult<(StatusCode, Json<Order>)> {
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let org = org_of(&state, async |tx| quotes::org_of(tx, body.quote_id).await).await?;
     require_module_at(&state, MODULE, org).await?;
     authed
@@ -108,7 +110,7 @@ pub async fn create_order(
         orders::get(tx, id).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(o)))
+    Ok((StatusCode::CREATED, costed(&state, &authed, &o).await?))
 }
 
 /// An order with its lines: delivered, set aside and on order.
@@ -118,15 +120,14 @@ pub async fn get_order(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     at_order(&state, &authed, id, &[permissions::SALES_READ]).await?;
     // Stock and purchase orders it draws on are the provider's.
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            orders::get(tx, id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        orders::get(tx, id).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 /// Sets aside what's in stock for the order's one-time product lines.
@@ -197,15 +198,14 @@ pub async fn fulfil_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SalesOrderVersion>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     at_order(&state, &authed, id, &[permissions::SALES_WRITE]).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            orders::fulfil(tx, &ctx, id, body.version).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        orders::fulfil(tx, &ctx, id, body.version).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -239,7 +239,7 @@ pub async fn order_agreement(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SalesOrderAgreementRequest>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     let (org, _) = at_order(
         &state,
         &authed,
@@ -261,49 +261,48 @@ pub async fn order_agreement(
         None => time::OffsetDateTime::now_utc().date(),
     };
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            let o = orders::get(tx, id).await?;
-            let lines: Vec<huxley_contracts::agreements::LineInput> = orders::recurring(&o)
-                .into_iter()
-                .map(|l| huxley_contracts::agreements::LineInput {
-                    product_id: l.product_id,
-                    description: Some(l.name.clone()),
-                    quantity: l.quantity,
-                    unit_price: Some(l.unit_price * (rust_decimal::Decimal::ONE_HUNDRED - l.discount_pct) / rust_decimal::Decimal::ONE_HUNDRED),
-                    billing: Some(match l.billing {
-                        Billing::Quarterly => huxley_contracts::agreements::LineBilling::Quarterly,
-                        Billing::Annual => huxley_contracts::agreements::LineBilling::Annual,
-                        _ => huxley_contracts::agreements::LineBilling::Monthly,
-                    }),
-                })
-                .collect();
-            if lines.is_empty() {
-                return Err(huxley_sales::SalesError::Conflict("the order has no recurring lines".into()));
-            }
-            let input: huxley_contracts::agreements::AgreementInput = serde_json::from_value(serde_json::json!({
-                "name": body.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| o.title.clone()),
-                "kind": body.kind,
-                "status": if body.activate { "active" } else { "draft" },
-                "startsOn": starts_on.to_string(),
-                "autoRenew": body.auto_renew,
-                "currency": o.currency,
-                "notes": format!("From SO-{}.", o.number),
-            }))
-            .map_err(|e| huxley_sales::SalesError::Conflict(e.to_string()))?;
-            let input = huxley_contracts::agreements::AgreementInput { lines, ..input };
-            let agreement = huxley_contracts::agreements::create(tx, &ctx, org, &input)
-                .await
-                .map_err(|e| match e {
-                    huxley_contracts::ContractsError::Invalid { field, message } => {
-                        huxley_sales::SalesError::Invalid { field, message }
-                    }
-                    other => huxley_sales::SalesError::Conflict(other.to_string()),
-                })?;
-            orders::set_agreement(tx, &ctx, id, agreement.id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        let o = orders::get(tx, id).await?;
+        let lines: Vec<huxley_contracts::agreements::LineInput> = orders::recurring(&o)
+            .into_iter()
+            .map(|l| huxley_contracts::agreements::LineInput {
+                product_id: l.product_id,
+                description: Some(l.name.clone()),
+                quantity: l.quantity,
+                unit_price: Some(l.unit_price * (rust_decimal::Decimal::ONE_HUNDRED - l.discount_pct) / rust_decimal::Decimal::ONE_HUNDRED),
+                billing: Some(match l.billing {
+                    Billing::Quarterly => huxley_contracts::agreements::LineBilling::Quarterly,
+                    Billing::Annual => huxley_contracts::agreements::LineBilling::Annual,
+                    _ => huxley_contracts::agreements::LineBilling::Monthly,
+                }),
+            })
+            .collect();
+        if lines.is_empty() {
+            return Err(huxley_sales::SalesError::Conflict("the order has no recurring lines".into()));
+        }
+        let input: huxley_contracts::agreements::AgreementInput = serde_json::from_value(serde_json::json!({
+            "name": body.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| o.title.clone()),
+            "kind": body.kind,
+            "status": if body.activate { "active" } else { "draft" },
+            "startsOn": starts_on.to_string(),
+            "autoRenew": body.auto_renew,
+            "currency": o.currency,
+            "notes": format!("From SO-{}.", o.number),
+        }))
+        .map_err(|e| huxley_sales::SalesError::Conflict(e.to_string()))?;
+        let input = huxley_contracts::agreements::AgreementInput { lines, ..input };
+        let agreement = huxley_contracts::agreements::create(tx, &ctx, org, &input)
+            .await
+            .map_err(|e| match e {
+                huxley_contracts::ContractsError::Invalid { field, message } => {
+                    huxley_sales::SalesError::Invalid { field, message }
+                }
+                other => huxley_sales::SalesError::Conflict(other.to_string()),
+            })?;
+        orders::set_agreement(tx, &ctx, id, agreement.id).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -331,7 +330,7 @@ pub async fn order_project(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SalesOrderProjectRequest>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     let (org, _) = at_order(
         &state,
         &authed,
@@ -341,36 +340,35 @@ pub async fn order_project(
     .await?;
     require_module_at(&state, "projects", org).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            let o = orders::get(tx, id).await?;
-            if o.project_id.is_some() {
-                return Err(huxley_sales::SalesError::Conflict("it already has a project".into()));
-            }
-            // Without a template, the scope's work breakdown lays it out.
-            let structure = match (body.template_id, o.opportunity_id) {
-                (None, Some(opp)) => wbs_structure(tx, opp).await?,
-                _ => None,
-            };
-            let input: huxley_servicedesk::projects::NewProject = serde_json::from_value(serde_json::json!({
-                "structure": structure,
-                "orgId": org,
-                "name": body.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| o.title.clone()),
-                "description": format!("From SO-{}.", o.number),
-                "managerUserId": body.manager_user_id,
-                "startOn": body.start_on.clone().filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| time::OffsetDateTime::now_utc().date().to_string()),
-                "templateId": body.template_id,
-                "agreementId": o.agreement_id,
-            }))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        let o = orders::get(tx, id).await?;
+        if o.project_id.is_some() {
+            return Err(huxley_sales::SalesError::Conflict("it already has a project".into()));
+        }
+        // Without a template, the scope's work breakdown lays it out.
+        let structure = match (body.template_id, o.opportunity_id) {
+            (None, Some(opp)) => wbs_structure(tx, opp).await?,
+            _ => None,
+        };
+        let input: huxley_servicedesk::projects::NewProject = serde_json::from_value(serde_json::json!({
+            "structure": structure,
+            "orgId": org,
+            "name": body.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| o.title.clone()),
+            "description": format!("From SO-{}.", o.number),
+            "managerUserId": body.manager_user_id,
+            "startOn": body.start_on.clone().filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| time::OffsetDateTime::now_utc().date().to_string()),
+            "templateId": body.template_id,
+            "agreementId": o.agreement_id,
+        }))
+        .map_err(|e| huxley_sales::SalesError::Conflict(e.to_string()))?;
+        let project = huxley_servicedesk::projects::create(tx, &ctx, &input)
+            .await
             .map_err(|e| huxley_sales::SalesError::Conflict(e.to_string()))?;
-            let project = huxley_servicedesk::projects::create(tx, &ctx, &input)
-                .await
-                .map_err(|e| huxley_sales::SalesError::Conflict(e.to_string()))?;
-            orders::set_project(tx, &ctx, id, project.id).await
-        })
-        .await?,
-    ))
+        orders::set_project(tx, &ctx, id, project.id).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 /// Closes a fulfilled order.
@@ -381,15 +379,14 @@ pub async fn close_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SalesOrderVersion>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     at_order(&state, &authed, id, &[permissions::SALES_WRITE]).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            orders::finish(tx, &ctx, id, body.version, false, body.note.as_deref()).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        orders::finish(tx, &ctx, id, body.version, false, body.note.as_deref()).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 /// Cancels an open order nothing was delivered from, releasing what it set aside.
@@ -400,15 +397,14 @@ pub async fn cancel_order(
     authed: Authed,
     Path(id): Path<Uuid>,
     Json(body): Json<SalesOrderVersion>,
-) -> ApiResult<Json<Order>> {
+) -> ApiResult<Json<Value>> {
     at_order(&state, &authed, id, &[permissions::SALES_WRITE]).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            orders::finish(tx, &ctx, id, body.version, true, body.note.as_deref()).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        orders::finish(tx, &ctx, id, body.version, true, body.note.as_deref()).await
+    })
+    .await?;
+    costed(&state, &authed, &out).await
 }
 
 /// A project layout from an opportunity's scoped work breakdown: phases in

@@ -92,6 +92,7 @@ permissions! {
     SERVICEDESK_CONFIGURE = "servicedesk:configure", Instance, "Set up service queues, SLA policies and mailboxes";
     MAILBOX_INGEST = "mailbox:ingest", Instance, "Post email to service desk mailboxes (for a mail server's forwarding)";
     WORKFORCE_READ = "workforce:read", Instance, "See people's skills, certifications and availability";
+    TIME_OFF_REASON_READ = "time_off_reason:read", Instance, "See why people are away: the kind of time off (e.g. sick) and its notes. People see their own, and workforce managers everyone's";
     WORKFORCE_MANAGE = "workforce:manage", Instance, "Keep the skills and certifications catalogs, verify skills, and set what work requires";
     KB_READ = "kb:read", Org, "Read published knowledge base articles";
     KB_WRITE = "kb:write", Org, "Write knowledge base articles and submit them for review";
@@ -104,6 +105,7 @@ permissions! {
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";
     CATALOG_MANAGE = "catalog:manage", Org, "Add, change and retire products, services and bundles, with their costs and prices";
+    COST_READ = "cost:read", Org, "See costs and margins: product costs, quote and order line costs, quote margins, estimate costs, purchase and stock costs";
     AGREEMENT_READ = "agreement:read", Org, "View agreements: what they cover, their rates and lines, and how time falls under them";
     AGREEMENT_MANAGE = "agreement:manage", Org, "Add, change and cancel agreements, their coverage, rates and lines";
     DASHBOARD_READ = "dashboard:read", Org, "View dashboards and keep personal ones";

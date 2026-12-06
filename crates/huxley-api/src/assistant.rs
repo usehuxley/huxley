@@ -114,6 +114,69 @@ pub struct ConversationSummary {
     pub title: String,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: time::OffsetDateTime,
+    /// It drew on access the user no longer has: it can only be deleted.
+    #[sqlx(skip)]
+    pub locked: bool,
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub access: Option<Value>,
+}
+
+/// What a conversation drew on: the permissions and organizations its user
+/// held while it ran. A conversation stays readable only while the user
+/// still holds all of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Access {
+    pub permissions: std::collections::BTreeSet<String>,
+    pub orgs: std::collections::BTreeSet<Uuid>,
+}
+
+impl Access {
+    /// Whether this covers everything `earlier` drew on.
+    #[must_use]
+    pub fn covers(&self, earlier: &Self) -> bool {
+        earlier.permissions.is_subset(&self.permissions) && earlier.orgs.is_subset(&self.orgs)
+    }
+
+    #[must_use]
+    pub fn union(mut self, other: &Self) -> Self {
+        self.permissions.extend(other.permissions.iter().cloned());
+        self.orgs.extend(other.orgs.iter().copied());
+        self
+    }
+}
+
+/// What conversation `id` drew on so far (none recorded: nothing).
+pub async fn access(state: &AppState, id: Uuid) -> ApiResult<Access> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let stored: Option<Option<Value>> =
+        sqlx::query_scalar("SELECT access FROM assistant_conversations WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(stored
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// Records what conversation `id` draws on now, with what it did before.
+pub async fn record_access(state: &AppState, id: Uuid, access: &Access) -> ApiResult<()> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    sqlx::query("UPDATE assistant_conversations SET access = $2 WHERE id = $1")
+        .bind(id)
+        .bind(serde_json::to_value(access).map_err(|e| ApiError::internal(&e))?)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
 }
 
 /// Calls of the last turn waiting for the user, and results already in.
@@ -539,7 +602,7 @@ pub async fn list(state: &AppState, user_id: Uuid) -> ApiResult<Vec<Conversation
         .await
         .map_err(db_err)?;
     let rows = sqlx::query_as(
-        "SELECT id, org_id, title, updated_at FROM assistant_conversations WHERE user_id = $1 \
+        "SELECT id, org_id, title, updated_at, access FROM assistant_conversations WHERE user_id = $1 \
           ORDER BY updated_at DESC LIMIT 100",
     )
     .bind(user_id)

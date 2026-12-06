@@ -115,7 +115,25 @@ async fn reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
 /// Whether the caller holds `workforce:read` at the root or at a provider
 /// (an MSP, whose staff these are), not just at a client organization.
 pub(crate) async fn staff_reader(state: &AppState, authed: &Authed) -> ApiResult<bool> {
-    if authed.principal.can_instance(permissions::WORKFORCE_READ) {
+    staff_holds(state, authed, permissions::WORKFORCE_READ).await
+}
+
+/// Whether the caller may see why `person` is away: it's them, they manage
+/// workforce records (and so decide time off), or they hold
+/// `time_off_reason:read` at the root or a provider.
+pub(crate) async fn sees_reasons(
+    state: &AppState,
+    authed: &Authed,
+    person: Uuid,
+) -> ApiResult<bool> {
+    Ok(authed.user.auth.user.id == person
+        || authed.principal.can_instance(permissions::WORKFORCE_MANAGE)
+        || staff_holds(state, authed, permissions::TIME_OFF_REASON_READ).await?)
+}
+
+/// Whether the caller holds a staff permission at the root or at a provider.
+async fn staff_holds(state: &AppState, authed: &Authed, permission: &str) -> ApiResult<bool> {
+    if authed.principal.can_instance(permission) {
         return Ok(true);
     }
     let providers: Vec<String> = system(state, async |tx| {
@@ -125,11 +143,9 @@ pub(crate) async fn staff_reader(state: &AppState, authed: &Authed) -> ApiResult
             .map_err(WorkforceError::from)
     })
     .await?;
-    Ok(providers.iter().any(|path| {
-        authed
-            .principal
-            .can_at_path(permissions::WORKFORCE_READ, path)
-    }))
+    Ok(providers
+        .iter()
+        .any(|path| authed.principal.can_at_path(permission, path)))
 }
 
 /// The module is on, and the caller manages workforce records.
@@ -595,12 +611,20 @@ pub async fn list_time_off(
     } else {
         reader(&state, &authed).await?;
     }
-    Ok(Json(
-        system(&state, async |tx| {
-            availability::time_off(tx, params.user_id, params.status.as_deref()).await
-        })
-        .await?,
-    ))
+    let mut found = system(&state, async |tx| {
+        availability::time_off(tx, params.user_id, params.status.as_deref()).await
+    })
+    .await?;
+    // Why someone's away is theirs, their managers' and those allowed to see it.
+    let everyone = authed.principal.can_instance(permissions::WORKFORCE_MANAGE)
+        || staff_holds(&state, &authed, permissions::TIME_OFF_REASON_READ).await?;
+    if !everyone {
+        let me = authed.user.auth.user.id;
+        for t in found.iter_mut().filter(|t| t.user_id != me) {
+            t.hide_reason();
+        }
+    }
+    Ok(Json(found))
 }
 
 /// Requests time off. Yours (it waits for a manager's approval), or someone

@@ -90,7 +90,7 @@
 	{#if data.thresholds.length > 0}
 		<Card
 			title="Purchase order approval"
-			description="Orders over this total wait for someone with purchase approval before they can be sent. Leave it empty to approve every order on submit."
+			description="Orders over this total wait for someone with purchase approval before they can be sent. Leave it empty to approve every order on submit. Turn off self-approval to have someone other than the submitter approve."
 		>
 			<div class="flex flex-col gap-3">
 				{#each data.thresholds as t (t.orgId)}
@@ -115,6 +115,10 @@
 								class="w-40"
 							/>
 						</Field>
+						<label class="flex h-9 items-center gap-2 text-sm text-fg">
+							<input type="checkbox" name="submitterMayApprove" checked={t.submitterMayApprove} />
+							Whoever submits an order may approve it
+						</label>
 						<Button type="submit">Save</Button>
 					</form>
 				{/each}
