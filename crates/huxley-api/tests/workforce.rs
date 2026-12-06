@@ -706,6 +706,7 @@ async fn time_off_requests_are_checked() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // requested, seen, decided, cancelled
 async fn time_off_is_requested_decided_and_cancelled() {
     let Some(s) = setup().await else { return };
     let tech = login(
@@ -751,6 +752,32 @@ async fn time_off_is_requested_decided_and_cancelled() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Why I'm away is mine and managers' to see: a colleague who reads the
+    // workforce sees the dates, not the reason.
+    let colleague = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", s.provider))).await.1,
+    )
+    .await;
+    let mine = format!("/api/v1/workforce/time-off?userId={me_id}");
+    let theirs = s.ok(&colleague, "GET", &mine, None).await;
+    assert_eq!(
+        (
+            theirs[0]["kind"].as_str(),
+            theirs[0]["note"].as_str(),
+            theirs[0]["decisionNote"].as_str()
+        ),
+        (Some("private"), Some(""), Some("")),
+        "{theirs}"
+    );
+    assert_eq!(theirs[0]["startsOn"], "2099-12-24");
+    let own = s.ok(&tech, "GET", &mine, None).await;
+    assert_eq!(
+        (own[0]["kind"].as_str(), own[0]["note"].as_str()),
+        (Some("vacation"), Some("Family"))
+    );
+    let managed = s.ok(&s.owner, "GET", &mine, None).await;
+    assert_eq!(managed[0]["kind"], "vacation");
     // Mine to cancel; then it's gone from the approved list.
     let t = s
         .ok(

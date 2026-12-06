@@ -320,6 +320,7 @@ impl Setup {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one order, start to finish
 async fn an_order_over_the_threshold_is_approved_ordered_and_received_in_parts() {
     let Some(s) = setup().await else { return };
     let vendor = s.vendor(&unique("Ingram")).await;
@@ -352,6 +353,20 @@ async fn an_order_over_the_threshold_is_approved_ordered_and_received_in_parts()
     let tech = login(&s.app, &tech).await;
     let (status, _) = s.step(&tech, &o, "approve", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // They see what's on order, not what it costs: every amount is a cost.
+    let (status, seen) = s
+        .call(
+            &tech,
+            "GET",
+            &format!("/api/v1/purchase-orders/{}", o["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(seen.get("total").is_none(), "{seen}");
+    assert!(seen["lines"][0].get("unitCost").is_none(), "{seen}");
+    assert!(seen["lines"][0].get("total").is_none(), "{seen}");
+    assert_eq!(seen["lines"][0]["quantity"], o["lines"][0]["quantity"]);
     let (status, _) = s.step(&s.owner, &o, "reject", None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (_, ok) = s.step(&s.owner, &o, "approve", None).await;

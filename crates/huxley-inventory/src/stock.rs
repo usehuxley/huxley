@@ -670,6 +670,8 @@ async fn receive_units(
 #[schema(as = InventoryMovement)]
 pub struct Movement {
     pub id: Uuid,
+    /// The item's organization.
+    pub org_id: Uuid,
     pub item_id: Uuid,
     pub sku: String,
     pub name: String,
@@ -684,7 +686,7 @@ pub struct Movement {
     pub lot: String,
     pub serials: Vec<String>,
     #[serde(serialize_with = "crate::plain_opt")]
-    #[schema(value_type = Option<String>)]
+    #[schema(required = false, value_type = Option<String>)]
     pub unit_cost: Option<Decimal>,
     pub allocation_id: Option<Uuid>,
     pub ref_type: Option<String>,
@@ -696,7 +698,7 @@ pub struct Movement {
     pub created_at: OffsetDateTime,
 }
 
-const MOVEMENT: &str = "SELECT m.id, m.item_id, i.sku, i.name, m.kind, m.quantity, \
+const MOVEMENT: &str = "SELECT m.id, i.org_id, m.item_id, i.sku, i.name, m.kind, m.quantity, \
         m.from_location AS from_location_id, f.name AS from_location_name, \
         m.to_location AS to_location_id, t.name AS to_location_name, m.lot, m.serials, m.unit_cost, \
         m.allocation_id, m.ref_type, m.ref_id, m.reference, m.note, u.display_name AS created_by_name, m.created_at \

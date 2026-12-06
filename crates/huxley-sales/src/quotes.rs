@@ -95,7 +95,7 @@ pub struct Line {
     pub quantity: Decimal,
     pub unit: String,
     #[serde(serialize_with = "plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub unit_cost: Decimal,
     #[serde(serialize_with = "plain")]
     #[schema(value_type = String)]
@@ -134,11 +134,11 @@ pub struct Totals {
     pub first_year: Decimal,
     /// The cost of the first year.
     #[serde(serialize_with = "plain")]
-    #[schema(value_type = String)]
+    #[schema(required = false, value_type = String)]
     pub first_year_cost: Decimal,
     /// Margin on the first year, as a percent (none without revenue).
     #[serde(serialize_with = "crate::plain_opt")]
-    #[schema(value_type = Option<String>)]
+    #[schema(required = false, value_type = Option<String>)]
     pub margin_pct: Option<Decimal>,
     /// What the discounts take off the first year.
     #[serde(serialize_with = "plain")]

@@ -9,7 +9,10 @@
 
 	let { data }: PageProps = $props();
 	let o = $derived(data.order);
-	let draft = $derived(o.status === 'draft' && data.canWrite);
+	// Every amount on a purchase order is a cost: they come only to those who
+	// may see costs (cost:read), and only they can change the lines.
+	let showCosts = $derived(o.total !== undefined);
+	let draft = $derived(o.status === 'draft' && data.canWrite && showCosts);
 	const statusLabel = (s: string) => PO_STATUSES.find((x) => x.value === s)?.label ?? s;
 
 	$effect(() => {
@@ -52,7 +55,7 @@
 			sku: l.sku ?? '',
 			name: l.name,
 			quantity: l.quantity,
-			unitCost: l.unitCost
+			unitCost: l.unitCost ?? ''
 		}));
 		dirty = false;
 	});
@@ -237,8 +240,10 @@
 				<tr>
 					<th scope="col" class="px-3 py-2.5">Item</th>
 					<th scope="col" class="w-24 px-3 py-2.5 text-right">Quantity</th>
-					<th scope="col" class="w-28 px-3 py-2.5 text-right">Unit cost</th>
-					<th scope="col" class="w-28 px-3 py-2.5 text-right">Total</th>
+					{#if showCosts}
+						<th scope="col" class="w-28 px-3 py-2.5 text-right">Unit cost</th>
+						<th scope="col" class="w-28 px-3 py-2.5 text-right">Total</th>
+					{/if}
 					<th scope="col" class="w-28 px-3 py-2.5 text-right">Received</th>
 					<th scope="col" class="w-10 px-3 py-2.5"><span class="sr-only">Remove</span></th>
 				</tr>
@@ -272,20 +277,22 @@
 								disabled={!draft}
 							/>
 						</td>
-						<td class="px-3 py-1.5">
-							<input
-								class="{cell} text-right tabular-nums"
-								aria-label="Unit cost"
-								inputmode="decimal"
-								bind:value={r.unitCost}
-								oninput={change}
-								disabled={!draft}
-								placeholder="From catalog"
-							/>
-						</td>
-						<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-							{money(n(r.quantity) * n(r.unitCost), o.currency)}
-						</td>
+						{#if showCosts}
+							<td class="px-3 py-1.5">
+								<input
+									class="{cell} text-right tabular-nums"
+									aria-label="Unit cost"
+									inputmode="decimal"
+									bind:value={r.unitCost}
+									oninput={change}
+									disabled={!draft}
+									placeholder="From catalog"
+								/>
+							</td>
+							<td class="px-3 py-2.5 text-right font-mono tabular-nums">
+								{money(n(r.quantity) * n(r.unitCost), o.currency)}
+							</td>
+						{/if}
 						<td class="px-3 py-2.5 text-right font-mono text-fg-muted tabular-nums">
 							{!dirty && saved ? `${qty(saved.received)} / ${qty(saved.quantity)}` : ''}
 						</td>
@@ -304,19 +311,19 @@
 					</tr>
 				{:else}
 					<tr>
-						<td colspan="6" class="px-4 py-8 text-center text-sm text-fg-subtle">
+						<td colspan={showCosts ? 6 : 4} class="px-4 py-8 text-center text-sm text-fg-subtle">
 							Nothing on the order yet.
 						</td>
 					</tr>
 				{/each}
 			</tbody>
-			<tfoot>
+			<tfoot class={showCosts ? '' : 'hidden'}>
 				<tr class="border-t border-border">
 					<th scope="row" colspan="3" class="px-3 py-2.5 text-right font-semibold text-fg">
 						Total
 					</th>
 					<td class="px-3 py-2.5 text-right font-mono font-semibold tabular-nums">
-						{money(dirty ? total : o.total, o.currency)}
+						{money(dirty ? total : (o.total ?? '0'), o.currency)}
 					</td>
 					<td colspan="2"></td>
 				</tr>

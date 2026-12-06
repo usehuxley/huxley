@@ -27,6 +27,7 @@ pub mod change_routes;
 pub mod cmdb_routes;
 mod connection_routes;
 pub mod context;
+mod costs;
 pub mod crm_routes;
 pub mod csat_routes;
 pub mod csrf;

@@ -441,6 +441,29 @@ pub struct ReviewState {
     pub changes: Option<Changes>,
 }
 
+impl ReviewState {
+    /// For someone who can't see costs (`cost:read`): margin reasons say only
+    /// that the margin is under the floor, and cost and margin changes go.
+    pub fn hide_costs(&mut self) {
+        let hide = |r: &mut Reason| {
+            if r.detail.starts_with("margin ") || r.detail.starts_with("no margin") {
+                r.detail = "the margin is under the rule's floor".into();
+            }
+        };
+        self.reasons.iter_mut().for_each(hide);
+        for record in &mut self.history {
+            record.reasons.iter_mut().for_each(hide);
+        }
+        if let Some(changes) = &mut self.changes {
+            for line in &mut changes.changed {
+                line.fields.retain(|f| f.field != "unit cost");
+            }
+            changes.changed.retain(|l| !l.fields.is_empty());
+            changes.totals.retain(|f| f.field != "margin %");
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewRecord {

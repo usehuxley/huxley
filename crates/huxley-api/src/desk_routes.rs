@@ -1825,6 +1825,20 @@ pub async fn dispatch_board(
     } else {
         Vec::new()
     };
+    // Why someone's away shows only to those who may see it.
+    let mut people = people;
+    if workforce {
+        for p in &mut people {
+            if !crate::workforce_routes::sees_reasons(&state, &authed, p.user_id).await? {
+                for t in &mut p.time_off {
+                    if let Some(kind) = t.get_mut("kind") {
+                        *kind =
+                            serde_json::Value::from(huxley_workforce::availability::PRIVATE_KIND);
+                    }
+                }
+            }
+        }
+    }
     Ok(Json(
         people
             .into_iter()
