@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (owner's decision)
 - **Date:** 2026-12-03
+- **Amended by:** ADR-123 (2026-12-06), for the agent's suites and hybrid approvals
 
 ## Context
 
@@ -41,4 +42,4 @@ What Huxley used before this ADR:
 - Pack and registry keys change format, so existing signed packs and the published registry are re-signed. There are no installs to migrate before 1.0.
 - The runner CA stays ECDSA until rustls and webpki can verify post-quantum certificates. Runner certificates last 7 days, and the CA lasts two years and rotates yearly (see below), so the exposure is small and switching algorithms later is an ordinary rotation.
 - **Runner CA rotation (PQ3).** A CA is good for two years. After one, a new CA takes over issuing runner certificates, and the old one stays trusted for another year. Runners receive the bundle of trusted CAs when they renew (weekly). The gateway's own certificate keeps coming from the old CA until it has 120 days of trust left, by which time every active runner has the new one. The gateway checks hourly and switches certificate and trust without a restart. `huxley admin rotate-runner-ca --retire-previous` rotates at once and stops trusting the old CAs, for a suspected key leak; Huxley's runners then enrol again. CAs made before this get a ten-year expiry recorded and rotate a year after they were made.
-- Passkey approvals for agent scripts (ADR-117) are ES256 until authenticators support post-quantum algorithms. The agent's org root signs the policy that lists approvers, so moving approvers to a new algorithm needs only a new policy.
+- Passkey approvals for agent scripts (ADR-117) were to be ES256 until authenticators support post-quantum algorithms. ADR-123 makes them hybrid now: the passkey's PRF unlocks an ML-DSA-87 key that signs alongside the assertion.

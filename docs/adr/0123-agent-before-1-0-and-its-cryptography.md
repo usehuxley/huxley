@@ -1,0 +1,38 @@
+# ADR-123: The Huxley agent is built before 1.0, with CNSA 2.0 suites and hybrid approvals
+
+- **Status:** Accepted (owner's decision on placement; suites reviewed against ADR-120)
+- **Date:** 2026-12-06
+- **Amends:** ADR-117, ADR-120
+
+## Context
+
+ADR-117 placed the agent after 1.0, with only its threat model and specs (A0) before. The agent is the most security-critical part of Huxley and needs an external pen test. Huxley 1.0 already gets one; an agent shipped after it would need a second, separate test of the same depth.
+
+ADR-120 (December 2026 NSA guidance) set hybrid post-quantum cryptography for everything Huxley chooses. Reviewing the agent design against it found four gaps:
+
+1. **Passkey approvals were classical only** (ES256 or EdDSA). Approvals are long-lived, verified offline by every agent, and the approvers' public keys are published to every device in the policy. That's the exposure ADR-120 says to remove first among signatures.
+2. **Secrets sent to devices** were "encrypted to the device's key" with no algorithm named. Device keys live in TPMs and the Secure Enclave, which only do classical curves. That's recorded-traffic exposure, the most urgent kind.
+3. **The update framework** (`tough`) doesn't support post-quantum key types, so the TUF design couldn't be hybrid as written.
+4. **No suites were pinned down** (which ML-DSA and SLH-DSA parameter sets, which digests), and the agent ↔ gateway link allowed a classical fallback it doesn't need, since both ends are Huxley's.
+
+The review also found a design weakness not tied to quantum computing: a browser ceremony runs JavaScript served by the Huxley server, so a compromised server could show an approver or a root key holder one thing and have their key sign another.
+
+## Decision
+
+- **Build every agent phase (A0–A4) before 1.0**, behind a feature flag that is off by default. The one external pen test covers the agent, its gateway, its signing flows and its update channel.
+- **Where Huxley controls both ends, the agent uses CNSA 2.0 parameter sets**, always hybrid: Ed25519 + ML-DSA-87 for dispatch, TUF online roles and release signatures; X25519 + ML-KEM-1024 (X-Wing-style combiner, HKDF-SHA-384, AES-256-GCM) for secrets sent to devices; SHA-384 for digests and the local audit chain.
+- **Roots use Ed25519 + SLH-DSA-SHA2-256s** (ECDSA P-384 + SLH-DSA-SHA2-256s in KMSs without Ed25519). CNSA 2.0 names LMS/XMSS for software signing, but those are stateful, and these roots are deliberately copied (two or more hardware keys, Shamir shares, KMS wrapping). Copies of a stateful key reuse state and break it. SLH-DSA is stateless on the same hash assumptions.
+- **Approvals are hybrid**: a WebAuthn assertion plus an ML-DSA-87 signature over the same SHA-384 digest. The ML-DSA seed is stored on the server encrypted under the passkey's PRF output, so it is unlocked by the same tap. Hybrid approvals are required by default; an org can allow classical-only approvals through a root-signed policy, shown in the portal.
+- **Agent ↔ gateway TLS allows X25519MLKEM768 only**, moving to SecP384r1MLKEM1024 when rustls supports it. Certificates stay classical (P-384 CA, P-256 hardware-backed device keys) until rustls verifies ML-DSA certificates; they don't decide what runs.
+- **Updates use TUF with hybrid keys.** A3 extends `tough` or implements the client side of the TUF spec. Release artifacts get a detached `ed25519+ml-dsa-87` signature next to the classical OS code signatures.
+- **Root ceremonies run only in the `huxley` CLI**, which shows what it signs. `huxley agent approve` gives approvers the same independence, and a root-signed policy can require CLI approvals, which agents check through the assertion's origin.
+- **Crypto agility is part of the format:** every signed object is `{suite, payload bytes, signatures}` with a domain label; policy lists the accepted suites per role and a minimum; agents report the suites they support.
+- Packs stay on Ed25519 + ML-DSA-65 (ADR-120).
+
+## Consequences
+
+- 1.0 moves back by the size of the agent. The held Phase 13 items (API freeze, accessibility, i18n) still come last, so the agent's API is covered by the freeze.
+- SLH-DSA comes from RustCrypto's `slh-dsa` crate, since aws-lc-rs doesn't offer it yet. Its signatures are about 29 KB and slow to make, which is fine for a key used a few times a year; the pen test reviews its use.
+- Approvers need passkeys with PRF (current Chrome, Edge, Safari and Firefox, Windows Hello, and FIDO2 security keys with `hmac-secret`). The UI checks this when a passkey is enrolled for approvals.
+- Envelopes are larger (about 4.6 KB for an ML-DSA-87 signature, 1.6 KB for an ML-KEM-1024 ciphertext). Negligible next to scripts and their output.
+- A server compromise can still wait for an approver to approve something in the browser. Quorum, client co-approval, CLI-only rules and after-the-fact visibility are the mitigations; the design says so rather than claiming more.
