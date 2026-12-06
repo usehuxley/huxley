@@ -11,9 +11,11 @@
 //! - [`tls`]: the post-quantum-only rustls configurations.
 //! - [`service`]: the gRPC service and the listener.
 //! - [`client`]: the agent's side of the connection.
+//! - [`cmdb_sync`]: device inventory into CMDB assets (server side).
 //! - [`run`]: the gateway process, and the server's upkeep (CA, events).
 
 pub mod ca;
+pub mod cmdb_sync;
 pub mod registry;
 pub mod run;
 pub mod service;

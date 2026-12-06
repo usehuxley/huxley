@@ -96,6 +96,27 @@ It goes in `/etc/huxley-agent/agent.toml` on Linux and macOS, and in `huxley-age
 
 The API is under `/api/v1/agents` (tokens, devices, approve, revoke). It answers 404 while agents are off.
 
+## Inventory
+
+Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:
+
+- hardware: manufacturer, model, serial, CPU, cores, memory, and whether it's a virtual machine;
+- the OS name, version, kernel and architecture;
+- disks (mount, filesystem, size, free space, and whether LUKS encrypts them);
+- network interfaces with their MAC and IP addresses;
+- installed packages (dpkg, or `rpm -qa`);
+- local administrators (the `sudo`, `wheel` and `admin` groups);
+- uptime, and whether a reboot is pending.
+
+The server turns each inventory into a CMDB asset, as another source called `huxley_agent`. It uses the same rules as [asset sync](./assets.md#syncing-from-datasets):
+- The device's agent id is kept under `externalIds.huxley_agent`.
+- An asset is matched by that id, then by serial number, then by hostname, within the device's organization. An asset already synced from your RMM is therefore updated, not duplicated.
+- Values someone changed by hand are kept.
+- A device that matches nothing becomes a new **Server** or **Workstation** asset. A machine with a desktop session is a workstation.
+- The name, hostname, serial number, manufacturer and model are filled in, plus whichever of the type's own fields apply: operating system, processor, memory, virtual machine and IP address.
+
+Settings → Huxley agent links each device to its asset. The full latest inventory is at `GET /api/v1/agents/devices/{id}/inventory`, which needs `agent:read`. Collecting it only reads files: nothing runs on the device on the server's behalf.
+
 ## Running the agent (Linux)
 
 The agent is one binary, `huxley-agent`, run as two services. Packages (`.deb`, `.rpm`) and the Windows and macOS builds come later. For now the units are in `packaging/linux/`.

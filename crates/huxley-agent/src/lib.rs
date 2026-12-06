@@ -16,6 +16,7 @@ pub mod config;
 #[cfg(unix)]
 pub mod core;
 pub mod facts;
+pub mod inventory;
 #[cfg(unix)]
 pub mod ipc;
 #[cfg(unix)]

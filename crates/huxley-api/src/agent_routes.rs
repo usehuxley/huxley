@@ -10,7 +10,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use huxley_agent_gateway::registry::{self, DeviceView, NewToken, RegistryError, TokenView};
+use huxley_agent_gateway::registry::{
+    self, DeviceView, InventoryView, NewToken, RegistryError, TokenView,
+};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tokens/{id}/revoke", post(revoke_token))
         .route("/devices", get(list_devices))
         .route("/devices/{id}", get(get_device))
+        .route("/devices/{id}/inventory", get(get_inventory))
         .route("/devices/{id}/approve", post(approve_device))
         .route("/devices/{id}/revoke", post(revoke_device))
 }
@@ -237,6 +240,27 @@ pub async fn get_device(
     Ok(Json(
         device_at(&state, &authed, id, permissions::AGENT_READ).await?,
     ))
+}
+
+/// The device's latest inventory: hardware, OS, disks, network, software.
+#[utoipa::path(get, path = "/api/v1/agents/devices/{id}/inventory", operation_id = "get_agent_device_inventory", tag = "agents",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = InventoryView), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn get_inventory(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<InventoryView>> {
+    enabled(&state)?;
+    let device = device_at(&state, &authed, id, permissions::AGENT_READ).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![device.org_id]))
+        .await
+        .map_err(db_err)?;
+    let inventory = registry::get_inventory(&mut tx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(inventory))
 }
 
 /// Approves a pending or quarantined device; it gets its certificate on its

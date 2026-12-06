@@ -99,6 +99,8 @@ fn fast(renew_before: Duration) -> Timing {
         renew_before,
         backoff_min: Duration::from_millis(100),
         backoff_max: Duration::from_millis(500),
+        inventory_check: Duration::from_millis(150),
+        inventory_resend: Duration::from_secs(3600),
     }
 }
 
@@ -129,6 +131,29 @@ fn test_device() -> core::FactSource {
     })
 }
 
+/// An inventory of its own, with a serial nobody else has.
+fn test_inventory(serial: String) -> core::InventorySource {
+    use huxley_agent_proto::inventory::{Hardware, Inventory, Os};
+    Box::new(move |hostname| Inventory {
+        version: 1,
+        role: "server".into(),
+        hostname: hostname.to_owned(),
+        os: Os {
+            family: "linux".into(),
+            name: "Test Linux 1.0".into(),
+            arch: "x86_64".into(),
+            ..Os::default()
+        },
+        hardware: Hardware {
+            serial: Some(serial.clone()),
+            memory_bytes: Some(16 << 30),
+            virtual_machine: Some(true),
+            ..Hardware::default()
+        },
+        ..Inventory::default()
+    })
+}
+
 async fn device_of(pools: &TestPools, token_id: Uuid) -> Option<(Uuid, String, Option<String>)> {
     sqlx::query_as(
         "SELECT id, status::text, cert_serial FROM agent_devices WHERE enrollment_token_id = $1",
@@ -152,7 +177,13 @@ async fn enrol_approve_check_in_renew_revoke() {
     let socket = config.socket.clone();
     let state_dir = config.state_dir.clone();
 
-    let core = Arc::new(Core::open(config).unwrap().with_facts(test_device()));
+    let serial = format!("SN-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let core = Arc::new(
+        Core::open(config)
+            .unwrap()
+            .with_facts(test_device())
+            .with_inventory(test_inventory(serial.clone())),
+    );
     let listener = core::bind(&socket).unwrap();
     tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
     let net_stop = stop.child_token();
@@ -208,6 +239,58 @@ async fn enrol_approve_check_in_renew_revoke() {
     assert_eq!(state["device_id"], device.to_string());
     assert_eq!(state["org_id"], org.to_string());
     assert_eq!(state["poll_secret"], serde_json::Value::Null);
+
+    // Its inventory reaches the gateway, and the server makes it an asset.
+    wait_for("the inventory", || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_inventory WHERE device_id = $1")
+            .bind(device)
+            .fetch_one(&pools.owner)
+            .await
+            .ok()
+            .filter(|n| *n == 1)
+    })
+    .await;
+    while huxley_agent_gateway::cmdb_sync::sync_inventory(&pools.app)
+        .await
+        .unwrap()
+        > 0
+    {}
+    let (asset, name, sn, external, os, memory): (
+        Uuid,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<serde_json::Value>,
+    ) = sqlx::query_as(
+        "SELECT a.id, a.name, a.serial_number, a.external_ids ->> 'huxley_agent', \
+                a.attributes ->> 'os', a.attributes -> 'memory_gb' \
+           FROM agent_devices d JOIN assets a ON a.id = d.asset_id WHERE d.id = $1",
+    )
+    .bind(device)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(external.as_deref(), Some(device.to_string().as_str()));
+    assert_eq!(sn.as_deref(), Some(serial.as_str()));
+    assert!(name.starts_with("test-"));
+    assert_eq!(os.as_deref(), Some("Test Linux 1.0"));
+    assert_eq!(memory, Some(serde_json::json!(16)));
+    // Nothing changed: the next sync leaves it alone.
+    assert_eq!(
+        huxley_agent_gateway::cmdb_sync::sync_inventory(&pools.app)
+            .await
+            .unwrap(),
+        0
+    );
+    let kind: String = sqlx::query_scalar(
+        "SELECT t.key FROM assets a JOIN cmdb_asset_types t ON t.id = a.type_id WHERE a.id = $1",
+    )
+    .bind(asset)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(kind, "server");
 
     // Renewal: a network process told to renew early gets a new serial,
     // for the same key.

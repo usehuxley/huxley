@@ -92,7 +92,7 @@ tower = { version = "0.5", features = ["util"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 toml = "1"
 libc = "0.2"
-rustix = { version = "1", default-features = false, features = ["std", "process", "system"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "system", "fs"] }
 seccompiler = "0.5"
 landlock = "0.4"
 tempfile = "3"
