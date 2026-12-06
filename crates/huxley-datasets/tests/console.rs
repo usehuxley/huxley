@@ -10,13 +10,15 @@ use sqlx::PgPool;
 
 /// A login named `name` (password `name`) with `roles`, as a pool.
 async fn login(pools: &TestPools, name: &str, roles: &str) -> PgPool {
-    // Tests run at once; creating the same role at once would race.
+    // Tests run at once, in one process (cargo test) or several (nextest):
+    // the mutex covers the first, the exception handler the second.
     static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _setup = SETUP.lock().await;
     let url = std::env::var("HUXLEY_TEST_DATABASE_URL").unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{name}') THEN \
-         CREATE ROLE {name} LOGIN PASSWORD '{name}'; END IF; END $$"
+         CREATE ROLE {name} LOGIN PASSWORD '{name}'; END IF; \
+         EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
     )))
     .execute(&pools.owner)
     .await
