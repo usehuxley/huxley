@@ -81,11 +81,7 @@ fn credential_ids(root: &RootFile) -> anyhow::Result<Vec<Vec<u8>>> {
         .collect()
 }
 
-fn wrap_under(
-    key: &mut dyn SecurityKey,
-    label: &str,
-    seeds: &[u8],
-) -> anyhow::Result<WrappedKey> {
+fn wrap_under(key: &mut dyn SecurityKey, label: &str, seeds: &[u8]) -> anyhow::Result<WrappedKey> {
     let credential = key.enroll(label)?;
     let (_, secret) = key.hmac_secret(
         std::slice::from_ref(&credential),
@@ -131,7 +127,8 @@ pub fn init<'k>(
 
 /// Unlocks the root with whichever enrolled security key is present.
 pub fn unlock(root: &RootFile, key: &mut dyn SecurityKey) -> anyhow::Result<SigningKey> {
-    let (used, secret) = key.hmac_secret(&credential_ids(root)?, &wrap::prf_salt(Purpose::RootKey))?;
+    let (used, secret) =
+        key.hmac_secret(&credential_ids(root)?, &wrap::prf_salt(Purpose::RootKey))?;
     let secret = zeroize::Zeroizing::new(secret);
     let used = URL_SAFE_NO_PAD.encode(used);
     let wrapped = root
@@ -214,7 +211,8 @@ pub fn diff(current: Option<&Policy>, draft: &Policy) -> Vec<String> {
     if let Some(next) = &draft.next_root {
         warn(format!("the root rotates to {}", key_fp(next)));
     }
-    let fps = |p: &Policy| -> Vec<String> { p.dispatch_keys.iter().map(|d| key_fp(&d.key)).collect() };
+    let fps =
+        |p: &Policy| -> Vec<String> { p.dispatch_keys.iter().map(|d| key_fp(&d.key)).collect() };
     let (old, new) = (fps(cur), fps(draft));
     for fp in new.iter().filter(|f| !old.contains(f)) {
         warn(format!("new dispatch key {fp} can sign tasks"));
@@ -247,7 +245,12 @@ pub fn diff(current: Option<&Policy>, draft: &Policy) -> Vec<String> {
     if !cur.approvals.quorum.author_may_approve && draft.approvals.quorum.author_may_approve {
         warn("authors may approve their own scripts".into());
     }
-    for o in draft.approvals.origins.iter().filter(|o| !cur.approvals.origins.contains(o)) {
+    for o in draft
+        .approvals
+        .origins
+        .iter()
+        .filter(|o| !cur.approvals.origins.contains(o))
+    {
         warn(format!("approvals accepted from a new origin: {o}"));
     }
     if draft.approvals.rp_id != cur.approvals.rp_id {
@@ -256,13 +259,26 @@ pub fn diff(current: Option<&Policy>, draft: &Policy) -> Vec<String> {
             cur.approvals.rp_id, draft.approvals.rp_id
         ));
     }
-    for s in cur.approvals.cli_only_scripts.iter().filter(|s| !draft.approvals.cli_only_scripts.contains(s)) {
+    for s in cur
+        .approvals
+        .cli_only_scripts
+        .iter()
+        .filter(|s| !draft.approvals.cli_only_scripts.contains(s))
+    {
         warn(format!("script {s} no longer needs approval in the CLI"));
     }
-    for r in cur.revoked_approvals.iter().filter(|r| !draft.revoked_approvals.contains(r)) {
+    for r in cur
+        .revoked_approvals
+        .iter()
+        .filter(|r| !draft.revoked_approvals.contains(r))
+    {
         warn(format!("revoked approval {r} would count again"));
     }
-    let revoked = draft.revoked_approvals.iter().filter(|r| !cur.revoked_approvals.contains(r)).count();
+    let revoked = draft
+        .revoked_approvals
+        .iter()
+        .filter(|r| !cur.revoked_approvals.contains(r))
+        .count();
     if revoked > 0 {
         info.push(format!("  {revoked} approval(s) revoked"));
     }
@@ -296,10 +312,15 @@ pub fn sign(
     draft: &Policy,
     next: Option<&SigningKey>,
 ) -> anyhow::Result<Upload> {
-    anyhow::ensure!(draft.org_id == root_file.org_id, "the draft is for another organization");
+    anyhow::ensure!(
+        draft.org_id == root_file.org_id,
+        "the draft is for another organization"
+    );
     anyhow::ensure!(draft.root == root.public(), "the draft names another root");
     match (&draft.next_root, next) {
-        (Some(n), Some(k)) => anyhow::ensure!(*n == k.public(), "the draft rotates to another root"),
+        (Some(n), Some(k)) => {
+            anyhow::ensure!(*n == k.public(), "the draft rotates to another root")
+        }
         (None, None) => {}
         (Some(_), None) => anyhow::bail!("the draft rotates the root: unlock the next root too"),
         (None, Some(_)) => anyhow::bail!("the draft doesn't name the next root"),
@@ -387,7 +408,8 @@ mod tests {
     #[test]
     fn a_root_needs_two_keys_and_any_one_unlocks_it() {
         let org = Uuid::now_v7();
-        let (mut a, mut b, mut stranger) = (SoftKey::default(), SoftKey::default(), SoftKey::default());
+        let (mut a, mut b, mut stranger) =
+            (SoftKey::default(), SoftKey::default(), SoftKey::default());
         assert!(init(org, [("a".to_owned(), &mut a as &mut dyn SecurityKey)]).is_err());
         let mut file = init(
             org,
@@ -425,20 +447,36 @@ mod tests {
         let upload = sign(&file, &root, &draft, None).unwrap();
         let (verified, _) = Policy::verify(&upload.signed, &root.public(), None).unwrap();
         assert_eq!(verified, draft);
-        assert!(sign(&file, &root, &policy(&root.public(), Uuid::now_v7(), 1), None).is_err());
+        assert!(
+            sign(
+                &file,
+                &root,
+                &policy(&root.public(), Uuid::now_v7(), 1),
+                None
+            )
+            .is_err()
+        );
         let mut rotate = draft.clone();
-        rotate.next_root = Some(SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap().public());
+        rotate.next_root = Some(
+            SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s)
+                .unwrap()
+                .public(),
+        );
         assert!(sign(&file, &root, &rotate, None).is_err());
     }
 
     #[test]
     fn the_diff_warns_about_what_matters() {
-        let root = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap().public();
+        let root = SigningKey::generate(SignatureSuite::Ed25519MlDsa87)
+            .unwrap()
+            .public();
         let org = Uuid::now_v7();
         let cur = policy(&root, org, 3);
         let mut next = policy(&root, org, 4);
         next.dispatch_keys.push(DispatchKey {
-            key: SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap().public(),
+            key: SigningKey::generate(SignatureSuite::Ed25519MlDsa87)
+                .unwrap()
+                .public(),
             not_after: 2_000_000_000,
         });
         next.approvals.require_post_quantum = false;
@@ -449,6 +487,9 @@ mod tests {
         assert_eq!(warnings.len(), 4, "{lines:#?}");
         assert!(lines.iter().any(|l| l.contains("version 3 -> 4")));
         let same = diff(Some(&cur), &policy(&root, org, 4));
-        assert!(same.iter().any(|l| l.contains("nothing else changes")), "{same:#?}");
+        assert!(
+            same.iter().any(|l| l.contains("nothing else changes")),
+            "{same:#?}"
+        );
     }
 }

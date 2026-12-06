@@ -13,7 +13,11 @@ use clap::{Parser, Subcommand};
 use huxley_root::{PolicyState, RootFile, SecurityKey};
 
 #[derive(Debug, Parser)]
-#[command(name = "huxley-root", version, about = "The Huxley agent's org root, offline")]
+#[command(
+    name = "huxley-root",
+    version,
+    about = "The Huxley agent's org root, offline"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -95,7 +99,9 @@ fn main() -> anyhow::Result<()> {
             anyhow::ensure!(!out.exists(), "{} exists already", out.display());
             let mut devices: Vec<(String, Box<dyn SecurityKey>)> = Vec::new();
             for i in 1..=keys {
-                let label = read_line(&format!("Name for security key {i} (e.g. \"office safe\"): "))?;
+                let label = read_line(&format!(
+                    "Name for security key {i} (e.g. \"office safe\"): "
+                ))?;
                 read_line(&format!("Insert security key {i} and press Enter... "))?;
                 devices.push((label, security_key()?));
             }
@@ -106,9 +112,18 @@ fn main() -> anyhow::Result<()> {
                     .map(|(l, k)| (l.clone(), k.as_mut() as &mut dyn SecurityKey)),
             )?;
             std::fs::write(&out, serde_json::to_vec_pretty(&root)?)?;
-            println!("Wrote {}. Back it up: it's useless without a security key.", out.display());
-            println!("Register this public key under the organization in Huxley:\n\n  {}\n", root.public_key);
-            println!("Fingerprint (compare on each device with `huxley-agent status`):\n\n  {}", grouped(&root.fingerprint));
+            println!(
+                "Wrote {}. Back it up: it's useless without a security key.",
+                out.display()
+            );
+            println!(
+                "Register this public key under the organization in Huxley:\n\n  {}\n",
+                root.public_key
+            );
+            println!(
+                "Fingerprint (compare on each device with `huxley-agent status`):\n\n  {}",
+                grouped(&root.fingerprint)
+            );
         }
         Command::Show { root } => {
             let root = load(&root)?;
@@ -125,16 +140,25 @@ fn main() -> anyhow::Result<()> {
             let mut existing = security_key()?;
             let signing = huxley_root::unlock(&root, existing.as_mut())?;
             drop(signing);
-            read_line(&format!("Insert the new security key \"{label}\" and press Enter... "))?;
+            read_line(&format!(
+                "Insert the new security key \"{label}\" and press Enter... "
+            ))?;
             let mut new = security_key()?;
             huxley_root::add_key(&mut root, existing.as_mut(), new.as_mut(), &label)?;
             std::fs::write(&path, serde_json::to_vec_pretty(&root)?)?;
             println!("Added \"{label}\" ({} security keys).", root.keys.len());
         }
-        Command::Sign { root: path, state, next_root, out } => {
+        Command::Sign {
+            root: path,
+            state,
+            next_root,
+            out,
+        } => {
             let root = load(&path)?;
             let state: PolicyState = serde_json::from_slice(&std::fs::read(&state)?)?;
-            let draft = state.draft.ok_or_else(|| anyhow::anyhow!("the state has no draft"))?;
+            let draft = state
+                .draft
+                .ok_or_else(|| anyhow::anyhow!("the state has no draft"))?;
             // The current policy, checked against this root before trusting
             // it as the baseline of the diff.
             let current = match &state.current {
@@ -145,7 +169,11 @@ fn main() -> anyhow::Result<()> {
                 ),
                 None => None,
             };
-            println!("Policy for {} (root {}):\n", draft.org_id, grouped(&root.fingerprint));
+            println!(
+                "Policy for {} (root {}):\n",
+                draft.org_id,
+                grouped(&root.fingerprint)
+            );
             for line in huxley_root::diff(current.as_ref(), &draft) {
                 println!("{line}");
             }
