@@ -2466,6 +2466,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "webauthn-rs",
  "zip",
 ]
 
@@ -3076,6 +3077,7 @@ dependencies = [
  "huxley-db",
  "huxley-orgs",
  "huxley-sso",
+ "huxley-testkit",
  "openidconnect",
  "serde",
  "serde_json",
@@ -3087,6 +3089,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "webauthn-rs",
 ]
 
 [[package]]

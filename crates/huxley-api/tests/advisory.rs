@@ -517,20 +517,7 @@ impl Setup {
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        let req = Request::post("/api/portal/v1/auth/redeem")
-            .header("x-requested-with", "huxley")
-            .header("content-type", "application/json")
-            .body(Body::from(json!({ "token": secret }).to_string()))
-            .unwrap();
-        let res = self.app.clone().oneshot(req).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        res.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        huxley_testkit::portal_redeem(&self.app, &email, &secret).await
     }
 }
 

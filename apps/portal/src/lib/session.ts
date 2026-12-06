@@ -9,6 +9,8 @@ export const SSO_COOKIE = 'hx_portal_sso';
 
 /** Holds the two-factor challenge between the first factor and the code. */
 export const MFA_COOKIE = 'hx_portal_mfa';
+/** What the challenge accepts (`totp,passkey,recoveryCode`), for the code page. */
+export const MFA_METHODS_COOKIE = 'hx_portal_mfa_methods';
 
 /**
  * The session token and lifetime from the API's `Set-Cookie` header, so the

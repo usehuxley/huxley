@@ -17,7 +17,7 @@ Huxley holds credentials, client data and RMM access, and the agent (ADR-117) ra
 - **The last passkey stays.** Someone who signs in with a password can't remove their only passkey. An administrator's MFA reset removes all of them, and the person adds a new one at their next sign-in.
 - **The MFA policy now covers single sign-on.** Role, organization and "everyone" requirements apply to SSO sessions whose provider didn't report MFA. Those people must add a passkey in Huxley. Password sign-ins don't need the policy.
 - **`auth.public_url` is required to run the API.** Passkeys are bound to it, and without it no one could finish signing in. Every deployment template already sets it.
-- **Portal accounts keep their choice.** An authenticator app or a passkey, as they prefer. `portal.require_mfa` goes away, because MFA is always required (built in the portal follow-up).
+- **Portal accounts keep their choice.** An authenticator app or a passkey, as they prefer. `portal.require_mfa` goes away, because MFA is always required. Portal passkeys are bound to the portal's public URL, and the last second factor can't be removed.
 - **There's no switch to turn this off,** in configuration or in tests. Tests sign in with real passkeys: `huxley-testkit` for Rust (a software authenticator), and `@usehuxley/e2e` for Playwright (Chromium's virtual authenticator for pages, a software key for API contexts).
 
 ## Consequences

@@ -49,6 +49,7 @@ huxley-billing.workspace = true
 huxley-expenses.workspace = true
 huxley-grc.workspace = true
 huxley-portal.workspace = true
+webauthn-rs.workspace = true
 huxley-email.workspace = true
 huxley-mail.workspace = true
 huxley-datasets.workspace = true

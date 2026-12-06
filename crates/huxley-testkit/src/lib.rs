@@ -425,3 +425,146 @@ pub async fn register_passkey(
             .collect()
     })
 }
+
+// ------------------------------------------------------------------ portal
+
+/// A portal account's authenticator app, as the tests hold it.
+struct PortalTotp {
+    secret: Vec<u8>,
+    last_step: i64,
+    recovery_codes: Vec<String>,
+}
+
+static PORTAL_TOTP: LazyLock<Mutex<HashMap<String, PortalTotp>>> = LazyLock::new(Mutex::default);
+
+fn base32_decode(text: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let (mut buffer, mut bits, mut out) = (0u32, 0u32, Vec::new());
+    for c in text.trim_end_matches('=').bytes() {
+        let value = ALPHABET.iter().position(|&a| a == c).unwrap_or_default();
+        buffer = (buffer << 5) | u32::try_from(value).unwrap_or_default();
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buffer >> bits) & 0xff).unwrap_or_default());
+        }
+    }
+    out
+}
+
+fn now_step() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or_default());
+    huxley_auth::totp::step_at(now)
+}
+
+/// The next code for `email`'s authenticator: an unused time step near now,
+/// else a recovery code (a step's code works once).
+fn portal_code(email: &str) -> String {
+    let mut all = PORTAL_TOTP.lock().expect("portal codes");
+    let held = all
+        .get_mut(&email.to_lowercase())
+        .unwrap_or_else(|| panic!("no authenticator is known for {email}"));
+    let step = (now_step() - 1).max(held.last_step + 1);
+    if step <= now_step() + 1 {
+        held.last_step = step;
+        return huxley_auth::totp::code_at_step(&held.secret, step);
+    }
+    held.recovery_codes
+        .pop()
+        .unwrap_or_else(|| panic!("{email} signed in too often in this test"))
+}
+
+/// Redeems a portal sign-in link for `email`'s account. A second factor is
+/// always needed (ADR-124): the first time, the account gets an
+/// authenticator app; after that, its code answers the challenge. Returns
+/// the portal session cookie.
+///
+/// # Panics
+/// If any step fails.
+pub async fn portal_redeem(api: &impl Transport, email: &str, token: &str) -> String {
+    let redeemed = api
+        .post(
+            "/api/portal/v1/auth/redeem",
+            None,
+            json!({ "token": token }),
+        )
+        .await;
+    portal_second_factor(api, email, redeemed).await
+}
+
+/// Finishes a portal sign-in whose first step (`/auth/redeem` or
+/// `/auth/password`) answered `reply`. Returns the session cookie.
+///
+/// # Panics
+/// If any step fails.
+pub async fn portal_second_factor(api: &impl Transport, email: &str, reply: Reply) -> String {
+    match reply.status {
+        202 => {
+            let done = api
+                .post(
+                    "/api/portal/v1/auth/mfa",
+                    None,
+                    json!({ "challenge": reply.body["challenge"], "code": portal_code(email) }),
+                )
+                .await;
+            assert_eq!(done.status, 200, "portal code: {:?}", done.body);
+            done.cookie.expect("a portal session cookie")
+        }
+        200 => {
+            let cookie = reply.cookie.expect("a portal session cookie");
+            if reply.body["mfaSetupRequired"] == true {
+                portal_add_totp(api, &cookie, email).await;
+            }
+            cookie
+        }
+        other => panic!("portal sign-in: {other} {:?}", reply.body),
+    }
+}
+
+/// Sets up an authenticator app for the signed-in portal session.
+///
+/// # Panics
+/// If setup fails.
+pub async fn portal_add_totp(api: &impl Transport, cookie: &str, email: &str) {
+    let started = api
+        .post("/api/portal/v1/me/mfa/totp", Some(cookie), json!({}))
+        .await;
+    assert_eq!(
+        started.status, 200,
+        "authenticator setup: {:?}",
+        started.body
+    );
+    let secret = base32_decode(started.body["secret"].as_str().expect("a secret"));
+    let step = now_step();
+    let code = huxley_auth::totp::code_at_step(&secret, step);
+    let confirmed = api
+        .post(
+            "/api/portal/v1/me/mfa/totp/confirm",
+            Some(cookie),
+            json!({ "code": code }),
+        )
+        .await;
+    assert_eq!(
+        confirmed.status, 200,
+        "authenticator confirm: {:?}",
+        confirmed.body
+    );
+    let recovery_codes = confirmed.body["recoveryCodes"]
+        .as_array()
+        .map(|c| {
+            c.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    PORTAL_TOTP.lock().expect("portal codes").insert(
+        email.to_lowercase(),
+        PortalTotp {
+            secret,
+            last_step: step,
+            recovery_codes,
+        },
+    );
+}

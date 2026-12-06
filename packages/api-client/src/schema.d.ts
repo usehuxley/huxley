@@ -137,10 +137,30 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Finishes signing in with a two-factor code. Sets the portal session
-		 *     cookie.
+		 * Finishes signing in with a second factor: an authenticator or recovery
+		 *     code, or a passkey. Sets the portal session cookie.
 		 */
 		post: operations['portal_complete_mfa'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/auth/mfa/passkey': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Options for answering a sign-in challenge with a passkey. Finish with
+		 *     `POST /api/portal/v1/auth/mfa` and a `passkey` answer.
+		 */
+		post: operations['portal_mfa_passkey_options'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -517,6 +537,61 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/me/mfa/passkeys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your passkeys. */
+		get: operations['portal_list_passkeys'];
+		put?: never;
+		/**
+		 * Finishes adding a passkey. The first second factor comes with recovery
+		 *     codes (shown once) and opens the rest of the portal.
+		 */
+		post: operations['portal_finish_passkey'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/me/mfa/passkeys/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Starts adding a passkey. Finish with `POST /api/portal/v1/me/mfa/passkeys`. */
+		post: operations['portal_begin_passkey'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/me/mfa/passkeys/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a passkey (not your last second factor). */
+		delete: operations['portal_remove_passkey'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/me/mfa/recovery-codes': {
 		parameters: {
 			query?: never;
@@ -581,8 +656,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Turns off two-factor sign-in, with a current code (not while your
-		 *     organization requires it).
+		 * Removes the authenticator app, with a current code. Not if it's your
+		 *     only second factor.
 		 */
 		post: operations['portal_disable_totp'];
 		delete?: never;
@@ -20192,6 +20267,13 @@ export interface components {
 			/** Format: date */
 			warrantyEndsOn?: string | null;
 		};
+		PortalFinishPasskey: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.create`. */
+			credential: Record<string, never>;
+			name: string;
+		};
 		/** @description A form as the portal shows it. */
 		PortalForm: {
 			category?: string | null;
@@ -20294,25 +20376,41 @@ export interface components {
 			/** @description Portal permissions, e.g. `portal.ticket:read:company`. */
 			permissions: string[];
 		};
+		PortalMfaChallenge: {
+			challenge: string;
+		};
 		PortalMfaCode: {
 			challenge: string;
-			/** @description From the authenticator app, or a recovery code. */
-			code: string;
+			/** @description From the authenticator app, or a recovery code. Send this or `passkey`. */
+			code?: string | null;
+			passkey?: components['schemas']['PortalPasskeyAnswer'] | null;
 		};
-		/** @description A code is needed: finish with `POST /api/portal/v1/auth/mfa`. */
+		/**
+		 * @description A second factor a sign-in challenge accepts.
+		 * @enum {string}
+		 */
+		PortalMfaMethod: 'totp' | 'passkey' | 'recoveryCode';
+		/** @description A second factor is needed: finish with `POST /api/portal/v1/auth/mfa`. */
 		PortalMfaRequired: {
 			challenge: string;
+			/** @description What the challenge accepts. */
+			methods: components['schemas']['PortalMfaMethod'][];
 		};
 		PortalMfaStatus: {
-			/** @description An authenticator app is set up. */
+			/** @description An authenticator app or a passkey is set up. */
 			enabled: boolean;
+			/**
+			 * Format: int64
+			 * @description Passkeys added.
+			 */
+			passkeys: number;
 			/**
 			 * Format: int64
 			 * @description Unused recovery codes.
 			 */
 			recoveryCodesLeft: number;
-			/** @description Their company requires it. */
-			required: boolean;
+			/** @description An authenticator app is set up. */
+			totp: boolean;
 		};
 		PortalNewPerson: {
 			email: string;
@@ -20333,6 +20431,32 @@ export interface components {
 			id: string;
 			/** @description The resolution. */
 			resolution: boolean;
+		};
+		/** @description A passkey, without its key material. */
+		PortalPasskey: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastUsedAt?: string | null;
+			name: string;
+		};
+		PortalPasskeyAnswer: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
+			credential: Record<string, never>;
+		};
+		/**
+		 * @description The first half of a ceremony: pass `options` to the browser and send
+		 *     `ceremony` back with its answer.
+		 */
+		PortalPasskeyCeremony: {
+			/** Format: uuid */
+			ceremony: string;
+			/** @description For `navigator.credentials.create` or `.get`. */
+			options: Record<string, never>;
 		};
 		PortalPasswordSignIn: {
 			email: string;
@@ -20371,8 +20495,8 @@ export interface components {
 			contactId: string;
 			email: string;
 			/**
-			 * @description Their company requires two-factor sign-in and they haven't set it
-			 *     up: only the setup is open to them.
+			 * @description They signed in with a link or password and have no second factor
+			 *     yet (ADR-124): only setting one up is open to them.
 			 */
 			mfaSetupRequired: boolean;
 			name: string;
@@ -20477,6 +20601,12 @@ export interface components {
 		};
 		PortalRedeemRequest: {
 			token: string;
+		};
+		/** @description A new passkey and, if it was their first second factor, recovery codes. */
+		PortalRegisteredPasskey: {
+			passkey: components['schemas']['PortalPasskey'];
+			/** @description Shown once. */
+			recoveryCodes?: string[] | null;
 		};
 		PortalReply: {
 			body: string;
@@ -25638,6 +25768,45 @@ export interface operations {
 			};
 		};
 	};
+	portal_mfa_passkey_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalMfaChallenge'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskeyCeremony'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	portal_password_sign_in: {
 		parameters: {
 			query?: never;
@@ -26163,6 +26332,119 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalMfaStatus'];
+				};
+			};
+		};
+	};
+	portal_list_passkeys: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskey'][];
+				};
+			};
+		};
+	};
+	portal_finish_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalFinishPasskey'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalRegisteredPasskey'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_begin_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalPasskeyCeremony'];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_remove_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Passkey id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

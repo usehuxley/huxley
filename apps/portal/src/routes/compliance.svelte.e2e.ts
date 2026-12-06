@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-098): staff ask a client to sign off a compliance
 // program's shared responsibility matrix; their approver reads it in the
@@ -136,8 +136,7 @@ test.describe('compliance in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Compliance' }).click();
 		await expect(page.getByText('Your sign-off is needed')).toBeVisible();
 		await page.getByRole('link', { name: 'Who does what' }).click();
@@ -220,8 +219,7 @@ test.describe('evidence requests in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Compliance' }).click();
 		const requests = page.getByRole('list', { name: 'Evidence requests' });
 		await expect(requests).toContainText(`Training certificates ${stamp}`);
@@ -312,8 +310,7 @@ test.describe('risk acceptance in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Compliance' }).click();
 		const decide = page.getByRole('list', { name: 'Risks to decide' });
 		await expect(decide).toContainText(`Unsupported point-of-sale PC ${stamp}`);
@@ -381,8 +378,7 @@ test.describe('policies in the portal', () => {
 		);
 
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Policies' }).click();
 		await expect(page.getByRole('document', { name: `Acceptable use ${stamp}` })).toContainText(
 			`Florist ${stamp}`

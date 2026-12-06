@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-056, the Phase 9 exit criterion): a client onboarding
@@ -243,8 +243,7 @@ test.describe('projects', () => {
 
 		// The client's approver sees the milestones in the portal.
 		const link = new URL(await linkIn(email));
-		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Projects', exact: true }).click();
 		const milestones = page.getByRole('list', { name: `Milestones of Onboarding ${stamp}` });
 		await expect(

@@ -1,12 +1,13 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 import { adoptSession } from '#lib/server/signin.ts';
-import { MFA_COOKIE, safeNext } from '#lib/session.ts';
+import { MFA_COOKIE, MFA_METHODS_COOKIE, safeNext } from '#lib/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ cookies, url }) => {
 	if (!cookies.get(MFA_COOKIE)) redirect(303, '/login');
-	return { next: safeNext(url.searchParams.get('next')) };
+	const methods = (cookies.get(MFA_METHODS_COOKIE) ?? '').split(',').filter(Boolean);
+	return { next: safeNext(url.searchParams.get('next')), methods };
 };
 
 export const actions: Actions = {
@@ -30,6 +31,7 @@ export const actions: Actions = {
 			return fail(401, { message: 'That code didn’t work. Try again, or sign in again.' });
 		}
 		event.cookies.delete(MFA_COOKIE, { path: '/auth/code' });
+		event.cookies.delete(MFA_METHODS_COOKIE, { path: '/auth/code' });
 		const next = form.get('next');
 		redirect(303, safeNext(typeof next === 'string' ? next : null));
 	}

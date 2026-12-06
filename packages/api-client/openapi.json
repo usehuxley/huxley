@@ -242,7 +242,7 @@
 		"/api/portal/v1/auth/mfa": {
 			"post": {
 				"tags": ["portal"],
-				"summary": "Finishes signing in with a two-factor code. Sets the portal session\ncookie.",
+				"summary": "Finishes signing in with a second factor: an authenticator or recovery\ncode, or a passkey. Sets the portal session cookie.",
 				"operationId": "portal_complete_mfa",
 				"requestBody": {
 					"content": {
@@ -265,6 +265,53 @@
 						}
 					},
 					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/auth/mfa/passkey": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Options for answering a sign-in challenge with a passkey. Finish with\n`POST /api/portal/v1/auth/mfa` and a `passkey` answer.",
+				"operationId": "portal_mfa_passkey_options",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalMfaChallenge"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalPasskeyCeremony"
+								}
+							}
+						}
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1022,6 +1069,149 @@
 				]
 			}
 		},
+		"/api/portal/v1/me/mfa/passkeys": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your passkeys.",
+				"operationId": "portal_list_passkeys",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PortalPasskey"
+									}
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"post": {
+				"tags": ["portal"],
+				"summary": "Finishes adding a passkey. The first second factor comes with recovery\ncodes (shown once) and opens the rest of the portal.",
+				"operationId": "portal_finish_passkey",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalFinishPasskey"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalRegisteredPasskey"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/me/mfa/passkeys/options": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Starts adding a passkey. Finish with `POST /api/portal/v1/me/mfa/passkeys`.",
+				"operationId": "portal_begin_passkey",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalPasskeyCeremony"
+								}
+							}
+						}
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/me/mfa/passkeys/{id}": {
+			"delete": {
+				"tags": ["portal"],
+				"summary": "Removes a passkey (not your last second factor).",
+				"operationId": "portal_remove_passkey",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "Passkey id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/me/mfa/recovery-codes": {
 			"post": {
 				"tags": ["portal"],
@@ -1122,7 +1312,7 @@
 		"/api/portal/v1/me/mfa/totp/disable": {
 			"post": {
 				"tags": ["portal"],
-				"summary": "Turns off two-factor sign-in, with a current code (not while your\norganization requires it).",
+				"summary": "Removes the authenticator app, with a current code. Not if it's your\nonly second factor.",
 				"operationId": "portal_disable_totp",
 				"requestBody": {
 					"content": {
@@ -52719,6 +52909,24 @@
 					}
 				}
 			},
+			"PortalFinishPasskey": {
+				"type": "object",
+				"required": ["ceremony", "name", "credential"],
+				"properties": {
+					"ceremony": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"credential": {
+						"type": "object",
+						"description": "`credential.toJSON()` from `navigator.credentials.create`."
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
 			"PortalForm": {
 				"type": "object",
 				"description": "A form as the portal shows it.",
@@ -53010,46 +53218,84 @@
 				],
 				"description": "The signed-in account, as the portal shows it."
 			},
-			"PortalMfaCode": {
+			"PortalMfaChallenge": {
 				"type": "object",
-				"required": ["challenge", "code"],
-				"properties": {
-					"challenge": {
-						"type": "string"
-					},
-					"code": {
-						"type": "string",
-						"description": "From the authenticator app, or a recovery code."
-					}
-				},
-				"additionalProperties": false
-			},
-			"PortalMfaRequired": {
-				"type": "object",
-				"description": "A code is needed: finish with `POST /api/portal/v1/auth/mfa`.",
 				"required": ["challenge"],
 				"properties": {
 					"challenge": {
 						"type": "string"
 					}
+				},
+				"additionalProperties": false
+			},
+			"PortalMfaCode": {
+				"type": "object",
+				"required": ["challenge"],
+				"properties": {
+					"challenge": {
+						"type": "string"
+					},
+					"code": {
+						"type": ["string", "null"],
+						"description": "From the authenticator app, or a recovery code. Send this or `passkey`."
+					},
+					"passkey": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PortalPasskeyAnswer",
+								"description": "A passkey's answer to `/auth/mfa/passkey`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"PortalMfaMethod": {
+				"type": "string",
+				"description": "A second factor a sign-in challenge accepts.",
+				"enum": ["totp", "passkey", "recoveryCode"]
+			},
+			"PortalMfaRequired": {
+				"type": "object",
+				"description": "A second factor is needed: finish with `POST /api/portal/v1/auth/mfa`.",
+				"required": ["challenge", "methods"],
+				"properties": {
+					"challenge": {
+						"type": "string"
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalMfaMethod"
+						},
+						"description": "What the challenge accepts."
+					}
 				}
 			},
 			"PortalMfaStatus": {
 				"type": "object",
-				"required": ["enabled", "recoveryCodesLeft", "required"],
+				"required": ["enabled", "totp", "passkeys", "recoveryCodesLeft"],
 				"properties": {
 					"enabled": {
 						"type": "boolean",
-						"description": "An authenticator app is set up."
+						"description": "An authenticator app or a passkey is set up."
+					},
+					"passkeys": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Passkeys added."
 					},
 					"recoveryCodesLeft": {
 						"type": "integer",
 						"format": "int64",
 						"description": "Unused recovery codes."
 					},
-					"required": {
+					"totp": {
 						"type": "boolean",
-						"description": "Their company requires it."
+						"description": "An authenticator app is set up."
 					}
 				}
 			},
@@ -53107,6 +53353,58 @@
 					"resolution": {
 						"type": "boolean",
 						"description": "The resolution."
+					}
+				}
+			},
+			"PortalPasskey": {
+				"type": "object",
+				"description": "A passkey, without its key material.",
+				"required": ["id", "name", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastUsedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"PortalPasskeyAnswer": {
+				"type": "object",
+				"required": ["ceremony", "credential"],
+				"properties": {
+					"ceremony": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"credential": {
+						"type": "object",
+						"description": "`credential.toJSON()` from `navigator.credentials.get`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"PortalPasskeyCeremony": {
+				"type": "object",
+				"description": "The first half of a ceremony: pass `options` to the browser and send\n`ceremony` back with its answer.",
+				"required": ["ceremony", "options"],
+				"properties": {
+					"ceremony": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"options": {
+						"type": "object",
+						"description": "For `navigator.credentials.create` or `.get`."
 					}
 				}
 			},
@@ -53217,7 +53515,7 @@
 					},
 					"mfaSetupRequired": {
 						"type": "boolean",
-						"description": "Their company requires two-factor sign-in and they haven't set it\nup: only the setup is open to them."
+						"description": "They signed in with a link or password and have no second factor\nyet (ADR-124): only setting one up is open to them."
 					},
 					"name": {
 						"type": "string"
@@ -53553,6 +53851,23 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PortalRegisteredPasskey": {
+				"type": "object",
+				"description": "A new passkey and, if it was their first second factor, recovery codes.",
+				"required": ["passkey"],
+				"properties": {
+					"passkey": {
+						"$ref": "#/components/schemas/PortalPasskey"
+					},
+					"recoveryCodes": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string"
+						},
+						"description": "Shown once."
+					}
+				}
 			},
 			"PortalReply": {
 				"type": "object",

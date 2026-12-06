@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
@@ -133,8 +133,7 @@ test.describe('sentiment', () => {
 			await signInApi(api, ownerEmail, ownerPassword);
 			const email = await setUp(api, stamp, ai.port);
 			const link = new URL(await linkIn(email));
-			await page.goto(link.pathname + link.search);
-			await page.getByRole('button', { name: 'Sign in' }).click();
+			await portalLinkIn(page, link, email);
 
 			await page.getByRole('link', { name: 'Raise a ticket' }).first().click();
 			await page.getByLabel('What do you need?').fill(`Outage again ${stamp}`);
