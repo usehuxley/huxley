@@ -78,7 +78,7 @@ async fn still_there(
 /// The permissions and organizations the caller holds now.
 async fn current_access(state: &AppState, authed: &Authed) -> ApiResult<assistant::Access> {
     let orgs = match authed.scope(state).await? {
-        huxley_db::OrgScope::System => Default::default(),
+        huxley_db::OrgScope::System => std::collections::BTreeSet::default(),
         huxley_db::OrgScope::Orgs(orgs) => orgs.into_iter().collect(),
     };
     Ok(assistant::Access {
