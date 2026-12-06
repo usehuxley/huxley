@@ -15,6 +15,7 @@ pub struct Facts {
     pub hardware: BTreeMap<String, String>,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn read_trimmed(path: &str) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
@@ -33,6 +34,7 @@ fn hostname() -> String {
 }
 
 /// `PRETTY_NAME` from os-release.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn os_release() -> Option<String> {
     let text = std::fs::read_to_string("/etc/os-release")
         .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
@@ -43,6 +45,24 @@ fn os_release() -> Option<String> {
     })
 }
 
+#[cfg(target_os = "macos")]
+pub fn collect() -> Facts {
+    let (serial, uuid) = crate::inventory::macos_platform();
+    let mut hardware = BTreeMap::new();
+    if let Some(uuid) = uuid {
+        hardware.insert("platform_uuid".to_owned(), uuid);
+    }
+    Facts {
+        hostname: hostname(),
+        os: "macos".into(),
+        os_version: crate::inventory::macos_os_name().0,
+        arch: std::env::consts::ARCH.to_owned(),
+        serial: serial.unwrap_or_default(),
+        hardware,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn collect() -> Facts {
     let os = match std::env::consts::OS {
         "windows" => "windows",

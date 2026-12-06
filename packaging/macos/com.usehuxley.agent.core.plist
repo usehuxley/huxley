@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Huxley agent's privileged core (design §6.10.4.2). It has no network:
+  launchd starts it under a sandbox profile that refuses IP traffic (the
+  local socket to the network process stays allowed).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.usehuxley.agent.core</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/sandbox-exec</string>
+    <string>-p</string>
+    <string>(version 1) (allow default) (deny network-outbound (remote ip)) (deny network-inbound (local ip)) (deny network-bind (local ip))</string>
+    <string>/usr/local/libexec/huxley-agent</string>
+    <string>core</string>
+    <string>--config</string>
+    <string>/Library/Application Support/Huxley Agent/agent.toml</string>
+  </array>
+  <key>UserName</key>
+  <string>root</string>
+  <key>GroupName</key>
+  <string>_huxleyagent</string>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/var/log/huxley-agent/core.log</string>
+</dict>
+</plist>

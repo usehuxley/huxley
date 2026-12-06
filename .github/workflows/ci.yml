@@ -119,6 +119,27 @@ jobs:
             exit 1
           fi
 
+  agent-platforms:
+    name: Agent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      # aws-lc-rs on Windows: use its prebuilt NASM objects.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The endpoint agent builds and its own tests pass on each platform
+      # (the gateway tests, which need PostgreSQL, run on Linux).
+      - run: cargo build -p huxley-agent --locked
+      - run: cargo test -p huxley-agent --lib --locked
+
   observability:
     name: Dashboards and alert rules
     runs-on: ubuntu-24.04
