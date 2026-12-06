@@ -39,7 +39,7 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-fn map_err(e: RegistryError) -> ApiError {
+pub(crate) fn map_err(e: RegistryError) -> ApiError {
     match e {
         RegistryError::NotFound => ApiError::not_found(),
         RegistryError::Invalid(message) => ApiError::validation().with_detail(message),
@@ -334,9 +334,10 @@ pub async fn revoke_device(
 // The org root and its policy (§6.10.3.2, §6.10.3.5)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Deserialize, utoipa::IntoParams, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query, rename_all = "camelCase")]
+#[schema(as = AgentOrg)]
 pub struct OrgParam {
     /// A provider organization.
     pub org_id: Uuid,
@@ -491,7 +492,7 @@ pub async fn get_policy(
 }
 
 /// The host of a URL like `https://huxley.example.com:8443/x`.
-fn url_host(url: &str) -> String {
+pub(crate) fn url_host(url: &str) -> String {
     url.split("://")
         .nth(1)
         .unwrap_or(url)

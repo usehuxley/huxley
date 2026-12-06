@@ -72,7 +72,10 @@ fn business_routes() -> Router<AppState> {
 /// scanning and the Huxley agent.
 fn platform_routes() -> Router<AppState> {
     Router::new()
-        .nest("/agents", agent_routes::routes())
+        .nest(
+            "/agents",
+            agent_routes::routes().merge(crate::agent_approval_routes::routes()),
+        )
         .merge(crate::retention_routes::routes())
         .merge(crate::email_routes::routes())
         .merge(crate::audit_stream_routes::routes())

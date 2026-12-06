@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
 	import { MonitorSmartphone } from '@lucide/svelte';
+	import EnrolApprover from '#lib/agents/EnrolApprover.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -229,5 +230,40 @@
 				</form>
 			{/if}
 		</Card>
+		{#each data.approvers as provider (provider.orgId)}
+			<Card
+				title="Approvers · {provider.name}"
+				description="People whose passkey approvals devices accept, once the org root's policy lists them. Each approval is signed twice: by the passkey and by a post-quantum key the passkey unlocks."
+			>
+				{#if provider.approvers.length}
+					<ul class="divide-y divide-border">
+						{#each provider.approvers as approver (approver.id)}
+							<li class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+								<div class="min-w-0">
+									<p class="font-medium text-fg">
+										{approver.name}
+										{#if approver.revokedAt}<Badge tone="neutral">Revoked</Badge>
+										{:else if approver.inPolicy}<Badge tone="success">In the policy</Badge>
+										{:else}<Badge tone="warning">Waiting for the next signed policy</Badge>{/if}
+									</p>
+									<p class="font-mono text-xs break-all text-fg-subtle">{approver.fingerprint}</p>
+								</div>
+								{#if !approver.revokedAt && (approver.userId === data.user.id || data.user.grantedPermissions.includes('agent:manage'))}
+									<form method="POST" action="?/revokeApprover" use:enhance>
+										<input type="hidden" name="id" value={approver.id} />
+										<Button type="submit" variant="secondary" size="sm">Revoke</Button>
+									</form>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="text-sm text-fg-muted">No approvers yet.</p>
+				{/if}
+				{#if data.user.grantedPermissions.includes('agent:approve')}
+					<EnrolApprover orgId={provider.orgId} />
+				{/if}
+			</Card>
+		{/each}
 	{/if}
 </div>

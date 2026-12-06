@@ -27,8 +27,19 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
+	// The Huxley agent's approvals of the version shown (none while agents
+	// are off, or the caller can't see them).
+	const shown = old?.version ?? script.data.currentVersion;
+	const agentApprovals = shown
+		? ((
+				await client.GET('/api/v1/agents/approvals/scripts/{script_id}/versions/{version}', {
+					params: { path: { script_id: event.params.id, version: shown } }
+				})
+			).data ?? null)
+		: null;
 	return {
 		script: script.data,
+		agentApprovals,
 		versions: versions.data ?? [],
 		old: old ?? null,
 		tagging,

@@ -14,6 +14,7 @@
 //! - [`cmdb_sync`]: device inventory into CMDB assets (server side).
 //! - [`run`]: the gateway process, and the server's upkeep (CA, events).
 
+pub mod approvals;
 pub mod ca;
 pub mod cmdb_sync;
 pub mod policy;

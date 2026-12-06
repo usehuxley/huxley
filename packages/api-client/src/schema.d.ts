@@ -2053,6 +2053,96 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/approvals/scripts/{script_id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A script version's statement, its approvals, and what approving takes. */
+		get: operations['get_agent_script_approvals'];
+		put?: never;
+		/** Approves a script version with the caller's approver key. */
+		post: operations['approve_agent_script'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/approvers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Approvers at a provider organization, live first. */
+		get: operations['list_agent_approvers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/approvers/enrol': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Starts enrolling the caller as an approver at a provider organization. */
+		post: operations['begin_agent_approver_enrolment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/approvers/enrol/finish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Finishes enrolling: both signatures over the statement are checked, and
+		 *     the public key and wrapped seed stored. The next policy draft lists the
+		 *     approver; agents accept their approvals once that policy is signed.
+		 */
+		post: operations['finish_agent_approver_enrolment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/approvers/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Revokes an approver key: yours, or anyone's with `agent:manage`. */
+		post: operations['revoke_agent_approver'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/devices': {
 		parameters: {
 			query?: never;
@@ -13643,6 +13733,13 @@ export interface components {
 			/** Format: uuid */
 			workflowId: string;
 		};
+		AgentOrg: {
+			/**
+			 * Format: uuid
+			 * @description A provider organization.
+			 */
+			orgId: string;
+		};
 		AgentPolicyState: {
 			/** @description The current signed policy, as uploaded. */
 			current?: Record<string, never> | null;
@@ -13654,6 +13751,22 @@ export interface components {
 			/** @description What the next policy should say, for `huxley-root sign-policy`. */
 			draft?: Record<string, never> | null;
 			root?: components['schemas']['RootView'] | null;
+		};
+		/** @description One approval of a script version. */
+		AgentScriptApproval: {
+			/** Format: uuid */
+			approverId: string;
+			approverName: string;
+			/** Format: date-time */
+			createdAt: string;
+			fingerprint: string;
+			/** Format: uuid */
+			id: string;
+			postQuantum: boolean;
+			/** @description The approver has been revoked: the approval no longer counts. */
+			revoked: boolean;
+			/** Format: uuid */
+			userId: string;
 		};
 		/**
 		 * @description What to aggregate.
@@ -14142,6 +14255,26 @@ export interface components {
 			 * @description The version you read.
 			 */
 			version: number;
+		};
+		ApproveScriptRequest: {
+			approval: Record<string, never>;
+		};
+		/** @description A live (or revoked) approver. */
+		ApproverView: {
+			/** Format: date-time */
+			createdAt: string;
+			fingerprint: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Whether the policy agents hold lists this approver yet. */
+			inPolicy: boolean;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/** Format: uuid */
+			userId: string;
 		};
 		ArchiveOrgRequest: {
 			/** Format: int32 */
@@ -16976,6 +17109,20 @@ export interface components {
 			/** @description Shown once: the runner uses it with `huxley runner enroll`. */
 			token: string;
 		};
+		/** @description What the browser needs to enrol. */
+		EnrolmentChallenge: {
+			/** @description base64url IDs of the caller's passkeys (`allowCredentials`). */
+			credentialIds: string[];
+			/** @description Goes into the statement; single use, 10 minutes. */
+			nonce: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description base64url PRF input (`eval.first`) for unlocking approver keys. */
+			prfSalt: string;
+			rpId: string;
+			/** Format: uuid */
+			userId: string;
+		};
 		/** @description An entity type that supports custom fields and tags. */
 		EntityType: {
 			key: string;
@@ -17485,6 +17632,16 @@ export interface components {
 		FindingSeverity: 'low' | 'moderate' | 'high' | 'critical';
 		/** @enum {string} */
 		FindingStatus: 'open' | 'in_progress' | 'resolved' | 'risk_accepted';
+		FinishEnrolmentRequest: {
+			/** @description The enrolment statement, signed by the passkey and the new key. */
+			approval: Record<string, never>;
+			/** @description What to call this approver key (shown to the root holder). */
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The new key's seed, wrapped under the passkey's PRF output. */
+			wrappedSeed: Record<string, never>;
+		};
 		FinishRegistrationRequest: {
 			/** Format: uuid */
 			ceremony: string;
@@ -19601,6 +19758,13 @@ export interface components {
 			parentId: string;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description An approver's own key material, for approving in the browser. */
+		MyApprover: {
+			credentialId: string;
+			/** Format: uuid */
+			id: string;
+			wrappedSeed: Record<string, never>;
 		};
 		MyWork: {
 			/**
@@ -23555,6 +23719,27 @@ export interface components {
 			/** @description The published version's source (none: never published). */
 			source?: string | null;
 		};
+		/** @description A script version's approval state. */
+		ScriptApprovalState: {
+			approvals: components['schemas']['AgentScriptApproval'][];
+			/** Format: uuid */
+			authorId?: string | null;
+			/** @description Whether the version's author may approve it. */
+			authorMayApprove: boolean;
+			/** @description base64url SHA-384 digest: the passkey's challenge. */
+			digest: string;
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			/**
+			 * Format: int32
+			 * @description Approvals the policy asks for (live approvers, current policy).
+			 */
+			required: number;
+			rpId: string;
+			statement: components['schemas']['ScriptStatement'];
+			/** @description base64url of the exact statement bytes that are signed. */
+			statementBytes: string;
+		};
 		/**
 		 * @description A script's name and description, which change at once (not with the
 		 *     next version).
@@ -23583,6 +23768,38 @@ export interface components {
 				[key: string]: unknown;
 			};
 			source: string;
+		};
+		/**
+		 * @description What approving a script version means (§6.10.3.9): exactly this source,
+		 *     these parameters, this script. Agents check the source they're sent
+		 *     against `sourceSha384`.
+		 */
+		ScriptStatement: {
+			key: string;
+			/** @description `script`. */
+			kind: string;
+			language: string;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The script's organization.
+			 */
+			orgId: string;
+			/** @description base64url SHA-384 of the parameter schema's JSON. */
+			parametersSha384: string;
+			/**
+			 * Format: uuid
+			 * @description The provider whose policy lists the approvers.
+			 */
+			providerOrgId: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description base64url SHA-384 of the source's UTF-8 bytes. */
+			sourceSha384: string;
+			/** Format: int32 */
+			v: number;
+			/** Format: int32 */
+			version: number;
 		};
 		ScriptSummary: {
 			archived: boolean;
@@ -29473,6 +29690,167 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Workload'];
+				};
+			};
+		};
+	};
+	get_agent_script_approvals: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				script_id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ScriptApprovalState'];
+				};
+			};
+		};
+	};
+	approve_agent_script: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				script_id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApproveScriptRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentScriptApproval'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_approvers: {
+		parameters: {
+			query: {
+				/** @description A provider organization. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApproverView'][];
+				};
+			};
+		};
+	};
+	begin_agent_approver_enrolment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AgentOrg'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EnrolmentChallenge'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	finish_agent_approver_enrolment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FinishEnrolmentRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_approver: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApproverView'];
 				};
 			};
 		};

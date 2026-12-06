@@ -5060,6 +5060,235 @@
 				}
 			}
 		},
+		"/api/v1/agents/approvals/scripts/{script_id}/versions/{version}": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "A script version's statement, its approvals, and what approving takes.",
+				"operationId": "get_agent_script_approvals",
+				"parameters": [
+					{
+						"name": "script_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ScriptApprovalState"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Approves a script version with the caller's approver key.",
+				"operationId": "approve_agent_script",
+				"parameters": [
+					{
+						"name": "script_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ApproveScriptRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentScriptApproval"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/approvers": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Approvers at a provider organization, live first.",
+				"operationId": "list_agent_approvers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "A provider organization.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ApproverView"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/approvers/enrol": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Starts enrolling the caller as an approver at a provider organization.",
+				"operationId": "begin_agent_approver_enrolment",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AgentOrg"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EnrolmentChallenge"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/approvers/enrol/finish": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Finishes enrolling: both signatures over the statement are checked, and\nthe public key and wrapped seed stored. The next policy draft lists the\napprover; agents accept their approvals once that policy is signed.",
+				"operationId": "finish_agent_approver_enrolment",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FinishEnrolmentRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApproverView"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/approvers/{id}/revoke": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Revokes an approver key: yours, or anyone's with `agent:manage`.",
+				"operationId": "revoke_agent_approver",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApproverView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/devices": {
 			"get": {
 				"tags": ["agents"],
@@ -36753,6 +36982,17 @@
 					}
 				}
 			},
+			"AgentOrg": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A provider organization."
+					}
+				}
+			},
 			"AgentPolicyState": {
 				"type": "object",
 				"properties": {
@@ -36779,6 +37019,51 @@
 								"type": "null"
 							}
 						]
+					}
+				}
+			},
+			"AgentScriptApproval": {
+				"type": "object",
+				"description": "One approval of a script version.",
+				"required": [
+					"id",
+					"approverId",
+					"approverName",
+					"userId",
+					"fingerprint",
+					"postQuantum",
+					"revoked",
+					"createdAt"
+				],
+				"properties": {
+					"approverId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"approverName": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"fingerprint": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"postQuantum": {
+						"type": "boolean"
+					},
+					"revoked": {
+						"type": "boolean",
+						"description": "The approver has been revoked: the approval no longer counts."
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
 					}
 				}
 			},
@@ -38043,6 +38328,53 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"ApproveScriptRequest": {
+				"type": "object",
+				"required": ["approval"],
+				"properties": {
+					"approval": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ApproverView": {
+				"type": "object",
+				"description": "A live (or revoked) approver.",
+				"required": ["id", "orgId", "userId", "name", "fingerprint", "inPolicy", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"fingerprint": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"inPolicy": {
+						"type": "boolean",
+						"description": "Whether the policy agents hold lists this approver yet."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"ArchiveOrgRequest": {
 				"type": "object",
@@ -45126,6 +45458,39 @@
 					}
 				}
 			},
+			"EnrolmentChallenge": {
+				"type": "object",
+				"description": "What the browser needs to enrol.",
+				"required": ["orgId", "userId", "nonce", "rpId", "prfSalt", "credentialIds"],
+				"properties": {
+					"credentialIds": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "base64url IDs of the caller's passkeys (`allowCredentials`)."
+					},
+					"nonce": {
+						"type": "string",
+						"description": "Goes into the statement; single use, 10 minutes."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"prfSalt": {
+						"type": "string",
+						"description": "base64url PRF input (`eval.first`) for unlocking approver keys."
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"EntityType": {
 				"type": "object",
 				"description": "An entity type that supports custom fields and tags.",
@@ -46426,6 +46791,29 @@
 			"FindingStatus": {
 				"type": "string",
 				"enum": ["open", "in_progress", "resolved", "risk_accepted"]
+			},
+			"FinishEnrolmentRequest": {
+				"type": "object",
+				"required": ["orgId", "name", "approval", "wrappedSeed"],
+				"properties": {
+					"approval": {
+						"type": "object",
+						"description": "The enrolment statement, signed by the passkey and the new key."
+					},
+					"name": {
+						"type": "string",
+						"description": "What to call this approver key (shown to the root holder)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"wrappedSeed": {
+						"type": "object",
+						"description": "The new key's seed, wrapped under the passkey's PRF output."
+					}
+				},
+				"additionalProperties": false
 			},
 			"FinishRegistrationRequest": {
 				"type": "object",
@@ -51394,6 +51782,23 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				}
+			},
+			"MyApprover": {
+				"type": "object",
+				"description": "An approver's own key material, for approving in the browser.",
+				"required": ["id", "credentialId", "wrappedSeed"],
+				"properties": {
+					"credentialId": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"wrappedSeed": {
+						"type": "object"
 					}
 				}
 			},
@@ -61262,6 +61667,70 @@
 				],
 				"description": "A script with its published version and its draft."
 			},
+			"ScriptApprovalState": {
+				"type": "object",
+				"description": "A script version's approval state.",
+				"required": [
+					"statement",
+					"statementBytes",
+					"digest",
+					"approvals",
+					"required",
+					"authorMayApprove",
+					"rpId",
+					"prfSalt"
+				],
+				"properties": {
+					"approvals": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentScriptApproval"
+						}
+					},
+					"authorId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"authorMayApprove": {
+						"type": "boolean",
+						"description": "Whether the version's author may approve it."
+					},
+					"digest": {
+						"type": "string",
+						"description": "base64url SHA-384 digest: the passkey's challenge."
+					},
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "The caller's approver key at the provider, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"required": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals the policy asks for (live approvers, current policy).",
+						"minimum": 0
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"statement": {
+						"$ref": "#/components/schemas/ScriptStatement"
+					},
+					"statementBytes": {
+						"type": "string",
+						"description": "base64url of the exact statement bytes that are signed."
+					}
+				}
+			},
 			"ScriptDetails": {
 				"type": "object",
 				"description": "A script's name and description, which change at once (not with the\nnext version).",
@@ -61316,6 +61785,70 @@
 						"type": "string"
 					}
 				}
+			},
+			"ScriptStatement": {
+				"type": "object",
+				"description": "What approving a script version means (§6.10.3.9): exactly this source,\nthese parameters, this script. Agents check the source they're sent\nagainst `sourceSha384`.",
+				"required": [
+					"kind",
+					"v",
+					"providerOrgId",
+					"orgId",
+					"scriptId",
+					"key",
+					"name",
+					"language",
+					"version",
+					"sourceSha384",
+					"parametersSha384"
+				],
+				"properties": {
+					"key": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"description": "`script`."
+					},
+					"language": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The script's organization."
+					},
+					"parametersSha384": {
+						"type": "string",
+						"description": "base64url SHA-384 of the parameter schema's JSON."
+					},
+					"providerOrgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider whose policy lists the approvers."
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"sourceSha384": {
+						"type": "string",
+						"description": "base64url SHA-384 of the source's UTF-8 bytes."
+					},
+					"v": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
 			},
 			"ScriptSummary": {
 				"type": "object",
