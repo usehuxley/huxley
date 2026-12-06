@@ -1,10 +1,12 @@
-//! OIDC single sign-on (design doc §11.2).
+//! Single sign-on (design doc §11.2): OIDC, and SCIM provisioning.
 //!
 //! - [`providers`]: identity provider configuration (with presets for Entra,
 //!   Google, Okta, Authentik, and Keycloak) and claim → role mappings.
 //! - [`SsoService`]: the authorization code flow with PKCE and a nonce,
 //!   linking to or creating Huxley users, syncing role assignments from
 //!   claims, and starting the session.
+//! - [`scim`]: SCIM 2.0 user and group provisioning from the identity
+//!   provider (ADR-088).
 //!
 //! Account safety rules:
 //! - An identity is keyed by (provider, subject). A provider can only sign in

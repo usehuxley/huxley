@@ -1,6 +1,6 @@
 [package]
 name = "huxley-sso"
-description = "OIDC single sign-on for Huxley: providers, sign-in, JIT provisioning, role mapping"
+description = "Single sign-on for Huxley: OIDC providers, sign-in, JIT provisioning, role mapping, and SCIM provisioning"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

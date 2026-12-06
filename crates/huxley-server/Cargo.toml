@@ -1,6 +1,6 @@
 [package]
 name = "huxley-server"
-description = "The Huxley server binary: API, worker, and scheduler roles"
+description = "The huxley binary: API, worker and scheduler roles, the runner, admin commands, and the workflows, sync and MCP CLIs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "huxley-cmdb"
-description = "The CMDB module for Huxley: assets, their types and relationships"
+description = "The CMDB module for Huxley: assets, their types, relationships, dataset mappings and warranties"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

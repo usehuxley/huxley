@@ -1,6 +1,6 @@
 [package]
 name = "huxley-workforce"
-description = "The workforce module for Huxley: skills, certifications and what work requires"
+description = "The workforce module for Huxley: skills, certifications, requirements, availability, calendars, timesheets and dispatch recommendations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "huxley-ai"
-description = "AI providers (bring your own key): Anthropic, OpenAI, Azure OpenAI, OpenAI-compatible; per-organization settings, budgets and call logs"
+description = "AI providers (bring your own key): Anthropic, OpenAI, Azure OpenAI, OpenAI-compatible; chat, embeddings, per-organization settings, budgets and call logs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

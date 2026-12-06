@@ -1,6 +1,6 @@
 [package]
 name = "huxley-grc"
-description = "Governance, risk and compliance for Huxley: frameworks, controls, programs, evidence, risk"
+description = "Governance, risk and compliance for Huxley: frameworks, controls, programs, evidence, assessments, risk, policies and vendors"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

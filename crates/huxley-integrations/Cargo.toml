@@ -1,6 +1,6 @@
 [package]
 name = "huxley-integrations"
-description = "Integration definitions imported from OpenAPI specs (design doc §7.1, ADR-023)"
+description = "Integrations imported from OpenAPI specs: actions, overlays, connections, OAuth and update previews (design doc §7, ADR-023)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

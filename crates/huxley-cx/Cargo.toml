@@ -1,6 +1,6 @@
 [package]
 name = "huxley-cx"
-description = "The customer experience module for Huxley: CSAT surveys (NPS and client health to follow)"
+description = "The customer experience module for Huxley: CSAT surveys, NPS campaigns, ticket sentiment and client health"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

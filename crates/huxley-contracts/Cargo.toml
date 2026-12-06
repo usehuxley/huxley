@@ -1,6 +1,6 @@
 [package]
 name = "huxley-contracts"
-description = "The contracts module for Huxley: the product catalog (agreements to follow)"
+description = "The contracts module for Huxley: agreements, coverage of time and expenses, renewals, and the product catalog"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

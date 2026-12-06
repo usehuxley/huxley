@@ -1,6 +1,6 @@
 [package]
 name = "huxley-auth"
-description = "Authentication for Huxley: passwords, sessions, login"
+description = "Authentication for Huxley: passwords, sessions, MFA (TOTP and passkeys), API tokens, OAuth for MCP clients, and email flows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

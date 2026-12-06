@@ -1,5 +1,9 @@
-//! Customer experience (design doc §8.9): satisfaction surveys when tickets
-//! are resolved (ADR-043). NPS and client health scores follow.
+//! Customer experience (design doc §8.9):
+//!
+//! - [`surveys`]: satisfaction surveys when tickets are resolved (ADR-043).
+//! - [`nps`]: net promoter surveys of recent contacts.
+//! - [`sentiment`]: each client message's tone, recorded by a workflow (ADR-046).
+//! - [`health`]: each client's health score, with the reasons behind it.
 
 pub mod health;
 pub mod nps;
