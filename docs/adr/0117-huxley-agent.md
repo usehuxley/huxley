@@ -1,8 +1,9 @@
-# ADR-117: An optional Huxley agent after 1.0, which a server compromise alone can't use to run code
+# ADR-117: An optional Huxley agent, which a server compromise alone can't use to run code
 
 - **Status:** Accepted (owner's decision)
 - **Date:** 2026-12-02
 - **Extends:** ADR-013
+- **Amended by:** ADR-123 (2026-12-06): built before 1.0, CNSA 2.0 suites, hybrid approvals, CLI-only root ceremonies. The placement and Ed25519 + ML-DSA-65 below are superseded.
 
 ## Context
 

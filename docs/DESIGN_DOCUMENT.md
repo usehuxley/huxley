@@ -37,7 +37,7 @@ The core idea: **every module is built on the engine.** Mailbox polling, SLA esc
 
 ### 1.2 Non-goals (for now)
 
-- An RMM or remote control. Huxley integrates with RMMs; it does not replace them. Scripts on customer networks run **through integrations** (RMM script execution, Intune, Azure Arc). After 1.0, an optional first-party **Huxley agent** adds inventory and signed script execution for MSPs without an RMM, or where an RMM's integration is too limited. It has no remote control, shell, patching or AV. (See §6.9, §6.10.)
+- An RMM or remote control. Huxley integrates with RMMs; it does not replace them. Scripts on customer networks run **through integrations** (RMM script execution, Intune, Azure Arc). An optional first-party **Huxley agent**, part of 1.0, adds inventory and signed script execution for MSPs without an RMM, or where an RMM's integration is too limited. It has no remote control, shell, patching or AV. (See §6.9, §6.10.)
 - An accounting system. Huxley generates invoices and syncs them to the accounting platform (QuickBooks Online, Xero, etc.), which remains the system of record for payments, AR, and tax. (See §8.11.)
 - Multi-tenant SaaS for unrelated MSPs. One instance serves one owning company, which may own several MSPs. (See §4.4.)
 - Bundled hosted AI models. AI is bring-your-own-key (BYOK) or a self-hosted model endpoint.
@@ -407,13 +407,13 @@ ui:
   - Azure Arc Run Command.
 
   Workflows stay agent-free, and MSPs use the tooling they've already deployed (§7.3).
-- **The Huxley agent (after 1.0, §6.10)** is an optional first-party endpoint agent. It connects outbound to its own gateway and runs only scripts approved with passkeys, and it appears to workflows as an integration with the same actions as RMM packs, so HWF and the engine don't change.
+- **The Huxley agent (§6.10)** is an optional first-party endpoint agent. It connects outbound to its own gateway and runs only scripts approved with passkeys, and it appears to workflows as an integration with the same actions as RMM packs, so HWF and the engine don't change.
 
-### 6.10 Huxley agent (after 1.0)
+### 6.10 Huxley agent
 
 #### 6.10.1 Why, and what it is
 
-On-prem execution goes through integrations by default: RMM script execution, Intune and Azure Arc (§6.9). The Huxley agent is an optional addition after 1.0 (ADR-117), not a replacement. It serves two cases:
+On-prem execution goes through integrations by default: RMM script execution, Intune and Azure Arc (§6.9). The Huxley agent is an optional addition (ADR-117, built before 1.0 per ADR-123), not a replacement. It serves two cases:
 
 - **No RMM or endpoint agent.** Smaller MSPs, or clients whose devices aren't managed, get inventory and script execution without buying an RMM.
 - **Alongside an RMM.** Some RMM integrations are too limited (no script output, no parameters, slow polling, poor scoping). There, the agent is a hardened execution path that Huxley controls end to end.
@@ -468,23 +468,25 @@ A STRIDE threat model per component (agent, gateway, signing flows, update chann
 | **Agent CA** | Huxley, sealed like the runner CA (ADR-025) but a separate CA | Agent client certs, gateway server cert | Impersonating the gateway to agents still can't produce valid task envelopes |
 | **Release keys** (TUF root/targets, OS code signing) | Huxley project, or the implementor (§6.10.7) | Agent binaries and update metadata | See §6.10.6 |
 
-**Algorithms (ADR-120).** Every key Huxley defines is hybrid, and a signature is valid only if both halves verify. The org root key and the TUF root are **Ed25519 + SLH-DSA**. SLH-DSA is hash-based, so it doesn't depend on the lattice problems recent research weakened, and it signs rarely enough that its size and speed don't matter. The dispatch key and TUF online roles are **Ed25519 + ML-DSA-65**. Agent and gateway TLS uses X25519MLKEM768. Agent and gateway certificates stay ECDSA until rustls can verify post-quantum certificates; envelopes, not certificates, decide what runs. Passkey approvals are ES256 or Ed25519, as authenticators allow; moving approvers to a post-quantum algorithm needs only a new root-signed policy. The agent records each signature's algorithm, and policy can require newer ones.
+**Algorithms (ADR-120, ADR-123).** Every key Huxley defines is hybrid, and a signature is valid only if both halves verify. The org root key and the TUF root are hybrid with **SLH-DSA**, which is hash-based, so it doesn't depend on the lattice problems recent research weakened. The dispatch key and TUF online roles are hybrid with **ML-DSA-87**. Approver keys are hybrid too: a passkey assertion plus an ML-DSA-87 signature. The exact suites, and where they follow or depart from CNSA 2.0, are in §6.10.3.8.
 
 ##### 6.10.3.2 Root key custody: implementor's choice
 
 As with malware scanning, the implementor picks a mode at setup. The setting and its trade-off are shown in **Settings → Agents** and in the client portal (§6.10.8).
 
-- **Offline / hardware (recommended).** The root key lives on a hardware security key (FIDO2/PIV, e.g. a YubiKey) or an offline machine. It's never on the server. Signing happens through a guided ceremony: the browser (WebAuthn/PIV), or the `huxley` CLI on an offline machine. Hardware keys can't hold SLH-DSA yet, so its private half is stored encrypted under a key that only the hardware key can release (the FIDO2 PRF/`hmac-secret` extension), and the ceremony decrypts it in the browser or CLI for the signature. A server compromise can never forge a root signature. The cost is friction when approvers or policies change. Recovery from a lost root key is covered in §6.10.3.7.
-- **KMS-held.** The root key is held in an external KMS (Azure Key Vault, HashiCorp Vault, DO-compatible KMS, the same providers as the KEK), under a separate identity from the one Huxley's server uses for the KEK. Where the KMS can't sign with SLH-DSA, that half is stored wrapped by a KMS key under the same separate identity. Huxley asks the KMS to sign, and the KMS policy should require a separate approval or role. It's easier to run. It's weaker: someone who controls both the server and its KMS access can sign policies. Env/file KMS is **not** allowed for the root key in this mode.
+- **Offline / hardware (recommended).** The root key is never on the server. Hardware security keys can't hold Ed25519 + SLH-DSA, so the root's private seeds (both halves) are stored encrypted, once per enrolled hardware key (FIDO2, e.g. a YubiKey), under a key that only that hardware key can release (the CTAP2 `hmac-secret` extension, through HKDF-SHA-384 to AES-256-GCM). Signing happens in a guided ceremony in the **`huxley` CLI only**, ideally on an offline machine: the CLI shows the policy it is about to sign (a diff against the current one), unlocks the seeds with a touch of the hardware key, signs, and wipes them. There is no browser ceremony: a compromised server controls the JavaScript it serves, and could show one policy while signing another (§6.10.3.9). A server compromise can never forge a root signature. The cost is friction when approvers or policies change. Recovery from a lost root key is covered in §6.10.3.7.
+- **KMS-held.** The root key is held in an external KMS (AWS KMS, Azure Key Vault, HashiCorp Vault, the same providers as the KEK), under a separate identity from the one Huxley's server uses for the KEK. The classical half is Ed25519 where the KMS signs with it (Vault) and ECDSA P-384 where it doesn't (AWS KMS, Azure Key Vault); §6.10.3.8 lists both suites. No KMS signs with SLH-DSA yet, so that half is stored wrapped by a KMS key under the same separate identity, and unwrapped in memory only for the signature. Huxley asks the KMS to sign, and the KMS policy should require a separate approval or role. It's easier to run. It's weaker: someone who controls both the server and its KMS access can sign policies. Env/file KMS is **not** allowed for the root key in this mode.
 
 Both modes produce the same signatures, so agents don't care which one is used. Switching modes is a root rotation (§6.10.3.5).
 
 ##### 6.10.3.3 Script approval
 
 1. A script version (content + parameter schema + allowed scopes: orgs, device groups, OS) is proposed in the script library.
-2. An approver approves it with a **passkey tap**. The WebAuthn challenge is the hash of {script content, parameter schema, scopes, version}. The assertion is stored with the script version.
+2. An approver approves it with a **passkey tap**. The WebAuthn challenge is the SHA-384 digest of the approval statement {script content hash, parameter schema, scopes, `run_as`, version}. The same tap returns the passkey's PRF output, which unlocks the approver's ML-DSA-87 key, and that signs the same digest. An approval is the pair: assertion + ML-DSA-87 signature, stored with the script version.
 3. Optional quorum per org or per script: e.g. two approvers, the author can't approve their own script.
-4. Agents verify the assertion offline against the approver list signed by the root key. webauthn-rs (an allowed dependency) handles verification on both sides.
+4. Agents verify both halves offline against the approver list signed by the root key. The server verifies with webauthn-rs; the agent has its own small assertion verifier (P-256/Ed25519 over `authenticatorData ‖ SHA-256(clientDataJSON)`, on aws-lc-rs), so it doesn't link OpenSSL.
+
+**Approver keys.** When an approver enrols a passkey for agent approvals, the browser (or the CLI) generates an ML-DSA-87 key, encrypts its seed under a key derived from the passkey's PRF output, and stores only the encrypted seed and the public key on the server. Both public keys go into the next root-signed policy. A passkey without PRF support (the WebAuthn `prf` extension, or `hmac-secret` on a security key) can't be used for agent approvals while the policy requires hybrid approvals, which is the default; an org can relax it to classical-only approvals only through a root-signed policy, and the portal shows that it did.
 
 A new version of a script needs a new approval. Approvals can be revoked. The revocation is part of the next signed policy, and the gateway also refuses to dispatch revoked versions.
 
@@ -509,7 +511,9 @@ The agent runs it only if all of these hold:
 
 **Parameters are data.** They go to the script as a JSON file (or stdin) and a generated typed binding, never by string substitution into the script. Built-in helpers for PowerShell, Python, bash and zsh read them.
 
-**Ad-hoc scripts** are allowed with a **passkey tap per run**. The approver's assertion covers the envelope itself (script content + parameters + target devices), so it works for that run only. They're off by default per org, and they can be turned off per client (§6.10.8).
+**Secrets** for the run (§6.10.4.5) are a separate field, encrypted to the device's hybrid KEM key (§6.10.3.8), so neither the queue nor the gateway sees them in clear.
+
+**Ad-hoc scripts** are allowed with a **passkey tap per run**. The approver's hybrid approval covers the envelope itself (script content + parameters + target devices), so it works for that run only. They're off by default per org, and they can be turned off per client (§6.10.8).
 
 ##### 6.10.3.5 Policy and rotation
 
@@ -519,6 +523,8 @@ The agent holds a **policy document** signed by the org root key:
 - current dispatch public key(s), so the dispatch key can be rotated without a root ceremony each time (overlapping validity);
 - revoked approvals;
 - default and per-client capability limits (§6.10.3.6);
+- the accepted cryptographic suites per key role, and the minimum (§6.10.3.8);
+- whether approvals must be hybrid, and which origins approvals may come from (§6.10.3.9);
 - policy version (monotonic; agents refuse older versions).
 
 To rotate the root, a policy is signed by both the old and the new root. For a lost root, see §6.10.10.
@@ -545,6 +551,42 @@ Decided 2026-12-02. Three layers, none of which involve the Huxley server holdin
 
 KMS mode relies on the KMS's own backup instead.
 
+##### 6.10.3.8 Cryptographic suites
+
+Decided 2026-12-06 (ADR-123), after the NSA's December 2026 guidance. ADR-120's rule stands: hybrid only, both halves must verify. Where Huxley controls both ends, as it does between the agent, the gateway, the worker and the CLI, the agent uses the **CNSA 2.0** parameter sets: they cost little here, and the lattice research is a reason to take the larger margin.
+
+| Use | Classical half | Post-quantum half | Suite ID |
+|---|---|---|---|
+| Org root key (offline mode), Huxley's TUF root | Ed25519 | SLH-DSA-SHA2-256s | `ed25519+slh-dsa-sha2-256s` |
+| Org root key (KMS without Ed25519) | ECDSA P-384 | SLH-DSA-SHA2-256s | `p384+slh-dsa-sha2-256s` |
+| Dispatch key, TUF targets/snapshot/timestamp, release signatures | Ed25519 | ML-DSA-87 | `ed25519+ml-dsa-87` |
+| Approvals | WebAuthn assertion (ES256 or EdDSA) | ML-DSA-87, seed unlocked by the passkey PRF | `webauthn+ml-dsa-87` |
+| Secrets encrypted to a device | X25519 | ML-KEM-1024 | `x25519+ml-kem-1024` (combiner below), AES-256-GCM |
+| Agent ↔ gateway TLS 1.3 | X25519MLKEM768, **required** | | classical-only key exchange is refused |
+| Agent CA, gateway and device certificates | ECDSA P-384 (CA, gateway); P-256 for hardware-backed device keys | none yet | |
+| Digests: script hash, approval statement, policy, fingerprints, local audit chain | SHA-384 | | |
+
+Notes:
+
+- **Hybrid KEM.** The shared secret is HKDF-SHA-384 over both secrets and the X25519 ciphertext and public key, with a label: `ss = HKDF(salt = label, ikm = ss_mlkem ‖ ss_x25519 ‖ ct_x25519 ‖ pk_x25519)`, following X-Wing's construction with ML-KEM-1024 in place of ML-KEM-768. Either half alone being broken leaves the other protecting the secret.
+- **TLS.** rustls offers X25519MLKEM768, not yet a hybrid with ML-KEM-1024. Recorded traffic is the urgent threat, so the agent and gateway allow only X25519MLKEM768: both ends are Huxley's, and HTTPS proxies tunnel TLS without touching it (a TLS-inspecting proxy breaks the pinned mTLS anyway). They move to SecP384r1MLKEM1024 when rustls ships it. Secrets inside envelopes are encrypted again with ML-KEM-1024, so they don't depend on TLS.
+- **Certificates stay classical** until rustls and webpki verify ML-DSA certificates, as for runners (ADR-120). A certificate only decides who may talk to the gateway; envelopes and policy decide what runs. Secure Enclave and many TPMs only do P-256, so hardware-backed device keys use it.
+- **SLH-DSA rather than LMS/XMSS.** CNSA 2.0 names the stateful hash-based schemes LMS and XMSS for software and firmware signing. The root here is deliberately copied: wrapped once per hardware key (at least two), optionally split into Shamir shares, and in KMS mode wrapped by the KMS. A stateful key that is copied and used from two copies reuses state, which breaks it. SLH-DSA (FIPS 205) is stateless and rests on the same hash assumptions, so it's used instead. This is the one deliberate departure from CNSA 2.0.
+- **Packs stay on `ed25519+ml-dsa-65`** (ADR-120). They are a separate trust domain, and moving them is an ordinary key change if wanted later.
+- **Agility.** Every signature, ciphertext and fingerprint carries its suite ID. The root-signed policy lists the suites accepted for each role and a minimum; agents refuse anything else, and record each one in the local audit log. Replacing a post-quantum half (for example ML-DSA by SLH-DSA for dispatch, or adding HQC once NIST finalises it) is a policy change plus an agent update, never a reinstall. Agents advertise the suites they support when they connect, so a policy that would strand devices is refused before it's signed.
+- **Signed bytes, not canonical JSON.** Every signed object is `{suite, payload, signatures}`, where `payload` is the exact bytes that were signed, with a domain label per object type (`huxley-agent policy v1`, `… envelope v1`, `… approval v1`). Verifiers check the signatures over those bytes first and only then parse them, so no canonicalisation is needed and nothing is parsed before it's authenticated.
+
+##### 6.10.3.9 What an approver sees
+
+A passkey signs a digest; the person tapping it can't see what the digest covers. The web UI is served by the Huxley server, so a compromised server could show one script and ask the passkey to approve another. Approvals still need a person, so a server compromise alone still can't run code, but an attacker holding the server could wait for an ordinary approval and swap what it covers. Mitigations:
+
+- **Root ceremonies run only in the `huxley` CLI** (§6.10.3.2), which computes and shows what it signs itself.
+- **`huxley agent approve`** in the CLI fetches the script version, shows it, computes the digest itself and talks to a security key over CTAP2. Its assertions carry a `huxley-cli:` origin in `clientDataJSON`, which a browser can't produce. A root-signed policy can require CLI approvals for some or all scripts, and agents enforce it from the origin.
+- **Quorum and client co-approval** (§6.10.8) mean an attacker has to fool several people, possibly from two companies.
+- **Every approval is visible after the fact** in each agent's local audit log and the client portal, and the local log can be compared with Huxley's.
+
+The browser can also see an approver's decrypted ML-DSA-87 seed while signing. That seed is useless without a fresh classical assertion, which needs a tap, and approvers who need more can use the CLI path only.
+
 #### 6.10.4 Endpoint agent
 
 ##### 6.10.4.1 Platforms
@@ -556,7 +598,8 @@ Windows, macOS and Linux are all in the plan.
 | Versions (first target) | Windows 10 22H2+, 11, Server 2016+ | 13+ (Intel and Apple silicon) | systemd distros: RHEL/Alma/Rocky 8+, Debian 11+, Ubuntu 20.04+ (static musl build); OpenRC/Alpine in a 1.x follow-up if asked for |
 | Packaging | MSI (signed) | `.pkg` (signed, notarized) | `.deb`, `.rpm`, tarball (signed) |
 | Service | Windows service (SYSTEM) | launchd daemon | systemd unit |
-| Key storage | TPM 2.0 via CNG (Platform Crypto Provider), else DPAPI-protected | Secure Enclave via Keychain, else Keychain | TPM2 if present, else a root-only file |
+| Identity key (TLS) | TPM 2.0 via CNG (Platform Crypto Provider), else DPAPI-protected | Secure Enclave via Keychain, else Keychain | TPM2 if present, else a root-only file |
+| KEM key (`x25519+ml-kem-1024`) | TPM-sealed blob, else DPAPI (machine) | Keychain, encrypted by a Secure Enclave key | TPM2-sealed blob if present, else a root-only file |
 | Script runtimes | PowerShell 5.1 / 7, cmd | zsh, bash, Python (if present) | bash, sh, Python (if present) |
 | Deployment | Intune, GPO, RMM, manual | MDM (Jamf, Kandji, Intune) + config profile for the needed privacy permissions (PPPC), manual | Ansible, cloud-init, RMM, manual |
 
@@ -576,14 +619,14 @@ They talk over a local channel with ACLs (named pipe / Unix socket, peer credent
 ##### 6.10.4.3 Connection
 
 - **Outbound only.** The endpoint has no listening ports.
-- A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Long-poll fallback for proxies that break HTTP/2.
+- A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Key exchange is X25519MLKEM768 only (§6.10.3.8). Long-poll fallback for proxies that break HTTP/2.
 - System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). This is how sites without direct internet access are served; relays are out of scope for now (§6.10.11).
 - Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
 
 ##### 6.10.4.4 Identity and enrolment
 
-1. The device generates its key pair locally (non-exportable, hardware-backed where possible, §6.10.4.1).
-2. It sends a CSR with its enrolment token and some device facts (hardware serial, OS, hostname, TPM endorsement key if available).
+1. The device generates its key pairs locally: the identity key (non-exportable, hardware-backed where possible) and the hybrid KEM key (§6.10.4.1).
+2. It sends a CSR with its enrolment token, its KEM public key, the suites it supports, and some device facts (hardware serial, OS, hostname, TPM endorsement key if available).
 3. The gateway checks the token: it isn't expired, its use count isn't exhausted, and it belongs to an org.
 4. The device is **pending** by default. An admin approves it, or an auto-approval rule does (e.g. "token X, at most 50 devices, hostname matches `ACME-*`").
 5. Once approved, it gets a short-lived client cert (7 days like runners, auto-renewed) binding {device ID, org ID}.
@@ -597,14 +640,14 @@ Re-imaging or cloning: if two devices present the same identity, or the hardware
 - `run_as`: SYSTEM/root (the default for scripts that need it), or a dedicated low-privilege local account. Approval covers `run_as`, so a script approved as low-privilege can't be dispatched as SYSTEM.
 - The script hash is checked again just before execution, so a script swapped on disk after verification won't run.
 - Timeout, output size limit and kill of the whole process tree (Windows job objects, Linux cgroups, macOS process groups).
-- Secrets for a run (e.g. a vault item) are delivered inside the envelope, encrypted to the device's key. They're written to a file only the run's account can read, and wiped afterwards. Output is scrubbed of them before it's reported.
+- Secrets for a run (e.g. a vault item) are delivered inside the envelope, encrypted to the device's hybrid KEM key (`x25519+ml-kem-1024`), so a recording of the traffic or the queue stays safe if either half falls. They're written to a file only the run's account can read, and wiped afterwards. Output is scrubbed of them before it's reported.
 - Windows: PowerShell runs with `-NoProfile -NonInteractive`, and script block logging stays on (it's the customer's EDR visibility, so we don't fight it). AMSI scans the content as usual.
 
 ##### 6.10.4.6 Tamper resistance and local controls
 
 - Install directory, config and service definition are writable only by SYSTEM/root.
 - Config (gateway URL, pinned CAs, root key fingerprint, ceiling) is plain and readable, so local admins can audit it.
-- **Local audit log:** append-only and hash-chained. It records every envelope received, accepted or rejected (with the reason), and every policy change. It can be checked against Huxley's audit log, and a mismatch is evidence of tampering on one side or the other. Also sent to the local event log/syslog/unified log, so EDR/SIEM tools see it.
+- **Local audit log:** append-only and hash-chained (SHA-384). It records every envelope received, accepted or rejected (with the reason), and every policy change. It can be checked against Huxley's audit log, and a mismatch is evidence of tampering on one side or the other. Also sent to the local event log/syslog/unified log, so EDR/SIEM tools see it.
 - **Local kill switch:** a local administrator can stop, disable or uninstall the agent, and the server can't block that. We don't fight the device owner.
 - Uninstall tokens are optional (to stop casual removal by end users who have local admin). They never block a real administrator.
 
@@ -660,8 +703,8 @@ Built-in **Huxley Agent** integration actions, mirroring RMM packs:
 
 #### 6.10.6 Updates
 
-- Delivered with **TUF** (The Update Framework). Root, targets, snapshot and timestamp roles are separate; offline root; protection against rollback, freeze and mix-and-match attacks. Rust: `tough` (Apache-2.0/MIT).
-- Every binary is also OS code-signed (Authenticode, Apple Developer ID + notarization, and a detached signature for Linux packages).
+- Delivered with **TUF** (The Update Framework). Root, targets, snapshot and timestamp roles are separate; offline root; protection against rollback, freeze and mix-and-match attacks. Every role's key is hybrid (§6.10.3.8): the root `ed25519+slh-dsa-sha2-256s`, the online roles `ed25519+ml-dsa-87`. The TUF spec allows custom key types, but `tough` only knows RSA, ECDSA and Ed25519, so A3 either extends it or implements the client side of the spec directly; the agent's update check is small enough that the latter may be simpler to audit.
+- Every binary is also OS code-signed (Authenticode, Apple Developer ID + notarization). Those are classical and out of Huxley's hands, so every release artifact also has a detached `ed25519+ml-dsa-87` release signature, which is what Linux packages and `huxley agent verify` check. Agents trust updates through TUF, so the OS signatures are for installers, EDR and application control, not for the agent's own decisions.
 - Staged rollout rings per org (canary → everyone), with automatic pause if the canary devices fail to report back.
 - The agent never downgrades, unless the root-signed policy explicitly allows a rollback to a named version.
 - Orgs can pin a version.
@@ -700,7 +743,7 @@ Why someone would want this: EDR/AV allowlisting by their own publisher, applica
 A fresh install has to trust something. The agent pins the gateway CA and the org root key fingerprint from its install config. If the server is compromised at the moment a device is installed, it could serve config pointing to an attacker's root. Mitigations:
 
 - Deploy through the MSP's own channel (Intune, GPO, MDM, RMM) with the root fingerprint as an explicit parameter, not fetched from Huxley.
-- The fingerprint is shown in the UI, in the client portal, and in the agent's local status command, so it can be checked out of band.
+- The fingerprint (SHA-384 over both public halves and the suite ID) is shown in the UI, in the client portal, and in the agent's local status command, so it can be checked out of band.
 - Devices already enrolled aren't affected: they keep the root they pinned.
 
 #### 6.10.8 Client control and transparency
@@ -718,23 +761,25 @@ Clients can't raise the ceiling beyond what's installed (§6.10.3.6), and they c
 
 #### 6.10.9 Phasing
 
-Decided 2026-12-02: **after 1.0**, except A0. Reasons: it's the most security-critical piece Huxley would have, it needs signing certs and its own external review, and putting it before 1.0 would push 1.0 back several phases. It's new API surface, not a breaking change, so it fits 1.x.
+First decided (2026-12-02) for after 1.0. **Moved before 1.0 on 2026-12-06** (ADR-123): it's the most security-critical piece Huxley has and needs an external pen test, and testing it after 1.0 would mean a second, separate pen test. So every phase that adds attack surface (A1–A4) is built before 1.0, and the one external pen test covers the agent, the gateway, the signing flows and the update channel together with the rest of Huxley.
 
-Each phase ships behind a feature flag and is off by default.
+Each phase ships behind a feature flag and is off by default. Phases are built in order, since each depends on the one before.
 
-| Phase | When | Contents | Notes |
-|---|---|---|---|
-| **A0** | Before 1.0 | STRIDE threat model, ADR, key hierarchy and envelope spec, external review (alongside the planned pen test) | No code. Also check that the RMM pack actions (run script, get job, get output) have the shape the Huxley Agent integration will use exactly, since that's expensive to change after the API freeze |
-| **A1** | 1.1 | Agent (all three OSes), enrolment, gateway, agent CA, inventory → CMDB, local audit log, portal visibility | **No code execution.** Proves the infrastructure at low risk, and is useful on its own |
-| **A2** | 1.2 | Root ceremony (both custody modes), approvals with passkeys, policy, task envelopes, script execution, Huxley Agent integration actions, blast-radius guard, client controls | The security-critical phase. External pen test before it's enabled for anyone |
-| **A3** | 1.x | TUF updates, rollout rings, `huxley agent sign` (BYO code signing) | |
-| **A4** | 1.x | Ad-hoc scripts (per-run passkey), client co-approval, GRC evidence hooks | |
+| Phase | Contents | Notes |
+|---|---|---|
+| **A0** | STRIDE threat model, key hierarchy, wire formats (policy, approvals, envelopes) and the crypto suites (§6.10.3.8) as a tested crate | Also check that the RMM pack actions (run script, get job, get output) have the shape the Huxley Agent integration will use exactly, before the API freeze |
+| **A1** | Agent (all three OSes), enrolment, gateway, agent CA, inventory → CMDB, local audit log, portal visibility | **No code execution.** Proves the infrastructure at low risk |
+| **A2** | Root ceremony (both custody modes), hybrid approvals with passkeys, policy, task envelopes, script execution, Huxley Agent integration actions, blast-radius guard, client controls | The security-critical phase |
+| **A3** | TUF updates, rollout rings, release signatures, `huxley agent sign` (BYO code signing) | |
+| **A4** | Ad-hoc scripts (per-run passkey), client co-approval, CLI-only approval rules, GRC evidence hooks | |
+
+The external review of the threat model happens with the pen test. Official builds need the project owner's signing certificates (§6.10.10); until then CI builds and tests on all three OSes with test keys.
 
 #### 6.10.10 What it needs from people
 
 - **Code-signing:** a Windows signing cert (e.g. Azure Trusted Signing) and an Apple Developer ID account for Huxley's official builds. The project owner has to set these up.
 - **Signing macOS builds in CI** needs a macOS runner (GitHub-hosted is fine).
-- **External review** of the threat model (A0) and a pen test before A2 is enabled.
+- **External review** of the threat model (A0) and the pen test, both part of the one pre-1.0 pen test.
 - A **TUF root key ceremony** for Huxley's release root (offline, at least two hardware keys).
 
 #### 6.10.11 Decisions
@@ -743,13 +788,15 @@ Decided 2026-12-02:
 
 - **Lost root key:** §6.10.3.7.
 - **Default ceiling:** §6.10.3.6.
-- **Placement in the plan:** §6.10.9.
+- **Placement in the plan:** §6.10.9 (moved before 1.0 on 2026-12-06).
+- **Cryptographic suites:** §6.10.3.8 (2026-12-06): CNSA 2.0 parameter sets, hybrid approvals, PQ-only key exchange to the gateway, SLH-DSA instead of LMS/XMSS for copied roots.
+- **What approvers see:** §6.10.3.9 (2026-12-06): root ceremonies in the CLI only; CLI approvals that policy can require.
 - **Blast-radius guard:** §6.10.5.4.
 - **Licensing:** the agent is free, with no device limits, under the same license as Huxley. Limits are operational only: published tested capacity per gateway replica, scaled out by adding replicas.
 - **Linux without systemd:** systemd only in A1; OpenRC/Alpine in a 1.x follow-up if asked for. The core process's network isolation is done in-agent (Landlock + seccomp, §6.10.4.2), so it doesn't depend on systemd.
 - **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic.
 
-Recorded in ADR-117. Build order: plan "Huxley agent (after 1.0)".
+Recorded in ADR-117, amended by ADR-123 (2026-12-06: before 1.0, and the cryptographic suites in §6.10.3.8). Build order: plan Phase 15.
 
 ---
 
@@ -1332,8 +1379,8 @@ Decisions are cached per request.
 | **Audit log** | Append-only `audit_events` (who, what, when, from where, via UI/API/MCP/workflow, before/after diff for config changes). Hash-chained for tamper evidence. Exportable to a SIEM via syslog/webhook/stream. |
 | **Input validation** | Strongly typed request DTOs (serde + validator). JSON Schema validation for dynamic inputs. Max sizes everywhere. |
 | **Supply chain** | `cargo-deny` (licenses: MIT-compatible only; advisories), `cargo-audit`, `pnpm audit`, Grype image scanning, GitHub Actions pinned to commit SHAs, pnpm minimum release age and blocked install scripts, Renovate, reproducible builds, SBOM (CycloneDX), cosign-signed images, signed packs. |
-| **Endpoint agent** | After 1.0 (§6.10): a server compromise alone can't run code on endpoints. Root-signed policy, passkey-approved scripts, per-run signed task envelopes, install-time capability ceilings, a separate gateway and CA, TUF updates. |
-| **Post-quantum** | ADR-120. Public-key cryptography is hybrid (classical + post-quantum, both required): X25519MLKEM768 for TLS; Ed25519 + ML-DSA-65 for pack and registry signatures; Ed25519 + SLH-DSA for long-lived roots (agent org root, TUF root). Signatures name their algorithm. Symmetric cryptography (AES-256-GCM, HMAC-SHA-256, SHA-256, Argon2id) is unchanged. |
+| **Endpoint agent** | Before 1.0 (§6.10): a server compromise alone can't run code on endpoints. Root-signed policy, passkey-approved scripts, per-run signed task envelopes, install-time capability ceilings, a separate gateway and CA, TUF updates. |
+| **Post-quantum** | ADR-120. Public-key cryptography is hybrid (classical + post-quantum, both required): X25519MLKEM768 for TLS; Ed25519 + ML-DSA-65 for pack and registry signatures; Ed25519 + SLH-DSA for long-lived roots (agent org root, TUF root). The agent uses CNSA 2.0 parameter sets where both ends are Huxley's (ML-DSA-87, ML-KEM-1024, SHA-384; ADR-123, §6.10.3.8). Signatures name their algorithm. Symmetric cryptography (AES-256-GCM, HMAC-SHA-256, SHA-256, Argon2id) is unchanged. |
 | **Pack trust** | Packs are signed. Importing an unsigned or third-party pack shows a full manifest of what it adds (integrations, egress domains, scripts) and requires admin approval. |
 | **Data protection** | Per-org data retention policies, export and erase tooling for contacts (GDPR), encrypted backups guidance. |
 | **Security process** | `SECURITY.md` with a private disclosure policy, threat model kept in repo (STRIDE per component), periodic external review once mature. Target: **OWASP ASVS Level 2**. |
@@ -1539,7 +1586,7 @@ huxley/                              # main monorepo (MIT)
 └── .github/workflows/
 ```
 
-The endpoint agent (`huxley-agent`, `huxley-agent-gateway`) joins after 1.0 (§6.10).
+The endpoint agent (`huxley-agent`, `huxley-agent-gateway`) joins in Phase 15, before 1.0 (§6.10).
 
 **Satellite repositories:**
 
@@ -1597,7 +1644,7 @@ The founding decisions, recorded as ADR-001 to ADR-017. Every later decision is 
 | ADR-010 | Single-owner instances; multiple MSPs modeled as provider orgs in the org tree; RLS on org scope | Matches the intended use (one company, possibly owning several MSPs) without a tenant layer. RLS is defense in depth. |
 | ADR-011 | System automations ship as packs of workflows | "Engine as the platform": everything inspectable and customizable. |
 | ADR-012 | MIT-compatible dependencies only (enforced by cargo-deny/license checker) | Licensing integrity. |
-| ADR-013 | On-prem execution via integrations (RMM, Intune, Arc); no first-party agent for now (extended by ADR-117: an optional agent after 1.0) | Uses tooling MSPs already run; keeps runner protocol open for a future agent. |
+| ADR-013 | On-prem execution via integrations (RMM, Intune, Arc); no first-party agent for now (extended by ADR-117 and ADR-123: an optional agent, built before 1.0) | Uses tooling MSPs already run; keeps runner protocol open for a future agent. |
 | ADR-014 | Huxley generates invoices; accounting systems are the system of record | Avoids rebuilding AR, payments, and tax compliance; syncs via integration packs. |
 | ADR-015 | OpenTelemetry as the only instrumentation standard (OTLP export) | Vendor-neutral; works with any backend operators already run, including Azure Monitor. |
 | ADR-016 | TypeScript SDK compiles to HWF at build time; no SDK runtime | One execution path, one security model; code and canvas stay interchangeable. |
@@ -1628,8 +1675,9 @@ The founding decisions, recorded as ADR-001 to ADR-017. Every later decision is 
 | Question | Decision | Where reflected |
 |---|---|---|
 | Skills, certifications and timesheets (2026-11-24) | Added as the `workforce` module. Skills, certifications and availability come in Phase 5, with dispatch. Timesheets come in Phase 6, with agreements. Dashboards are in Phase 7, and AI dispatch and skill gaps in Phase 8. | §8.15, plan Phases 5–8 |
-| Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux, after 1.0 (threat model and ADR before 1.0, inventory in 1.1, signed scripts in 1.2). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, plan "Huxley agent (after 1.0)" |
+| Huxley agent (2026-12-02) | An optional first-party endpoint agent for Windows, macOS and Linux. First planned after 1.0; moved before 1.0 on 2026-12-06 so one external pen test covers it (ADR-123). Compromising the server alone can't run code on endpoints: an org root key (offline hardware or KMS, the implementor's choice) signs policy, scripts are approved with passkeys, and each device has a capability ceiling set at install. Free, no device limits. Clients see and limit it in the portal. | §6.10, ADR-117, ADR-123, plan Phase 15 |
 | Post-quantum cryptography (2026-12-03) | After the NSA's December 2026 guidance: hybrid post-quantum everywhere Huxley chooses the algorithm. TLS moves to aws-lc-rs with X25519MLKEM768; pack and registry signatures to Ed25519 + ML-DSA-65; long-lived roots (agent, TUF) to Ed25519 + SLH-DSA. Symmetric cryptography stays. | §3, §6.10.3, §12, ADR-120 |
+| Agent before 1.0, CNSA 2.0 suites (2026-12-06) | The agent moves before 1.0 so the one external pen test covers it. Its own cryptography uses the CNSA 2.0 parameter sets where both ends are Huxley's: ML-DSA-87, ML-KEM-1024, SHA-384, AES-256, always paired with a classical half. Approvals become hybrid (a passkey assertion plus an ML-DSA-87 key unlocked by the passkey's PRF). Root ceremonies run in the CLI only. Agent ↔ gateway TLS refuses classical-only key exchange. | §6.10.3.8, §6.10.3.9, ADR-123 |
 | Integrations and first-run setup (2026-12-02) | Integrations aren't built into the binary: Huxley publishes them as packs in its registry, from `packs/` in the monorepo; registries stay opt-in. A setup wizard takes the first owner through a new password, the company name, modules, built-in packs and registry packs. | §7.3, §16, ADR-118, ADR-119 |
 | System email in the database (2026-12-04) | The instance's own email (SMTP or Microsoft Graph) is set up in the database, not environment variables: a required Email step in the setup wizard, Settings → Email (`platform:email:manage`), or `huxley admin email` for automated installs, with a test send before saving. The password or client secret is sealed with the root org's data key. Administrators can send users a password reset email. The `HUXLEY_EMAIL__*` variables are gone. | §8.4, §11.2, §13.4, ADR-121 |
 | Valkey (2026-11-27) | Out of the stacks: shared rate limits moved to a PostgreSQL table, and nothing else needed it. It comes back only if large deployments show PostgreSQL is the bottleneck. | §2, §3, §4, §13, ADR-090 |
