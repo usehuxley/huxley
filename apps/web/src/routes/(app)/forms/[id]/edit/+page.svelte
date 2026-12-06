@@ -10,7 +10,8 @@
 		Ellipsis,
 		ExternalLink,
 		History,
-		Link2
+		Link2,
+		Pencil
 	} from '@lucide/svelte';
 	import { Popover } from 'bits-ui';
 	import { untrack } from 'svelte';
@@ -18,6 +19,7 @@
 		Badge,
 		Button,
 		CodeEditor,
+		Dialog,
 		Drawer,
 		Field,
 		FormRenderer,
@@ -148,6 +150,7 @@
 	let submissionsOpen = $state(false);
 	let linksOpen = $state(false);
 	let moreOpen = $state(false);
+	let renameOpen = $state(false);
 	let saveForm = $state<HTMLFormElement>();
 
 	// Every action's message, as a toast (the editor has no room for a status line).
@@ -232,6 +235,17 @@
 				<h1 class="mr-0.5 text-[21px] leading-tight font-extrabold tracking-tight text-fg">
 					{item.name}
 				</h1>
+				{#if canEdit}
+					<button
+						type="button"
+						class="grid size-7 place-items-center rounded-control text-fg-subtle hover:bg-surface-sunken hover:text-fg"
+						aria-label="Rename or describe the form"
+						title="Name and description"
+						onclick={() => (renameOpen = true)}
+					>
+						<Pencil size={14} />
+					</button>
+				{/if}
 				<code class="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
 					{item.key}
 				</code>
@@ -636,3 +650,43 @@
 		<Button variant="primary" onclick={() => (linksOpen = false)}>Done</Button>
 	{/snippet}
 </Drawer>
+
+<Dialog
+	bind:open={renameOpen}
+	title="Name and description"
+	description="These change at once, not with the next version."
+>
+	<form
+		method="POST"
+		action="?/details"
+		id="rename-form"
+		class="flex flex-col gap-4"
+		use:enhance={() =>
+			async ({ result, update }) => {
+				await update({ reset: false });
+				if (result.type === 'success') renameOpen = false;
+			}}
+	>
+		<!-- The details are saved together: where it's offered stays as it is. -->
+		<input type="hidden" name="actionFor" value={item.actionFor ?? ''} />
+		{#if item.portal}<input type="hidden" name="portal" value="on" />{/if}
+		<input type="hidden" name="portalCategory" value={item.portalCategory ?? ''} />
+		<Field label="Name" for="rename-name">
+			<Input id="rename-name" name="name" required maxlength={200} value={item.name} />
+		</Field>
+		<Field label="Description" for="rename-description" hint="Shown under the name.">
+			<textarea
+				id="rename-description"
+				name="description"
+				rows="3"
+				maxlength="2000"
+				class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+				>{item.description ?? ''}</textarea
+			>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button variant="secondary" onclick={() => (renameOpen = false)}>Cancel</Button>
+		<Button type="submit" form="rename-form" variant="primary">Save</Button>
+	{/snippet}
+</Dialog>
