@@ -8,6 +8,7 @@ pub mod inventory;
 pub mod policy;
 pub mod task;
 pub mod tls;
+pub mod update;
 
 /// The largest message either side accepts (an inventory with installed
 /// software is the biggest). Each RPC checks its own fields' sizes too.
