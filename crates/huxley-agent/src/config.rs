@@ -54,6 +54,8 @@ struct Raw {
     #[serde(default)]
     exec_socket: Option<PathBuf>,
     #[serde(default)]
+    update_root: Option<PathBuf>,
+    #[serde(default)]
     net_uid: Option<u32>,
     #[serde(default)]
     net_user: Option<String>,
@@ -92,6 +94,9 @@ pub struct AgentConfig {
     /// exec process connects to for verified runs. Never the network
     /// process's.
     pub exec_socket: PathBuf,
+    /// The update repository's root (signed TUF root JSON), pinned at
+    /// install: without it the agent never updates itself.
+    pub update_root: PathBuf,
     /// The uid the network process runs as; the core accepts only it (and
     /// its own uid). Unset: looked up from `net_user`.
     pub net_uid: Option<u32>,
@@ -123,6 +128,13 @@ const DEFAULT_SOCKET: &str = "/var/run/huxley-agent/core.sock";
 const DEFAULT_SOCKET: &str = r"\\.\pipe\huxley-agent-core";
 #[cfg(not(any(target_os = "macos", windows)))]
 const DEFAULT_SOCKET: &str = "/run/huxley-agent/core.sock";
+
+#[cfg(target_os = "windows")]
+const DEFAULT_UPDATE_ROOT: &str = r"C:\ProgramData\Huxley\Agent\update-root.json";
+#[cfg(target_os = "macos")]
+const DEFAULT_UPDATE_ROOT: &str = "/Library/Application Support/Huxley Agent/update-root.json";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const DEFAULT_UPDATE_ROOT: &str = "/etc/huxley-agent/update-root.json";
 
 /// The exec socket beside the core's (a pipe of its own on Windows).
 pub fn default_exec_socket(socket: &Path) -> PathBuf {
@@ -180,6 +192,9 @@ impl AgentConfig {
             exec_socket: raw.exec_socket.unwrap_or_else(|| {
                 default_exec_socket(raw.socket.as_deref().unwrap_or(Path::new(DEFAULT_SOCKET)))
             }),
+            update_root: raw
+                .update_root
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_UPDATE_ROOT)),
             socket: raw.socket.unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET)),
             net_uid: raw.net_uid,
             net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),

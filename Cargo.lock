@@ -2408,6 +2408,7 @@ dependencies = [
  "huxley-agent-crypto",
  "huxley-agent-gateway",
  "huxley-agent-proto",
+ "huxley-agent-release",
  "huxley-auth",
  "huxley-core",
  "huxley-crypto",

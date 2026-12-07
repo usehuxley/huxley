@@ -44,6 +44,13 @@ pub struct State {
     /// Reports for the gateway, oldest first.
     #[serde(default)]
     pub reports: Vec<crate::ipc::TaskReport>,
+    /// What the update repository is trusted for (TUF).
+    #[serde(default)]
+    pub update: Option<huxley_agent_proto::update::Trusted>,
+    #[serde(default)]
+    pub update_download: Option<crate::update::Download>,
+    #[serde(default)]
+    pub pending_install: Option<crate::update::PendingInstall>,
 }
 
 /// An accepted task, waiting to run.

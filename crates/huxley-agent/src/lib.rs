@@ -25,5 +25,6 @@ pub mod sandbox;
 pub mod signer;
 pub mod state;
 pub mod transport;
+pub mod update;
 #[cfg(windows)]
 pub mod winsvc;

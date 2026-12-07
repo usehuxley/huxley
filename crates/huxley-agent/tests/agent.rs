@@ -37,6 +37,15 @@ fn gateway_pool() -> sqlx::PgPool {
 
 /// Starts a gateway; returns its address and CA bundle.
 async fn gateway(pools: &TestPools, stop: &CancellationToken) -> (String, String) {
+    gateway_with_updates(pools, stop, None).await
+}
+
+/// A gateway serving the release repository in `updates`.
+async fn gateway_with_updates(
+    pools: &TestPools,
+    stop: &CancellationToken,
+    updates: Option<std::path::PathBuf>,
+) -> (String, String) {
     let app_crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     registry::ensure_ca(&mut tx, &app_crypto).await.unwrap();
@@ -51,7 +60,7 @@ async fn gateway(pools: &TestPools, stop: &CancellationToken) -> (String, String
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     tokio::spawn(service::serve(
-        service::Gateway::new(db, cas),
+        service::Gateway::new(db, cas).with_updates(updates),
         listener,
         config,
         stop.clone(),
@@ -126,6 +135,7 @@ fn fast(renew_before: Duration) -> Timing {
         inventory_check: Duration::from_millis(150),
         inventory_resend: Duration::from_secs(3600),
         policy_check: Duration::from_millis(150),
+        update_check: Duration::from_millis(150),
     }
 }
 
@@ -901,4 +911,283 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
         "the reason names the source"
     );
     stop.cancel();
+}
+
+/// A release repository (TUF) with one release for `platform`; returns
+/// the pinned root's JSON, the release's name and its bytes.
+fn release_repo(
+    dir: &Path,
+    version: &str,
+    platform: &str,
+    file_name: &str,
+) -> (String, String, Vec<u8>) {
+    use huxley_agent_crypto::{SignatureSuite, SigningKey};
+    use huxley_agent_proto::update::sign;
+    use huxley_agent_release::{OnlineKeys, Repo, keygen, load_key};
+    let repo = Repo::new(dir.join("repo"));
+    let key = |r: &str| dir.join(format!("{r}.key"));
+    let online: Vec<_> = ["timestamp", "snapshot", "targets"]
+        .iter()
+        .map(|r| (*r, keygen(&key(r)).unwrap()))
+        .collect();
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let draft = repo.root_draft(&[root.public()], 1, &online, 365).unwrap();
+    let signed_root = sign::root(&draft, &[&root]);
+    repo.root_add(&signed_root).unwrap();
+    // Three pieces' worth (the gateway sends 512 KiB at a time).
+    let body: Vec<u8> = (0..1_300_000u32).map(|i| (i % 253) as u8).collect();
+    let file = dir.join(file_name);
+    std::fs::write(&file, &body).unwrap();
+    let keys = OnlineKeys {
+        timestamp: load_key(&key("timestamp")).unwrap(),
+        snapshot: load_key(&key("snapshot")).unwrap(),
+        targets: load_key(&key("targets")).unwrap(),
+    };
+    let name = repo.add(&file, version, platform, &keys).unwrap();
+    (serde_json::to_string(&signed_root).unwrap(), name, body)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // an update's whole path, then the refusals
+async fn an_update_is_verified_by_the_core_and_handed_to_the_installer() {
+    use base64::Engine as _;
+    use huxley_agent::ipc::{ExecRequest, ExecResponse};
+    const PLATFORM: &str = "linux-x86_64-deb";
+    let Some(pools) = pools().await else { return };
+    let root_org = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root_org,
+        huxley_orgs::OrgKind::Provider,
+        &huxley_db::testing::unique("Update MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    // Every device of this provider is a canary: it moves at once.
+    huxley_agent_gateway::updates::set_settings(
+        &mut tx,
+        provider,
+        &huxley_agent_gateway::updates::Settings {
+            canary_percent: 100,
+            ..huxley_agent_gateway::updates::Settings::default()
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let version = "99.0.0";
+    let file_name = "huxley-agent_99.0.0_amd64.deb";
+    let (pinned, name, body) = release_repo(dir.path(), version, PLATFORM, file_name);
+    let stop = CancellationToken::new();
+    let (address, ca_pem) =
+        gateway_with_updates(&pools, &stop, Some(dir.path().join("repo"))).await;
+    let (token_id, secret) = token(&pools, provider).await;
+
+    // The device: its update root pinned at install, next to the config.
+    let agent_dir = dir.path().join("agent");
+    let mut config = config(&agent_dir, &address, &ca_pem, &secret);
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    config.update_root = agent_dir.join("update-root.json");
+    std::fs::write(&config.update_root, &pinned).unwrap();
+    let socket = config.socket.clone();
+    let state_dir = config.state_dir.clone();
+    let core = Arc::new(
+        Core::open(config)
+            .unwrap()
+            .with_facts(test_device())
+            .with_inventory(test_inventory(format!("UPD-{}", Uuid::now_v7().simple())))
+            .with_platform(PLATFORM),
+    );
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        stop.child_token(),
+    ));
+    let (device, _, _) =
+        wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &ctx, device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // The network process fetches the metadata and the file; the core
+    // checks both and queues the install.
+    let pending = wait_for("the verified release", || async {
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).ok()?).ok()?;
+        let p = state.get("pending_install")?;
+        (!p.is_null()).then(|| p.clone())
+    })
+    .await;
+    assert_eq!(pending["version"], version);
+    assert_eq!(pending["format"], "deb");
+    let path = std::path::PathBuf::from(pending["path"].as_str().unwrap());
+    assert_eq!(path.file_name().unwrap().to_str().unwrap(), name);
+    assert_eq!(std::fs::read(&path).unwrap(), body, "exactly the release");
+
+    // The exec process is handed it before any run.
+    match core.handle_exec(ExecRequest::NextRun).await {
+        ExecResponse::Install {
+            path: p,
+            format,
+            version: v,
+        } => {
+            assert_eq!(p, path);
+            assert_eq!(format, "deb");
+            assert_eq!(v, version);
+        }
+        other => panic!("expected an install, got {other:?}"),
+    }
+    let ok = core
+        .handle_exec(ExecRequest::Installing {
+            version: version.into(),
+            error: None,
+        })
+        .await;
+    assert!(matches!(ok, ExecResponse::Ok), "{ok:?}");
+    stop.cancel();
+
+    // Straight to the core: what a compromised network process or gateway
+    // might try.
+    let repo = huxley_agent_gateway::updates::Repository::new(dir.path().join("repo"));
+    // Root 1 is held already: only the online metadata comes now.
+    let metadata = repo.metadata(1).unwrap();
+    let as_json = |b: &Vec<u8>| String::from_utf8(b.clone()).unwrap();
+    let offer = |target: &str| Request::UpdateMetadata {
+        roots: metadata.roots.iter().map(as_json).collect(),
+        timestamp: as_json(&metadata.timestamp),
+        snapshot: as_json(&metadata.snapshot),
+        targets: as_json(&metadata.targets_json),
+        target: target.into(),
+    };
+    // A file whose bytes aren't the release's is refused, and not queued.
+    let fetch = core.handle(offer(&name)).await;
+    assert!(
+        matches!(&fetch, Response::UpdateFetch { offset: 0, .. }),
+        "{fetch:?}"
+    );
+    let mut tampered = body.clone();
+    tampered[1000] ^= 1;
+    let mut offset = 0u64;
+    let mut last = Response::Ok;
+    for piece in tampered.chunks(512 * 1024) {
+        last = core
+            .handle(Request::UpdateChunk {
+                target: name.clone(),
+                offset,
+                data: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(piece),
+            })
+            .await;
+        offset += piece.len() as u64;
+    }
+    assert!(matches!(last, Response::Error { .. }), "{last:?}");
+    let state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).unwrap()).unwrap();
+    assert!(state["pending_install"].is_null());
+    // A name the signed targets don't list is not fetched.
+    let unknown = core.handle(offer("huxley-agent_100.0.0_amd64.deb")).await;
+    assert!(matches!(unknown, Response::Ok), "{unknown:?}");
+    // Metadata signed by keys the pinned root doesn't name is refused, and
+    // so is another repository's root.
+    let other_dir = tempfile::tempdir().unwrap();
+    let (_, other_name, _) = release_repo(other_dir.path(), "100.0.0", PLATFORM, file_name);
+    let other_repo = huxley_agent_gateway::updates::Repository::new(other_dir.path().join("repo"));
+    let other = other_repo.metadata(1).unwrap();
+    let forged_root = other_repo.metadata(0).unwrap().roots;
+    let refused = core
+        .handle(Request::UpdateMetadata {
+            roots: forged_root.iter().map(as_json).collect(),
+            timestamp: as_json(&other.timestamp),
+            snapshot: as_json(&other.snapshot),
+            targets: as_json(&other.targets_json),
+            target: other_name.clone(),
+        })
+        .await;
+    assert!(matches!(refused, Response::Error { .. }), "{refused:?}");
+    let forged = core
+        .handle(Request::UpdateMetadata {
+            roots: other.roots.iter().map(as_json).collect(),
+            timestamp: as_json(&other.timestamp),
+            snapshot: as_json(&other.snapshot),
+            targets: as_json(&other.targets_json),
+            target: other_name,
+        })
+        .await;
+    assert!(matches!(forged, Response::Error { .. }), "{forged:?}");
+    let log = std::fs::read_to_string(state_dir.join("audit.log")).unwrap();
+    for kind in [
+        "update.verified",
+        "update.installing",
+        "update.install_started",
+        "update.refused",
+    ] {
+        assert!(log.contains(kind), "{kind} not in the local log");
+    }
+}
+
+#[tokio::test]
+async fn a_device_ignores_releases_for_other_platforms_and_older_versions() {
+    let ca_pem = huxley_agent_gateway::ca::create().unwrap().cert_pem;
+    let dir = tempfile::tempdir().unwrap();
+    for (version, platform, file_name, why) in [
+        (
+            "99.0.0",
+            "linux-x86_64-rpm",
+            "huxley-agent-99.0.0.rpm",
+            "another platform",
+        ),
+        (
+            "0.0.1",
+            "linux-x86_64-deb",
+            "huxley-agent_0.0.1_amd64.deb",
+            "older",
+        ),
+    ] {
+        let case = dir.path().join(why.replace(' ', "-"));
+        std::fs::create_dir_all(&case).unwrap();
+        let (pinned, name, _) = release_repo(&case, version, platform, file_name);
+        let mut config = config(&case.join("agent"), "localhost:1", &ca_pem, "hxae_x");
+        std::fs::create_dir_all(case.join("agent")).unwrap();
+        config.update_root = case.join("agent/update-root.json");
+        std::fs::write(&config.update_root, &pinned).unwrap();
+        let core = Core::open(config)
+            .unwrap()
+            .with_platform("linux-x86_64-deb");
+        let check = core.handle(Request::UpdateCheck).await;
+        assert!(
+            matches!(
+                &check,
+                Response::UpdateCheck {
+                    enabled: true,
+                    root_version: 1,
+                    ..
+                }
+            ),
+            "{check:?}"
+        );
+        let m = huxley_agent_gateway::updates::Repository::new(case.join("repo"))
+            .metadata(1)
+            .unwrap();
+        let as_json = |b: &Vec<u8>| String::from_utf8(b.clone()).unwrap();
+        let answer = core
+            .handle(Request::UpdateMetadata {
+                roots: m.roots.iter().map(as_json).collect(),
+                timestamp: as_json(&m.timestamp),
+                snapshot: as_json(&m.snapshot),
+                targets: as_json(&m.targets_json),
+                target: name,
+            })
+            .await;
+        // The metadata is fine; the release just isn't for this device.
+        assert!(matches!(answer, Response::Ok), "{why}: {answer:?}");
+    }
 }

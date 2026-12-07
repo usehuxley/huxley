@@ -104,6 +104,9 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 | A malicious update to every agent | TUF with an offline hybrid root; targets, snapshot and timestamp roles; rollback, freeze and mix-and-match protection |
 | A quantum attacker forging update metadata | Every TUF role key is hybrid |
 | An installer swapped in transit | OS code signing plus a detached `ed25519+ml-dsa-87` release signature, checked by `huxley agent verify` |
+| A compromised gateway or network process offering a bad release | The core verifies the metadata from the root pinned at install, takes only a listed release for its own platform and newer than itself, and checks the file's length and SHA-384; the network process only carries bytes |
+| A compromised gateway withholding updates | Not prevented: it can delay a release, but never substitute or downgrade one, and replayed old metadata expires (freeze protection) |
+| An installer stopped half way by the restart it causes | The exec process starts it apart from itself (its own systemd unit, process group or detached process) |
 
 ### Residual risks (stated, not solved)
 

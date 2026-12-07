@@ -53,6 +53,23 @@ pub enum Request {
     /// That report reached the gateway (or the gateway refused it for
     /// good): drop it.
     ReportDelivered { task_id: Uuid, status: String },
+    /// What to ask the gateway for updates with.
+    UpdateCheck,
+    /// The gateway's update metadata (signed objects as JSON) and the
+    /// release it suggests; the core checks all of it.
+    UpdateMetadata {
+        roots: Vec<String>,
+        timestamp: String,
+        snapshot: String,
+        targets: String,
+        target: String,
+    },
+    /// A piece of the release being downloaded (base64url).
+    UpdateChunk {
+        target: String,
+        offset: u64,
+        data: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +152,22 @@ pub enum Response {
     },
     Report {
         report: Option<TaskReport>,
+    },
+    UpdateCheck {
+        /// False without an update root pinned: don't ask.
+        enabled: bool,
+        root_version: u64,
+        platform: String,
+        agent_version: String,
+    },
+    /// Fetch this release from `offset`.
+    UpdateFetch {
+        target: String,
+        offset: u64,
+    },
+    /// The release is verified and queued for installing.
+    UpdateReady {
+        version: String,
     },
 }
 
@@ -220,6 +253,11 @@ pub enum ExecRequest {
         task_id: Uuid,
         outcome: RunOutcome,
     },
+    /// The installer was started (or couldn't be).
+    Installing {
+        version: String,
+        error: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,6 +265,12 @@ pub enum ExecRequest {
 pub enum ExecResponse {
     Run {
         job: Box<RunJob>,
+    },
+    /// Install a verified agent package.
+    Install {
+        path: std::path::PathBuf,
+        format: String,
+        version: String,
     },
     /// Nothing to run now; ask again.
     Idle,

@@ -325,6 +325,35 @@ async fn execute_in(job: &RunJob, dir: &Path) -> RunOutcome {
     }
 }
 
+/// Starts the platform installer for a verified package, apart from this
+/// process: the package restarts the agent's services, this one included.
+fn start_installer(format: &str, package: &std::path::Path) -> Result<(), String> {
+    let (program, args) = crate::update::installer(format, package)
+        .ok_or_else(|| format!("no installer for {format} packages"))?;
+    let mut command = std::process::Command::new(&program);
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: the MSI stops this
+        // service while it upgrades the agent.
+        command.creation_flags(0x0000_0008 | 0x0000_0200);
+    }
+    command
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("couldn't start {program}: {e}"))
+}
+
 async fn call(
     stream: &mut crate::transport::Stream,
     request: &ExecRequest,
@@ -347,6 +376,20 @@ pub async fn run(
             loop {
                 let job = match call(&mut stream, &ExecRequest::NextRun).await? {
                     ExecResponse::Run { job } => job,
+                    ExecResponse::Install {
+                        path,
+                        format,
+                        version,
+                    } => {
+                        let error = start_installer(&format, &path).err();
+                        if let Some(e) = &error {
+                            tracing::error!(error = %e, %version, "couldn't start the update");
+                        } else {
+                            tracing::info!(%version, "started the update installer");
+                        }
+                        call(&mut stream, &ExecRequest::Installing { version, error }).await?;
+                        continue;
+                    }
                     ExecResponse::Idle => continue,
                     ExecResponse::Error { message } => anyhow::bail!("the core: {message}"),
                     ExecResponse::Ok => anyhow::bail!("unexpected answer"),
