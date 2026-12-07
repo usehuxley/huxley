@@ -436,6 +436,10 @@ impl<'a> Walker<'a> {
             | Step::ProjectReport(_)
             | Step::AssetSync(_)
             | Step::AssetWarranty(_)
+            | Step::AgentRunScript(_)
+            | Step::AgentGetTask(_)
+            | Step::AgentListDevices(_)
+            | Step::AgentGetInventory(_)
             | Step::TicketEmailReply(_)
             | Step::TicketCreate(_)
             | Step::TicketGet(_)
@@ -929,6 +933,10 @@ fn with_block(step: &Step) -> Json {
         Step::ProjectReport(s) => serde_json::to_value(&s.report),
         Step::AssetSync(s) => serde_json::to_value(&s.sync),
         Step::AssetWarranty(s) => serde_json::to_value(&s.warranty),
+        Step::AgentRunScript(s) => serde_json::to_value(&s.run),
+        Step::AgentGetTask(s) => serde_json::to_value(&s.task),
+        Step::AgentListDevices(s) => serde_json::to_value(&s.devices),
+        Step::AgentGetInventory(s) => serde_json::to_value(&s.inventory),
         Step::TicketEmailReply(s) => serde_json::to_value(&s.reply),
         Step::TicketCreate(s) => serde_json::to_value(&s.ticket),
         Step::TicketGet(s) => serde_json::to_value(&s.ticket),

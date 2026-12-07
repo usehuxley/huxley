@@ -2894,6 +2894,8 @@ dependencies = [
  "bytes",
  "getrandom 0.4.3",
  "huxley-advisory",
+ "huxley-agent-crypto",
+ "huxley-agent-gateway",
  "huxley-ai",
  "huxley-analytics",
  "huxley-auth",

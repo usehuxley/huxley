@@ -67,14 +67,14 @@ pub async fn report(
     device: &DeviceIdentity,
     r: &Report,
 ) -> RegistryResult<()> {
-    let current: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM agent_tasks WHERE id = $1 AND device_id = $2 FOR UPDATE",
+    let current: Option<(String, Uuid, i32)> = sqlx::query_as(
+        "SELECT status, script_id, version FROM agent_tasks WHERE id = $1 AND device_id = $2 FOR UPDATE",
     )
     .bind(r.task_id)
     .bind(device.id)
     .fetch_optional(&mut *conn)
     .await?;
-    let current = current.ok_or(RegistryError::NotFound)?;
+    let (current, script_id, version) = current.ok_or(RegistryError::NotFound)?;
     if !allowed(&current, &r.status) {
         return Err(RegistryError::Invalid(format!(
             "a {current} task can't become {}",
@@ -108,8 +108,30 @@ pub async fn report(
     .bind(stderr)
     .bind(r.output_truncated || cut_out || cut_err)
     .bind(finished)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if finished {
+        crate::registry::announce(
+            &mut *conn,
+            device.org_id,
+            if r.status == "rejected" {
+                "agent.task_rejected"
+            } else {
+                "agent.task_finished"
+            },
+            "agent_task",
+            r.task_id,
+            serde_json::json!({
+                "taskId": r.task_id,
+                "deviceId": device.id,
+                "scriptId": script_id,
+                "version": version,
+                "status": r.status,
+                "exitCode": r.exit_code,
+            }),
+        )
+        .await?;
+    }
     Ok(())
 }
 

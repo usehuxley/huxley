@@ -1,0 +1,389 @@
+//! The Huxley Agent's workflow steps: `core.agent.run_script` waits for
+//! the devices (here, reports a device would make through the gateway),
+//! only devices in the run's organization can be targeted, and the read
+//! steps see the run's organization and below.
+
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use huxley_agent_crypto::approval::{Approval, ApproverPqKey, Check, digest};
+use huxley_agent_crypto::webauthn::testing::{SoftPasskey, UP_UV};
+use huxley_agent_crypto::{DeviceKemKey, SignatureSuite, SigningKey};
+use huxley_agent_gateway::{approvals, ca, dispatch, policy, registry, tasks};
+use huxley_core::{RequestContext, Via};
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::{Engine, RunStatus, StartRun};
+use serde_json::{Value as Json, json};
+use uuid::Uuid;
+
+const RP: &str = "huxley.example.com";
+const ORIGIN: &str = "https://huxley.example.com";
+
+struct World {
+    _db: IsolatedDb,
+    pools: TestPools,
+    engine: Engine,
+    provider: Uuid,
+    other_client: Uuid,
+    device: Uuid,
+    script_key: String,
+}
+
+fn b64(b: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+#[allow(clippy::too_many_lines)] // the whole trust chain a run needs
+async fn world() -> Option<World> {
+    let db = isolated("agent_steps").await?;
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let check = Check {
+        rp_id: RP,
+        origins: &[ORIGIN],
+        user_verification: true,
+        require_post_quantum: true,
+    };
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(&mut tx, &ctx, root, huxley_orgs::OrgKind::Provider, "MSP")
+        .await
+        .unwrap()
+        .id;
+    let other_client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        provider,
+        huxley_orgs::OrgKind::Client,
+        "Other",
+    )
+    .await
+    .unwrap()
+    .id;
+    let user = huxley_auth::create_user(
+        &mut tx,
+        &ctx,
+        "approver@example.com",
+        "Approver",
+        "correct horse battery staple 1",
+    )
+    .await
+    .unwrap()
+    .id;
+    registry::ensure_ca(&mut tx, &crypto).await.unwrap();
+    // Committed: the dispatch key is encrypted under the provider's data
+    // key, made in a transaction of its own.
+    tx.commit().await.unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+
+    // An approver and an approved script.
+    let passkey = SoftPasskey::new();
+    let (pq, seed) = ApproverPqKey::generate().unwrap();
+    let nonce = approvals::begin_enrolment(&mut tx, provider, user)
+        .await
+        .unwrap();
+    let statement = serde_json::to_vec(&json!({
+        "kind": "approver-enrolment", "orgId": provider, "userId": user, "nonce": nonce, "mlDsa87": pq.public(),
+    })).unwrap();
+    let credential = passkey.credential();
+    approvals::finish_enrolment(
+        &mut tx,
+        &ctx,
+        approvals::Enrolment {
+            org_id: provider,
+            user_id: user,
+            name: "Approver",
+            passkey: credential.clone(),
+            approval: &Approval {
+                statement: b64(&statement),
+                assertion: passkey.assert(RP, ORIGIN, &digest(&statement), UP_UV),
+                ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+            },
+            wrapped_seed: huxley_agent_crypto::wrap::wrap(
+                &[1; 32],
+                huxley_agent_crypto::wrap::Purpose::ApproverKey,
+                &credential.credential_id,
+                &seed[..],
+            )
+            .unwrap(),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+    let script = Uuid::now_v7();
+    let script_key = "disk-check".to_owned();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Disk check', 'python', '', '{}', 1)")
+        .bind(script).bind(provider).bind(&script_key).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, 'print(1)', '{\"type\":\"object\"}')")
+        .bind(script).bind(provider).execute(&mut *tx).await.unwrap();
+    let target = approvals::script_version(&mut tx, script, 1).await.unwrap();
+    approvals::approve_script(
+        &mut tx,
+        &ctx,
+        script,
+        1,
+        user,
+        &Approval {
+            statement: b64(&target.bytes),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
+            ml_dsa_87: Some(pq.sign(&target.bytes).unwrap()),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+
+    // The root signs a policy listing the dispatch key and the approver.
+    let root_key = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    policy::register_root(
+        &mut tx,
+        &ctx,
+        provider,
+        &root_key.public().to_text(),
+        "offline",
+    )
+    .await
+    .unwrap();
+    dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
+        .await
+        .unwrap();
+    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()])
+        .await
+        .unwrap();
+    policy::upload_policy(&mut tx, &ctx, provider, &draft.sign(&[&root_key]).unwrap())
+        .await
+        .unwrap();
+
+    // A device of the provider, active, installed to allow scripts.
+    let (_, secret) = registry::create_token(
+        &mut tx,
+        &ctx,
+        provider,
+        &registry::NewToken {
+            name: "t".into(),
+            expires_in: time::Duration::hours(1),
+            max_uses: 1,
+            auto_approve_max: None,
+            hostname_pattern: None,
+        },
+    )
+    .await
+    .unwrap();
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let enrolled = registry::enroll(
+        &mut tx,
+        &registry::EnrollInput {
+            token: secret,
+            csr_pem: csr,
+            kem_public: DeviceKemKey::generate()
+                .unwrap()
+                .public()
+                .unwrap()
+                .to_bytes(),
+            hostname: "pc-1".into(),
+            os: "linux".into(),
+            hardware: [("board".to_owned(), "b1".to_owned())].into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    registry::approve_device(&mut tx, &ctx, enrolled.device_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
+        .bind(enrolled.device_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let engine = Engine::new(pools.app.clone(), crypto);
+    Some(World {
+        _db: db,
+        pools,
+        engine,
+        provider,
+        other_client,
+        device: enrolled.device_id,
+        script_key,
+    })
+}
+
+impl World {
+    async fn start(&self, org: Uuid, steps: &str, outputs: &str) -> Uuid {
+        let yaml = format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: agent, name: Agent }}\nspec:\n  steps:\n{steps}\n  outputs:\n{outputs}\n"
+        );
+        let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id = self
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: org,
+                    workflow_id: None,
+                    version: None,
+                    document: Some(document),
+                    trigger_type: "manual".into(),
+                    trigger: json!({}),
+                    inputs: json!({}),
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn run(&self, id: Uuid) -> (RunStatus, Option<Json>, Option<Json>) {
+        sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
+            .bind(id)
+            .fetch_one(&self.pools.owner)
+            .await
+            .unwrap()
+    }
+
+    async fn until(&self, what: &str, secs: u64, mut done: impl AsyncFnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !done().await {
+            assert!(Instant::now() < deadline, "{what} didn't happen");
+            self.engine.drain("test", 20).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn identity(&self) -> registry::DeviceIdentity {
+        registry::DeviceIdentity {
+            id: self.device,
+            org_id: self.provider,
+            provider_org_id: Some(self.provider),
+            identity_key_hash: Vec::new(),
+            cert_expires_at: None,
+        }
+    }
+}
+
+#[tokio::test]
+async fn run_script_waits_for_the_device_and_returns_its_output() {
+    let Some(w) = world().await else { return };
+    let steps = format!(
+        "    - id: devices\n      type: core.agent.list_devices\n      with: {{ status: active }}\n    - id: run\n      type: core.agent.run_script\n      with:\n        script: {}\n        devices: [\"{}\"]\n",
+        w.script_key, w.device
+    );
+    let id = w.start(w.provider, &steps, "    found: \"{{ steps.devices.output.devices | length }}\"\n    ok: \"{{ steps.run.output.allSucceeded }}\"\n    out: \"{{ steps.run.output.tasks[0].stdout }}\"").await;
+
+    // The step queues one task and waits.
+    let identity = w.identity();
+    let mut delivered = None;
+    w.until("the task is queued", 10, async || {
+        let mut tx = begin_scoped(&w.pools.app, &OrgScope::Orgs(vec![w.provider]))
+            .await
+            .unwrap();
+        let next = tasks::next_task(&mut tx, &identity).await.unwrap();
+        tx.commit().await.unwrap();
+        if next.is_some() {
+            delivered = next;
+        }
+        delivered.is_some()
+    })
+    .await;
+    let task: Json = serde_json::from_str(&delivered.unwrap()).unwrap();
+    assert!(task["envelope"].is_object());
+    assert_eq!(w.run(id).await.0, RunStatus::Running);
+
+    // The device accepts it, runs it, and reports.
+    let task_id: Uuid = sqlx::query_scalar("SELECT id FROM agent_tasks WHERE run_id = $1")
+        .bind(id)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+    for (status, stdout) in [
+        ("accepted", ""),
+        ("running", ""),
+        ("succeeded", "disk ok\n"),
+    ] {
+        let mut tx = begin_scoped(&w.pools.app, &OrgScope::Orgs(vec![w.provider]))
+            .await
+            .unwrap();
+        tasks::report(
+            &mut tx,
+            &identity,
+            &tasks::Report {
+                task_id,
+                status: status.into(),
+                exit_code: (status == "succeeded").then_some(0),
+                stdout: stdout.as_bytes().to_vec(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    // The step looks again within its poll interval and finishes the run.
+    w.until("the run finishes", 30, async || {
+        matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
+    })
+    .await;
+    let (status, outputs, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs = outputs.unwrap();
+    assert_eq!(outputs["found"], json!(1));
+    assert_eq!(outputs["ok"], json!(true));
+    assert_eq!(outputs["out"], json!("disk ok\n"));
+    // Retrying the step's job doesn't make another task.
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_tasks WHERE run_id = $1")
+        .bind(id)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    // The device's report was announced for triggers.
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM events_outbox WHERE event_type = 'agent.task_finished' AND subject_id = $1")
+        .bind(task_id).fetch_one(&w.pools.owner).await.unwrap();
+    assert_eq!(events, 1);
+}
+
+#[tokio::test]
+async fn a_run_cant_reach_devices_outside_its_organization() {
+    let Some(w) = world().await else { return };
+    // A workflow in another client names the provider's device.
+    let steps = format!(
+        "    - id: run\n      type: core.agent.run_script\n      with:\n        script: {}\n        devices: [\"{}\"]\n",
+        w.script_key, w.device
+    );
+    let id = w.start(w.other_client, &steps, "    x: \"1\"").await;
+    w.until("the run fails", 10, async || {
+        matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
+    })
+    .await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(
+        error
+            .unwrap()
+            .to_string()
+            .contains("isn't in this organization")
+    );
+    // And it sees no devices.
+    let id = w
+        .start(
+            w.other_client,
+            "    - id: devices\n      type: core.agent.list_devices\n",
+            "    found: \"{{ steps.devices.output.devices | length }}\"",
+        )
+        .await;
+    w.until("the list", 10, async || {
+        matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
+    })
+    .await;
+    assert_eq!(w.run(id).await.1.unwrap()["found"], json!(0));
+}

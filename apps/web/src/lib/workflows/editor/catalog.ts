@@ -382,6 +382,79 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.agent.run_script',
+		label: 'Run a script on devices',
+		description:
+			'Run an approved library script on Huxley agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself.',
+		group: 'Actions',
+		template: { with: { script: '', devices: '{{ [] }}', parameters: {} } },
+		fields: [
+			{ path: 'with.script', label: 'Script', kind: 'text', hint: 'The library script’s key' },
+			{
+				path: 'with.devices',
+				label: 'Devices',
+				kind: 'expression',
+				hint: 'A list of device ids, e.g. from List devices'
+			},
+			{ path: 'with.parameters', label: 'Parameters', kind: 'json' },
+			{ path: 'with.timeout_secs', label: 'Timeout (seconds)', kind: 'number' },
+			{
+				path: 'with.expires_in_minutes',
+				label: 'Offline devices may start it within (minutes)',
+				kind: 'number'
+			},
+			{ path: 'with.wait', label: 'Wait for the devices', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'core.agent.get_task',
+		label: 'Get a device task',
+		description: 'A Huxley agent task: its status, exit code and output.',
+		group: 'Data',
+		template: { with: { task_id: '' } },
+		fields: [{ path: 'with.task_id', label: 'Task', kind: 'expression', hint: 'The task’s id' }]
+	},
+	{
+		type: 'core.agent.list_devices',
+		label: 'List devices',
+		description: 'Huxley agent devices in this organization and below.',
+		group: 'Data',
+		template: { with: { status: 'active' } },
+		fields: [
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'select',
+				options: [
+					{ value: 'active', label: 'Active' },
+					{ value: 'pending', label: 'Waiting for approval' },
+					{ value: 'quarantined', label: 'Quarantined' },
+					{ value: 'revoked', label: 'Revoked' }
+				]
+			},
+			{
+				path: 'with.os',
+				label: 'OS',
+				kind: 'select',
+				options: [
+					{ value: 'windows', label: 'Windows' },
+					{ value: 'macos', label: 'macOS' },
+					{ value: 'linux', label: 'Linux' }
+				]
+			}
+		]
+	},
+	{
+		type: 'core.agent.get_inventory',
+		label: 'Get a device’s inventory',
+		description: 'Hardware, OS, disks, network and software a Huxley agent device last reported.',
+		group: 'Data',
+		template: { with: { device_id: '' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s id' }
+		]
+	},
+	{
 		type: 'core.asset.set_warranty',
 		label: 'Record a warranty',
 		description:

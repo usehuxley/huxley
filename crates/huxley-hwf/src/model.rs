@@ -560,6 +560,18 @@ pub enum Step {
     /// Record a warranty a lookup found (the `cmdb` module).
     #[serde(rename = "core.asset.set_warranty")]
     AssetWarranty(AssetWarrantyStep),
+    /// Run an approved script on Huxley agent devices.
+    #[serde(rename = "core.agent.run_script")]
+    AgentRunScript(AgentRunScriptStep),
+    /// A Huxley agent task: its status and output.
+    #[serde(rename = "core.agent.get_task")]
+    AgentGetTask(AgentGetTaskStep),
+    /// Huxley agent devices in the run's organization and below.
+    #[serde(rename = "core.agent.list_devices")]
+    AgentListDevices(AgentListDevicesStep),
+    /// A Huxley agent device's latest inventory.
+    #[serde(rename = "core.agent.get_inventory")]
+    AgentGetInventory(AgentGetInventoryStep),
     /// Email a public note to the ticket's requester (the `servicedesk`
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
@@ -1095,6 +1107,26 @@ step!(AssetWarrantyStep {
     pub warranty: AssetWarranty,
 });
 
+step!(AgentRunScriptStep {
+    #[serde(rename = "with")]
+    pub run: AgentRunScript,
+});
+
+step!(AgentGetTaskStep {
+    #[serde(rename = "with")]
+    pub task: AgentGetTask,
+});
+
+step!(AgentListDevicesStep {
+    #[serde(default, rename = "with")]
+    pub devices: AgentListDevices,
+});
+
+step!(AgentGetInventoryStep {
+    #[serde(rename = "with")]
+    pub inventory: AgentGetInventory,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -1212,6 +1244,10 @@ impl Step {
             ProjectReport,
             AssetSync,
             AssetWarranty,
+            AgentRunScript,
+            AgentGetTask,
+            AgentListDevices,
+            AgentGetInventory,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -1302,6 +1338,10 @@ impl Step {
             Self::ProjectReport(_) => "core.project.report",
             Self::AssetSync(_) => "core.asset.sync",
             Self::AssetWarranty(_) => "core.asset.set_warranty",
+            Self::AgentRunScript(_) => "core.agent.run_script",
+            Self::AgentGetTask(_) => "core.agent.get_task",
+            Self::AgentListDevices(_) => "core.agent.list_devices",
+            Self::AgentGetInventory(_) => "core.agent.get_inventory",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -2352,6 +2392,66 @@ pub struct AssetSync {
     pub mapping_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dataset: Option<Value>,
+}
+
+/// Runs an approved library script on Huxley agent devices
+/// (`core.agent.run_script`, design §6.10.5.5): the script's published
+/// version (or `version`), which needs enough approvals in the org root's
+/// policy, on `devices` (a list of device IDs, at most 25 of one client),
+/// with `parameters` checked against the approved schema. Each device
+/// checks everything again before it runs anything. With `wait` (the
+/// default) the step waits for every device to finish, up to the step's
+/// `timeout` (default the task timeout plus how long an offline device may
+/// still pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,
+/// exitCode, stdout, stderr, reason }], allSucceeded }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentRunScript {
+    /// The library script's key.
+    pub script: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<Value>,
+    pub devices: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<Value>,
+    /// Seconds each device lets the script run (default 300).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<Value>,
+    /// How long an offline device may still pick the task up (default 60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_minutes: Option<Value>,
+    /// Wait for every device to finish (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<Value>,
+}
+
+/// A Huxley agent task (`core.agent.get_task`) in the run's organization or
+/// below: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,
+/// reason, ... }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentGetTask {
+    pub task_id: Value,
+}
+
+/// Huxley agent devices (`core.agent.list_devices`) in the run's
+/// organization and below, optionally only those with a `status` (e.g.
+/// `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentListDevices {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<Value>,
+}
+
+/// A Huxley agent device's latest inventory (`core.agent.get_inventory`):
+/// hardware, OS, disks, network, software. Output: the inventory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentGetInventory {
+    pub device_id: Value,
 }
 
 /// A warranty to record (`core.asset.set_warranty`) for an asset at the

@@ -40,7 +40,10 @@ import {
 	Variable,
 	Webhook,
 	Workflow,
-	UserRoundCheck
+	UserRoundCheck,
+	MonitorCog,
+	MonitorSmartphone,
+	ListTree
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -101,6 +104,10 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.time.suggest': ListChecks,
 	'core.asset.sync': Boxes,
 	'core.asset.set_warranty': Boxes,
+	'core.agent.run_script': MonitorCog,
+	'core.agent.get_task': MonitorCog,
+	'core.agent.list_devices': MonitorSmartphone,
+	'core.agent.get_inventory': ListTree,
 	'core.ticket.create': TicketPlus,
 	'core.ticket.get': Ticket,
 	'core.ticket.find': TicketCheck,

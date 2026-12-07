@@ -2536,6 +2536,130 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.agent.run_script';
+			with: AgentRunScript;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.agent.get_task';
+			with: AgentGetTask;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.agent.list_devices';
+			with?: AgentListDevices;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.agent.get_inventory';
+			with: AgentGetInventory;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.ticket.email_reply';
 			with: TicketEmailReply;
 	  }
@@ -3973,6 +4097,72 @@ export interface AssetWarranty {
 	starts_on?: unknown;
 }
 /**
+ * Runs an approved library script on Huxley agent devices
+ * (`core.agent.run_script`, design §6.10.5.5): the script's published
+ * version (or `version`), which needs enough approvals in the org root's
+ * policy, on `devices` (a list of device IDs, at most 25 of one client),
+ * with `parameters` checked against the approved schema. Each device
+ * checks everything again before it runs anything. With `wait` (the
+ * default) the step waits for every device to finish, up to the step's
+ * `timeout` (default the task timeout plus how long an offline device may
+ * still pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,
+ * exitCode, stdout, stderr, reason }], allSucceeded }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentRunScript".
+ */
+export interface AgentRunScript {
+	devices: unknown;
+	/**
+	 * How long an offline device may still pick the task up (default 60).
+	 */
+	expires_in_minutes?: unknown;
+	parameters?: unknown;
+	/**
+	 * The library script's key.
+	 */
+	script: unknown;
+	/**
+	 * Seconds each device lets the script run (default 300).
+	 */
+	timeout_secs?: unknown;
+	version?: unknown;
+	/**
+	 * Wait for every device to finish (default true).
+	 */
+	wait?: unknown;
+}
+/**
+ * A Huxley agent task (`core.agent.get_task`) in the run's organization or
+ * below: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,
+ * reason, ... }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentGetTask".
+ */
+export interface AgentGetTask {
+	task_id: unknown;
+}
+/**
+ * Huxley agent devices (`core.agent.list_devices`) in the run's
+ * organization and below, optionally only those with a `status` (e.g.
+ * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+ */
+export interface AgentListDevices {
+	os?: unknown;
+	status?: unknown;
+}
+/**
+ * A Huxley agent device's latest inventory (`core.agent.get_inventory`):
+ * hardware, OS, disks, network, software. Output: the inventory.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentGetInventory".
+ */
+export interface AgentGetInventory {
+	device_id: unknown;
+}
+/**
  * A public note to email to its ticket's requester
  * (`core.ticket.email_reply`), from the mailbox the ticket's mail came to
  * (else the nearest one at its organization or above). The subject carries
@@ -4081,6 +4271,18 @@ export interface Settings {
  * via the `definition` "AdvisoryReviewsDue".
  */
 export interface AdvisoryReviewsDue1 {}
+/**
+ * Huxley agent devices (`core.agent.list_devices`) in the run's
+ * organization and below, optionally only those with a `status` (e.g.
+ * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentListDevices".
+ */
+export interface AgentListDevices1 {
+	os?: unknown;
+	status?: unknown;
+}
 /**
  * Which organization (`core.company.get`): `org_id`, default the run's.
  * Output: `{ company, sites }`.

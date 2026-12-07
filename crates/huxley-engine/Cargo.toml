@@ -41,6 +41,7 @@ huxley-billing.workspace = true
 huxley-expenses.workspace = true
 huxley-grc.workspace = true
 huxley-advisory.workspace = true
+huxley-agent-gateway.workspace = true
 huxley-servicedesk.workspace = true
 huxley-storage.workspace = true
 huxley-scan.workspace = true
@@ -67,6 +68,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 huxley-contracts.workspace = true
+huxley-agent-crypto.workspace = true
 huxley-packs.workspace = true
 serde-saphyr.workspace = true
 secrecy.workspace = true
