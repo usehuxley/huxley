@@ -6,14 +6,22 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [devices, tokens, orgs] = await Promise.all([
+	const [devices, tokens, orgs, scripts] = await Promise.all([
 		client.GET('/api/v1/agents/devices'),
 		client.GET('/api/v1/agents/tokens'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/scripts')
 	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
-		return { enabled: false as const, devices: [], tokens: [], orgs: [], approvers: [] };
+		return {
+			enabled: false as const,
+			devices: [],
+			tokens: [],
+			orgs: [],
+			approvers: [],
+			scripts: []
+		};
 	}
 	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley agent.');
 	if (!devices.data || !tokens.data) error(503, 'Could not load the Huxley agent.');
@@ -37,7 +45,11 @@ export const load: PageServerLoad = async (event) => {
 		devices: devices.data,
 		tokens: tokens.data,
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
-		approvers
+		approvers,
+		// Published scripts, for which ones need approvals from the CLI.
+		scripts: (scripts.data ?? [])
+			.filter((s) => s.currentVersion !== null && s.currentVersion !== undefined && !s.archived)
+			.map((s) => ({ id: s.id, name: s.name, orgId: s.orgId }))
 	};
 };
 
@@ -99,19 +111,23 @@ export const actions: Actions = {
 	setRules: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');
-		const adhocEnabled = formString(form, 'adhocEnabled') === 'on';
+		// Every rule is sent: the API replaces them all.
+		const rules = {
+			adhocEnabled: formString(form, 'adhocEnabled') === 'on',
+			cliOnlyAdhoc: formString(form, 'cliOnlyAdhoc') === 'on',
+			cliOnlyScripts: form.getAll('cliOnlyScripts').map(String)
+		};
 		const {
 			data,
 			error: problem,
 			response
-		} = await api(event).PUT('/api/v1/agents/policy-rules', {
-			body: { orgId, rules: { adhocEnabled } }
-		});
+		} = await api(event).PUT('/api/v1/agents/policy-rules', { body: { orgId, rules } });
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
 		}
 		return {
-			message: `Ad-hoc scripts are ${data.adhocEnabled ? 'on' : 'off'} in the next policy draft. Devices follow once the org root signs it and it's uploaded.`
+			message:
+				"Saved for the next policy draft. Devices follow once the org root signs it and it's uploaded."
 		};
 	},
 	revokeApprover: async (event) => {

@@ -182,6 +182,12 @@ huxley agent approve adhoc <run id>
 
 The API token only carries the approval: without your security key and its PIN, it can't make one.
 
+**Requiring CLI approvals.** In **Settings → Huxley agent**, a provider admin can make some scripts, and ad-hoc runs, need approvals made in the CLI (`PUT /api/v1/agents/policy-rules`: `cliOnlyScripts`, `cliOnlyAdhoc`). As with every rule, that changes the next policy draft, and the root signs it. `huxley-root sign` marks loosening either rule with `!`. Once the signed policy says so:
+- devices count only approvals made at `huxley-cli:` for those scripts and runs (`approvals.cli_only_scripts`, `approvals.cli_only_adhoc`);
+- Huxley refuses browser approvals of them, and the web app shows the command to run instead.
+
+A client's own approvers approve in the portal, so these rules don't apply to their co-approvals.
+
 What it needs:
 - Your approver passkey must be **on a security key** you enrolled with in the browser (a YubiKey or similar, with PRF/`hmac-secret`). A phone or a password manager's passkey can't be reached from the CLI.
 - **Security-key support is a build feature:** `cargo build -p huxley-server --features fido2` (it needs hidapi; the server's container image leaves it out).

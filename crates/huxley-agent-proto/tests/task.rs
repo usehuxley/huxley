@@ -76,6 +76,7 @@ fn world(approvers: usize, quorum: u32) -> World {
                 author_may_approve: false,
             },
             cli_only_scripts: Vec::new(),
+            cli_only_adhoc: false,
             client_quorum: std::collections::BTreeMap::new(),
             client_rp: None,
         },
@@ -646,4 +647,24 @@ fn adhoc_runs_need_the_quorum_and_no_schema() {
         w.check(&with_schema).unwrap_err(),
         Rejected::Statement(_)
     ));
+}
+
+#[test]
+fn a_policy_can_require_adhoc_runs_to_be_approved_in_the_cli() {
+    let mut w = adhoc_world();
+    w.policy.approvals.cli_only_adhoc = true;
+    let env = w.envelope();
+    let browser = w.adhoc_task(&env);
+    assert_eq!(
+        w.check(&browser).unwrap_err(),
+        Rejected::Approvals {
+            valid: 0,
+            required: 1
+        }
+    );
+    let cli = Task {
+        approvals: vec![w.approval(0, "huxley-cli:")],
+        ..browser
+    };
+    assert!(w.check(&cli).is_ok());
 }

@@ -2382,6 +2382,75 @@ async fn adhoc_runs_need_the_signed_policy_then_a_passkey_per_run() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(cancelled["status"], "cancelled");
 
+    // A policy that needs ad-hoc runs approved in the CLI: the browser's
+    // approval is refused, and the run's state says so.
+    let (status, body) = call(
+        &app,
+        "PUT",
+        "/api/v1/agents/policy-rules",
+        &owner,
+        Some(json!({ "orgId": msp, "rules": {
+            "adhocEnabled": true, "cliOnlyAdhoc": true, "cliOnlyScripts": [Uuid::now_v7()],
+        } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "an unknown script: {body}");
+    let (status, saved) = call(
+        &app,
+        "PUT",
+        "/api/v1/agents/policy-rules",
+        &owner,
+        Some(json!({ "orgId": msp, "rules": { "adhocEnabled": true, "cliOnlyAdhoc": true } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["cliOnlyAdhoc"], true);
+    sign_and_upload(true).await;
+    let (_, third) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &writer,
+        Some(json!({
+            "orgId": client, "title": "Needs the CLI", "language": "pwsh",
+            "source": "Get-Date", "deviceIds": [device],
+        })),
+    )
+    .await;
+    let third = third["id"].as_str().unwrap().to_owned();
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/adhoc/{third}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(state["cliOnly"], true);
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(state["run"]["statement"].as_str().unwrap())
+        .unwrap();
+    let browser = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{third}/approve"),
+        &owner,
+        Some(json!({ "approval": browser })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("huxley agent approve")
+    );
+
     // Everything is in the audit log.
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE org_id = ANY($1) AND action LIKE 'agent.%' ORDER BY id",

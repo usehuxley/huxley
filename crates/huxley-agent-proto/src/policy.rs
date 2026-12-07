@@ -97,6 +97,9 @@ pub struct ApprovalRules {
     /// Scripts that must be approved in the CLI (§6.10.3.9).
     #[serde(default)]
     pub cli_only_scripts: Vec<Uuid>,
+    /// Ad-hoc runs must be approved in the CLI too.
+    #[serde(default)]
+    pub cli_only_adhoc: bool,
     /// Co-approval (§6.10.8): approvals a client's own approvers must add,
     /// for scripts on that client's devices.
     #[serde(default)]
@@ -320,6 +323,7 @@ mod tests {
                 rp_id: "huxley.example.com".into(),
                 quorum: Quorum::default(),
                 cli_only_scripts: Vec::new(),
+                cli_only_adhoc: false,
                 client_quorum: std::collections::BTreeMap::new(),
                 client_rp: None,
             },

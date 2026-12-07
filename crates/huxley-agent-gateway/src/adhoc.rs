@@ -47,25 +47,35 @@ fn sha384_b64(bytes: &[u8]) -> String {
 
 /// What the next policy draft proposes, set by the provider's admins. The
 /// root signs every change; `huxley-root sign` marks risky ones.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schema(as = AgentPolicyRules)]
 pub struct PolicyRules {
     /// Ad-hoc scripts at all (off by default).
     pub adhoc_enabled: bool,
+    /// Scripts whose approvals must come from `huxley agent approve`.
+    #[serde(default)]
+    pub cli_only_scripts: Vec<Uuid>,
+    /// Ad-hoc runs' approvals must come from the CLI too.
+    #[serde(default)]
+    pub cli_only_adhoc: bool,
 }
 
 pub async fn rules(conn: &mut PgConnection, provider: Uuid) -> RegistryResult<PolicyRules> {
-    let row: Option<(bool,)> =
-        sqlx::query_as("SELECT adhoc_enabled FROM agent_policy_rules WHERE org_id = $1")
-            .bind(provider)
-            .fetch_optional(conn)
-            .await?;
-    Ok(
-        row.map_or_else(PolicyRules::default, |(adhoc_enabled,)| PolicyRules {
-            adhoc_enabled,
-        }),
+    let row: Option<(bool, Vec<Uuid>, bool)> = sqlx::query_as(
+        "SELECT adhoc_enabled, cli_only_scripts, cli_only_adhoc FROM agent_policy_rules WHERE org_id = $1",
     )
+    .bind(provider)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map_or_else(
+        PolicyRules::default,
+        |(adhoc_enabled, cli_only_scripts, cli_only_adhoc)| PolicyRules {
+            adhoc_enabled,
+            cli_only_scripts,
+            cli_only_adhoc,
+        },
+    ))
 }
 
 pub async fn set_rules(
@@ -75,14 +85,36 @@ pub async fn set_rules(
     rules: PolicyRules,
 ) -> RegistryResult<PolicyRules> {
     let before = self::rules(&mut *conn, provider).await?;
+    let mut scripts = rules.cli_only_scripts.clone();
+    scripts.sort_unstable();
+    scripts.dedup();
+    if scripts.len() > 1000 {
+        return Err(invalid("at most 1000 scripts can need CLI approvals"));
+    }
+    // Only scripts that can run under this provider's policy.
+    let orgs: Vec<Uuid> = sqlx::query_scalar("SELECT org_id FROM scripts WHERE id = ANY($1)")
+        .bind(&scripts)
+        .fetch_all(&mut *conn)
+        .await?;
+    if orgs.len() != scripts.len() {
+        return Err(RegistryError::NotFound);
+    }
+    for org in orgs {
+        if crate::policy::provider_of(&mut *conn, org).await? != provider {
+            return Err(RegistryError::NotFound);
+        }
+    }
     sqlx::query(
-        "INSERT INTO agent_policy_rules (org_id, adhoc_enabled, updated_by, updated_at) \
-         VALUES ($1, $2, $3, now()) \
+        "INSERT INTO agent_policy_rules (org_id, adhoc_enabled, cli_only_scripts, cli_only_adhoc, updated_by, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, now()) \
          ON CONFLICT (org_id) DO UPDATE SET adhoc_enabled = EXCLUDED.adhoc_enabled, \
+             cli_only_scripts = EXCLUDED.cli_only_scripts, cli_only_adhoc = EXCLUDED.cli_only_adhoc, \
              updated_by = EXCLUDED.updated_by, updated_at = now()",
     )
     .bind(provider)
     .bind(rules.adhoc_enabled)
+    .bind(&scripts)
+    .bind(rules.cli_only_adhoc)
     .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
@@ -93,11 +125,16 @@ pub async fn set_rules(
             .org(provider)
             .details(json!({
                 "adhocEnabled": { "from": before.adhoc_enabled, "to": rules.adhoc_enabled },
+                "cliOnlyAdhoc": { "from": before.cli_only_adhoc, "to": rules.cli_only_adhoc },
+                "cliOnlyScripts": { "from": before.cli_only_scripts, "to": scripts },
             })),
     )
     .await
     .map_err(db)?;
-    Ok(rules)
+    Ok(PolicyRules {
+        cli_only_scripts: scripts,
+        ..rules
+    })
 }
 
 /// An ad-hoc run to approve.
@@ -514,6 +551,14 @@ pub async fn approve(
         },
     )
     .map_err(|e| invalid(format!("the approval doesn't verify: {e}")))?;
+    if who.client().is_none()
+        && rules.as_ref().is_some_and(|r| r.cli_only_adhoc)
+        && verified.origin != huxley_agent_crypto::webauthn::CLI_ORIGIN
+    {
+        return Err(invalid(
+            "the policy needs ad-hoc runs approved in the CLI: use `huxley agent approve adhoc`",
+        ));
+    }
     let inserted = sqlx::query(
         "INSERT INTO agent_adhoc_approvals (id, org_id, run_id, approver_id, approval, post_quantum) \
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, approver_id) DO NOTHING",
