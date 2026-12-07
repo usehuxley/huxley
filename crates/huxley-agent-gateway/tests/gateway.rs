@@ -538,6 +538,7 @@ async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
         db.clone(),
         crypto.clone(),
         vec!["localhost".into()],
+        None,
         listener,
         stop.clone(),
     ));

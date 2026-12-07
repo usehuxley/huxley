@@ -49,5 +49,13 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         .with_context(|| format!("couldn't listen on {}", gateway.bind))?;
     let shutdown = CancellationToken::new();
     crate::shutdown::spawn_signal_listener(shutdown.clone());
-    huxley_agent_gateway::run::run(db, crypto, gateway.hosts.clone(), listener, shutdown).await
+    huxley_agent_gateway::run::run(
+        db,
+        crypto,
+        gateway.hosts.clone(),
+        gateway.updates_dir.clone(),
+        listener,
+        shutdown,
+    )
+    .await
 }

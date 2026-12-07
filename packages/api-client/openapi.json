@@ -6254,6 +6254,62 @@
 				}
 			}
 		},
+		"/api/v1/agents/updates": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "How agent updates roll out to a provider's devices.",
+				"operationId": "get_agent_updates",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "A provider organization.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentUpdates"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["agents"],
+				"summary": "Pins a version, sets the canary share and delay, or pauses rollout.",
+				"operationId": "set_agent_updates",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetAgentUpdates"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentUpdates"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agreements": {
 			"get": {
 				"tags": ["agreements"],
@@ -37668,6 +37724,56 @@
 					}
 				}
 			},
+			"AgentUpdateSettings": {
+				"type": "object",
+				"description": "A provider's rollout settings.",
+				"required": ["canaryPercent", "delayHours", "paused"],
+				"properties": {
+					"canaryPercent": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"delayHours": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"paused": {
+						"type": "boolean"
+					},
+					"pinnedVersion": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"AgentUpdates": {
+				"type": "object",
+				"description": "A provider's agent update rollout, and the versions its devices run.",
+				"required": ["settings", "versions"],
+				"properties": {
+					"settings": {
+						"$ref": "#/components/schemas/AgentUpdateSettings"
+					},
+					"versions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentVersionCount"
+						}
+					}
+				}
+			},
+			"AgentVersionCount": {
+				"type": "object",
+				"required": ["devices"],
+				"properties": {
+					"devices": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"version": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"Aggregate": {
 				"type": "string",
 				"description": "What to aggregate.",
@@ -63132,6 +63238,41 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"SetAgentUpdates": {
+				"allOf": [
+					{
+						"type": "object",
+						"description": "A provider's rollout settings.",
+						"required": ["canaryPercent", "delayHours", "paused"],
+						"properties": {
+							"canaryPercent": {
+								"type": "integer",
+								"format": "int32"
+							},
+							"delayHours": {
+								"type": "integer",
+								"format": "int32"
+							},
+							"paused": {
+								"type": "boolean"
+							},
+							"pinnedVersion": {
+								"type": ["string", "null"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"orgId": {
+								"type": "string",
+								"format": "uuid"
+							}
+						}
+					}
+				]
 			},
 			"SetAiProviderRequest": {
 				"type": "object",

@@ -16,7 +16,8 @@ use uuid::Uuid;
 use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
-    GetPolicyRequest, GetPolicyResponse, HeartbeatRequest, HeartbeatResponse, InventoryRequest,
+    GetPolicyRequest, GetPolicyResponse, GetUpdateChunkRequest, GetUpdateChunkResponse,
+    GetUpdateRequest, GetUpdateResponse, HeartbeatRequest, HeartbeatResponse, InventoryRequest,
     InventoryResponse, NextTaskRequest, NextTaskResponse, RenewRequest, RenewResponse,
     ReportTaskRequest, ReportTaskResponse,
 };
@@ -37,6 +38,8 @@ pub struct Gateway {
     /// Inventory pushes per device in the current hour (per replica).
     inventory_counts:
         Arc<std::sync::Mutex<(std::time::Instant, std::collections::HashMap<Uuid, u32>)>>,
+    /// The release repository, when updates are served.
+    updates: Option<crate::updates::Repository>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -77,7 +80,15 @@ impl Gateway {
                 std::time::Instant::now(),
                 std::collections::HashMap::new(),
             ))),
+            updates: None,
         }
+    }
+
+    /// Serves agent updates from a release repository directory.
+    #[must_use]
+    pub fn with_updates(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.updates = dir.map(crate::updates::Repository::new);
+        self
     }
 
     /// Counts an inventory push; false past [`INVENTORY_PER_HOUR`].
@@ -261,6 +272,63 @@ impl AgentGateway for Gateway {
             },
             _ => GetPolicyResponse::default(),
         }))
+    }
+
+    async fn get_update(
+        &self,
+        request: Request<GetUpdateRequest>,
+    ) -> Result<Response<GetUpdateResponse>, Status> {
+        let device = self.device(&request).await?;
+        let Some(repo) = &self.updates else {
+            return Ok(Response::new(GetUpdateResponse::default()));
+        };
+        let r = request.into_inner();
+        let metadata = repo.metadata(r.root_version).map_err(|e| {
+            tracing::warn!(error = %e, "couldn't read the release repository");
+            Status::unavailable("updates aren't available right now")
+        })?;
+        let target = match &metadata.targets {
+            Some(targets) => {
+                let mut tx = self.scoped(&device).await?;
+                let chosen = crate::updates::choose(
+                    &mut tx,
+                    &device,
+                    &r.platform,
+                    &r.agent_version,
+                    targets,
+                )
+                .await
+                .map_err(status)?;
+                tx.commit().await.map_err(db_status)?;
+                chosen.unwrap_or_default()
+            }
+            None => String::new(),
+        };
+        Ok(Response::new(GetUpdateResponse {
+            roots: metadata.roots,
+            timestamp_json: metadata.timestamp,
+            snapshot_json: metadata.snapshot,
+            targets_json: metadata.targets_json,
+            target,
+        }))
+    }
+
+    async fn get_update_chunk(
+        &self,
+        request: Request<GetUpdateChunkRequest>,
+    ) -> Result<Response<GetUpdateChunkResponse>, Status> {
+        self.device(&request).await?;
+        let Some(repo) = &self.updates else {
+            return Err(Status::not_found("updates aren't served here"));
+        };
+        let r = request.into_inner();
+        let targets = repo
+            .targets()
+            .ok()
+            .flatten()
+            .ok_or_else(|| Status::unavailable("updates aren't available right now"))?;
+        let (data, total) = repo.chunk(&targets, &r.target, r.offset).map_err(status)?;
+        Ok(Response::new(GetUpdateChunkResponse { data, total }))
     }
 
     async fn next_task(

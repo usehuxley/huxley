@@ -2543,6 +2543,24 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/updates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** How agent updates roll out to a provider's devices. */
+		get: operations['get_agent_updates'];
+		/** Pins a version, sets the canary share and delay, or pauses rollout. */
+		put: operations['set_agent_updates'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agreements': {
 		parameters: {
 			query?: never;
@@ -14044,6 +14062,25 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description A provider's rollout settings. */
+		AgentUpdateSettings: {
+			/** Format: int32 */
+			canaryPercent: number;
+			/** Format: int32 */
+			delayHours: number;
+			paused: boolean;
+			pinnedVersion?: string | null;
+		};
+		/** @description A provider's agent update rollout, and the versions its devices run. */
+		AgentUpdates: {
+			settings: components['schemas']['AgentUpdateSettings'];
+			versions: components['schemas']['AgentVersionCount'][];
+		};
+		AgentVersionCount: {
+			/** Format: int64 */
+			devices: number;
+			version?: string | null;
+		};
 		/**
 		 * @description What to aggregate.
 		 * @enum {string}
@@ -24390,6 +24427,17 @@ export interface components {
 			 */
 			coApprovals?: number | null;
 		};
+		SetAgentUpdates: {
+			/** Format: int32 */
+			canaryPercent: number;
+			/** Format: int32 */
+			delayHours: number;
+			paused: boolean;
+			pinnedVersion?: string | null;
+		} & {
+			/** Format: uuid */
+			orgId: string;
+		};
 		SetAiProviderRequest: {
 			/** Format: uuid */
 			orgId: string;
@@ -31064,6 +31112,51 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_updates: {
+		parameters: {
+			query: {
+				/** @description A provider organization. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentUpdates'];
+				};
+			};
+		};
+	};
+	set_agent_updates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetAgentUpdates'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentUpdates'];
 				};
 			};
 		};

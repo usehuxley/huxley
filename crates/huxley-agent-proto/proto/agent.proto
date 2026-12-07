@@ -27,6 +27,11 @@ service AgentGateway {
   rpc NextTask(NextTaskRequest) returns (NextTaskResponse);
   // What happened to one of the device's tasks.
   rpc ReportTask(ReportTaskRequest) returns (ReportTaskResponse);
+  // The update metadata (TUF), and which release the device should move
+  // to. The device verifies everything itself.
+  rpc GetUpdate(GetUpdateRequest) returns (GetUpdateResponse);
+  // A piece of a release file.
+  rpc GetUpdateChunk(GetUpdateChunkRequest) returns (GetUpdateChunkResponse);
 }
 
 message EnrollRequest {
@@ -145,3 +150,32 @@ message ReportTaskRequest {
 }
 
 message ReportTaskResponse {}
+
+message GetUpdateRequest {
+  // The newest update root the device trusts (0: none yet).
+  uint64 root_version = 1;
+  // e.g. linux-x86_64.
+  string platform = 2;
+  // The version it runs.
+  string agent_version = 3;
+}
+
+message GetUpdateResponse {
+  // Newer roots, oldest first, each a signed object as JSON.
+  repeated bytes roots = 1;
+  bytes timestamp_json = 2;
+  bytes snapshot_json = 3;
+  bytes targets_json = 4;
+  // The release file to move to; empty when the device should stay.
+  string target = 5;
+}
+
+message GetUpdateChunkRequest {
+  string target = 1;
+  uint64 offset = 2;
+}
+
+message GetUpdateChunkResponse {
+  bytes data = 1;
+  uint64 total = 2;
+}

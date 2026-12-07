@@ -34,6 +34,7 @@ pub async fn run(
     db: PgPool,
     crypto: Crypto,
     hosts: Vec<String>,
+    updates_dir: Option<std::path::PathBuf>,
     listener: tokio::net::TcpListener,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
@@ -52,7 +53,7 @@ pub async fn run(
     };
     let mut material = tls::gateway_tls(&cas, &hosts)?;
     let (config_tx, config_rx) = tokio::sync::watch::channel(tls::server_config(&material)?);
-    let gateway = service::Gateway::new(db.clone(), cas);
+    let gateway = service::Gateway::new(db.clone(), cas).with_updates(updates_dir);
     tracing::info!(addr = ?listener.local_addr().ok(), "agent gateway listening (TLS 1.3, X25519MLKEM768 only)");
 
     let refresher = {

@@ -356,3 +356,96 @@ pub async fn revoke_standing(
     tx.commit().await.map_err(db_err)?;
     Ok(Json(view))
 }
+
+pub fn update_routes() -> Router<AppState> {
+    Router::new().route("/updates", get(get_updates).put(set_updates))
+}
+
+/// A provider's agent update rollout, and the versions its devices run.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUpdates {
+    pub settings: huxley_agent_gateway::updates::Settings,
+    pub versions: Vec<AgentVersionCount>,
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentVersionCount {
+    pub version: Option<String>,
+    pub devices: i64,
+}
+
+async fn updates_state(state: &AppState, org_id: Uuid) -> ApiResult<AgentUpdates> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let settings = huxley_agent_gateway::updates::settings(&mut tx, org_id)
+        .await
+        .map_err(map_err)?;
+    let versions: Vec<AgentVersionCount> = sqlx::query_as(
+        "SELECT agent_version AS version, count(*) AS devices FROM agent_devices \
+          WHERE provider_org_id = $1 AND status = 'active' GROUP BY agent_version ORDER BY 2 DESC",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(AgentUpdates { settings, versions })
+}
+
+/// How agent updates roll out to a provider's devices.
+#[utoipa::path(get, path = "/api/v1/agents/updates", operation_id = "get_agent_updates", tag = "agents",
+    params(crate::agent_routes::OrgParam), responses((status = 200, body = AgentUpdates)))]
+pub async fn get_updates(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(q): Query<crate::agent_routes::OrgParam>,
+) -> ApiResult<Json<AgentUpdates>> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_READ, q.org_id)
+        .await?;
+    Ok(Json(updates_state(&state, q.org_id).await?))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetAgentUpdates {
+    pub org_id: Uuid,
+    #[serde(flatten)]
+    #[schema(inline)]
+    pub settings: huxley_agent_gateway::updates::Settings,
+}
+
+/// Pins a version, sets the canary share and delay, or pauses rollout.
+#[utoipa::path(put, path = "/api/v1/agents/updates", operation_id = "set_agent_updates", tag = "agents",
+    request_body = SetAgentUpdates, responses((status = 200, body = AgentUpdates)))]
+pub async fn set_updates(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<SetAgentUpdates>,
+) -> ApiResult<Json<AgentUpdates>> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_MANAGE, body.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_agent_gateway::updates::set_settings(&mut tx, body.org_id, &body.settings)
+        .await
+        .map_err(map_err)?;
+    huxley_db::audit::record(
+        &mut tx,
+        &authed.user.ctx,
+        huxley_db::audit::AuditRecord::new("agent.update_settings_changed")
+            .org(body.org_id)
+            .details(serde_json::to_value(&body.settings).unwrap_or_default()),
+    )
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(updates_state(&state, body.org_id).await?))
+}
