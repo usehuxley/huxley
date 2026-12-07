@@ -2409,6 +2409,7 @@ dependencies = [
  "huxley-agent-gateway",
  "huxley-agent-proto",
  "huxley-agent-release",
+ "huxley-agent-tpm-win",
  "huxley-auth",
  "huxley-core",
  "huxley-crypto",
@@ -2531,6 +2532,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+]
+
+[[package]]
+name = "huxley-agent-tpm-win"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

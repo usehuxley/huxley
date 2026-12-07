@@ -134,10 +134,47 @@ impl rcgen::SigningKey for Identity {
 /// A hardware key provider for this platform, if there is one.
 pub type Hardware = Box<dyn Fn() -> anyhow::Result<Option<Box<dyn IdentityKey>>> + Send + Sync>;
 
-/// This platform's hardware: the TPM on Linux, through the kernel's
-/// resource manager. (Windows' TPM and Apple's Secure Enclave come later.)
+/// The identity key in the TPM on Windows, through CNG
+/// (`huxley-agent-tpm-win`, the one crate with unsafe code).
+#[derive(Debug)]
+pub struct WindowsTpmKey(huxley_agent_tpm_win::PlatformKey);
+
+impl IdentityKey for WindowsTpmKey {
+    fn public_key(&self) -> &[u8] {
+        self.0.public_key()
+    }
+
+    fn sign(&self, message: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, message);
+        let mut d = [0u8; 32];
+        d.copy_from_slice(digest.as_ref());
+        let raw = self.0.sign_digest(&d)?;
+        anyhow::ensure!(raw.len() == 64, "the TPM's signature isn't P-256's size");
+        Ok(crate::tpm::der_signature(&raw[..32], &raw[32..]))
+    }
+
+    fn backing(&self) -> Backing {
+        Backing::Tpm
+    }
+}
+
+/// This platform's hardware: the TPM on Linux (the kernel's resource
+/// manager) and on Windows (CNG's Platform Crypto Provider). Apple's
+/// Secure Enclave comes once the agent is signed.
 pub fn platform_hardware() -> Hardware {
     Box::new(|| {
+        if cfg!(windows) {
+            return match huxley_agent_tpm_win::PlatformKey::open_or_create(
+                huxley_agent_tpm_win::KEY_NAME,
+            ) {
+                Ok(Some(key)) => Ok(Some(Box::new(WindowsTpmKey(key)) as Box<dyn IdentityKey>)),
+                Ok(None) => Ok(None),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the TPM can't hold the identity key; using a key file");
+                    Ok(None)
+                }
+            };
+        }
         if !cfg!(target_os = "linux") {
             return Ok(None);
         }

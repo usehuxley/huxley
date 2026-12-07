@@ -145,11 +145,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: "1.99"
+          components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The endpoint agent builds and its own tests pass on each platform
       # (the gateway tests, which need PostgreSQL, run on Linux).
       - run: cargo build -p huxley-agent --locked
+      # On its own platform too: the Windows TPM crate's unsafe code (every
+      # block documented) is only compiled there.
+      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win --locked -- -D warnings
       - run: cargo test -p huxley-agent --lib --locked
+      - run: cargo test -p huxley-agent-tpm-win --locked
 
   observability:
     name: Dashboards and alert rules

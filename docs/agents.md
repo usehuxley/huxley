@@ -540,6 +540,8 @@ Three services from the same `huxley-agent.exe`. The `.msi` installs the service
 | `HuxleyAgentNet` | `NT SERVICE\HuxleyAgentNet`, its own virtual account | The only part on the network. It holds no keys. |
 | `HuxleyAgentExec` | LocalSystem | Runs the scripts the core has verified, with the network. It holds no keys. Runs go through the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM, never the network service. Each run gets a directory under `C:\ProgramData\Huxley\Agent\runs`. |
 
+**The identity key lives in the TPM** when the machine has one. It's a persisted, non-exportable ECDSA P-256 machine key (*Huxley Agent Identity*) in CNG's Microsoft Platform Crypto Provider. Without a TPM, it's a DPAPI-encrypted key file. As on Linux, a device keeps the backing it enrolled with. The few CNG calls this takes are in `huxley-agent-tpm-win`, the workspace's only crate with `unsafe` code, with every block documented.
+
 They talk over the named pipe `\\.\pipe\huxley-agent-core`. Its access list admits only SYSTEM and the network service's SID. Network logons are refused, and so are remote clients.
 
 On Windows the inventory comes from WMI, plus the registry's uninstall keys for installed programs:

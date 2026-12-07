@@ -1,5 +1,5 @@
 //! Running as a Windows service (§6.10.4.1): `huxley-agent core --service`
-//! as `HuxleyAgentCore` (LocalSystem), `huxley-agent net --service` as
+//! as `HuxleyAgentCore` (`LocalSystem`), `huxley-agent net --service` as
 //! `HuxleyAgentNet` (its own virtual account, `NT SERVICE\HuxleyAgentNet`).
 //! The service entry ignores the raw argument pointers Windows passes, so
 //! no `unsafe` code is needed: everything it needs is set beforehand.

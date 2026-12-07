@@ -294,7 +294,7 @@ fn der_integer(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// `ECDSA-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }`.
-fn der_signature(r: &[u8], s: &[u8]) -> Vec<u8> {
+pub(crate) fn der_signature(r: &[u8], s: &[u8]) -> Vec<u8> {
     let mut body = der_integer(r);
     body.extend(der_integer(s));
     let mut out = vec![0x30, u8::try_from(body.len()).unwrap_or(0)];
