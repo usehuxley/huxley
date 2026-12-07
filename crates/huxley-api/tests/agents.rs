@@ -381,6 +381,7 @@ async fn portal_user(
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // what a client admin sees and may change
 async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
     let Some(db) = huxley_db::testing::isolated("agent_portal").await else {
         return;
@@ -457,9 +458,53 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
         assert!(!text.contains(secret), "{secret} leaked to the portal");
     }
 
+    // The client's controls: no limit yet, and admins may lower them.
+    assert_eq!(agents["controls"]["ceiling"], "scripts+adhoc");
+    assert_eq!(agents["canManage"], true);
+    let (status, controls) = call(
+        &app,
+        "PUT",
+        "/api/portal/v1/agents/controls",
+        &admin,
+        Some(json!({ "ceiling": "inventory", "adhocEnabled": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{controls}");
+    assert_eq!(controls["ceiling"], "inventory");
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/portal/v1/agents/controls",
+        &admin,
+        Some(json!({ "ceiling": "everything", "adhocEnabled": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Run history (none yet), also as CSV.
+    let (status, runs) = call(&app, "GET", "/api/portal/v1/agents/runs", &admin, None).await;
+    assert_eq!((status, runs), (StatusCode::OK, json!([])));
+    let (status, _) = call(
+        &app,
+        "GET",
+        "/api/portal/v1/agents/runs?format=csv",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
     // A client user can't see it; with agents off, it isn't there.
     let user_cookie = portal_user(&app, &pools, &owner, acme, "client_user").await;
     let (status, _) = call(&app, "GET", "/api/portal/v1/agents", &user_cookie, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/portal/v1/agents/controls",
+        &user_cookie,
+        Some(json!({ "ceiling": "scripts+adhoc", "adhocEnabled": true })),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let off = self::app(&pools, false);
     let (status, _) = call(&off, "GET", "/api/portal/v1/agents", &admin, None).await;
@@ -1267,6 +1312,33 @@ async fn tasks_run_only_approved_scripts_on_listed_devices() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The client turns scripts off on its devices: Huxley stops at once,
+    // and the next draft policy carries it to the devices.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_agent_gateway::controls::set(&mut tx, &ctx, client, "inventory", false, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, body) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(run)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("only inventory"), "{body}");
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(
+        state["draft"]["ceilings"]["per_client"][client.to_string()],
+        "inventory"
+    );
+    assert_eq!(
+        state["draft"]["adhoc"]["per_client"][client.to_string()],
+        false
+    );
 }
 
 #[tokio::test]

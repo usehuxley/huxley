@@ -21,6 +21,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/controls': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Lowers (or restores) what the agent may do on your company's devices.
+		 *     Huxley stops sending scripts at once; your devices enforce it
+		 *     themselves once the MSP signs its next policy.
+		 */
+		put: operations['portal_set_agent_controls'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/runs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every run of a script on your company's devices, newest first (at most
+		 *     500); `?format=csv` exports them for audits.
+		 */
+		get: operations['portal_agent_runs'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/approvals': {
 		parameters: {
 			query?: never;
@@ -15925,6 +15966,16 @@ export interface components {
 			score: components['schemas']['AlignmentScore'];
 			standards: components['schemas']['Alignment'][];
 		};
+		/** @description A client's controls (the defaults when it set none). */
+		ClientControls: {
+			adhocEnabled: boolean;
+			/** @description `inventory`, `scripts` or `scripts+adhoc` (no further limit). */
+			ceiling: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			updatedAt?: string | null;
+		};
 		ClientHealth: {
 			/** Format: date */
 			computedOn: string;
@@ -20839,13 +20890,45 @@ export interface components {
 			osVersion?: string | null;
 			status: components['schemas']['DeviceStatus'];
 		};
+		PortalAgentRoot: {
+			custody: string;
+			fingerprint: string;
+		};
+		/** @description A run on one of your devices. */
+		PortalAgentRun: {
+			/** @description Who approved this script version. */
+			approvers: string[];
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			deviceId: string;
+			/** Format: int32 */
+			exitCode?: number | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			hostname: string;
+			/** Format: uuid */
+			id: string;
+			/** @description The first lines of what it printed. */
+			outputSummary: string;
+			reason?: string | null;
+			scriptName: string;
+			status: string;
+			/** Format: int32 */
+			version: number;
+		};
 		PortalAgents: {
 			/**
 			 * @description SHA-384 of each CA certificate the agent pins for the gateway, as
 			 *     `huxley-agent status` prints them on a device.
 			 */
 			caFingerprints: string[];
+			/** @description Whether you may change `controls`. */
+			canManage: boolean;
+			/** @description What you allow the agent to do on your devices. */
+			controls: components['schemas']['ClientControls'];
 			devices: components['schemas']['PortalAgentDevice'][];
+			root?: components['schemas']['PortalAgentRoot'] | null;
 		};
 		/** @description The client's answer from the portal. */
 		PortalAnswer: {
@@ -24138,6 +24221,14 @@ export interface components {
 			lastSeenAt?: string | null;
 			userAgent?: string | null;
 		};
+		SetAgentControls: {
+			adhocEnabled: boolean;
+			/**
+			 * @description `inventory` (no code can run), `scripts` (no ad-hoc scripts) or
+			 *     `scripts+adhoc` (no further limit than what's installed).
+			 */
+			ceiling: string;
+		};
 		SetAiProviderRequest: {
 			/** Format: uuid */
 			orgId: string;
@@ -26439,6 +26530,67 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_set_agent_controls: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetAgentControls'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ClientControls'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_agent_runs: {
+		parameters: {
+			query?: {
+				/** @description `csv` for an export. */
+				format?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgentRun'][];
+				};
+			};
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};

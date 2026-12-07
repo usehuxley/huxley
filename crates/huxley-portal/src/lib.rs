@@ -103,6 +103,9 @@ pub enum Perm {
     /// See which of the company's devices have the Huxley agent, their
     /// capability ceilings and check-ins (design §6.10.8).
     Agents,
+    /// Lower what the Huxley agent may do on the company's devices, and
+    /// turn off ad-hoc scripts.
+    AgentsManage,
 }
 
 impl Role {
@@ -121,7 +124,8 @@ impl Role {
             | Perm::Assets
             | Perm::ManageContacts
             | Perm::Dashboards
-            | Perm::Agents => self == Self::ClientAdmin,
+            | Perm::Agents
+            | Perm::AgentsManage => self == Self::ClientAdmin,
         }
     }
 
@@ -140,6 +144,7 @@ impl Role {
             (Perm::Compliance, "portal.compliance:read"),
             (Perm::Plans, "portal.plan:read"),
             (Perm::Agents, "portal.agent:read"),
+            (Perm::AgentsManage, "portal.agent:manage"),
         ]
         .into_iter()
         .filter(|(p, _)| self.can(*p))
@@ -200,7 +205,8 @@ mod tests {
                 "portal.invoice:read",
                 "portal.compliance:read",
                 "portal.plan:read",
-                "portal.agent:read"
+                "portal.agent:read",
+                "portal.agent:manage"
             ]
         );
         assert!(Role::ClientApprover.can(Perm::Compliance));

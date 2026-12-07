@@ -630,6 +630,13 @@ pub async fn create_tasks(
         }
     }
     for d in &devices {
+        // The client may have turned scripts off on its devices.
+        if crate::controls::get(&mut *conn, d.org_id).await?.ceiling == "inventory" {
+            return Err(invalid(format!(
+                "{}'s organization allows only inventory on its devices",
+                d.hostname
+            )));
+        }
         if d.provider_org_id != Some(provider) {
             return Err(invalid(format!(
                 "{} follows another provider's policy",

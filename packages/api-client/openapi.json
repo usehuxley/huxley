@@ -51,6 +51,94 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/controls": {
+			"put": {
+				"tags": ["portal"],
+				"summary": "Lowers (or restores) what the agent may do on your company's devices.\nHuxley stops sending scripts at once; your devices enforce it\nthemselves once the MSP signs its next policy.",
+				"operationId": "portal_set_agent_controls",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetAgentControls"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ClientControls"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/runs": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Every run of a script on your company's devices, newest first (at most\n500); `?format=csv` exports them for audits.",
+				"operationId": "portal_agent_runs",
+				"parameters": [
+					{
+						"name": "format",
+						"in": "query",
+						"description": "`csv` for an export.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PortalAgentRun"
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/approvals": {
 			"get": {
 				"tags": ["portal"],
@@ -42519,6 +42607,28 @@
 					}
 				}
 			},
+			"ClientControls": {
+				"type": "object",
+				"description": "A client's controls (the defaults when it set none).",
+				"required": ["orgId", "ceiling", "adhocEnabled"],
+				"properties": {
+					"adhocEnabled": {
+						"type": "boolean"
+					},
+					"ceiling": {
+						"type": "string",
+						"description": "`inventory`, `scripts` or `scripts+adhoc` (no further limit)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"updatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
 			"ClientHealth": {
 				"type": "object",
 				"required": ["orgId", "factors", "reasons", "computedOn", "history"],
@@ -54218,9 +54328,85 @@
 					}
 				}
 			},
+			"PortalAgentRoot": {
+				"type": "object",
+				"required": ["custody", "fingerprint"],
+				"properties": {
+					"custody": {
+						"type": "string"
+					},
+					"fingerprint": {
+						"type": "string"
+					}
+				}
+			},
+			"PortalAgentRun": {
+				"type": "object",
+				"description": "A run on one of your devices.",
+				"required": [
+					"id",
+					"deviceId",
+					"hostname",
+					"scriptName",
+					"version",
+					"approvers",
+					"status",
+					"outputSummary",
+					"createdAt"
+				],
+				"properties": {
+					"approvers": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Who approved this script version."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"exitCode": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"outputSummary": {
+						"type": "string",
+						"description": "The first lines of what it printed."
+					},
+					"reason": {
+						"type": ["string", "null"]
+					},
+					"scriptName": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
 			"PortalAgents": {
 				"type": "object",
-				"required": ["devices", "caFingerprints"],
+				"required": ["devices", "caFingerprints", "controls", "canManage"],
 				"properties": {
 					"caFingerprints": {
 						"type": "array",
@@ -54229,11 +54415,30 @@
 						},
 						"description": "SHA-384 of each CA certificate the agent pins for the gateway, as\n`huxley-agent status` prints them on a device."
 					},
+					"canManage": {
+						"type": "boolean",
+						"description": "Whether you may change `controls`."
+					},
+					"controls": {
+						"$ref": "#/components/schemas/ClientControls",
+						"description": "What you allow the agent to do on your devices."
+					},
 					"devices": {
 						"type": "array",
 						"items": {
 							"$ref": "#/components/schemas/PortalAgentDevice"
 						}
+					},
+					"root": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PortalAgentRoot",
+								"description": "The MSP's org root: how its private key is kept (`offline` hardware\nkeys or `kms`) and its fingerprint, the only key whose policy your\ndevices accept."
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				}
 			},
@@ -62603,6 +62808,20 @@
 						"type": ["string", "null"]
 					}
 				}
+			},
+			"SetAgentControls": {
+				"type": "object",
+				"required": ["ceiling", "adhocEnabled"],
+				"properties": {
+					"adhocEnabled": {
+						"type": "boolean"
+					},
+					"ceiling": {
+						"type": "string",
+						"description": "`inventory` (no code can run), `scripts` (no ad-hoc scripts) or\n`scripts+adhoc` (no further limit than what's installed)."
+					}
+				},
+				"additionalProperties": false
 			},
 			"SetAiProviderRequest": {
 				"type": "object",

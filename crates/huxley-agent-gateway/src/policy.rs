@@ -151,6 +151,7 @@ pub async fn draft(
     let current = latest_policy(&mut *conn, org_id).await?;
     let approvers = crate::approvals::policy_approvers(&mut *conn, org_id).await?;
     let dispatch_keys = crate::dispatch::policy_keys(&mut *conn, org_id).await?;
+    let (client_ceilings, client_adhoc) = crate::controls::for_policy(&mut *conn, org_id).await?;
     // Keep the current policy's rules; the version moves on and the
     // approvers are the live ones.
     if let Some((version, signed)) = current {
@@ -164,6 +165,8 @@ pub async fn draft(
             policy.issued_at = OffsetDateTime::now_utc().unix_timestamp();
             policy.approvers = approvers;
             policy.dispatch_keys = dispatch_keys;
+            policy.ceilings.per_client = client_ceilings;
+            policy.adhoc.per_client = client_adhoc;
             return Ok(policy);
         }
     }
@@ -184,8 +187,14 @@ pub async fn draft(
             cli_only_scripts: Vec::new(),
         },
         revoked_approvals: Vec::new(),
-        ceilings: huxley_agent_proto::policy::Ceilings::default(),
-        adhoc: huxley_agent_proto::policy::AdHoc::default(),
+        ceilings: huxley_agent_proto::policy::Ceilings {
+            per_client: client_ceilings,
+            ..huxley_agent_proto::policy::Ceilings::default()
+        },
+        adhoc: huxley_agent_proto::policy::AdHoc {
+            per_client: client_adhoc,
+            ..huxley_agent_proto::policy::AdHoc::default()
+        },
     })
 }
 
