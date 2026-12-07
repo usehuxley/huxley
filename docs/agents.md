@@ -298,7 +298,20 @@ huxley agent release check --repo repo   # verifies everything as an agent would
 - **Rotating the root:** for a draft whose root keys change, the current holder adds their signature to the new holder's with `huxley-root tuf-sign --signed …`.
 - **Detached signatures:** every release file can also carry one (`huxley agent release sign-file`, which writes `<file>.hxsig`). Linux packages and `huxley agent verify <file> --key …` check it. OS code signing (Authenticode, Apple) is for installers and EDR. Agents themselves trust only the TUF metadata.
 
-Serving updates, rollout rings, version pinning and the agent applying updates come next.
+### Serving updates and rolling them out
+
+Point the gateway at the repository with `agents.gateway.updates_dir` (a directory you keep in step with the releases, e.g. a mounted volume). Devices ask over their own connection for the metadata and for the release they should move to, then fetch it in 512 KiB pieces. They verify every signature and hash themselves; the gateway only chooses **which** release.
+
+Each provider sets its rollout with `GET`/`PUT /api/v1/agents/updates`. Changing it needs `agent:manage`. The response also counts how many active devices run each version.
+
+- **`canaryPercent`** (default 10): a stable share of devices, chosen by device ID, gets a new version first.
+- **`delayHours`** (default 24): everyone else waits this long after a version first appears, *and* until at least one of the provider's devices reports running it.
+- **`pinnedVersion`**: stay at or below this version.
+- **`paused`**: nobody moves.
+
+Devices never move to an older version.
+
+The agent applying updates comes next.
 
 ## Inventory
 

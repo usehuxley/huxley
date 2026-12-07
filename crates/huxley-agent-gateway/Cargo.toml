@@ -42,6 +42,9 @@ zeroize.workspace = true
 secrecy.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
+huxley-agent-release.workspace = true
+huxley-orgs.workspace = true
+tempfile.workspace = true
 
 
 [lints]

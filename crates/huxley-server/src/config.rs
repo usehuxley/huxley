@@ -90,6 +90,9 @@ pub struct AgentGatewayConfig {
     /// Where agents connect, `host:port`, written into install configs.
     /// Default: the first of `hosts` and the port of `bind`.
     pub public_address: Option<String>,
+    /// The agent release repository (TUF), kept in step with the releases;
+    /// unset: no updates are served.
+    pub updates_dir: Option<std::path::PathBuf>,
 }
 
 impl AgentGatewayConfig {
@@ -121,6 +124,7 @@ impl Default for AgentGatewayConfig {
             database_url: None,
             max_connections: 10,
             public_address: None,
+            updates_dir: None,
         }
     }
 }
