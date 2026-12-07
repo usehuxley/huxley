@@ -84,7 +84,7 @@ fn clean(s: Option<String>) -> Option<String> {
         .filter(|v| !v.is_empty() && v.len() <= 512 && !v.chars().any(char::is_control))
 }
 
-/// BitLocker state per drive letter (needs the security namespace).
+/// `BitLocker` state per drive letter (needs the security namespace).
 fn bitlocker() -> HashMap<String, bool> {
     let Ok(conn) =
         WMIConnection::with_namespace_path(r"ROOT\CIMV2\Security\MicrosoftVolumeEncryption")
@@ -191,6 +191,8 @@ pub fn platform() -> (Option<String>, Option<String>) {
     (serial, uuid)
 }
 
+/// The device's inventory from WMI and the registry.
+#[allow(clippy::too_many_lines)] // one block per part of the inventory, in order
 pub fn collect(hostname: &str) -> Inventory {
     let Ok(conn) = WMIConnection::new() else {
         return super::basic(hostname);
