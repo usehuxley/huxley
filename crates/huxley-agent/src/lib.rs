@@ -18,6 +18,7 @@ pub mod config;
 pub mod core;
 pub mod exec;
 pub mod facts;
+pub mod identity;
 pub mod inventory;
 pub mod ipc;
 pub mod net;

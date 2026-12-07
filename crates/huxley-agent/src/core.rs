@@ -8,7 +8,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rustls::pki_types::{CertificateDer, UnixTime};
@@ -17,7 +16,6 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use crate::audit::LocalLog;
 use crate::config::{AgentConfig, Ceiling};
@@ -49,8 +47,7 @@ pub struct Core {
     /// `net_user`'s primary group, which the core's socket belongs to.
     net_gid: Option<u32>,
     store: Store,
-    identity: rcgen::KeyPair,
-    signer: EcdsaKeyPair,
+    identity: crate::identity::Identity,
     kem_public: Vec<u8>,
     state: Mutex<State>,
     log: Mutex<LocalLog>,
@@ -130,15 +127,22 @@ fn error(message: impl Into<String>) -> Response {
 }
 
 impl Core {
-    #[allow(clippy::similar_names)] // uid and gid
     pub fn open(config: AgentConfig) -> anyhow::Result<Self> {
+        Self::open_with_hardware(config, &crate::identity::platform_hardware())
+    }
+
+    /// Opens the core with `hardware` as the place a new device's identity
+    /// key goes, when there is one (tests use a stand-in).
+    #[allow(clippy::similar_names)] // uid and gid
+    pub fn open_with_hardware(
+        config: AgentConfig,
+        hardware: &crate::identity::Hardware,
+    ) -> anyhow::Result<Self> {
         let store = Store::open(&config.state_dir)?;
-        let identity = store.identity_key()?;
-        let pkcs8 = Zeroizing::new(identity.serialize_der());
-        let signer = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &pkcs8)
-            .map_err(|e| anyhow::anyhow!("identity key: {e}"))?;
-        let kem_public = store.kem_key()?.public()?.to_bytes();
         let mut state = store.load()?;
+        let identity = crate::identity::open(&store, state.identity_backing, hardware)?;
+        state.identity_backing = Some(identity.backing());
+        let kem_public = store.kem_key()?.public()?.to_bytes();
         if state.ca_pem.is_none() {
             state.ca_pem = Some(config.ca_pem.clone());
         }
@@ -180,7 +184,6 @@ impl Core {
             config,
             store,
             identity,
-            signer,
             kem_public,
             state: Mutex::new(state),
             log: Mutex::new(log),
@@ -257,7 +260,7 @@ impl Core {
             .verify_client_cert(leaf, &certs[1..], UnixTime::now())
             .map_err(|e| format!("doesn't chain to a trusted CA: {e}"))?;
         let (_, parsed) = x509_parser::parse_x509_certificate(leaf).map_err(|e| e.to_string())?;
-        if parsed.public_key().subject_public_key.data.as_ref() != self.identity.public_key_raw() {
+        if parsed.public_key().subject_public_key.data.as_ref() != self.identity.public_key() {
             return Err("isn't for this device's identity key".into());
         }
         let cn = parsed
@@ -462,14 +465,11 @@ impl Core {
                         .await;
                     return error("the identity key only signs TLS 1.3 client CertificateVerify");
                 }
-                match self
-                    .signer
-                    .sign(&aws_lc_rs::rand::SystemRandom::new(), &message)
-                {
+                match self.identity.sign(&message) {
                     Ok(sig) => Response::Signature {
-                        signature: URL_SAFE_NO_PAD.encode(sig.as_ref()),
+                        signature: URL_SAFE_NO_PAD.encode(sig),
                     },
-                    Err(_) => error("signing failed"),
+                    Err(e) => error(format!("signing failed: {e}")),
                 }
             }
             Request::Inventory => {

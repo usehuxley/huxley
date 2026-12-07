@@ -264,6 +264,15 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
     if let Some(device) = state.device_id {
         println!("device:    {device}");
     }
+    if let Some(backing) = state.identity_backing {
+        println!(
+            "key:       {}",
+            match backing {
+                huxley_agent::identity::Backing::Tpm => "in the TPM (can't leave it)",
+                huxley_agent::identity::Backing::File => "a file in the state directory",
+            }
+        );
+    }
     if let Some(org) = state.org_id {
         println!("org:       {org}");
     }
