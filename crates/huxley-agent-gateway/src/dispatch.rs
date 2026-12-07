@@ -735,6 +735,7 @@ pub async fn create_tasks(
                 device_id: d.id,
                 org_id: d.org_id,
                 scripts_allowed: true,
+                adhoc_allowed: d.ceiling.as_deref() == Some("scripts+adhoc"),
             },
             now.unix_timestamp(),
             |_| false,

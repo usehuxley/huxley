@@ -66,6 +66,76 @@ pub struct ScriptStatement {
 }
 
 pub const SCRIPT_KIND: &str = "script";
+pub const ADHOC_KIND: &str = "adhoc";
+/// The longest an ad-hoc approval may be valid for.
+pub const MAX_ADHOC_SECS: i64 = 24 * 3600;
+/// The most devices one ad-hoc approval may name.
+pub const MAX_ADHOC_DEVICES: usize = 1000;
+/// The largest ad-hoc parameters, as JSON.
+pub const MAX_ADHOC_PARAMETERS_BYTES: usize = 64 * 1024;
+
+/// What approving an ad-hoc run means (§6.10.3.4): exactly this source,
+/// with exactly these parameters, on exactly these devices, as this
+/// account, once, before it expires. A passkey tap per run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdHocStatement {
+    /// `adhoc`.
+    pub kind: String,
+    pub v: u32,
+    /// The provider whose policy lists the approvers.
+    pub provider_org_id: Uuid,
+    /// The organization whose devices run it (one client, or the provider).
+    pub org_id: Uuid,
+    /// The run, for the audit trail.
+    pub run_id: Uuid,
+    /// `pwsh` or `python`.
+    pub language: String,
+    pub run_as: String,
+    /// base64url SHA-384 of the source's UTF-8 bytes.
+    pub source_sha384: String,
+    /// The parameters themselves (no schema: these values are approved).
+    pub parameters: serde_json::Value,
+    pub device_ids: Vec<Uuid>,
+    pub issued_at: i64,
+    pub expires_at: i64,
+}
+
+/// An approved statement of either kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Statement {
+    Script(ScriptStatement),
+    AdHoc(AdHocStatement),
+}
+
+impl Statement {
+    pub fn language(&self) -> &str {
+        match self {
+            Self::Script(s) => &s.language,
+            Self::AdHoc(s) => &s.language,
+        }
+    }
+
+    pub fn source_sha384(&self) -> &str {
+        match self {
+            Self::Script(s) => &s.source_sha384,
+            Self::AdHoc(s) => &s.source_sha384,
+        }
+    }
+
+    /// For the local log.
+    pub fn describe(&self) -> serde_json::Value {
+        match self {
+            Self::Script(s) => serde_json::json!({
+                "kind": SCRIPT_KIND, "script": s.key, "scriptVersion": s.version,
+            }),
+            Self::AdHoc(s) => serde_json::json!({
+                "kind": ADHOC_KIND, "runId": s.run_id,
+            }),
+        }
+    }
+}
 
 /// Limits for one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,17 +191,22 @@ pub struct Device {
     /// The installed ceiling allows scripts (the config's, which Huxley
     /// can't raise).
     pub scripts_allowed: bool,
+    /// The installed ceiling allows ad-hoc scripts too (`scripts+adhoc`).
+    pub adhoc_allowed: bool,
 }
 
 /// A task that passed every check.
 #[derive(Debug, Clone)]
 pub struct Verified {
     pub envelope: Envelope,
-    pub statement: ScriptStatement,
+    pub statement: Statement,
     pub source: String,
     pub secrets: Option<Sealed>,
     /// The approvers whose approvals counted.
     pub approvers: Vec<Uuid>,
+    /// For an ad-hoc run: the key to remember until it expires, so the
+    /// approval runs once (`seen` refuses it afterwards).
+    pub single_use: Option<(String, i64)>,
 }
 
 /// Why a task was refused. Each is logged, and reported to the server.
@@ -149,6 +224,8 @@ pub enum Rejected {
     Replay,
     #[error("the ceiling doesn't allow scripts on this device")]
     Ceiling,
+    #[error("ad-hoc scripts aren't allowed on this device")]
+    AdHocOff,
     #[error("the statement doesn't match the envelope or the script: {0}")]
     Statement(String),
     #[error("not enough valid approvals: {valid} of {required}")]
@@ -202,6 +279,12 @@ fn dispatch_signed(signed: &Signed, policy: &Policy, now: i64) -> Result<Vec<u8>
                 .ok()
         })
         .ok_or(Rejected::Unsigned)
+}
+
+/// Just a statement's kind, to know how to read the rest.
+#[derive(Deserialize)]
+struct Kind {
+    kind: String,
 }
 
 /// Checks a task against the policy, for this device, at `now`.
@@ -267,43 +350,29 @@ pub fn verify(
             "the envelope names another statement".into(),
         ));
     }
-    let statement: ScriptStatement =
+    let kind: Kind =
         serde_json::from_slice(&statement_bytes).map_err(|e| Rejected::Statement(e.to_string()))?;
-    if statement.kind != SCRIPT_KIND || statement.v != 1 {
-        return Err(Rejected::Statement("not a script statement".into()));
-    }
-    if statement.provider_org_id != policy.org_id {
-        return Err(Rejected::Statement(
-            "approved under another provider".into(),
-        ));
-    }
-    if statement.org_id != policy.org_id && statement.org_id != device.org_id {
-        return Err(Rejected::Statement(
-            "the script belongs to another client".into(),
-        ));
-    }
-    if statement.run_as != envelope.run_as {
-        return Err(Rejected::Statement(
-            "approved to run as another account".into(),
-        ));
-    }
-    if task.source.len() > MAX_SOURCE_BYTES
-        || b64_sha384(task.source.as_bytes()) != statement.source_sha384
-    {
-        return Err(Rejected::Statement(
-            "the source isn't the approved source".into(),
-        ));
-    }
-    if b64_sha384(task.parameters_schema.as_bytes()) != statement.parameters_sha384 {
-        return Err(Rejected::Statement(
-            "the parameter schema isn't the approved one".into(),
-        ));
-    }
+    let (statement, cli_only, single_use) = match kind.kind.as_str() {
+        SCRIPT_KIND => {
+            let s = script_statement(&statement_bytes, task, &envelope, policy, device)?;
+            let cli_only = policy.approvals.cli_only_scripts.contains(&s.script_id);
+            (Statement::Script(s), cli_only, None)
+        }
+        ADHOC_KIND => {
+            let s = adhoc_statement(&statement_bytes, task, &envelope, policy, device, now)?;
+            let key = format!("adhoc:{}", envelope.statement);
+            if seen(&key) {
+                return Err(Rejected::Replay);
+            }
+            let expires = s.expires_at;
+            (Statement::AdHoc(s), false, Some((key, expires)))
+        }
+        _ => return Err(Rejected::Statement("an unknown kind of statement".into())),
+    };
     // 6. Approvals: distinct approvers the policy lists, not revoked, both
     // halves when the policy says so, from the CLI when it must be.
     let rules = &policy.approvals;
     let origins: Vec<&str> = rules.origins.iter().map(String::as_str).collect();
-    let cli_only = rules.cli_only_scripts.contains(&statement.script_id);
     let check = Check {
         rp_id: &rules.rp_id,
         origins: &origins,
@@ -379,13 +448,16 @@ pub fn verify(
             });
         }
     }
-    // 7. Parameters fit the approved schema.
-    let schema: serde_json::Value = serde_json::from_str(&task.parameters_schema)
-        .map_err(|e| Rejected::Parameters(e.to_string()))?;
-    let validator =
-        jsonschema::validator_for(&schema).map_err(|e| Rejected::Parameters(e.to_string()))?;
-    if let Some(first) = validator.iter_errors(&envelope.parameters).next() {
-        return Err(Rejected::Parameters(first.to_string()));
+    // 7. Parameters fit the approved schema (ad-hoc: they're the approved
+    // values themselves, checked above).
+    if let Statement::Script(_) = statement {
+        let schema: serde_json::Value = serde_json::from_str(&task.parameters_schema)
+            .map_err(|e| Rejected::Parameters(e.to_string()))?;
+        let validator =
+            jsonschema::validator_for(&schema).map_err(|e| Rejected::Parameters(e.to_string()))?;
+        if let Some(first) = validator.iter_errors(&envelope.parameters).next() {
+            return Err(Rejected::Parameters(first.to_string()));
+        }
     }
     // 8. Secrets are the ones the envelope names, or there are none.
     match (&task.secrets, &envelope.secrets_sha384) {
@@ -399,5 +471,126 @@ pub fn verify(
         secrets: task.secrets.clone(),
         approvers,
         envelope,
+        single_use,
     })
+}
+
+/// A script version's statement: for this provider and this device's
+/// organization, for exactly this source and schema.
+fn script_statement(
+    bytes: &[u8],
+    task: &Task,
+    envelope: &Envelope,
+    policy: &Policy,
+    device: &Device,
+) -> Result<ScriptStatement, Rejected> {
+    let statement: ScriptStatement =
+        serde_json::from_slice(bytes).map_err(|e| Rejected::Statement(e.to_string()))?;
+    if statement.kind != SCRIPT_KIND || statement.v != 1 {
+        return Err(Rejected::Statement("not a script statement".into()));
+    }
+    if statement.provider_org_id != policy.org_id {
+        return Err(Rejected::Statement(
+            "approved under another provider".into(),
+        ));
+    }
+    if statement.org_id != policy.org_id && statement.org_id != device.org_id {
+        return Err(Rejected::Statement(
+            "the script belongs to another client".into(),
+        ));
+    }
+    if statement.run_as != envelope.run_as {
+        return Err(Rejected::Statement(
+            "approved to run as another account".into(),
+        ));
+    }
+    if task.source.len() > MAX_SOURCE_BYTES
+        || b64_sha384(task.source.as_bytes()) != statement.source_sha384
+    {
+        return Err(Rejected::Statement(
+            "the source isn't the approved source".into(),
+        ));
+    }
+    if b64_sha384(task.parameters_schema.as_bytes()) != statement.parameters_sha384 {
+        return Err(Rejected::Statement(
+            "the parameter schema isn't the approved one".into(),
+        ));
+    }
+    Ok(statement)
+}
+
+/// An ad-hoc run's statement: allowed here at all (installed ceiling, the
+/// policy, the client's own switch), then exactly this run on this device.
+fn adhoc_statement(
+    bytes: &[u8],
+    task: &Task,
+    envelope: &Envelope,
+    policy: &Policy,
+    device: &Device,
+    now: i64,
+) -> Result<AdHocStatement, Rejected> {
+    let policy_ceiling = policy
+        .ceilings
+        .per_client
+        .get(&device.org_id)
+        .unwrap_or(&policy.ceilings.default);
+    if !device.adhoc_allowed
+        || policy_ceiling != "scripts+adhoc"
+        || !policy.adhoc.enabled
+        || policy.adhoc.per_client.get(&device.org_id) == Some(&false)
+    {
+        return Err(Rejected::AdHocOff);
+    }
+    let statement: AdHocStatement =
+        serde_json::from_slice(bytes).map_err(|e| Rejected::Statement(e.to_string()))?;
+    if statement.kind != ADHOC_KIND || statement.v != 1 {
+        return Err(Rejected::Statement("not an ad-hoc statement".into()));
+    }
+    if statement.provider_org_id != policy.org_id {
+        return Err(Rejected::Statement(
+            "approved under another provider".into(),
+        ));
+    }
+    if statement.org_id != device.org_id {
+        return Err(Rejected::Statement(
+            "approved for another organization's devices".into(),
+        ));
+    }
+    if statement.device_ids.len() > MAX_ADHOC_DEVICES
+        || !statement.device_ids.contains(&device.device_id)
+    {
+        return Err(Rejected::Statement("not approved for this device".into()));
+    }
+    if statement.expires_at - statement.issued_at > MAX_ADHOC_SECS
+        || now >= statement.expires_at
+        || envelope.expires_at > statement.expires_at
+    {
+        return Err(Rejected::Statement(
+            "the approval has expired, or lasts too long".into(),
+        ));
+    }
+    if statement.run_as != envelope.run_as {
+        return Err(Rejected::Statement(
+            "approved to run as another account".into(),
+        ));
+    }
+    if task.source.len() > MAX_SOURCE_BYTES
+        || b64_sha384(task.source.as_bytes()) != statement.source_sha384
+    {
+        return Err(Rejected::Statement(
+            "the source isn't the approved source".into(),
+        ));
+    }
+    if serde_json::to_vec(&statement.parameters).map_or(usize::MAX, |b| b.len())
+        > MAX_ADHOC_PARAMETERS_BYTES
+        || envelope.parameters != statement.parameters
+    {
+        return Err(Rejected::Parameters("not the approved parameters".into()));
+    }
+    if !task.parameters_schema.is_empty() {
+        return Err(Rejected::Statement(
+            "an ad-hoc run has no parameter schema".into(),
+        ));
+    }
+    Ok(statement)
 }

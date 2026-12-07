@@ -92,6 +92,7 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 |---|---|
 | The server showing one policy and signing another | Root ceremonies only in the CLI, which shows a diff and signs locally |
 | The server swapping what an approver approves | Quorum, client co-approval, CLI approvals (origin `huxley-cli:`, which agents can require), after-the-fact visibility in the local log and the portal |
+| An ad-hoc approval reused for another run, device or input | The approval covers the source hash, exact parameters, listed devices, account and expiry (at most 24 hours); each device remembers it until it expires and runs it once; ad-hoc needs the installed ceiling, the root-signed policy and the client's own switch all on |
 | A quantum attacker forging an approver's signature from the public key in the policy | Hybrid approvals: WebAuthn + ML-DSA-87, both required by default |
 | A stripped post-quantum half | An approver with a PQ key listed must always produce it; a missing half fails even when the policy allows classical approvals |
 | A lost root key | At least two hardware keys, optional Shamir 2-of-3, or redeploying config through MDM/GPO/RMM |

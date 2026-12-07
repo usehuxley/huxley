@@ -645,6 +645,7 @@ impl Core {
                 self.config.ceiling,
                 Ceiling::Scripts | Ceiling::ScriptsAdhoc
             ),
+            adhoc_allowed: matches!(self.config.ceiling, Ceiling::ScriptsAdhoc),
         };
         state.nonces.retain(|_, expires| *expires > now);
         let verdict = huxley_agent_proto::task::verify(&task, &policy, &device, now, |n| {
@@ -661,11 +662,15 @@ impl Core {
             verified.envelope.nonce.clone(),
             verified.envelope.expires_at,
         );
+        // An ad-hoc approval runs once: remember it until it expires.
+        if let Some((key, expires)) = &verified.single_use {
+            state.nonces.insert(key.clone(), *expires);
+        }
         state.pending_runs.push(crate::state::PendingRun {
             task_id: verified.envelope.task_id,
-            language: verified.statement.language.clone(),
+            language: verified.statement.language().to_owned(),
             source: verified.source.clone(),
-            source_sha384: verified.statement.source_sha384.clone(),
+            source_sha384: verified.statement.source_sha384().to_owned(),
             parameters: verified.envelope.parameters.clone(),
             secrets: verified.secrets.clone(),
             limits: verified.envelope.limits,
@@ -682,19 +687,18 @@ impl Core {
         drop(state);
         self.runs_ready.notify_one();
         let task_id = verified.envelope.task_id;
-        self.record(
-            "task.accepted",
-            json!({
-                "taskId": task_id,
-                "script": verified.statement.key,
-                "scriptVersion": verified.statement.version,
-                "sourceSha384": verified.statement.source_sha384,
-                "runAs": verified.envelope.run_as,
-                "approvers": verified.approvers,
-                "policyVersion": policy.version,
-            }),
-        )
-        .await;
+        let mut detail = verified.statement.describe();
+        if let Some(d) = detail.as_object_mut() {
+            d.insert("taskId".into(), json!(task_id));
+            d.insert(
+                "sourceSha384".into(),
+                json!(verified.statement.source_sha384()),
+            );
+            d.insert("runAs".into(), json!(verified.envelope.run_as));
+            d.insert("approvers".into(), json!(verified.approvers));
+            d.insert("policyVersion".into(), json!(policy.version));
+        }
+        self.record("task.accepted", detail).await;
         Response::TaskAccepted { task_id }
     }
 

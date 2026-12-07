@@ -10,7 +10,8 @@ use huxley_agent_proto::policy::{
     AdHoc, ApprovalRules, Approver, Ceilings, DispatchKey, Policy, Quorum, Suites,
 };
 use huxley_agent_proto::task::{
-    Device, Envelope, Limits, Rejected, ScriptStatement, Task, approval_id, secrets_digest, verify,
+    AdHocStatement, Device, Envelope, Limits, Rejected, ScriptStatement, Statement, Task,
+    approval_id, secrets_digest, verify,
 };
 use uuid::Uuid;
 
@@ -107,6 +108,7 @@ fn world(approvers: usize, quorum: u32) -> World {
             device_id: Uuid::now_v7(),
             org_id: client,
             scripts_allowed: true,
+            adhoc_allowed: false,
         },
         dispatch,
         passkeys,
@@ -166,7 +168,11 @@ fn an_approved_dispatched_task_verifies() {
     let w = world(1, 1);
     let task = w.task(&w.envelope(), vec![w.approval(0, ORIGIN)]);
     let ok = w.check(&task).unwrap();
-    assert_eq!(ok.statement.key, "clean-temp");
+    let huxley_agent_proto::task::Statement::Script(statement) = &ok.statement else {
+        panic!("a script statement");
+    };
+    assert_eq!(statement.key, "clean-temp");
+    assert!(ok.single_use.is_none(), "a script version runs many times");
     assert_eq!(ok.approvers, vec![w.policy.approvers[0].id]);
     assert_eq!(ok.envelope.parameters["Path"], "C:\\Temp");
     let _ = w.provider;
@@ -465,4 +471,179 @@ fn a_client_can_require_its_own_approvers_too() {
     other.approvals.client_quorum.clear();
     other.approvals.client_quorum.insert(Uuid::now_v7(), 1);
     assert!(verify(&w.task(&env, vec![msp]), &other, &w.device, NOW, |_| false).is_ok());
+}
+
+/// A world where ad-hoc scripts are allowed everywhere, with an ad-hoc
+/// statement for this device (and one other).
+fn adhoc_world() -> World {
+    let mut w = world(2, 1);
+    w.policy.ceilings.default = "scripts+adhoc".into();
+    w.policy.adhoc.enabled = true;
+    w.device.adhoc_allowed = true;
+    w.statement = adhoc_statement(&w, |_| {});
+    w
+}
+
+fn adhoc_statement(w: &World, change: impl FnOnce(&mut AdHocStatement)) -> Vec<u8> {
+    let mut s = AdHocStatement {
+        kind: "adhoc".into(),
+        v: 1,
+        provider_org_id: w.policy.org_id,
+        org_id: w.client,
+        run_id: Uuid::now_v7(),
+        language: "pwsh".into(),
+        run_as: "system".into(),
+        source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
+        parameters: serde_json::json!({ "Path": "C:\\Temp" }),
+        device_ids: vec![w.device.device_id, Uuid::now_v7()],
+        issued_at: NOW - 60,
+        expires_at: NOW + 3600,
+    };
+    change(&mut s);
+    serde_json::to_vec(&s).unwrap()
+}
+
+impl World {
+    fn adhoc_task(&self, envelope: &Envelope) -> Task {
+        Task {
+            parameters_schema: String::new(),
+            ..self.task(envelope, vec![self.approval(0, ORIGIN)])
+        }
+    }
+}
+
+#[test]
+fn an_approved_adhoc_run_verifies_once() {
+    let w = adhoc_world();
+    let task = w.adhoc_task(&w.envelope());
+    let ok = w.check(&task).unwrap();
+    let Statement::AdHoc(statement) = &ok.statement else {
+        panic!("an ad-hoc statement");
+    };
+    assert_eq!(statement.language, "pwsh");
+    assert_eq!(ok.statement.language(), "pwsh");
+    // Once: the core remembers the approval until it expires.
+    let (key, expires) = ok.single_use.clone().unwrap();
+    assert_eq!(expires, NOW + 3600);
+    let mut again = w.envelope();
+    again.nonce = "n-another-nonce-0000".into();
+    let task = w.adhoc_task(&again);
+    assert_eq!(
+        verify(&task, &w.policy, &w.device, NOW, |n| n == key).unwrap_err(),
+        Rejected::Replay
+    );
+}
+
+#[test]
+fn adhoc_runs_need_every_switch_on() {
+    let w = adhoc_world();
+    let task = w.adhoc_task(&w.envelope());
+    let refused = |policy: &Policy, device: &Device| {
+        verify(&task, policy, device, NOW, |_| false).unwrap_err()
+    };
+    // The installed ceiling (Huxley can't raise it).
+    let installed = Device {
+        adhoc_allowed: false,
+        ..w.device
+    };
+    assert_eq!(refused(&w.policy, &installed), Rejected::AdHocOff);
+    // The policy: off by default…
+    let mut policy = w.policy.clone();
+    policy.adhoc.enabled = false;
+    assert_eq!(refused(&policy, &w.device), Rejected::AdHocOff);
+    // …the client turned them off…
+    policy.adhoc.enabled = true;
+    policy.adhoc.per_client.insert(w.client, false);
+    assert_eq!(refused(&policy, &w.device), Rejected::AdHocOff);
+    // …or lowered its ceiling to scripts.
+    policy.adhoc.per_client.clear();
+    policy
+        .ceilings
+        .per_client
+        .insert(w.client, "scripts".into());
+    assert_eq!(refused(&policy, &w.device), Rejected::AdHocOff);
+}
+
+#[test]
+fn an_adhoc_approval_covers_exactly_its_run() {
+    let check = |change: &dyn Fn(&mut AdHocStatement), envelope: &dyn Fn(&mut Envelope)| {
+        let mut w = adhoc_world();
+        w.statement = adhoc_statement(&w, |s| change(s));
+        let mut env = w.envelope();
+        envelope(&mut env);
+        w.check(&w.adhoc_task(&env))
+    };
+    // As approved: fine.
+    assert!(check(&|_| {}, &|_| {}).is_ok());
+    // Another device, or another organization's.
+    assert!(matches!(
+        check(&|s| s.device_ids = vec![Uuid::now_v7()], &|_| {}),
+        Err(Rejected::Statement(_))
+    ));
+    assert!(matches!(
+        check(&|s| s.org_id = Uuid::now_v7(), &|_| {}),
+        Err(Rejected::Statement(_))
+    ));
+    // Other parameters than the approved ones.
+    assert!(matches!(
+        check(&|_| {}, &|e| e.parameters =
+            serde_json::json!({ "Path": "C:\\" })),
+        Err(Rejected::Parameters(_))
+    ));
+    // Another account.
+    assert!(matches!(
+        check(&|s| s.run_as = "user".into(), &|_| {}),
+        Err(Rejected::Statement(_))
+    ));
+    // Another source.
+    assert!(matches!(
+        check(
+            &|s| s.source_sha384 = b64(&sha384(&[b"Format-Volume"])),
+            &|_| {}
+        ),
+        Err(Rejected::Statement(_))
+    ));
+    // Expired, lasting too long, or an envelope outliving the approval.
+    assert!(matches!(
+        check(&|s| s.expires_at = NOW, &|_| {}),
+        Err(Rejected::Statement(_))
+    ));
+    assert!(matches!(
+        check(&|s| s.expires_at = s.issued_at + 2 * 86_400, &|_| {}),
+        Err(Rejected::Statement(_))
+    ));
+    assert!(matches!(
+        check(&|s| s.expires_at = NOW + 60, &|e| e.expires_at = NOW + 3600),
+        Err(Rejected::Statement(_))
+    ));
+}
+
+#[test]
+fn adhoc_runs_need_the_quorum_and_no_schema() {
+    let mut w = adhoc_world();
+    w.policy.approvals.quorum.default = 2;
+    let env = w.envelope();
+    let one = w.adhoc_task(&env);
+    assert_eq!(
+        w.check(&one).unwrap_err(),
+        Rejected::Approvals {
+            valid: 1,
+            required: 2
+        }
+    );
+    let two = Task {
+        approvals: vec![w.approval(0, ORIGIN), w.approval(1, ORIGIN)],
+        ..one.clone()
+    };
+    assert!(w.check(&two).is_ok());
+    // A schema would suggest the parameters are checked against it: they
+    // aren't, they're approved as they are.
+    let with_schema = Task {
+        parameters_schema: SCHEMA.into(),
+        ..two
+    };
+    assert!(matches!(
+        w.check(&with_schema).unwrap_err(),
+        Rejected::Statement(_)
+    ));
 }
