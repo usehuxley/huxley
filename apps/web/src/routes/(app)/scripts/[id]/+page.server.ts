@@ -37,9 +37,41 @@ export const load: PageServerLoad = async (event) => {
 				})
 			).data ?? null)
 		: null;
+	// Running it on devices (agent:run): the version's parameter schema,
+	// devices that can run scripts, and this script's recent runs.
+	const { user } = await event.parent();
+	const canRun = agentApprovals !== null && user.grantedPermissions.includes('agent:run');
+	const [runVersion, devices, runs] = canRun
+		? await Promise.all([
+				old
+					? Promise.resolve(old)
+					: client
+							.GET('/api/v1/scripts/{id}/versions/{version}', {
+								params: { path: { id: event.params.id, version: shown ?? 0 } }
+							})
+							.then((r) => r.data),
+				client.GET('/api/v1/agents/devices').then((r) => r.data ?? []),
+				client
+					.GET('/api/v1/agents/tasks', {
+						params: { query: { scriptId: event.params.id, limit: 20 } }
+					})
+					.then((r) => r.data ?? [])
+			])
+		: [null, [], []];
+	const agentRun = canRun
+		? {
+				version: shown ?? 0,
+				parameters: runVersion?.parameters ?? { type: 'object' },
+				devices: devices
+					.filter((d) => d.status === 'active' && (d.ceiling ?? '').startsWith('scripts'))
+					.map((d) => ({ id: d.id, hostname: d.hostname, os: d.os, orgId: d.orgId })),
+				runs
+			}
+		: null;
 	return {
 		script: script.data,
 		agentApprovals,
+		agentRun,
 		versions: versions.data ?? [],
 		old: old ?? null,
 		tagging,
@@ -49,6 +81,36 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	tag: itemTagAction('script'),
+	runOnDevices: async (event) => {
+		const form = await event.request.formData();
+		const deviceIds = form.getAll('deviceId').map(String);
+		let parameters: Record<string, unknown>;
+		try {
+			parameters = JSON.parse(formString(form, 'parameters') || '{}') as Record<string, unknown>;
+		} catch {
+			return fail(400, { message: 'The parameters must be valid JSON.' });
+		}
+		const timeout = Number.parseInt(formString(form, 'timeoutSecs'), 10);
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/tasks', {
+			body: {
+				scriptId: event.params.id,
+				version: Number.parseInt(formString(form, 'version'), 10),
+				deviceIds,
+				parameters,
+				timeoutSecs: Number.isFinite(timeout) ? timeout : null
+			}
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not run it.') });
+		}
+		return {
+			message: `Queued on ${data.length} ${data.length === 1 ? 'device' : 'devices'}. Devices pick it up when they next check in.`
+		};
+	},
 	save: async (event) => {
 		const form = await event.request.formData();
 		const source = formString(form, 'source');

@@ -11,6 +11,7 @@
 	import { fromPack } from '#lib/packs/origin.ts';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import ScriptApprovals from '#lib/agents/ScriptApprovals.svelte';
+	import RunOnDevices from '#lib/agents/RunOnDevices.svelte';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
 	import type { PageProps } from './$types';
 
@@ -326,6 +327,16 @@
 						scriptId={script.id}
 						userId={data.user.id}
 						canApprove={data.user.grantedPermissions.includes('agent:approve')}
+					/>
+				{/if}
+				{#if data.agentRun && data.agentApprovals}
+					<RunOnDevices
+						version={data.agentRun.version}
+						parameters={data.agentRun.parameters}
+						devices={data.agentRun.devices}
+						runs={data.agentRun.runs}
+						approved={data.agentApprovals.approvals.filter((a) => !a.revoked).length >=
+							data.agentApprovals.required}
 					/>
 				{/if}
 
