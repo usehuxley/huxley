@@ -247,7 +247,8 @@ pub async fn approve_run(
         &body.approval,
         &Check {
             rp_id: &rp_id,
-            origins: &[origin.as_str()],
+            // The browser, or `huxley agent approve` with a security key.
+            origins: &[origin.as_str(), huxley_agent_crypto::webauthn::CLI_ORIGIN],
             user_verification: true,
             require_post_quantum: true,
         },

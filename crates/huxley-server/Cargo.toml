@@ -12,7 +12,16 @@ publish = false
 name = "huxley"
 path = "src/main.rs"
 
+[features]
+# `huxley agent approve` with a FIDO2 security key (needs hidapi). Off in
+# the server image; on for the CLI people approve with.
+fido2 = ["dep:ctap-hid-fido2"]
+
 [dependencies]
+ctap-hid-fido2 = { version = "3.6", optional = true }
+huxley-agent-crypto.workspace = true
+huxley-agent-proto.workspace = true
+uuid.workspace = true
 opentelemetry.workspace = true
 anyhow.workspace = true
 axum.workspace = true

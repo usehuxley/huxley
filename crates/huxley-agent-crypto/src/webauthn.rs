@@ -28,6 +28,30 @@ use crate::{CryptoError, CryptoResult};
 /// require approvals made in the CLI (§6.10.3.9).
 pub const CLI_ORIGIN: &str = "huxley-cli:";
 
+/// The `clientDataJSON` the CLI hashes for a security key (CTAP2 signs
+/// only its hash): an assertion over `challenge` at [`CLI_ORIGIN`].
+pub fn cli_client_data(challenge: &[u8]) -> Vec<u8> {
+    serde_json::json!({
+        "type": "webauthn.get",
+        "challenge": URL_SAFE_NO_PAD.encode(challenge),
+        "origin": CLI_ORIGIN,
+        "crossOrigin": false,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// The CTAP2 `hmac-secret` salt for a WebAuthn PRF input, as browsers
+/// derive it (`SHA-256("WebAuthn PRF" || 0x00 || input)`). With it, the CLI
+/// gets the same secret from a security key that the browser's PRF got.
+pub fn prf_hmac_salt(input: &[u8]) -> [u8; 32] {
+    let mut data = b"WebAuthn PRF\0".to_vec();
+    data.extend_from_slice(input);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(digest(&SHA256, &data).as_ref());
+    out
+}
+
 const FLAG_USER_PRESENT: u8 = 0x01;
 const FLAG_USER_VERIFIED: u8 = 0x04;
 const MAX_CLIENT_DATA: usize = 4096;
@@ -235,6 +259,26 @@ pub mod testing {
         }
     }
 
+    impl SoftPasskey {
+        /// What a security key returns over CTAP2 for `client_data` (it
+        /// signs the authenticator data and the client data's hash):
+        /// the authenticator data and the signature.
+        pub fn sign_client_data(
+            &self,
+            rp_id: &str,
+            client_data: &[u8],
+            flags: u8,
+        ) -> (Vec<u8>, Vec<u8>) {
+            let mut auth_data = digest(&SHA256, rp_id.as_bytes()).as_ref().to_vec();
+            auth_data.push(flags);
+            auth_data.extend_from_slice(&0u32.to_be_bytes());
+            let mut signed = auth_data.clone();
+            signed.extend_from_slice(digest(&SHA256, client_data).as_ref());
+            let sig = self.key.sign(&SystemRandom::new(), &signed).unwrap();
+            (auth_data, sig.as_ref().to_vec())
+        }
+    }
+
     /// User present and verified.
     pub const UP_UV: u8 = FLAG_USER_PRESENT | FLAG_USER_VERIFIED;
     /// User present only.
@@ -248,6 +292,40 @@ mod tests {
 
     const RP: &str = "huxley.example.com";
     const ORIGIN: &str = "https://huxley.example.com";
+
+    #[test]
+    fn the_cli_signs_its_own_client_data_at_the_cli_origin() {
+        let pk = SoftPasskey::new();
+        let client_data = cli_client_data(b"digest");
+        let (auth_data, signature) = pk.sign_client_data(RP, &client_data, UP_UV);
+        let assertion = Assertion {
+            credential_id: URL_SAFE_NO_PAD.encode(&pk.id),
+            authenticator_data: URL_SAFE_NO_PAD.encode(auth_data),
+            client_data_json: URL_SAFE_NO_PAD.encode(&client_data),
+            signature: URL_SAFE_NO_PAD.encode(signature),
+        };
+        assert_eq!(
+            verify_assertion(
+                &pk.credential(),
+                &assertion,
+                &expected(b"digest", &[CLI_ORIGIN])
+            )
+            .unwrap(),
+            CLI_ORIGIN
+        );
+        // Not where only the browser's origin is allowed.
+        assert!(
+            verify_assertion(
+                &pk.credential(),
+                &assertion,
+                &expected(b"digest", &[ORIGIN])
+            )
+            .is_err()
+        );
+        // The PRF salt mapping is fixed and input-dependent.
+        assert_eq!(prf_hmac_salt(b"x"), prf_hmac_salt(b"x"));
+        assert_ne!(prf_hmac_salt(b"x"), prf_hmac_salt(b"y"));
+    }
 
     fn expected<'a>(challenge: &'a [u8], origins: &'a [&'a str]) -> Expected<'a> {
         Expected {

@@ -160,9 +160,31 @@ A published script version shows **Agent approvals** in its side panel:
 
 **Approve version N** asks for one passkey touch. The passkey signs the version's statement: its organization, script, version, language, and the hashes of its source and parameter schema. The touch also unlocks your ML-DSA-87 key in the browser to sign the same statement, and the key is wiped straight after.
 
-Agents check the approvals again, offline, against the approvers in the policy and the source they're sent. By default authors can't approve their own versions; the policy's quorum rules decide.
+Agents check the approvals again, offline, against the approvers in the policy and the source they're sent. The policy's quorum rules decide whether authors may approve their own versions. The default allows it, so one person can run an MSP; set `author_may_approve` to false to require someone else.
 
 The API is under `/api/v1/agents/approvers` and `/api/v1/agents/approvals/scripts/{scriptId}/versions/{version}`.
+
+### Approving from the CLI
+
+The browser shows what you approve, but a compromised server controls the page. `huxley agent approve` checks for itself instead:
+
+```sh
+export HUXLEY_SERVER=https://huxley.example.com HUXLEY_TOKEN=…   # an API token
+huxley agent approve script <script id> --version 3
+huxley agent approve adhoc <run id>
+```
+
+1. **It checks what it's shown.** It fetches the statement and the source:
+   - for a script version, it also fetches the parameter schema, and refuses unless their hashes are the statement's;
+   - for an ad-hoc run, it checks the run, the parameters and the device list.
+2. **It shows everything and asks.** It prints the source, the parameters or schema, the devices and the digest it computed itself, and asks you to type `approve`.
+3. **It talks to your security key over CTAP2.** It asks for the key's PIN and a touch. The key signs a `clientDataJSON` at the `huxley-cli:` origin, which a browser can't produce, so agents can tell CLI approvals apart, and a policy can require them. The same touch returns the key's `hmac-secret`, the WebAuthn PRF your browser used when you enrolled. That unlocks your ML-DSA-87 key, which signs too.
+
+The API token only carries the approval: without your security key and its PIN, it can't make one.
+
+What it needs:
+- Your approver passkey must be **on a security key** you enrolled with in the browser (a YubiKey or similar, with PRF/`hmac-secret`). A phone or a password manager's passkey can't be reached from the CLI.
+- **Security-key support is a build feature:** `cargo build -p huxley-server --features fido2` (it needs hidapi; the server's container image leaves it out).
 
 ## Tasks: what a device checks before running anything
 
