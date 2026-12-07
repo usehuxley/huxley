@@ -12,6 +12,10 @@ use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct State {
+    /// Where the identity key is held, fixed once chosen: the certificate
+    /// is bound to it.
+    #[serde(default)]
+    pub identity_backing: Option<crate::identity::Backing>,
     pub device_id: Option<Uuid>,
     pub org_id: Option<Uuid>,
     /// Proves this device made its enrolment; spent with the first
