@@ -4,6 +4,7 @@
 //! large installs run each role as its own deployment and scale it separately.
 
 mod admin;
+mod agent_approve_cli;
 mod agent_gateway;
 mod codegen;
 mod config;
@@ -82,11 +83,12 @@ enum Command {
         #[command(subcommand)]
         command: workflow_cli::WorkflowCommand,
     },
-    /// The Huxley agent's update repository and release signatures:
-    /// `huxley agent verify`, `huxley agent release …`.
+    /// The Huxley agent: approving with a security key
+    /// (`huxley agent approve`), the update repository and release
+    /// signatures (`huxley agent verify`, `huxley agent release …`).
     Agent {
         #[command(subcommand)]
-        command: huxley_agent_release::cli::AgentCommand,
+        command: AgentCli,
     },
     /// Run the Huxley agent gateway (its own process and container; needs
     /// `agents.enabled` and `agents.gateway.database_url`).
@@ -104,6 +106,15 @@ enum Command {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum AgentCli {
+    /// Approve a script version or an ad-hoc run with your security key,
+    /// after checking what you approve yourself.
+    Approve(agent_approve_cli::ApproveArgs),
+    #[command(flatten)]
+    Release(huxley_agent_release::cli::AgentCommand),
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Before any TLS: every connection gets post-quantum key exchange.
@@ -115,7 +126,12 @@ async fn main() -> anyhow::Result<()> {
         Command::Pack { command } => huxley_pack_cli::run(command),
         Command::Workflows { command } => workflow_cli::run(command).await,
         Command::Sync { command } => sync_cli::run(command).await,
-        Command::Agent { command } => huxley_agent_release::cli::run(command),
+        Command::Agent {
+            command: AgentCli::Release(command),
+        } => huxley_agent_release::cli::run(command),
+        Command::Agent {
+            command: AgentCli::Approve(args),
+        } => agent_approve_cli::run(args).await,
         Command::Mcp(args) => mcp_cli::run(args).await,
         Command::Runner { command } => {
             let telemetry =
