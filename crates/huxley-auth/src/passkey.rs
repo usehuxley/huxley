@@ -591,7 +591,6 @@ pub async fn raw_public_key(
     user_id: Uuid,
     credential_id: &[u8],
 ) -> AuthResult<Option<RawPasskeyKey>> {
-    use webauthn_rs::prelude::{COSEKeyType, ECDSACurve, EDDSACurve};
     let row: Option<(sqlx::types::Json<Passkey>,)> = sqlx::query_as(
         "SELECT passkey FROM user_passkeys WHERE user_id = $1 AND credential_id = $2",
     )
@@ -599,11 +598,16 @@ pub async fn raw_public_key(
     .bind(credential_id)
     .fetch_optional(conn)
     .await?;
-    let Some((passkey,)) = row else {
-        return Ok(None);
-    };
-    let key = passkey.0.get_public_key();
-    Ok(match &key.key {
+    Ok(row.and_then(|(passkey,)| raw_key_of(&passkey.0, credential_id)))
+}
+
+/// A webauthn-rs passkey's raw public key (ES256 or Ed25519), for the
+/// agent's assertion verifier; `None` for other algorithms. Portal
+/// passkeys use it too.
+pub fn raw_key_of(passkey: &Passkey, credential_id: &[u8]) -> Option<RawPasskeyKey> {
+    use webauthn_rs::prelude::{COSEKeyType, ECDSACurve, EDDSACurve};
+    let key = passkey.get_public_key();
+    match &key.key {
         COSEKeyType::EC_EC2(ec) if ec.curve == ECDSACurve::SECP256R1 => {
             let mut raw = vec![0x04];
             raw.extend_from_slice(&ec.x);
@@ -620,5 +624,5 @@ pub async fn raw_public_key(
             public_key: okp.x.clone(),
         }),
         _ => None,
-    })
+    }
 }

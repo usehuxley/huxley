@@ -51,6 +51,147 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/approvals": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Script versions the MSP approved that may run on your devices, and\nwhat your company's approvers have approved.",
+				"operationId": "portal_agent_approvals",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalAgentApprovals"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/approvals/scripts/{script_id}/versions/{version}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves a script version for your company's devices.",
+				"operationId": "portal_approve_agent_script",
+				"parameters": [
+					{
+						"name": "script_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalApproveScript"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentScriptApproval"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/approvers/enrol": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Starts enrolling the visitor as one of the company's approvers.",
+				"operationId": "portal_begin_agent_approver",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalEnrolmentChallenge"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/approvers/enrol/finish": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Finishes enrolling: both signatures over the statement are checked. The\nMSP's next signed policy lists you.",
+				"operationId": "portal_finish_agent_approver",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalFinishEnrolment"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApproverView"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/agents/controls": {
 			"put": {
 				"tags": ["portal"],
@@ -37395,7 +37536,6 @@
 					"id",
 					"approverId",
 					"approverName",
-					"userId",
 					"fingerprint",
 					"postQuantum",
 					"revoked",
@@ -37408,6 +37548,11 @@
 					},
 					"approverName": {
 						"type": "string"
+					},
+					"clientOrgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set when a client's own approver gave it (co-approval)."
 					},
 					"createdAt": {
 						"type": "string",
@@ -37428,7 +37573,7 @@
 						"description": "The approver has been revoked: the approval no longer counts."
 					},
 					"userId": {
-						"type": "string",
+						"type": ["string", "null"],
 						"format": "uuid"
 					}
 				}
@@ -38798,8 +38943,13 @@
 			"ApproverView": {
 				"type": "object",
 				"description": "A live (or revoked) approver.",
-				"required": ["id", "orgId", "userId", "name", "fingerprint", "inPolicy", "createdAt"],
+				"required": ["id", "orgId", "name", "fingerprint", "inPolicy", "createdAt"],
 				"properties": {
+					"clientOrgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The client, for a client's own approvers (portal contacts)."
+					},
 					"createdAt": {
 						"type": "string",
 						"format": "date-time"
@@ -38827,8 +38977,9 @@
 						"format": "date-time"
 					},
 					"userId": {
-						"type": "string",
-						"format": "uuid"
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The staff user, for the MSP's approvers."
 					}
 				}
 			},
@@ -42610,7 +42761,7 @@
 			"ClientControls": {
 				"type": "object",
 				"description": "A client's controls (the defaults when it set none).",
-				"required": ["orgId", "ceiling", "adhocEnabled"],
+				"required": ["orgId", "ceiling", "adhocEnabled", "coApprovals"],
 				"properties": {
 					"adhocEnabled": {
 						"type": "boolean"
@@ -42618,6 +42769,11 @@
 					"ceiling": {
 						"type": "string",
 						"description": "`inventory`, `scripts` or `scripts+adhoc` (no further limit)."
+					},
+					"coApprovals": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals the client's own approvers must add to the MSP's for\nscripts on its devices (0: none)."
 					},
 					"orgId": {
 						"type": "string",
@@ -54289,6 +54445,40 @@
 				"type": "string",
 				"enum": ["invited", "active", "disabled"]
 			},
+			"PortalAgentApprovals": {
+				"type": "object",
+				"required": ["required", "rpId", "prfSalt", "scripts"],
+				"properties": {
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "Your approver key, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"required": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals your company's approvers must add (your controls)."
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"scripts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalScriptApproval"
+						}
+					}
+				}
+			},
 			"PortalAgentDevice": {
 				"type": "object",
 				"description": "One of the company's devices with the agent.",
@@ -54525,6 +54715,16 @@
 					}
 				}
 			},
+			"PortalApproveScript": {
+				"type": "object",
+				"required": ["approval"],
+				"properties": {
+					"approval": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
 			"PortalArticle": {
 				"type": "object",
 				"required": ["id", "title", "bodyHtml"],
@@ -54750,6 +54950,54 @@
 						"format": "date"
 					}
 				}
+			},
+			"PortalEnrolmentChallenge": {
+				"type": "object",
+				"description": "What the browser needs to enrol a company approver.",
+				"required": ["orgId", "userId", "nonce", "rpId", "prfSalt", "credentialIds"],
+				"properties": {
+					"credentialIds": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"nonce": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider whose policy will list you."
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Your portal account (the statement's `userId`)."
+					}
+				}
+			},
+			"PortalFinishEnrolment": {
+				"type": "object",
+				"required": ["name", "approval", "wrappedSeed"],
+				"properties": {
+					"approval": {
+						"type": "object"
+					},
+					"name": {
+						"type": "string"
+					},
+					"wrappedSeed": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
 			},
 			"PortalFinishPasskey": {
 				"type": "object",
@@ -55800,6 +56048,63 @@
 				"type": "string",
 				"description": "A portal account's role at its company.",
 				"enum": ["client_user", "client_approver", "client_admin"]
+			},
+			"PortalScriptApproval": {
+				"type": "object",
+				"description": "A script version the company's approvers may approve.",
+				"required": [
+					"scriptId",
+					"version",
+					"name",
+					"language",
+					"sourceSha384",
+					"statementBytes",
+					"digest",
+					"mspApprovals",
+					"clientApprovals",
+					"approvedByMe"
+				],
+				"properties": {
+					"approvedByMe": {
+						"type": "boolean"
+					},
+					"clientApprovals": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Your company's approvals so far."
+					},
+					"digest": {
+						"type": "string",
+						"description": "base64url digest: the passkey's challenge."
+					},
+					"language": {
+						"type": "string"
+					},
+					"mspApprovals": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The MSP's approvals so far."
+					},
+					"name": {
+						"type": "string"
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"sourceSha384": {
+						"type": "string",
+						"description": "base64url SHA-384 of the source."
+					},
+					"statementBytes": {
+						"type": "string",
+						"description": "base64url of the statement's exact bytes."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
 			},
 			"PortalSetPassword": {
 				"type": "object",
@@ -62819,6 +63124,11 @@
 					"ceiling": {
 						"type": "string",
 						"description": "`inventory` (no code can run), `scripts` (no ad-hoc scripts) or\n`scripts+adhoc` (no further limit than what's installed)."
+					},
+					"coApprovals": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Approvals your own approvers must add to your provider's, for\nscripts on your devices (0 to 5; default 0)."
 					}
 				},
 				"additionalProperties": false

@@ -141,7 +141,7 @@ pub async fn begin_enrolment(
     if credential_ids.is_empty() {
         return Err(ApiError::validation().with_detail("Register a passkey first."));
     }
-    let nonce = approvals::begin_enrolment(&mut tx, body.org_id, user_id)
+    let nonce = approvals::begin_enrolment(&mut tx, body.org_id, approvals::Who::User(user_id))
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
@@ -223,7 +223,7 @@ pub async fn finish_enrolment(
         &authed.user.ctx,
         Enrolment {
             org_id: body.org_id,
-            user_id,
+            who: approvals::Who::User(user_id),
             name: &body.name,
             passkey,
             approval: &body.approval,
@@ -258,7 +258,7 @@ pub async fn revoke_approver(
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
-    if owner == authed.user.auth.user.id {
+    if owner == Some(authed.user.auth.user.id) {
         authed
             .require_at(&state, permissions::AGENT_READ, org_id)
             .await?;
@@ -336,9 +336,13 @@ pub async fn script_approvals(
         .await
         .map_err(map_err)?;
     let rules = approvals::rules(&mut tx, provider).await.map_err(map_err)?;
-    let me = approvals::my_approver(&mut tx, provider, authed.user.auth.user.id)
-        .await
-        .map_err(map_err)?;
+    let me = approvals::my_approver(
+        &mut tx,
+        provider,
+        approvals::Who::User(authed.user.auth.user.id),
+    )
+    .await
+    .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     let quorum = rules.map(|r| r.quorum).unwrap_or_default();
     Ok(Json(ScriptApprovalState {
@@ -388,7 +392,7 @@ pub async fn approve_script(
         &authed.user.ctx,
         script_id,
         version,
-        authed.user.auth.user.id,
+        approvals::Who::User(authed.user.auth.user.id),
         &body.approval,
         &Check {
             rp_id: &rp_id,

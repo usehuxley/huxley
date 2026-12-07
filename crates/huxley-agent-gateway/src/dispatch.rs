@@ -630,12 +630,33 @@ pub async fn create_tasks(
         }
     }
     for d in &devices {
-        // The client may have turned scripts off on its devices.
-        if crate::controls::get(&mut *conn, d.org_id).await?.ceiling == "inventory" {
+        // The client may have turned scripts off on its devices, or want
+        // its own approvers to approve as well.
+        let controls = crate::controls::get(&mut *conn, d.org_id).await?;
+        if controls.ceiling == "inventory" {
             return Err(invalid(format!(
                 "{}'s organization allows only inventory on its devices",
                 d.hostname
             )));
+        }
+        if controls.co_approvals > 0 {
+            let given: i64 = sqlx::query_scalar(
+                "SELECT count(DISTINCT a.approver_id) FROM agent_script_approvals a \
+                   JOIN agent_approvers p ON p.id = a.approver_id \
+                  WHERE a.script_id = $1 AND a.version = $2 AND p.client_org_id = $3 \
+                    AND p.revoked_at IS NULL",
+            )
+            .bind(request.script_id)
+            .bind(version)
+            .bind(d.org_id)
+            .fetch_one(&mut *conn)
+            .await?;
+            if given < i64::from(controls.co_approvals) {
+                return Err(invalid(format!(
+                    "{}'s organization requires {} approval(s) from its own approvers ({given} so far)",
+                    d.hostname, controls.co_approvals
+                )));
+            }
         }
         if d.provider_org_id != Some(provider) {
             return Err(invalid(format!(

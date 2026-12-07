@@ -24,13 +24,16 @@ pub struct ClientControls {
     /// `inventory`, `scripts` or `scripts+adhoc` (no further limit).
     pub ceiling: String,
     pub adhoc_enabled: bool,
+    /// Approvals the client's own approvers must add to the MSP's for
+    /// scripts on its devices (0: none).
+    pub co_approvals: i32,
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated_at: Option<OffsetDateTime>,
 }
 
 pub async fn get(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<ClientControls> {
     let found: Option<ClientControls> = sqlx::query_as(
-        "SELECT org_id, ceiling, adhoc_enabled, updated_at FROM agent_client_controls WHERE org_id = $1",
+        "SELECT org_id, ceiling, adhoc_enabled, co_approvals, updated_at FROM agent_client_controls WHERE org_id = $1",
     )
     .bind(org_id)
     .fetch_optional(conn)
@@ -39,6 +42,7 @@ pub async fn get(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<Client
         org_id,
         ceiling: "scripts+adhoc".into(),
         adhoc_enabled: true,
+        co_approvals: 0,
         updated_at: None,
     }))
 }
@@ -50,8 +54,14 @@ pub async fn set(
     org_id: Uuid,
     ceiling: &str,
     adhoc_enabled: bool,
+    co_approvals: i32,
     by: Option<Uuid>,
 ) -> RegistryResult<ClientControls> {
+    if !(0..=5).contains(&co_approvals) {
+        return Err(RegistryError::Invalid(
+            "require 0 to 5 approvals from your own approvers".into(),
+        ));
+    }
     if !matches!(ceiling, "inventory" | "scripts" | "scripts+adhoc") {
         return Err(RegistryError::Invalid(
             "the ceiling is inventory, scripts or scripts+adhoc".into(),
@@ -59,14 +69,16 @@ pub async fn set(
     }
     let before = get(&mut *conn, org_id).await?;
     sqlx::query(
-        "INSERT INTO agent_client_controls (org_id, ceiling, adhoc_enabled, updated_by, updated_at) \
-         VALUES ($1, $2, $3, $4, now()) \
+        "INSERT INTO agent_client_controls (org_id, ceiling, adhoc_enabled, co_approvals, updated_by, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, now()) \
          ON CONFLICT (org_id) DO UPDATE SET ceiling = EXCLUDED.ceiling, \
-             adhoc_enabled = EXCLUDED.adhoc_enabled, updated_by = EXCLUDED.updated_by, updated_at = now()",
+             adhoc_enabled = EXCLUDED.adhoc_enabled, co_approvals = EXCLUDED.co_approvals, \
+             updated_by = EXCLUDED.updated_by, updated_at = now()",
     )
     .bind(org_id)
     .bind(ceiling)
     .bind(adhoc_enabled)
+    .bind(co_approvals)
     .bind(by)
     .execute(&mut *conn)
     .await?;
@@ -78,6 +90,7 @@ pub async fn set(
             .details(json!({
                 "ceiling": { "from": before.ceiling, "to": ceiling },
                 "adhocEnabled": { "from": before.adhoc_enabled, "to": adhoc_enabled },
+                "coApprovals": { "from": before.co_approvals, "to": co_approvals },
             })),
     )
     .await
@@ -85,30 +98,36 @@ pub async fn set(
     get(conn, org_id).await
 }
 
-/// Lowered ceilings and ad-hoc switches of the provider's clients, as the
-/// next policy lists them.
-pub async fn for_policy(
-    conn: &mut PgConnection,
-    provider: Uuid,
-) -> RegistryResult<(BTreeMap<Uuid, String>, BTreeMap<Uuid, bool>)> {
-    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT c.org_id, c.ceiling, c.adhoc_enabled FROM agent_client_controls c \
+/// The provider's clients' limits, as the next policy lists them.
+#[derive(Debug, Default)]
+pub struct PolicyControls {
+    pub ceilings: BTreeMap<Uuid, String>,
+    pub adhoc: BTreeMap<Uuid, bool>,
+    pub client_quorum: BTreeMap<Uuid, u32>,
+}
+
+pub async fn for_policy(conn: &mut PgConnection, provider: Uuid) -> RegistryResult<PolicyControls> {
+    let rows: Vec<(Uuid, String, bool, i32)> = sqlx::query_as(
+        "SELECT c.org_id, c.ceiling, c.adhoc_enabled, c.co_approvals FROM agent_client_controls c \
            JOIN organizations o ON o.id = c.org_id \
            JOIN organizations p ON p.id = $1 AND o.path <@ p.path \
-          WHERE c.ceiling <> 'scripts+adhoc' OR NOT c.adhoc_enabled",
+          WHERE c.ceiling <> 'scripts+adhoc' OR NOT c.adhoc_enabled OR c.co_approvals > 0",
     )
     .bind(provider)
     .fetch_all(conn)
     .await?;
-    let mut ceilings = BTreeMap::new();
-    let mut adhoc = BTreeMap::new();
-    for (org, ceiling, adhoc_enabled) in rows {
+    let mut out = PolicyControls::default();
+    for (org, ceiling, adhoc_enabled, co) in rows {
         if ceiling != "scripts+adhoc" {
-            ceilings.insert(org, ceiling);
+            out.ceilings.insert(org, ceiling);
         }
         if !adhoc_enabled {
-            adhoc.insert(org, false);
+            out.adhoc.insert(org, false);
+        }
+        if co > 0 {
+            out.client_quorum
+                .insert(org, u32::try_from(co).unwrap_or(0));
         }
     }
-    Ok((ceilings, adhoc))
+    Ok(out)
 }

@@ -82,6 +82,8 @@ async fn setup(ceiling: &str) -> Setup {
             rp_id: RP.into(),
             quorum: Quorum::default(),
             cli_only_scripts: Vec::new(),
+            client_quorum: std::collections::BTreeMap::new(),
+            client_rp: None,
         },
         revoked_approvals: Vec::new(),
         ceilings: Ceilings::default(),

@@ -490,6 +490,14 @@ pub async fn get_policy(
                     public_url,
                     huxley_agent_crypto::webauthn::CLI_ORIGIN.to_owned(),
                 ],
+                // Clients' approvers approve in the portal, with its passkeys.
+                state.config.portal_public_url.as_deref().map(|url| {
+                    let origin = url.trim_end_matches('/').to_owned();
+                    huxley_agent_proto::policy::RelyingParty {
+                        rp_id: url_host(&origin),
+                        origins: vec![origin],
+                    }
+                }),
             )
             .await
             .map_err(map_err)?,

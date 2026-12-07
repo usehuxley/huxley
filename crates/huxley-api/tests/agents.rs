@@ -1316,7 +1316,7 @@ async fn tasks_run_only_approved_scripts_on_listed_devices() {
     // The client turns scripts off on its devices: Huxley stops at once,
     // and the next draft policy carries it to the devices.
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    huxley_agent_gateway::controls::set(&mut tx, &ctx, client, "inventory", false, None)
+    huxley_agent_gateway::controls::set(&mut tx, &ctx, client, "inventory", false, 0, None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -1694,4 +1694,319 @@ async fn standing_approvals_take_the_persons_passkey_once() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(revoked["revokedAt"].is_string());
+}
+
+const PORTAL_URL: &str = "https://portal.example.com";
+
+/// The app with the portal's public URL (portal passkeys need it).
+fn app_with_portal(pools: &TestPools) -> axum::Router {
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        portal_public_url: Some(PORTAL_URL.into()),
+        ..ApiConfig::default()
+    };
+    router(AppState {
+        agents: Some(Arc::new(AgentsApi {
+            gateway_address: "agents.example.com:8444".into(),
+            gateway_server_name: "agents.example.com".into(),
+        })),
+        ..AppState::new(pools.app.clone(), auth, crypto, config)
+    })
+}
+
+/// An assertion by a passkey on `device` (at the portal) over `challenge`.
+async fn device_assertion(
+    device: &mut huxley_testkit::Device,
+    rp_id: &str,
+    challenge: &[u8],
+) -> huxley_agent_crypto::webauthn::Assertion {
+    use base64::Engine as _;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let signed = device
+        .sign(&json!({ "publicKey": {
+            "challenge": b64(challenge),
+            "rpId": rp_id,
+            "allowCredentials": [],
+            "userVerification": "required",
+        }}))
+        .await;
+    huxley_agent_crypto::webauthn::Assertion {
+        credential_id: signed["id"].as_str().unwrap().to_owned(),
+        authenticator_data: signed["response"]["authenticatorData"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        client_data_json: signed["response"]["clientDataJSON"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        signature: signed["response"]["signature"].as_str().unwrap().to_owned(),
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // MSP approval, client co-approval, signed policy, run
+async fn a_client_can_require_its_own_approval_from_the_portal() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, digest};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    use huxley_agent_proto::policy::Policy;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let unb64 = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .unwrap()
+    };
+    let Some(db) = huxley_db::testing::isolated("agent_co_approval").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "portal", "cmdb"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let msp = huxley_orgs::create(&mut tx, &ctx, root, huxley_orgs::OrgKind::Provider, "MSP")
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    let app = app_with_portal(&pools);
+    let client = org(&pools, msp, "Client").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+
+    // A provider script, approved by the MSP; a policy; a client device.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, 'patch', 'Patch', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(msp).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, 'Install-Updates', '{\"type\":\"object\"}')")
+        .bind(script).bind(msp).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let path = format!("/api/v1/agents/approvals/scripts/{script}/versions/1");
+    let (_, v1) = call(&app, "GET", &path, &owner, None).await;
+    let bytes = unb64(v1["statementBytes"].as_str().unwrap());
+    let msp_approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, _) = call(
+        &app,
+        "POST",
+        &path,
+        &owner,
+        Some(json!({ "approval": msp_approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let root_key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(
+            json!({ "orgId": msp, "publicKey": root_key.public().to_text(), "custody": "offline" }),
+        ),
+    )
+    .await;
+    let sign_policy = async || {
+        let (_, state) = call(
+            &app,
+            "GET",
+            &format!("/api/v1/agents/policy?orgId={msp}"),
+            &owner,
+            None,
+        )
+        .await;
+        let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/policy",
+            &owner,
+            Some(json!({ "orgId": msp, "signed": draft.sign(&[&root_key]).unwrap() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        draft
+    };
+    sign_policy().await;
+    let (_, token) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": client, "name": "c", "expiresInDays": 1, "maxUses": 1 })),
+    )
+    .await;
+    let device = enrol(&pools, token["secret"].as_str().unwrap(), "client-pc").await;
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/devices/{device}/approve"),
+        &owner,
+        None,
+    )
+    .await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let run = json!({ "scriptId": script, "deviceIds": [device] });
+
+    // The client's admin, with a portal passkey, requires one co-approval.
+    let admin = portal_user(&app, &pools, &owner, client, "client_admin").await;
+    let mut portal_device = huxley_testkit::Device::at(PORTAL_URL);
+    let (status, options) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/me/mfa/passkeys/options",
+        &admin,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{options}");
+    let created = portal_device.register(&options["options"]).await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/me/mfa/passkeys",
+        &admin,
+        Some(json!({ "ceremony": options["ceremony"], "name": "laptop", "credential": created })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/portal/v1/agents/controls",
+        &admin,
+        Some(json!({ "ceiling": "scripts+adhoc", "adhocEnabled": true, "coApprovals": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Until the client approves, Huxley won't send it.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("its own approvers"), "{body}");
+
+    // The admin enrols as the company's approver, in the portal.
+    let (status, challenge) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/approvers/enrol",
+        &admin,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert_eq!(challenge["rpId"], "portal.example.com");
+    let (contact_pq, contact_seed) = ApproverPqKey::generate().unwrap();
+    let statement = serde_json::to_vec(&json!({
+        "kind": "approver-enrolment", "orgId": challenge["orgId"], "userId": challenge["userId"],
+        "nonce": challenge["nonce"], "mlDsa87": contact_pq.public(),
+    }))
+    .unwrap();
+    let enrol_approval = Approval {
+        statement: b64(&statement),
+        assertion: device_assertion(
+            &mut portal_device,
+            "portal.example.com",
+            &digest(&statement),
+        )
+        .await,
+        ml_dsa_87: Some(contact_pq.sign(&statement).unwrap()),
+    };
+    let contact_cred = enrol_approval.assertion.credential_id.clone();
+    let (status, approver) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/approvers/enrol/finish",
+        &admin,
+        Some(json!({
+            "name": "Client IT",
+            "approval": enrol_approval,
+            "wrappedSeed": wrap::wrap(&[3; 32], Purpose::ApproverKey, &contact_cred, &contact_seed[..]).unwrap(),
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approver}");
+    assert_eq!(approver["clientOrgId"], json!(client));
+
+    // It sees the MSP-approved script and approves it for its devices.
+    let (status, list) = call(&app, "GET", "/api/portal/v1/agents/approvals", &admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(
+        (
+            list["required"].clone(),
+            list["scripts"][0]["mspApprovals"].clone()
+        ),
+        (json!(1), json!(1))
+    );
+    let contact_bytes = unb64(list["scripts"][0]["statementBytes"].as_str().unwrap());
+    let client_approval = Approval {
+        statement: b64(&contact_bytes),
+        assertion: device_assertion(
+            &mut portal_device,
+            "portal.example.com",
+            &digest(&contact_bytes),
+        )
+        .await,
+        ml_dsa_87: Some(contact_pq.sign(&contact_bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/approvals/scripts/{script}/versions/1"),
+        &admin,
+        Some(json!({ "approval": client_approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // The next policy lists the client approver, its quorum and the portal.
+    let policy = sign_policy().await;
+    assert_eq!(policy.approvals.client_quorum.get(&client), Some(&1));
+    assert_eq!(
+        policy.approvals.client_rp.as_ref().unwrap().rp_id,
+        "portal.example.com"
+    );
+    assert!(
+        policy
+            .approvers
+            .iter()
+            .any(|a| a.client_org_id == Some(client))
+    );
+
+    // Now it runs, and the device's own check passes with both approvals.
+    let (status, tasks) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(run)).await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
 }

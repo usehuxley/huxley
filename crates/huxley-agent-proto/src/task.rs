@@ -153,6 +153,8 @@ pub enum Rejected {
     Statement(String),
     #[error("not enough valid approvals: {valid} of {required}")]
     Approvals { valid: u32, required: u32 },
+    #[error("not enough approvals from the client's own approvers: {valid} of {required}")]
+    ClientApprovals { valid: u32, required: u32 },
     #[error("the parameters don't fit the approved schema: {0}")]
     Parameters(String),
     #[error("the secrets don't match the envelope")]
@@ -332,6 +334,50 @@ pub fn verify(
     let valid = u32::try_from(approvers.len()).unwrap_or(u32::MAX);
     if valid < required {
         return Err(Rejected::Approvals { valid, required });
+    }
+    // Co-approval: the client's own approvers, at the portal's relying
+    // party, when the policy asks for them on this client's devices.
+    if let Some(&client_required) = rules.client_quorum.get(&device.org_id)
+        && client_required > 0
+    {
+        let client_valid = match &rules.client_rp {
+            None => 0,
+            Some(rp) => {
+                let origins: Vec<&str> = rp.origins.iter().map(String::as_str).collect();
+                let check = Check {
+                    rp_id: &rp.rp_id,
+                    origins: &origins,
+                    user_verification: true,
+                    require_post_quantum: rules.require_post_quantum,
+                };
+                let mut counted: Vec<Uuid> = Vec::new();
+                for a in &task.approvals {
+                    if a.statement != task.statement
+                        || policy.revoked_approvals.contains(&approval_id(a))
+                    {
+                        continue;
+                    }
+                    let Some(approver) = policy.approvers.iter().find(|p| {
+                        p.client_org_id == Some(device.org_id)
+                            && p.key.passkey.credential_id == a.assertion.credential_id
+                    }) else {
+                        continue;
+                    };
+                    if approval::verify(&approver.key, a, &check).is_ok()
+                        && !counted.contains(&approver.id)
+                    {
+                        counted.push(approver.id);
+                    }
+                }
+                u32::try_from(counted.len()).unwrap_or(u32::MAX)
+            }
+        };
+        if client_valid < client_required {
+            return Err(Rejected::ClientApprovals {
+                valid: client_valid,
+                required: client_required,
+            });
+        }
     }
     // 7. Parameters fit the approved schema.
     let schema: serde_json::Value = serde_json::from_str(&task.parameters_schema)
