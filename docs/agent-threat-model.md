@@ -107,6 +107,8 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 | A compromised gateway or network process offering a bad release | The core verifies the metadata from the root pinned at install, takes only a listed release for its own platform and newer than itself, and checks the file's length and SHA-384; the network process only carries bytes |
 | A compromised gateway withholding updates | Not prevented: it can delay a release, but never substitute or downgrade one, and replayed old metadata expires (freeze protection) |
 | An installer stopped half way by the restart it causes | The exec process starts it apart from itself (its own systemd unit, process group or detached process) |
+| An implementor's re-signing used to launder a modified build | `huxley agent sign` re-signs only a file listed in the upstream repository (checked from a pinned root) or carrying the upstream release signature; the re-signed file differs from the official build only by its signature |
+| A provider's own repository served to another provider's devices | Each device verifies only the repository its pinned update root signs; the gateway picks `providers/<id>/` by the device's own provider |
 
 ### Residual risks (stated, not solved)
 

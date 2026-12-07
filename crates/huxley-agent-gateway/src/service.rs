@@ -282,6 +282,7 @@ impl AgentGateway for Gateway {
         let Some(repo) = &self.updates else {
             return Ok(Response::new(GetUpdateResponse::default()));
         };
+        let repo = repo.for_provider(device.provider_org_id);
         let r = request.into_inner();
         let metadata = repo.metadata(r.root_version).map_err(|e| {
             tracing::warn!(error = %e, "couldn't read the release repository");
@@ -317,10 +318,11 @@ impl AgentGateway for Gateway {
         &self,
         request: Request<GetUpdateChunkRequest>,
     ) -> Result<Response<GetUpdateChunkResponse>, Status> {
-        self.device(&request).await?;
+        let device = self.device(&request).await?;
         let Some(repo) = &self.updates else {
             return Err(Status::not_found("updates aren't served here"));
         };
+        let repo = repo.for_provider(device.provider_org_id);
         let r = request.into_inner();
         let targets = repo
             .targets()

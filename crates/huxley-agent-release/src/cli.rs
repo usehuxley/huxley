@@ -17,11 +17,42 @@ pub enum AgentCommand {
         #[arg(long)]
         key: String,
     },
+    /// Re-signs a genuine release with your own code-signing certificate
+    /// and release key (design §6.10.7.1). Run it where your keys live.
+    Sign(SignArgs),
     /// The update repository and release signatures.
     Release {
         #[command(subcommand)]
         command: ReleaseCommand,
     },
+}
+
+/// `huxley agent sign`'s arguments.
+#[derive(Debug, clap::Args)]
+pub struct SignArgs {
+    /// The release file (an .msi, .pkg, .deb or .rpm).
+    pub file: PathBuf,
+    /// The update repository the release must be listed in (Huxley's)…
+    #[arg(long, requires = "upstream_root", conflicts_with = "upstream_key")]
+    pub upstream_repo: Option<PathBuf>,
+    /// …checked from this pinned root (e.g. Huxley's update-root.json).
+    #[arg(long, requires = "upstream_repo")]
+    pub upstream_root: Option<PathBuf>,
+    /// Or: the upstream release key that signed `<file>.hxsig`.
+    #[arg(long, required_unless_present = "upstream_repo")]
+    pub upstream_key: Option<String>,
+    /// Your signing command, run through the shell with the copy to
+    /// sign in place in `HUXLEY_SIGN_FILE`, e.g.
+    /// `signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a "$HUXLEY_SIGN_FILE"`.
+    /// Leave it out for Linux packages (the detached signature is theirs).
+    #[arg(long)]
+    pub sign_with: Option<String>,
+    /// Your release key (`huxley agent release keygen`), for `<file>.hxsig`.
+    #[arg(long)]
+    pub key: PathBuf,
+    /// Where the signed file and its .hxsig go.
+    #[arg(long)]
+    pub out: PathBuf,
 }
 
 #[derive(Debug, Subcommand)]
@@ -65,7 +96,8 @@ pub enum ReleaseCommand {
         file: PathBuf,
         #[arg(long)]
         version: String,
-        /// e.g. linux-x86_64, macos-universal, windows-x86_64.
+        /// linux-x86_64-deb, linux-aarch64-rpm, macos-universal-pkg,
+        /// windows-x86_64-msi, …
         #[arg(long)]
         platform: String,
         #[arg(long)]
@@ -99,6 +131,51 @@ fn key(text: &str) -> anyhow::Result<PublicKey> {
     Ok(PublicKey::from_text(text)?)
 }
 
+/// `huxley agent sign`.
+fn sign(args: SignArgs) -> anyhow::Result<()> {
+    let SignArgs {
+        file,
+        upstream_repo,
+        upstream_root,
+        upstream_key,
+        sign_with,
+        key: own,
+        out,
+    } = args;
+    let upstream = match (upstream_repo, upstream_root, upstream_key) {
+        (Some(dir), Some(root), _) => crate::resign::Upstream::Repo {
+            dir,
+            root: serde_json::from_slice(&std::fs::read(&root)?)?,
+        },
+        (_, _, Some(k)) => crate::resign::Upstream::Key(key(&k)?),
+        _ => anyhow::bail!("give --upstream-repo and --upstream-root, or --upstream-key"),
+    };
+    let (signed, genuine) = crate::resign::resign(
+        &file,
+        &upstream,
+        sign_with.as_deref(),
+        &load_key(&own)?,
+        &out,
+    )?;
+    println!(
+        "Genuine release: {} ({} bytes)",
+        genuine.name, genuine.length
+    );
+    println!(
+        "Signed: {} and {}.hxsig",
+        signed.display(),
+        signed.display()
+    );
+    println!("Next, add it to your own update repository:");
+    println!(
+        "  huxley agent release add --repo <your repo> {} --version {} --platform {} \\\n    --timestamp-key … --snapshot-key … --targets-key …",
+        signed.display(),
+        genuine.version.as_deref().unwrap_or("<version>"),
+        genuine.platform.as_deref().unwrap_or("<platform>"),
+    );
+    Ok(())
+}
+
 /// Runs a command.
 pub fn run(command: AgentCommand) -> anyhow::Result<()> {
     match command {
@@ -109,6 +186,7 @@ pub fn run(command: AgentCommand) -> anyhow::Result<()> {
                 statement.name, statement.length
             );
         }
+        AgentCommand::Sign(args) => sign(args)?,
         AgentCommand::Release { command } => match command {
             ReleaseCommand::Keygen { out } => {
                 let public = keygen(&out)?;

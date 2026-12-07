@@ -254,8 +254,8 @@ impl Repo {
             .ok_or_else(|| anyhow::anyhow!("the file needs a name"))?
             .to_owned();
         ensure!(
-            !name.contains('/') && !name.starts_with('.'),
-            "a plain file name, please"
+            huxley_agent_proto::update::plain_name(&name),
+            "a plain file name, please: letters, digits, '.', '-', '_' and '+'"
         );
         std::fs::create_dir_all(self.path("targets"))?;
         std::fs::write(self.path("targets").join(&name), &bytes)?;
@@ -391,3 +391,4 @@ pub fn verify_file(file: &Path, key: &PublicKey) -> anyhow::Result<ReleaseStatem
 }
 
 pub mod cli;
+pub mod resign;

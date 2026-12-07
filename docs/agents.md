@@ -324,6 +324,34 @@ A release is the platform's own package, and its platform names the format: `lin
   - Windows: `msiexec /i /qn`, detached.
 - **The local audit log records each step:** `update.verified`, `update.installing`, `update.install_started` (or `update.install_failed`), and `update.refused` with the reason.
 
+### Signing with your own certificate
+
+Releases are the same build for everyone. If you want your own name on them, re-sign the official release (design §6.10.7.1), for example so EDR allowlists, WDAC, AppLocker or Santa trust your publisher, or so clients see your name. `huxley agent sign` runs where your keys live: your CI, a signing machine, or with an HSM or cloud signer. **Your keys never touch the Huxley server.**
+
+1. **Your own release keys:** a release key for detached signatures, an update root kept offline with `huxley-root`, and online timestamp, snapshot and targets keys, made as in [the release repository](#updates-the-release-repository) above.
+2. **Re-sign each release:**
+
+   ```sh
+   huxley agent sign huxley-agent-1.2.0-x64.msi \
+     --upstream-repo ./huxley-repo --upstream-root ./huxley-update-root.json \
+     --sign-with 'signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a "%HUXLEY_SIGN_FILE%"' \
+     --key own-release.key --out signed/
+   ```
+
+   - It first checks that the file is a genuine release. Either it's listed in the upstream repository, verified from the root you pinned, or `--upstream-key` checks its `.hxsig`.
+   - Then it copies those bytes to `--out` and runs your `--sign-with` command on the copy. The command finds the file in `HUXLEY_SIGN_FILE`, and the platform in `HUXLEY_SIGN_PLATFORM`.
+   - Last, it writes your detached signature (`.hxsig`) and prints the `huxley agent release add` command for your own repository, with the version and platform already filled in.
+
+   | Platform | `--sign-with`, for example |
+   |---|---|
+   | Windows (`.msi`) | `signtool sign … "%HUXLEY_SIGN_FILE%"`, also with `/dlib` for Azure Trusted Signing; or `osslsigncode` with a PKCS#11 module, writing to a temporary file and moving it back |
+   | macOS (`.pkg`) | `productsign --sign "Developer ID Installer: …"` to a temporary file, then `xcrun notarytool submit --wait` and `xcrun stapler staple` |
+   | Linux (`.deb`, `.rpm`) | none: your `.hxsig` is the signature |
+
+   The command must change the file, or `sign` stops. Anyone can check that a re-signed file is the official release apart from its signature, since the build is the same.
+3. **Serve your repository:** put it at `<updates_dir>/providers/<your provider organization ID>/`. The gateway serves it to your devices instead of Huxley's, with the same rollout settings.
+4. **Pin your update root on devices:** deploy your root file through your own channel and point the config at it with `update_root = "/etc/huxley-agent/own-update-root.json"`. A device verifies only the repository its pinned root signs, so all of a provider's devices move to your root together.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:
