@@ -23771,27 +23771,30 @@ export interface components {
 		};
 		/**
 		 * @description What approving a script version means (§6.10.3.9): exactly this source,
-		 *     these parameters, this script. Agents check the source they're sent
-		 *     against `sourceSha384`.
+		 *     these parameters, this script, run as this account.
 		 */
 		ScriptStatement: {
 			key: string;
 			/** @description `script`. */
 			kind: string;
+			/** @description `pwsh` or `python`. */
 			language: string;
 			name: string;
 			/**
 			 * Format: uuid
-			 * @description The script's organization.
+			 * @description The script's organization: the provider (any of its clients'
+			 *     devices) or one client (only its devices).
 			 */
 			orgId: string;
-			/** @description base64url SHA-384 of the parameter schema's JSON. */
+			/** @description base64url SHA-384 of the parameter schema's JSON bytes. */
 			parametersSha384: string;
 			/**
 			 * Format: uuid
 			 * @description The provider whose policy lists the approvers.
 			 */
 			providerOrgId: string;
+			/** @description `system` (root or SYSTEM); low-privilege accounts come later. */
+			runAs: string;
 			/** Format: uuid */
 			scriptId: string;
 			/** @description base64url SHA-384 of the source's UTF-8 bytes. */

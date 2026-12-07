@@ -1,0 +1,198 @@
+//! The core checks tasks itself (§6.10.3.4): against the policy it holds,
+//! this device, its installed ceiling and the nonces it has seen. Each
+//! verdict goes into the local audit log.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent::config::AgentConfig;
+use huxley_agent::core::Core;
+use huxley_agent::ipc::{Request, Response};
+use huxley_agent::state::{State, Store};
+use huxley_agent_crypto::approval::{Approval, ApproverKey, ApproverPqKey, digest};
+use huxley_agent_crypto::webauthn::testing::{SoftPasskey, UP_UV};
+use huxley_agent_crypto::{SignatureSuite, SigningKey, sha384};
+use huxley_agent_proto::policy::{
+    AdHoc, ApprovalRules, Approver, Ceilings, DispatchKey, Policy, Quorum, Suites,
+};
+use huxley_agent_proto::task::{Envelope, Limits, ScriptStatement, Task};
+use uuid::Uuid;
+
+const RP: &str = "huxley.example.com";
+const ORIGIN: &str = "https://huxley.example.com";
+const SOURCE: &str = "Get-Date";
+const SCHEMA: &str = r#"{"type":"object"}"#;
+
+fn b64(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn config(dir: &std::path::Path, ceiling: &str, root: &SigningKey) -> AgentConfig {
+    let ca = rcgen::generate_simple_self_signed(vec!["localhost".into()])
+        .unwrap()
+        .cert
+        .pem();
+    AgentConfig::parse(&format!(
+        "gateway = \"127.0.0.1:1\"\nserver_name = \"localhost\"\nenrollment_token = \"t\"\n\
+         ceiling = \"{ceiling}\"\nroot_key = \"{}\"\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca}\"\"\"\n",
+        root.public().to_text(),
+        dir.join("state").display(),
+        dir.join("run/core.sock").display(),
+    ))
+    .unwrap()
+}
+
+struct Setup {
+    core: Core,
+    dir: tempfile::TempDir,
+    task: Task,
+}
+
+#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
+async fn setup(ceiling: &str) -> Setup {
+    let provider = Uuid::now_v7();
+    let device_id = Uuid::now_v7();
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let dispatch = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+    let passkey = SoftPasskey::new();
+    let (pq, _) = ApproverPqKey::generate().unwrap();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let policy = Policy {
+        version: 1,
+        org_id: provider,
+        root: root.public(),
+        next_root: None,
+        issued_at: now,
+        suites: Suites::default(),
+        dispatch_keys: vec![DispatchKey {
+            key: dispatch.public(),
+            not_after: now + 86_400,
+        }],
+        approvers: vec![Approver {
+            id: Uuid::now_v7(),
+            name: "Approver".into(),
+            key: ApproverKey {
+                passkey: passkey.credential(),
+                ml_dsa_87: Some(pq.public()),
+            },
+            client_org_id: None,
+        }],
+        approvals: ApprovalRules {
+            require_post_quantum: true,
+            origins: vec![ORIGIN.into()],
+            rp_id: RP.into(),
+            quorum: Quorum::default(),
+            cli_only_scripts: Vec::new(),
+        },
+        revoked_approvals: Vec::new(),
+        ceilings: Ceilings::default(),
+        adhoc: AdHoc::default(),
+    };
+    let statement = serde_json::to_vec(&ScriptStatement {
+        kind: "script".into(),
+        v: 1,
+        provider_org_id: provider,
+        org_id: provider,
+        script_id: Uuid::now_v7(),
+        key: "date".into(),
+        name: "Date".into(),
+        language: "pwsh".into(),
+        version: 1,
+        run_as: "system".into(),
+        source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
+        parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
+    })
+    .unwrap();
+    let envelope = Envelope {
+        v: 1,
+        task_id: Uuid::now_v7(),
+        nonce: "nonce-0123456789abcdef".into(),
+        org_id: provider,
+        device_id,
+        statement: b64(&digest(&statement)),
+        parameters: serde_json::json!({}),
+        not_before: now - 5,
+        expires_at: now + 600,
+        run_as: "system".into(),
+        limits: Limits {
+            timeout_secs: 60,
+            output_bytes: 65_536,
+        },
+        secrets_sha384: None,
+    };
+    let task = Task {
+        envelope: envelope.sign(&dispatch).unwrap(),
+        statement: b64(&statement),
+        approvals: vec![Approval {
+            statement: b64(&statement),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&statement), UP_UV),
+            ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+        }],
+        source: SOURCE.into(),
+        parameters_schema: SCHEMA.into(),
+        secrets: None,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path(), ceiling, &root);
+    // An enrolled device of the provider (enrolment is tested elsewhere).
+    let store = Store::open(&config.state_dir).unwrap();
+    store
+        .save(&State {
+            device_id: Some(device_id),
+            org_id: Some(provider),
+            status: Some("active".into()),
+            ..State::default()
+        })
+        .unwrap();
+    let core = Core::open(config).unwrap();
+    let signed = serde_json::to_string(&policy.sign(&[&root]).unwrap()).unwrap();
+    assert!(matches!(
+        core.handle(Request::Policy {
+            signed_json: signed
+        })
+        .await,
+        Response::Ok
+    ));
+    Setup { core, dir, task }
+}
+
+async fn send(core: &Core, task: &Task) -> Response {
+    core.handle(Request::Task {
+        task_json: serde_json::to_string(task).unwrap(),
+    })
+    .await
+}
+
+#[tokio::test]
+async fn the_core_accepts_a_task_once_and_logs_it() {
+    let s = setup("scripts").await;
+    let id = match send(&s.core, &s.task).await {
+        Response::TaskAccepted { task_id } => task_id,
+        other => panic!("refused: {other:?}"),
+    };
+    // Replayed, it's refused.
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.task).await else {
+        panic!("a replay was accepted");
+    };
+    assert!(reason.contains("replay"), "{reason}");
+    // A swapped source is refused.
+    let mut swapped = s.task.clone();
+    swapped.source = "Remove-Item C:\\ -Recurse".into();
+    assert!(matches!(
+        send(&s.core, &swapped).await,
+        Response::TaskRejected { .. }
+    ));
+    // The audit log has the verdicts, and its chain holds.
+    let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+    assert!(log.contains("task.accepted") && log.contains(&id.to_string()));
+    assert_eq!(log.matches("task.rejected").count(), 2);
+    huxley_agent::audit::verify(&s.dir.path().join("state/audit.log")).unwrap();
+}
+
+#[tokio::test]
+async fn an_inventory_only_device_refuses_every_task() {
+    let s = setup("inventory").await;
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.task).await else {
+        panic!("an inventory-only device accepted a task");
+    };
+    assert!(reason.contains("ceiling"), "{reason}");
+}

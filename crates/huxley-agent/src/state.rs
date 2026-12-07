@@ -32,6 +32,9 @@ pub struct State {
     pub policy: Option<huxley_agent_crypto::Signed>,
     #[serde(default)]
     pub policy_version: Option<u64>,
+    /// Task nonces seen, with when they expire: a task is accepted once.
+    #[serde(default)]
+    pub nonces: std::collections::BTreeMap<String, i64>,
 }
 
 #[derive(Debug, Clone)]

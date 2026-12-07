@@ -61788,7 +61788,7 @@
 			},
 			"ScriptStatement": {
 				"type": "object",
-				"description": "What approving a script version means (§6.10.3.9): exactly this source,\nthese parameters, this script. Agents check the source they're sent\nagainst `sourceSha384`.",
+				"description": "What approving a script version means (§6.10.3.9): exactly this source,\nthese parameters, this script, run as this account.",
 				"required": [
 					"kind",
 					"v",
@@ -61799,6 +61799,7 @@
 					"name",
 					"language",
 					"version",
+					"runAs",
 					"sourceSha384",
 					"parametersSha384"
 				],
@@ -61811,7 +61812,8 @@
 						"description": "`script`."
 					},
 					"language": {
-						"type": "string"
+						"type": "string",
+						"description": "`pwsh` or `python`."
 					},
 					"name": {
 						"type": "string"
@@ -61819,16 +61821,20 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid",
-						"description": "The script's organization."
+						"description": "The script's organization: the provider (any of its clients'\ndevices) or one client (only its devices)."
 					},
 					"parametersSha384": {
 						"type": "string",
-						"description": "base64url SHA-384 of the parameter schema's JSON."
+						"description": "base64url SHA-384 of the parameter schema's JSON bytes."
 					},
 					"providerOrgId": {
 						"type": "string",
 						"format": "uuid",
 						"description": "The provider whose policy lists the approvers."
+					},
+					"runAs": {
+						"type": "string",
+						"description": "`system` (root or SYSTEM); low-privilege accounts come later."
 					},
 					"scriptId": {
 						"type": "string",

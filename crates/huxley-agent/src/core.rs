@@ -20,7 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::audit::LocalLog;
-use crate::config::AgentConfig;
+use crate::config::{AgentConfig, Ceiling};
 use crate::ipc::{self, Phase, Request, Response};
 use crate::state::{State, Store};
 
@@ -420,6 +420,7 @@ impl Core {
                 }
             }
             Request::Policy { signed_json } => self.accept_policy(&signed_json).await,
+            Request::Task { task_json } => self.check_task(&task_json).await,
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
                 Response::HeartbeatInfo {
@@ -487,6 +488,79 @@ impl Core {
         )
         .await;
         Response::Ok
+    }
+
+    /// Checks a task against the held policy (§6.10.3.4) and records the
+    /// verdict in the local audit log. An accepted task's nonce is kept
+    /// until it expires, so it's accepted only once.
+    async fn check_task(&self, task_json: &str) -> Response {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let reject = |task_id: Option<Uuid>, reason: String| async move {
+            self.record(
+                "task.rejected",
+                json!({ "taskId": task_id, "reason": reason }),
+            )
+            .await;
+            Response::TaskRejected { task_id, reason }
+        };
+        let task: huxley_agent_proto::task::Task = match serde_json::from_str(task_json) {
+            Ok(t) => t,
+            Err(e) => return reject(None, format!("the task is malformed: {e}")).await,
+        };
+        let mut state = self.state.lock().await;
+        // The policy was verified when it was accepted.
+        let policy = state
+            .policy
+            .as_ref()
+            .and_then(|s| s.unverified_payload().ok())
+            .and_then(|b| serde_json::from_slice::<huxley_agent_proto::policy::Policy>(&b).ok());
+        let (Some(policy), Some(device_id), Some(org_id)) = (policy, state.device_id, state.org_id)
+        else {
+            drop(state);
+            return reject(None, "no policy yet, or not enrolled".into()).await;
+        };
+        let device = huxley_agent_proto::task::Device {
+            device_id,
+            org_id,
+            scripts_allowed: matches!(
+                self.config.ceiling,
+                Ceiling::Scripts | Ceiling::ScriptsAdhoc
+            ),
+        };
+        state.nonces.retain(|_, expires| *expires > now);
+        let verdict = huxley_agent_proto::task::verify(&task, &policy, &device, now, |n| {
+            state.nonces.contains_key(n)
+        });
+        let verified = match verdict {
+            Ok(v) => v,
+            Err(why) => {
+                drop(state);
+                return reject(None, why.to_string()).await;
+            }
+        };
+        state.nonces.insert(
+            verified.envelope.nonce.clone(),
+            verified.envelope.expires_at,
+        );
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        let task_id = verified.envelope.task_id;
+        self.record(
+            "task.accepted",
+            json!({
+                "taskId": task_id,
+                "script": verified.statement.key,
+                "scriptVersion": verified.statement.version,
+                "sourceSha384": verified.statement.source_sha384,
+                "runAs": verified.envelope.run_as,
+                "approvers": verified.approvers,
+                "policyVersion": policy.version,
+            }),
+        )
+        .await;
+        Response::TaskAccepted { task_id }
     }
 
     /// The network process's uid (Unix), for the transport's peer check.

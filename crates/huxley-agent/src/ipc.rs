@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 
 /// Largest frame either side accepts.
-pub const MAX_FRAME: usize = 256 * 1024;
+pub const MAX_FRAME: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -45,6 +45,9 @@ pub enum Request {
     /// A policy from the gateway; the core verifies it against its pinned
     /// root before keeping it.
     Policy { signed_json: String },
+    /// A task from the gateway (`huxley_agent_proto::task::Task` as JSON);
+    /// the core checks it against the policy before anything else.
+    Task { task_json: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +118,15 @@ pub enum Response {
     Ok,
     Error {
         message: String,
+    },
+    /// The task passed every check (§6.10.3.4).
+    TaskAccepted {
+        task_id: Uuid,
+    },
+    /// The task was refused, and why (reported to the server).
+    TaskRejected {
+        task_id: Option<Uuid>,
+        reason: String,
     },
 }
 
