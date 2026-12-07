@@ -288,8 +288,8 @@ huxley agent release root-draft --repo repo --root-key "<root public key>" \
 huxley-root tuf-sign --root root.json --draft root.draft.json --out 1.root.signed.json
 huxley agent release root-add --repo repo 1.root.signed.json
 # Each release; then a fresh timestamp at least weekly.
-huxley agent release add --repo repo huxley-agent-1.2.0-linux-x86_64 \
-  --version 1.2.0 --platform linux-x86_64 \
+huxley agent release add --repo repo huxley-agent_1.2.0_amd64.deb \
+  --version 1.2.0 --platform linux-x86_64-deb \
   --timestamp-key timestamp.key --snapshot-key snapshot.key --targets-key targets.key
 huxley agent release timestamp --repo repo --key timestamp.key
 huxley agent release check --repo repo   # verifies everything as an agent would
@@ -311,7 +311,18 @@ Each provider sets its rollout with `GET`/`PUT /api/v1/agents/updates`. Changing
 
 Devices never move to an older version.
 
-The agent applying updates comes next.
+### Applying updates
+
+A release is the platform's own package, and its platform names the format: `linux-x86_64-deb`, `linux-aarch64-rpm`, `macos-universal-pkg`, `windows-x86_64-msi`. A Linux device takes `deb` when it has `dpkg` and `rpm` otherwise.
+
+- **The update root is pinned at install:** a file the package ships, `/etc/huxley-agent/update-root.json` (macOS: `/Library/Application Support/Huxley Agent/update-root.json`; Windows: `C:\ProgramData\Huxley\Agent\update-root.json`), or `update_root` in the config. Without it the agent doesn't ask for updates. The packages ship it once the project's release root exists, so until then devices are updated by redeploying the package.
+- **The network process asks** every 6 hours. It reports the root version it holds, its platform and its version, and carries the metadata and the file's pieces to the core.
+- **The core checks everything.** It verifies the metadata from the pinned root, takes only a release that the signed targets list for its platform and that's newer than itself, and checks the downloaded file's length and SHA-384. It keeps the download in its state directory, resuming where it stopped. The gateway only suggests which release.
+- **The exec process installs it.** The core hands it the verified package before any script. It starts the installer apart from itself, because the package restarts the agent's services, including the exec process:
+  - Linux: `systemd-run` (its own unit) with `dpkg -i` or `rpm -U`;
+  - macOS: `installer -pkg`, in its own process group;
+  - Windows: `msiexec /i /qn`, detached.
+- **The local audit log records each step:** `update.verified`, `update.installing`, `update.install_started` (or `update.install_failed`), and `update.refused` with the reason.
 
 ## Inventory
 

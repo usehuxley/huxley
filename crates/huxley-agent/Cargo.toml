@@ -53,6 +53,7 @@ seccompiler.workspace = true
 
 [dev-dependencies]
 huxley-agent-gateway.workspace = true
+huxley-agent-release.workspace = true
 huxley-auth.workspace = true
 huxley-core.workspace = true
 huxley-orgs.workspace = true

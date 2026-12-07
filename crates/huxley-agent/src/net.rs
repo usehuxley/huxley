@@ -15,8 +15,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
-    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, HeartbeatRequest, InventoryRequest,
-    NextTaskRequest, RenewRequest, ReportTaskRequest,
+    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetUpdateChunkRequest,
+    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RenewRequest,
+    ReportTaskRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
@@ -41,6 +42,8 @@ pub struct Timing {
     pub inventory_resend: Duration,
     /// How often to ask for a newer policy.
     pub policy_check: Duration,
+    /// How often to ask for an agent update.
+    pub update_check: Duration,
 }
 
 impl Default for Timing {
@@ -54,6 +57,7 @@ impl Default for Timing {
             inventory_check: Duration::from_secs(15 * 60),
             inventory_resend: Duration::from_secs(24 * 3600),
             policy_check: Duration::from_secs(5 * 60),
+            update_check: Duration::from_secs(6 * 3600),
         }
     }
 }
@@ -369,6 +373,7 @@ async fn check_in(
     let mut sent = InventoryState::default();
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
+    let mut update_checked: Option<std::time::Instant> = None;
     loop {
         if policy_checked.is_none_or(|t| t.elapsed() >= timing.policy_check) {
             policy_checked = Some(std::time::Instant::now());
@@ -438,10 +443,89 @@ async fn check_in(
         if let Err(e) = inventory(core, &mut gateway, &mut sent, timing).await {
             tracing::warn!(error = %e, "couldn't send the inventory");
         }
+        if update_checked.is_none_or(|t| t.elapsed() >= timing.update_check) {
+            update_checked = Some(std::time::Instant::now());
+            if let Err(e) = update(core, &mut gateway).await {
+                tracing::warn!(error = %e, "couldn't check for an update");
+            }
+        }
         if sleep_or_stop(jitter(timing.heartbeat), stop).await {
             return Ok(());
         }
     }
+}
+
+/// Carries update metadata and the release between the gateway and the
+/// core, which checks all of it (§6.10.6).
+async fn update(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+) -> anyhow::Result<()> {
+    let Response::UpdateCheck {
+        enabled,
+        root_version,
+        platform,
+        agent_version,
+    } = core.call(&Request::UpdateCheck).await?
+    else {
+        anyhow::bail!("the core can't say what to ask for");
+    };
+    if !enabled {
+        return Ok(());
+    }
+    let reply = gateway
+        .get_update(GetUpdateRequest {
+            root_version,
+            platform,
+            agent_version,
+        })
+        .await?
+        .into_inner();
+    if reply.timestamp_json.is_empty() {
+        return Ok(());
+    }
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap_or_default();
+    let mut next = core
+        .call(&Request::UpdateMetadata {
+            roots: reply.roots.into_iter().map(text).collect(),
+            timestamp: text(reply.timestamp_json),
+            snapshot: text(reply.snapshot_json),
+            targets: text(reply.targets_json),
+            target: reply.target,
+        })
+        .await?;
+    // Fetch the release in pieces while the core asks for more.
+    for _ in 0..10_000 {
+        match next {
+            Response::UpdateFetch { target, offset } => {
+                let piece = gateway
+                    .get_update_chunk(GetUpdateChunkRequest {
+                        target: target.clone(),
+                        offset,
+                    })
+                    .await?
+                    .into_inner();
+                if piece.data.is_empty() {
+                    anyhow::bail!("the gateway sent an empty piece");
+                }
+                next = core
+                    .call(&Request::UpdateChunk {
+                        target,
+                        offset,
+                        data: URL_SAFE_NO_PAD.encode(&piece.data),
+                    })
+                    .await?;
+            }
+            Response::UpdateReady { version } => {
+                tracing::info!(%version, "an update is verified and queued");
+                return Ok(());
+            }
+            Response::Ok => return Ok(()),
+            Response::Error { message } => anyhow::bail!("{message}"),
+            other => anyhow::bail!("the core answered {other:?}"),
+        }
+    }
+    Ok(())
 }
 
 /// Runs the network process until `stop`.

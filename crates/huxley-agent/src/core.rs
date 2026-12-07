@@ -58,6 +58,8 @@ pub struct Core {
     inventory: InventorySource,
     /// Wakes an exec process waiting for a run.
     runs_ready: tokio::sync::Notify,
+    /// The release platform this device takes updates for, if any.
+    platform: Option<String>,
 }
 
 /// Reports kept at most (the oldest go first when the gateway is away for
@@ -185,6 +187,7 @@ impl Core {
             facts: Box::new(crate::facts::collect),
             inventory: Box::new(crate::inventory::collect),
             runs_ready: tokio::sync::Notify::new(),
+            platform: crate::update::platform(),
         })
     }
 
@@ -200,6 +203,14 @@ impl Core {
     #[must_use]
     pub fn with_inventory(mut self, inventory: InventorySource) -> Self {
         self.inventory = inventory;
+        self
+    }
+
+    /// Takes updates for `platform` instead of this device's own (tests:
+    /// the host may have no package manager the agent installs with).
+    #[must_use]
+    pub fn with_platform(mut self, platform: &str) -> Self {
+        self.platform = Some(platform.to_owned());
         self
     }
 
@@ -481,6 +492,22 @@ impl Core {
             }
             Request::Policy { signed_json } => self.accept_policy(&signed_json).await,
             Request::Task { task_json } => self.check_task(&task_json).await,
+            Request::UpdateCheck => self.update_check().await,
+            Request::UpdateMetadata {
+                roots,
+                timestamp,
+                snapshot,
+                targets,
+                target,
+            } => {
+                self.update_metadata(&roots, &timestamp, &snapshot, &targets, &target)
+                    .await
+            }
+            Request::UpdateChunk {
+                target,
+                offset,
+                data,
+            } => self.update_chunk(&target, offset, &data).await,
             Request::NextReport => Response::Report {
                 report: self.state.lock().await.reports.first().cloned(),
             },
@@ -671,12 +698,250 @@ impl Core {
         Response::TaskAccepted { task_id }
     }
 
+    /// The update repository's root pinned at install, if there is one.
+    fn pinned_update_root(&self) -> Option<huxley_agent_crypto::Signed> {
+        std::fs::read(&self.config.update_root)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+    }
+
+    /// What the network process asks the gateway for updates with.
+    async fn update_check(&self) -> Response {
+        let platform = self.platform.clone();
+        let (Some(pinned), Some(platform)) = (self.pinned_update_root(), platform) else {
+            return Response::UpdateCheck {
+                enabled: false,
+                root_version: 0,
+                platform: String::new(),
+                agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+            };
+        };
+        let state = self.state.lock().await;
+        let root_version = match &state.update {
+            Some(t) => t.root.version,
+            None => huxley_agent_proto::update::Trusted::from_pinned(&pinned)
+                .map_or(0, |t| t.root.version),
+        };
+        Response::UpdateCheck {
+            enabled: true,
+            root_version,
+            platform,
+            agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+        }
+    }
+
+    /// Checks the update metadata (TUF) against what's trusted, and the
+    /// release the gateway suggests: listed, for this platform, newer.
+    async fn update_metadata(
+        &self,
+        roots: &[String],
+        timestamp: &str,
+        snapshot: &str,
+        targets: &str,
+        target: &str,
+    ) -> Response {
+        use huxley_agent_proto::update::{Trusted, parse_version};
+        let parse = |s: &str| serde_json::from_str::<huxley_agent_crypto::Signed>(s);
+        let checked = (|| -> Result<_, String> {
+            let roots: Vec<_> = roots
+                .iter()
+                .map(|r| parse(r))
+                .collect::<Result<_, _>>()
+                .map_err(|e| e.to_string())?;
+            let (ts, snap, tg) = (
+                parse(timestamp).map_err(|e| e.to_string())?,
+                parse(snapshot).map_err(|e| e.to_string())?,
+                parse(targets).map_err(|e| e.to_string())?,
+            );
+            Ok((roots, ts, snap, tg))
+        })();
+        let (roots, ts, snap, tg) = match checked {
+            Ok(v) => v,
+            Err(e) => return error(format!("malformed update metadata: {e}")),
+        };
+        let Some(pinned) = self.pinned_update_root() else {
+            return error("no update root is pinned");
+        };
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let mut state = self.state.lock().await;
+        let trusted = match state.update.clone() {
+            Some(t) => Ok(t),
+            None => Trusted::from_pinned(&pinned),
+        };
+        let verified = trusted.and_then(|mut t| {
+            t.update_root(&roots, now)?;
+            t.refresh(&ts, &snap, &tg, now)
+        });
+        let (trusted, listed) = match verified {
+            Ok(v) => v,
+            Err(e) => {
+                drop(state);
+                self.record("update.refused", json!({ "reason": e.to_string() }))
+                    .await;
+                return error(format!("update metadata refused: {e}"));
+            }
+        };
+        state.update = Some(trusted);
+        let mut response = Response::Ok;
+        if !target.is_empty() {
+            let current = parse_version(env!("CARGO_PKG_VERSION"));
+            let platform = self.platform.clone().unwrap_or_default();
+            match listed.targets.get(target) {
+                Some(t)
+                    if crate::update::plain_name(target)
+                        && !platform.is_empty()
+                        && t.platform == platform
+                        && parse_version(&t.version).is_some()
+                        && parse_version(&t.version) > current =>
+                {
+                    let resume = state
+                        .update_download
+                        .as_ref()
+                        .filter(|d| d.target == target && d.sha384 == t.sha384)
+                        .map_or(0, |d| d.received);
+                    state.update_download = Some(crate::update::Download {
+                        target: target.to_owned(),
+                        version: t.version.clone(),
+                        length: t.length,
+                        sha384: t.sha384.clone(),
+                        received: resume,
+                    });
+                    response = Response::UpdateFetch {
+                        target: target.to_owned(),
+                        offset: resume,
+                    };
+                }
+                _ => {
+                    // Not for this device, or not newer: never a downgrade.
+                    state.update_download = None;
+                }
+            }
+        }
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        response
+    }
+
+    /// Appends a piece of the release; when it's all there, checks its
+    /// length and SHA-384 against the verified targets and queues it for
+    /// the exec process to install.
+    async fn update_chunk(&self, target: &str, offset: u64, data: &str) -> Response {
+        let Ok(bytes) = URL_SAFE_NO_PAD.decode(data) else {
+            return error("the piece isn't base64url");
+        };
+        let mut state = self.state.lock().await;
+        let Some(mut download) = state.update_download.clone() else {
+            return error("no update is being downloaded");
+        };
+        if download.target != target || download.received != offset {
+            return Response::UpdateFetch {
+                target: download.target,
+                offset: download.received,
+            };
+        }
+        if offset + bytes.len() as u64 > download.length {
+            state.update_download = None;
+            let _ = self.store.save(&state);
+            return error("the release is longer than its metadata says");
+        }
+        let dir = self.store.path("updates");
+        let part = dir.join(format!("{}.part", download.target));
+        let written = std::fs::create_dir_all(&dir).and_then(|()| {
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&part)?;
+            if offset == 0 {
+                file.set_len(0)?;
+            }
+            file.write_all(&bytes)
+        });
+        if let Err(e) = written {
+            return error(format!("couldn't keep the release: {e}"));
+        }
+        download.received += bytes.len() as u64;
+        if download.received < download.length {
+            let next = download.received;
+            let name = download.target.clone();
+            state.update_download = Some(download);
+            if let Err(e) = self.store.save(&state) {
+                return error(e.to_string());
+            }
+            return Response::UpdateFetch {
+                target: name,
+                offset: next,
+            };
+        }
+        // All there: exactly the verified release?
+        let whole = std::fs::read(&part).unwrap_or_default();
+        let digest = URL_SAFE_NO_PAD.encode(huxley_agent_crypto::sha384(&[&whole]));
+        state.update_download = None;
+        if whole.len() as u64 != download.length || digest != download.sha384 {
+            let _ = std::fs::remove_file(&part);
+            let _ = self.store.save(&state);
+            drop(state);
+            self.record(
+                "update.refused",
+                json!({ "target": download.target, "reason": "the file isn't the verified release" }),
+            )
+            .await;
+            return error("the downloaded release doesn't match its metadata");
+        }
+        let format = self
+            .platform
+            .as_deref()
+            .and_then(crate::update::format_of)
+            .unwrap_or_default()
+            .to_owned();
+        let path = dir.join(&download.target);
+        if let Err(e) = std::fs::rename(&part, &path) {
+            return error(format!("couldn't keep the release: {e}"));
+        }
+        state.pending_install = Some(crate::update::PendingInstall {
+            path,
+            format,
+            version: download.version.clone(),
+        });
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        self.record(
+            "update.verified",
+            json!({ "version": download.version, "sha384": download.sha384 }),
+        )
+        .await;
+        self.runs_ready.notify_one();
+        Response::UpdateReady {
+            version: download.version,
+        }
+    }
+
     /// The next verified run for the exec process, waiting a while for
     /// one. Runs that expired while waiting are reported, not run.
     async fn next_run(&self) -> ipc::ExecResponse {
         let deadline = tokio::time::Instant::now() + RUN_WAIT;
         loop {
             let ready = self.runs_ready.notified();
+            // A verified update goes first.
+            {
+                let mut state = self.state.lock().await;
+                if let Some(install) = state.pending_install.take() {
+                    if let Err(e) = self.store.save(&state) {
+                        return exec_error(e);
+                    }
+                    drop(state);
+                    self.record("update.installing", json!({ "version": install.version }))
+                        .await;
+                    return ipc::ExecResponse::Install {
+                        path: install.path,
+                        format: install.format,
+                        version: install.version,
+                    };
+                }
+            }
             let next = {
                 let now = time::OffsetDateTime::now_utc().unix_timestamp();
                 let mut state = self.state.lock().await;
@@ -808,6 +1073,18 @@ impl Core {
                 }
             }
             ipc::ExecRequest::Finished { task_id, outcome } => self.finish(task_id, outcome).await,
+            ipc::ExecRequest::Installing { version, error } => {
+                self.record(
+                    if error.is_some() {
+                        "update.install_failed"
+                    } else {
+                        "update.install_started"
+                    },
+                    json!({ "version": version, "error": error }),
+                )
+                .await;
+                ipc::ExecResponse::Ok
+            }
         }
     }
 
