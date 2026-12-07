@@ -375,8 +375,106 @@ pub mod testing {
     }
 }
 
+/// The update repository's root (design §6.10.6): what a draft says, for
+/// the person holding the key to read before signing.
+pub fn tuf_summary(draft: &huxley_agent_proto::update::Root) -> Vec<String> {
+    let mut out = vec![
+        format!("  update root version {}", draft.version),
+        format!(
+            "  expires {}",
+            time::OffsetDateTime::from_unix_timestamp(draft.expires)
+                .map(|t| t.date().to_string())
+                .unwrap_or_default()
+        ),
+    ];
+    let roles = &draft.roles;
+    for (name, role) in [
+        ("root", &roles.root),
+        ("timestamp", &roles.timestamp),
+        ("snapshot", &roles.snapshot),
+        ("targets", &roles.targets),
+    ] {
+        out.push(format!(
+            "  {name}: {} of {} key(s)",
+            role.threshold,
+            role.keys.len()
+        ));
+        for fp in &role.keys {
+            out.push(format!("    {fp}"));
+        }
+    }
+    out
+}
+
+/// Signs an update-repository root draft with this root (adding to the
+/// signatures already on it, for a rotation that needs two roots).
+pub fn tuf_sign(
+    root: &SigningKey,
+    draft: &huxley_agent_proto::update::Root,
+    existing: Option<Signed>,
+) -> anyhow::Result<Signed> {
+    let payload = serde_json::to_vec(draft)?;
+    let mut signed = match existing {
+        Some(s) => {
+            anyhow::ensure!(
+                s.unverified_payload()? == payload,
+                "the signed file is for another draft"
+            );
+            s
+        }
+        None => Signed::unsigned(huxley_agent_crypto::Label::TufRoot, &payload)?,
+    };
+    let sig = root.sign(huxley_agent_crypto::Label::TufRoot.as_str(), &payload)?;
+    signed.add_signature(&root.public(), &sig);
+    Ok(signed)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn two_root_holders_sign_an_update_root_rotation_together() {
+        use huxley_agent_proto::update::{RoleKeys, Roles, Root as TufRoot, Trusted};
+        let old = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+        let new = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+        let online = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+        let doc = |version: u64, root: &SigningKey| {
+            let fp = |k: &SigningKey| k.public().fingerprint().to_string();
+            let role = |k: &SigningKey| RoleKeys {
+                keys: vec![fp(k)],
+                threshold: 1,
+            };
+            TufRoot {
+                kind: "root".into(),
+                version,
+                expires: 4_000_000_000,
+                keys: [(fp(root), root.public()), (fp(&online), online.public())].into(),
+                roles: Roles {
+                    root: role(root),
+                    timestamp: role(&online),
+                    snapshot: role(&online),
+                    targets: role(&online),
+                },
+            }
+        };
+        let first = tuf_sign(&old, &doc(1, &old), None).unwrap();
+        let mut trusted = Trusted::from_pinned(&first).unwrap();
+        assert_eq!(tuf_summary(&doc(1, &old))[0], "  update root version 1");
+        // The new holder signs first, then the old one adds theirs.
+        let partly = tuf_sign(&new, &doc(2, &new), None).unwrap();
+        assert!(
+            trusted
+                .clone()
+                .update_root(std::slice::from_ref(&partly), 0)
+                .is_err()
+        );
+        let both = tuf_sign(&old, &doc(2, &new), Some(partly)).unwrap();
+        trusted.update_root(&[both], 0).unwrap();
+        // A signature can't be added to another draft's file.
+        let other = tuf_sign(&new, &doc(3, &new), None).unwrap();
+        assert!(tuf_sign(&old, &doc(2, &new), Some(other)).is_err());
+    }
+
     use huxley_agent_proto::policy::{ApprovalRules, DispatchKey, Quorum};
 
     use super::testing::SoftKey;

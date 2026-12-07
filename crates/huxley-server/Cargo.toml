@@ -41,6 +41,7 @@ huxley-orgs.workspace = true
 huxley-runners.workspace = true
 huxley-agent-gateway.workspace = true
 huxley-pack-cli.workspace = true
+huxley-agent-release.workspace = true
 huxley-packs.workspace = true
 huxley-datasets.workspace = true
 secrecy.workspace = true

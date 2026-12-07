@@ -48,6 +48,19 @@ enum Command {
         #[arg(long)]
         label: String,
     },
+    /// Sign the agent update repository's root (huxley agent release
+    /// root-draft writes the draft).
+    TufSign {
+        #[arg(long)]
+        root: PathBuf,
+        #[arg(long)]
+        draft: PathBuf,
+        /// A root already signed by another root (a rotation), to add to.
+        #[arg(long)]
+        signed: Option<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Review the draft policy against the current one, and sign it.
     Sign {
         #[arg(long)]
@@ -123,6 +136,37 @@ fn main() -> anyhow::Result<()> {
             println!(
                 "Fingerprint (compare on each device with `huxley-agent status`):\n\n  {}",
                 grouped(&root.fingerprint)
+            );
+        }
+        Command::TufSign {
+            root: path,
+            draft,
+            signed,
+            out,
+        } => {
+            let root = load(&path)?;
+            let draft: huxley_agent_proto::update::Root =
+                serde_json::from_slice(&std::fs::read(&draft)?)?;
+            println!("Update repository root:\n");
+            for line in huxley_root::tuf_summary(&draft) {
+                println!("{line}");
+            }
+            println!();
+            if read_line("Type \"sign\" to sign this root: ")? != "sign" {
+                anyhow::bail!("not signed");
+            }
+            let existing = match signed {
+                Some(p) => Some(serde_json::from_slice(&std::fs::read(p)?)?),
+                None => None,
+            };
+            let mut key = security_key()?;
+            let signing = huxley_root::unlock(&root, key.as_mut())?;
+            eprintln!("Signing (SLH-DSA takes a few seconds)...");
+            let signed = huxley_root::tuf_sign(&signing, &draft, existing)?;
+            std::fs::write(&out, serde_json::to_vec_pretty(&signed)?)?;
+            println!(
+                "Wrote {}: add it with huxley agent release root-add.",
+                out.display()
             );
         }
         Command::Show { root } => {

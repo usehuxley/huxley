@@ -263,6 +263,43 @@ They can **lower** what the agent may do on their devices, to inventory only or 
 - **Enforcement:** Huxley refuses to send a script until the client's approvals are in. The draft policy lists the client's approvers (with their client), its quorum (`approvals.client_quorum`) and the portal's relying party (`approvals.client_rp`). Once signed, devices check the client's approvals themselves.
 - **No cross-counting:** a client approver never counts towards the MSP's quorum, and the reverse.
 
+## Updates: the release repository
+
+Agents update through **The Update Framework** with hybrid post-quantum keys:
+- **The root** is kept offline, signed with `huxley-root` and its hardware security keys.
+- **Timestamp, snapshot and targets** are online `ed25519+ml-dsa-87` keys.
+- **Protections:** versions never go back, expired metadata is refused, and the metadata files can't be mixed and matched. A new root must be signed by the old root as well.
+
+The repository is a directory:
+- `N.root.json`
+- `timestamp.json`, `snapshot.json`, `targets.json`
+- `targets/<file>`
+
+To build it:
+
+```sh
+# Online keys (keep them as CI secrets):
+huxley agent release keygen --out timestamp.key   # prints the public key
+huxley agent release keygen --out snapshot.key
+huxley agent release keygen --out targets.key
+# The root: a draft, signed offline, then added (checked against the chain).
+huxley agent release root-draft --repo repo --root-key "<root public key>" \
+  --timestamp "<…>" --snapshot "<…>" --targets "<…>" --out root.draft.json
+huxley-root tuf-sign --root root.json --draft root.draft.json --out 1.root.signed.json
+huxley agent release root-add --repo repo 1.root.signed.json
+# Each release; then a fresh timestamp at least weekly.
+huxley agent release add --repo repo huxley-agent-1.2.0-linux-x86_64 \
+  --version 1.2.0 --platform linux-x86_64 \
+  --timestamp-key timestamp.key --snapshot-key snapshot.key --targets-key targets.key
+huxley agent release timestamp --repo repo --key timestamp.key
+huxley agent release check --repo repo   # verifies everything as an agent would
+```
+
+- **Rotating the root:** for a draft whose root keys change, the current holder adds their signature to the new holder's with `huxley-root tuf-sign --signed …`.
+- **Detached signatures:** every release file can also carry one (`huxley agent release sign-file`, which writes `<file>.hxsig`). Linux packages and `huxley agent verify <file> --key …` check it. OS code signing (Authenticode, Apple) is for installers and EDR. Agents themselves trust only the TUF metadata.
+
+Serving updates, rollout rings, version pinning and the agent applying updates come next.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:
