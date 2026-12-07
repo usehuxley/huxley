@@ -27,6 +27,7 @@ struct World {
     provider: Uuid,
     other_client: Uuid,
     device: Uuid,
+    other_device: Uuid,
     script_key: String,
 }
 
@@ -157,11 +158,35 @@ async fn world() -> Option<World> {
         .await
         .unwrap();
 
-    // A device of the provider, active, installed to allow scripts.
-    let (_, secret) = registry::create_token(
-        &mut tx,
-        &ctx,
+    // A device of the provider, and one of another client, active and
+    // installed to allow scripts.
+    let device = device_in(&mut tx, &ctx, provider, "pc-1").await;
+    let other_device = device_in(&mut tx, &ctx, other_client, "other-pc").await;
+    tx.commit().await.unwrap();
+    let engine = Engine::new(pools.app.clone(), crypto);
+    Some(World {
+        _db: db,
+        pools,
+        engine,
         provider,
+        other_client,
+        device,
+        other_device,
+        script_key,
+    })
+}
+
+/// An active device in `org` whose installed ceiling allows scripts.
+async fn device_in(
+    tx: &mut sqlx::PgConnection,
+    ctx: &RequestContext,
+    org: Uuid,
+    hostname: &str,
+) -> Uuid {
+    let (_, secret) = registry::create_token(
+        &mut *tx,
+        ctx,
+        org,
         &registry::NewToken {
             name: "t".into(),
             expires_in: time::Duration::hours(1),
@@ -174,7 +199,7 @@ async fn world() -> Option<World> {
     .unwrap();
     let (_, csr) = ca::device_key_and_csr().unwrap();
     let enrolled = registry::enroll(
-        &mut tx,
+        &mut *tx,
         &registry::EnrollInput {
             token: secret,
             csr_pem: csr,
@@ -183,16 +208,16 @@ async fn world() -> Option<World> {
                 .public()
                 .unwrap()
                 .to_bytes(),
-            hostname: "pc-1".into(),
+            hostname: hostname.into(),
             os: "linux".into(),
-            hardware: [("board".to_owned(), "b1".to_owned())].into(),
+            hardware: [("board".to_owned(), Uuid::now_v7().to_string())].into(),
             ..Default::default()
         },
         None,
     )
     .await
     .unwrap();
-    registry::approve_device(&mut tx, &ctx, enrolled.device_id)
+    registry::approve_device(&mut *tx, ctx, enrolled.device_id)
         .await
         .unwrap();
     sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
@@ -200,17 +225,7 @@ async fn world() -> Option<World> {
         .execute(&mut *tx)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
-    let engine = Engine::new(pools.app.clone(), crypto);
-    Some(World {
-        _db: db,
-        pools,
-        engine,
-        provider,
-        other_client,
-        device: enrolled.device_id,
-        script_key,
-    })
+    enrolled.device_id
 }
 
 impl World {
@@ -336,7 +351,11 @@ async fn run_script_waits_for_the_device_and_returns_its_output() {
     let (status, outputs, error) = w.run(id).await;
     assert_eq!(status, RunStatus::Succeeded, "{error:?}");
     let outputs = outputs.unwrap();
-    assert_eq!(outputs["found"], json!(1));
+    assert_eq!(
+        outputs["found"],
+        json!(2),
+        "the provider sees its clients' devices too"
+    );
     assert_eq!(outputs["ok"], json!(true));
     assert_eq!(outputs["out"], json!("disk ok\n"));
     // Retrying the step's job doesn't make another task.
@@ -373,7 +392,7 @@ async fn a_run_cant_reach_devices_outside_its_organization() {
             .to_string()
             .contains("isn't in this organization")
     );
-    // And it sees no devices.
+    // And it sees only its own device.
     let id = w
         .start(
             w.other_client,
@@ -385,5 +404,98 @@ async fn a_run_cant_reach_devices_outside_its_organization() {
         matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
     })
     .await;
-    assert_eq!(w.run(id).await.1.unwrap()["found"], json!(0));
+    assert_eq!(
+        w.run(id).await.1.unwrap()["found"],
+        json!(1),
+        "only its own device"
+    );
+}
+
+#[tokio::test]
+async fn a_standing_approval_lets_a_workflow_version_reach_several_clients() {
+    let Some(w) = world().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    // A published workflow that runs the script on both clients' devices.
+    let document = serde_json::to_value(
+        huxley_hwf::parse_yaml(&format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: fleet, name: Fleet }}\nspec:\n  steps:\n    - id: run\n      type: core.agent.run_script\n      with:\n        script: {}\n        devices: [\"{}\", \"{}\"]\n        wait: false\n",
+            w.script_key, w.device, w.other_device
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let workflow = huxley_workflows::create(&mut tx, &ctx, &expr, w.provider, document)
+        .await
+        .unwrap()
+        .summary
+        .id;
+    huxley_workflows::publish(&mut tx, &ctx, &expr, workflow, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let start = || async {
+        let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+        let id = w
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: w.provider,
+                    workflow_id: Some(workflow),
+                    version: Some(1),
+                    document: None,
+                    trigger_type: "schedule".into(),
+                    trigger: json!({}),
+                    inputs: json!({}),
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    };
+    let finished =
+        async |id: Uuid| matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed);
+
+    // Two clients and no person to confirm: refused.
+    let id = start().await;
+    w.until("the refusal", 10, async || finished(id).await)
+        .await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(error.unwrap().to_string().contains("standing approval"));
+
+    // A standing approval of this version for 2 devices and 2 clients (the
+    // passkey flow is tested in the API): the run goes ahead.
+    sqlx::query(
+        "INSERT INTO agent_standing_approvals (id, org_id, workflow_id, workflow_version, max_devices, \
+             max_clients, statement, assertion, expires_at) \
+         VALUES ($1, $2, $3, 1, 2, 2, 'x', '{}', now() + interval '1 day')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(w.provider)
+    .bind(workflow)
+    .execute(&w.pools.owner)
+    .await
+    .unwrap();
+    let id = start().await;
+    w.until("the run", 10, async || finished(id).await).await;
+    let (status, outputs, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let _ = outputs;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_tasks WHERE run_id = $1")
+        .bind(id)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    // Within 15 minutes the workflow has used its 2 devices: the next run
+    // isn't covered.
+    let id = start().await;
+    w.until("the refusal", 10, async || finished(id).await)
+        .await;
+    assert_eq!(w.run(id).await.0, RunStatus::Failed);
 }

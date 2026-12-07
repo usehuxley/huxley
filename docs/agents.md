@@ -212,7 +212,14 @@ Huxley builds one task per device and signs it with the provider's **dispatch ke
 
   `POST /api/v1/agents/tasks/confirm` returns the statement to sign: who's asking, a single-use nonce, five minutes to use it, and the exact run. The run is then sent with `confirmation`. Without one the API answers `428` (`passkey-confirmation-required`). The script page asks for the passkey by itself. No run goes to more than 1000 devices.
 
-  The guard runs on the server. It protects against mistakes and a compromised account; a compromised server is what the devices' own checks are for. Workflows can't confirm, so their large runs are refused until standing approvals land.
+  The guard runs on the server. It protects against mistakes and a compromised account; a compromised server is what the devices' own checks are for. Workflows have no person present, so they use a **standing approval**.
+
+  **Standing approvals** are a person's passkey, given ahead of time, letting **one workflow version** run on up to *N* devices across up to *M* clients:
+  - The limits apply per run and per 15 minutes, for 90 days by default (at most 365).
+  - Set one with `POST /api/v1/agents/standing-approvals/confirm`, sign the statement, then `POST /api/v1/agents/standing-approvals` with `confirmation`. It needs `agent:run` at the workflow's organization.
+  - Publishing a new workflow version leaves the old approval behind, because it names the version.
+  - `GET /api/v1/agents/standing-approvals?workflowId=…` lists them, and `POST /…/{id}/revoke` ends one.
+  - A workflow run past its limits is refused, with the reason.
 - **Delivery and expiry:** devices pick up tasks when they check in (every minute by default). A device that's offline gets its task when it's back, unless the task has expired first. Tasks never run late.
 - **Status:** `GET /api/v1/agents/tasks` and `/tasks/{id}` show it: `queued` → `delivered` → `accepted` or `rejected` (with the device's reason), then the run's outcome. Devices report only on their own tasks, and they can't skip a step.
 

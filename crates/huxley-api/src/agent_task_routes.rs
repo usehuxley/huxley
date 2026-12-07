@@ -201,3 +201,158 @@ pub async fn get_task(
         .await?;
     Ok(Json(task))
 }
+
+pub fn standing_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/standing-approvals",
+            get(list_standing).post(create_standing),
+        )
+        .route(
+            "/standing-approvals/confirm",
+            axum::routing::post(confirm_standing),
+        )
+        .route(
+            "/standing-approvals/{id}/revoke",
+            axum::routing::post(revoke_standing),
+        )
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query, rename_all = "camelCase")]
+pub struct WorkflowParam {
+    pub workflow_id: Uuid,
+}
+
+/// `agent:run` at the workflow's organization.
+async fn workflow_runner(state: &AppState, authed: &Authed, workflow_id: Uuid) -> ApiResult<()> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM workflows WHERE id = $1")
+        .bind(workflow_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let org = org.ok_or_else(ApiError::not_found)?;
+    authed.require_at(state, permissions::AGENT_RUN, org).await
+}
+
+/// A workflow's standing approvals (`agent:run` at its organization).
+#[utoipa::path(get, path = "/api/v1/agents/standing-approvals", operation_id = "list_agent_standing_approvals", tag = "agents",
+    params(WorkflowParam), responses((status = 200, body = Vec<huxley_agent_gateway::standing::StandingView>)))]
+pub async fn list_standing(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(q): Query<WorkflowParam>,
+) -> ApiResult<Json<Vec<huxley_agent_gateway::standing::StandingView>>> {
+    enabled(&state)?;
+    workflow_runner(&state, &authed, q.workflow_id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let list = huxley_agent_gateway::standing::list(&mut tx, q.workflow_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(list))
+}
+
+/// The statement to sign for a standing approval of the workflow's
+/// published version.
+#[utoipa::path(post, path = "/api/v1/agents/standing-approvals/confirm", operation_id = "confirm_agent_standing_approval", tag = "agents",
+    request_body = huxley_agent_gateway::standing::NewStanding,
+    responses((status = 200, body = dispatch::ConfirmationChallenge)))]
+pub async fn confirm_standing(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<huxley_agent_gateway::standing::NewStanding>,
+) -> ApiResult<Json<dispatch::ConfirmationChallenge>> {
+    enabled(&state)?;
+    workflow_runner(&state, &authed, body.workflow_id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let challenge = huxley_agent_gateway::standing::begin(&mut tx, authed.user.auth.user.id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(challenge))
+}
+
+/// Records a standing approval, with the person's passkey over the
+/// statement from `/confirm`.
+#[utoipa::path(post, path = "/api/v1/agents/standing-approvals", operation_id = "create_agent_standing_approval", tag = "agents",
+    request_body = huxley_agent_gateway::standing::NewStanding,
+    responses((status = 201, body = huxley_agent_gateway::standing::StandingView),
+        (status = 428, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_standing(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<huxley_agent_gateway::standing::NewStanding>,
+) -> ApiResult<(
+    StatusCode,
+    Json<huxley_agent_gateway::standing::StandingView>,
+)> {
+    enabled(&state)?;
+    workflow_runner(&state, &authed, body.workflow_id).await?;
+    let user = authed.user.auth.user.id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let Some(confirmation) = &body.confirmation else {
+        return Err(map_err(
+            huxley_agent_gateway::registry::RegistryError::ConfirmationRequired(
+                "confirm the standing approval with your passkey".into(),
+            ),
+        ));
+    };
+    let passkey = crate::agent_approval_routes::passkey_of(
+        &mut tx,
+        user,
+        &confirmation.assertion.credential_id,
+    )
+    .await?;
+    let (rp_id, origin) = crate::agent_approval_routes::rp(&state);
+    let view = huxley_agent_gateway::standing::create(
+        &mut tx,
+        &authed.user.ctx,
+        user,
+        &body,
+        &passkey,
+        (&rp_id, &[origin.as_str()]),
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Revokes a standing approval.
+#[utoipa::path(post, path = "/api/v1/agents/standing-approvals/{id}/revoke", operation_id = "revoke_agent_standing_approval", tag = "agents",
+    params(("id" = Uuid, Path)), responses((status = 200, body = huxley_agent_gateway::standing::StandingView)))]
+pub async fn revoke_standing(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<huxley_agent_gateway::standing::StandingView>> {
+    enabled(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let view = huxley_agent_gateway::standing::get(&mut tx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    workflow_runner(&state, &authed, view.workflow_id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let view = huxley_agent_gateway::standing::revoke(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(view))
+}

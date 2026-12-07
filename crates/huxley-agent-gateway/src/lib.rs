@@ -22,6 +22,7 @@ pub mod policy;
 pub mod registry;
 pub mod run;
 pub mod service;
+pub mod standing;
 pub mod tasks;
 pub mod tls;
 

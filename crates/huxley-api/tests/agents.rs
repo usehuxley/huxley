@@ -1477,3 +1477,148 @@ async fn runs_on_several_clients_need_the_persons_passkey() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert!(body.to_string().contains("already used"), "{body}");
 }
+
+#[tokio::test]
+async fn standing_approvals_take_the_persons_passkey_once() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let workflow = huxley_workflows::create(
+        &mut tx,
+        &ctx,
+        &expr,
+        msp,
+        json!({
+            "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+            "metadata": { "key": "fleet", "name": "Fleet" },
+            "spec": { "steps": [{ "id": "say", "type": "transform", "output": "hi" }] }
+        }),
+    )
+    .await
+    .unwrap()
+    .summary
+    .id;
+    huxley_workflows::publish(&mut tx, &ctx, &expr, workflow, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+    let tech =
+        huxley_testkit::sign_in(&app, &user(&pools, "technician", Some(msp)).await, PASSWORD).await;
+
+    let ask = json!({ "workflowId": workflow, "maxDevices": 200, "maxClients": 5 });
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals/confirm",
+        &tech,
+        Some(ask.clone()),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "technicians don't hold agent:run"
+    );
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals",
+        &owner,
+        Some(ask.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
+    let (status, challenge) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals/confirm",
+        &owner,
+        Some(ask.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert!(challenge["reason"].as_str().unwrap().contains("version 1"));
+    let digest = base64::Engine::decode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        challenge["challenge"].as_str().unwrap(),
+    )
+    .unwrap();
+    // Any of the owner's passkeys (none named).
+    let assertion = passkey_assertion(&owner_email, &[], &digest).await;
+    let confirmation = json!({ "statement": challenge["statement"], "assertion": assertion });
+    // Other limits than signed: refused.
+    let mut wider = ask.clone();
+    wider["maxDevices"] = json!(1000);
+    wider["confirmation"] = confirmation.clone();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals",
+        &owner,
+        Some(wider),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut signed = ask.clone();
+    signed["confirmation"] = confirmation;
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals",
+        &owner,
+        Some(signed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(
+        (
+            created["workflowVersion"].clone(),
+            created["current"].clone()
+        ),
+        (json!(1), json!(true))
+    );
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/standing-approvals",
+        &owner,
+        Some(signed),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "once");
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/standing-approvals?workflowId={workflow}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let id = created["id"].as_str().unwrap();
+    let (status, revoked) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/standing-approvals/{id}/revoke"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(revoked["revokedAt"].is_string());
+}

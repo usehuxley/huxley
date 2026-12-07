@@ -2276,6 +2276,64 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/standing-approvals': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A workflow's standing approvals (`agent:run` at its organization). */
+		get: operations['list_agent_standing_approvals'];
+		put?: never;
+		/**
+		 * Records a standing approval, with the person's passkey over the
+		 *     statement from `/confirm`.
+		 */
+		post: operations['create_agent_standing_approval'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/standing-approvals/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * The statement to sign for a standing approval of the workflow's
+		 *     published version.
+		 */
+		post: operations['confirm_agent_standing_approval'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/standing-approvals/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Revokes a standing approval. */
+		post: operations['revoke_agent_standing_approval'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/tasks': {
 		parameters: {
 			query?: never;
@@ -20049,6 +20107,28 @@ export interface components {
 			key: string;
 			name: string;
 		};
+		/** @description What to approve. */
+		NewStanding: {
+			/** @description The passkey over the statement from the challenge. */
+			confirmation?: Record<string, never> | null;
+			/**
+			 * Format: int32
+			 * @description How long it lasts (default 90 days, at most 365).
+			 */
+			days?: number | null;
+			/**
+			 * Format: int32
+			 * @description Clients per run (default 1).
+			 */
+			maxClients?: number | null;
+			/**
+			 * Format: int32
+			 * @description Devices per run and per 15 minutes (at most 1000).
+			 */
+			maxDevices: number;
+			/** Format: uuid */
+			workflowId: string;
+		};
 		NewStatusReport: {
 			body: string;
 			clientVisible?: boolean;
@@ -24600,6 +24680,31 @@ export interface components {
 		};
 		/** @enum {string} */
 		StandardPriority: 'low' | 'medium' | 'high' | 'critical';
+		/** @description A standing approval, as people see it. */
+		StandingView: {
+			/** Format: uuid */
+			approvedBy?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** @description The workflow's published version is still this one. */
+			current: boolean;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: int32 */
+			maxClients: number;
+			/** Format: int32 */
+			maxDevices: number;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/** Format: uuid */
+			workflowId: string;
+			/** Format: int32 */
+			workflowVersion: number;
+		};
 		StartConversation: {
 			context?: components['schemas']['ContextRef'] | null;
 			/**
@@ -30260,6 +30365,102 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_standing_approvals: {
+		parameters: {
+			query: {
+				workflowId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StandingView'][];
+				};
+			};
+		};
+	};
+	create_agent_standing_approval: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewStanding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StandingView'];
+				};
+			};
+			428: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	confirm_agent_standing_approval: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewStanding'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConfirmationChallenge'];
+				};
+			};
+		};
+	};
+	revoke_agent_standing_approval: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StandingView'];
 				};
 			};
 		};

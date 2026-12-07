@@ -538,7 +538,7 @@ struct TargetDevice {
     ceiling: Option<String>,
 }
 
-fn random_nonce() -> RegistryResult<String> {
+pub(crate) fn random_nonce() -> RegistryResult<String> {
     use aws_lc_rs::rand::SecureRandom as _;
     let mut bytes = [0u8; 32];
     aws_lc_rs::rand::SystemRandom::new()
@@ -604,17 +604,30 @@ pub async fn create_tasks(
     // The blast-radius guard: on the server, against mistakes and a
     // compromised account (a compromised server is the devices' checks'
     // job).
+    // Workflows have no person present: a standing approval of the
+    // workflow version (a passkey, ahead of time) covers them instead.
     let user = if link.is_some() { None } else { ctx.actor.id() };
     if let Some(reason) = needs_confirmation(&mut *conn, request, user).await?
         && !confirmed
     {
-        return Err(RegistryError::ConfirmationRequired(if link.is_some() {
-            format!(
-                "this run needs a person's passkey: {reason}; workflows can't confirm runs this large yet"
-            )
-        } else {
-            format!("confirm this run with your passkey: {reason}")
-        }));
+        let mut clients: Vec<Uuid> = devices.iter().map(|d| d.org_id).collect();
+        clients.sort_unstable();
+        clients.dedup();
+        let standing = match link {
+            Some(l) => {
+                crate::standing::covers(&mut *conn, l.run_id, devices.len(), clients.len()).await?
+            }
+            None => false,
+        };
+        if !standing {
+            return Err(RegistryError::ConfirmationRequired(if link.is_some() {
+                format!(
+                    "this run needs a person's passkey: {reason}; give this workflow version a standing approval that covers it"
+                )
+            } else {
+                format!("confirm this run with your passkey: {reason}")
+            }));
+        }
     }
     for d in &devices {
         if d.provider_org_id != Some(provider) {
