@@ -412,7 +412,7 @@ mod tests {
         }
         let root = tempfile::tempdir().unwrap();
         let j = job(
-            "import json, os\np = json.load(open(os.environ['HUXLEY_PARAMETERS']))\nprint('hello', p['Name'])\nprint('cwd', os.getcwd() == os.path.dirname(os.environ['HUXLEY_PARAMETERS']))",
+            "import json, os\np = json.load(open(os.environ['HUXLEY_PARAMETERS']))\nprint('hello', p['Name'])\nprint('cwd', os.path.realpath(os.getcwd()) == os.path.realpath(os.path.dirname(os.environ['HUXLEY_PARAMETERS'])))",
             None,
             30,
             65_536,
