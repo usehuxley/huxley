@@ -48,6 +48,11 @@ pub enum Request {
     /// A task from the gateway (`huxley_agent_proto::task::Task` as JSON);
     /// the core checks it against the policy before anything else.
     Task { task_json: String },
+    /// The oldest report about a task still to send to the gateway.
+    NextReport,
+    /// That report reached the gateway (or the gateway refused it for
+    /// good): drop it.
+    ReportDelivered { task_id: Uuid, status: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +132,107 @@ pub enum Response {
     TaskRejected {
         task_id: Option<Uuid>,
         reason: String,
+    },
+    Report {
+        report: Option<TaskReport>,
+    },
+}
+
+/// What happened to a task, for the gateway.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskReport {
+    pub task_id: Uuid,
+    /// accepted, rejected, running, succeeded, failed or `timed_out`.
+    pub status: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default)]
+    pub stderr: String,
+    #[serde(default)]
+    pub output_truncated: bool,
+}
+
+/// A run the core has verified, for the exec process (over the exec
+/// socket only: it carries the opened secrets).
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunJob {
+    pub task_id: Uuid,
+    /// `pwsh` or `python`.
+    pub language: String,
+    pub source: String,
+    /// base64url SHA-384 the source must still have when it runs.
+    pub source_sha384: String,
+    pub parameters: serde_json::Value,
+    /// The run's secrets as JSON, opened by the core (wiped on drop).
+    pub secrets: Option<String>,
+    pub timeout_secs: u32,
+    pub output_bytes: u32,
+    pub run_as: String,
+}
+
+impl Drop for RunJob {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        if let Some(s) = self.secrets.as_mut() {
+            s.zeroize();
+        }
+    }
+}
+
+impl std::fmt::Debug for RunJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunJob")
+            .field("task_id", &self.task_id)
+            .field("language", &self.language)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunOutcome {
+    /// succeeded, failed or `timed_out`.
+    pub status: String,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub truncated: bool,
+    /// Why it failed, when it didn't get to run or was stopped.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExecRequest {
+    /// The next verified run (waits a while for one).
+    NextRun,
+    Started {
+        task_id: Uuid,
+    },
+    Finished {
+        task_id: Uuid,
+        outcome: RunOutcome,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExecResponse {
+    Run {
+        job: Box<RunJob>,
+    },
+    /// Nothing to run now; ask again.
+    Idle,
+    Ok,
+    Error {
+        message: String,
     },
 }
 

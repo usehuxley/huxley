@@ -1,0 +1,29 @@
+# The Huxley agent's exec process (design §6.10.4.2, §6.10.4.5): runs the
+# scripts the core has verified. It runs as root with the device's normal
+# network (scripts download, install and reach servers), but holds no keys
+# and takes runs only from the core's root-only exec socket. The core,
+# which holds the keys, stays without network.
+[Unit]
+Description=Huxley agent (exec)
+Documentation=https://docs.usehuxley.io/agents
+ConditionPathExists=/etc/huxley-agent/agent.toml
+Requires=huxley-agent-core.service
+After=huxley-agent-core.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/huxley-agent exec --socket /run/huxley-agent/exec.sock --work-dir /var/lib/huxley-agent-exec
+User=root
+StateDirectory=huxley-agent-exec
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=5
+# Scripts are administration: they may change the system, so the usual
+# hardening (ProtectSystem and so on) would defeat their purpose. A run's
+# processes are killed with the service.
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

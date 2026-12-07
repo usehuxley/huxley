@@ -255,12 +255,13 @@ Settings → Huxley agent links each device to its asset. The full latest invent
 
 ## Running the agent (Linux)
 
-The agent is one binary, `huxley-agent`, run as two services. The `.deb` and `.rpm` packages hold the static (musl) build, so one package works on every systemd distribution. They install the binary, both units and the `huxley-agent` user. The services start once `/etc/huxley-agent/agent.toml` exists. The packages are unsigned until the project's release keys exist. CI builds them, together with the macOS `.pkg` and the Windows `.msi` (the **Agent packages** workflow), and installs each one for real.
+The agent is one binary, `huxley-agent`, run as three services. The `.deb` and `.rpm` packages hold the static (musl) build, so one package works on every systemd distribution. They install the binary, both units and the `huxley-agent` user. The services start once `/etc/huxley-agent/agent.toml` exists. The packages are unsigned until the project's release keys exist. CI builds them, together with the macOS `.pkg` and the Windows `.msi` (the **Agent packages** workflow), and installs each one for real.
 
 | Service | Runs as | Does |
 |---|---|---|
 | `huxley-agent-core` | root | Holds the identity key, the post-quantum KEM key, the state and the local audit log in `/var/lib/huxley-agent` (0700). **It has no network.** The agent refuses IP sockets itself with seccomp, and with Landlock on Linux 6.7+, so this holds on any init system. The unit adds `IPAddressDeny=any`. |
 | `huxley-agent-net` | `huxley-agent` | The only part on the network. It holds no keys: the core signs its TLS handshakes, and signs nothing but TLS 1.3 client `CertificateVerify` messages. It refuses to run as root. |
+| `huxley-agent-exec` | root | Runs the scripts the core has verified, with the device's normal network, because scripts download, install and reach servers. **It holds no keys** and takes runs only from the core's exec socket, `/run/huxley-agent/exec.sock` (0600, root only, so the network process can't open it). Each run gets a directory under `/var/lib/huxley-agent-exec`, removed afterwards. |
 
 They talk over `/run/huxley-agent/core.sock`: 0660, owned by the `huxley-agent` group, and the core checks the caller's uid as well. The core checks everything the network process brings back. A certificate must chain to a pinned CA, carry this device's key, and name this device. A new CA bundle is accepted only if it shares a CA with the trusted one.
 
@@ -271,8 +272,22 @@ systemd-sysusers
 install -m 0644 packaging/linux/huxley-agent-*.service /etc/systemd/system/
 install -d -m 0755 /etc/huxley-agent
 install -m 0644 agent.toml /etc/huxley-agent/agent.toml   # from Settings → Huxley agent
-systemctl enable --now huxley-agent-core huxley-agent-net
+systemctl enable --now huxley-agent-core huxley-agent-net huxley-agent-exec
 ```
+
+Why a third process? Anything the core started would inherit its no-network sandbox: seccomp and Landlock filters can't be undone. So the core verifies and the exec process runs. A compromised exec process can run code as root, but only on this device. It can't sign anything, open secrets, or approve a script.
+
+### What a script sees
+
+- **Parameters:** a JSON file whose path is in `HUXLEY_PARAMETERS`. They're never substituted into the source.
+  - PowerShell: `$p = Get-Content $env:HUXLEY_PARAMETERS | ConvertFrom-Json`
+  - Python: `json.load(open(os.environ["HUXLEY_PARAMETERS"]))`
+- **Secrets:** when there are any, a JSON file in `HUXLEY_SECRETS`, readable only by root. It's overwritten afterwards, and its values are replaced with `[secret]` in the output.
+- **`HUXLEY_TASK_ID`:** the task's ID.
+- **Environment:** clean, with a standard `PATH`. The working directory is the run's own.
+- **How it runs:** PowerShell 7 with `pwsh -NoProfile -NonInteractive -File`, and Python with `python3`. The source is hashed again just before it runs, so a script changed on disk doesn't run.
+- **Limits:** the timeout kills the whole process tree. Output is capped (512 KiB for stdout and stderr together).
+- **Account:** scripts run as root (SYSTEM). Approval covers the account, so a later low-privilege option can't be used to run a script approved for it as root.
 
 ## Running the agent (macOS)
 

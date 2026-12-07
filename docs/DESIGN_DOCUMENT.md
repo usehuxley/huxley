@@ -609,10 +609,11 @@ macOS needs an MDM profile to pre-grant some permissions (e.g. Full Disk Access 
 
 Written in Rust, in this repo (`crates/huxley-agent*`), cross-compiled from CI. The dependency tree is kept small and goes through the same `cargo-deny`/`cargo-audit` policy.
 
-Two processes:
+Three processes:
 
 - **`huxley-agent-net`** runs unprivileged (a dedicated service account / `_huxleyagent` / `huxley-agent` user). It only does network I/O with the gateway. This is the code that parses untrusted network data, so it isn't root.
-- **`huxley-agent-core`** runs as SYSTEM/root, with no network access of its own (Windows: firewall rule for the service SID; Linux: enforced inside the agent with Landlock network rules (kernel 6.7+) and seccomp, so it holds on any init system, with systemd `IPAddressDeny=any` as an extra layer where available; macOS: no network code compiled in). It verifies envelopes and policy, collects inventory and runs scripts.
+- **`huxley-agent-core`** runs as SYSTEM/root, with no network access of its own (Windows: firewall rule for the service SID; Linux: enforced inside the agent with Landlock network rules (kernel 6.7+) and seccomp, so it holds on any init system, with systemd `IPAddressDeny=any` as an extra layer where available; macOS: no network code compiled in). It verifies envelopes and policy, and collects inventory. It doesn't run scripts itself: a child would inherit its network sandbox.
+- **`huxley-agent-exec`** runs as SYSTEM/root with the device's normal network, and holds **no keys**. It runs the scripts the core has verified, taking each run (source, parameters, opened secrets) from the core over a **root-only** local channel that the network process can't open. Decided 2026-12-07: scripts need the network (downloads, installs, reaching servers), and the core must stay without it.
 
 They talk over a local channel with ACLs (named pipe / Unix socket, peer credentials checked). Core accepts only envelopes and policy from net. It verifies everything itself and trusts nothing net says.
 

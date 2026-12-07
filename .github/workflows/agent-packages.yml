@@ -60,6 +60,8 @@ jobs:
             id huxley-agent
             test "$(stat -c %a /usr/bin/huxley-agent)" = 755
             grep -q ConditionPathExists /usr/lib/systemd/system/huxley-agent-core.service
+            grep -q "huxley-agent exec" /usr/lib/systemd/system/huxley-agent-exec.service
+            huxley-agent exec --help | grep -q work-dir
             apt-get remove -y -qq huxley-agent
             test ! -e /usr/bin/huxley-agent'
       - name: Install, check and remove (Fedora)

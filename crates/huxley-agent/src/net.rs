@@ -290,9 +290,9 @@ async fn fetch_policy(
 /// Tasks handled per check-in, at most.
 const TASKS_PER_CHECK_IN: usize = 10;
 
-/// Hands the device's queued tasks to the core, which checks each one, and
-/// reports its verdict. The network process only carries them: it can't
-/// tell the core a task is valid.
+/// Hands the device's queued tasks to the core, which checks each one. The
+/// network process only carries them: it can't tell the core a task is
+/// valid. The core queues what happens to each, for [`reports`].
 async fn tasks(
     core: &mut CoreClient,
     gateway: &mut AgentGatewayClient<Channel>,
@@ -303,23 +303,55 @@ async fn tasks(
             return Ok(());
         }
         let task_json = String::from_utf8(reply.task_json)?;
-        let (task_id, status, reason) = match core.call(&Request::Task { task_json }).await? {
-            Response::TaskAccepted { task_id } => (Some(task_id), "accepted", String::new()),
-            Response::TaskRejected { task_id, reason } => (task_id, "rejected", reason),
+        match core.call(&Request::Task { task_json }).await? {
+            Response::TaskAccepted { task_id } => tracing::info!(%task_id, "task accepted"),
+            Response::TaskRejected { task_id, reason } => {
+                tracing::warn!(?task_id, reason, "task refused");
+            }
             other => anyhow::bail!("the core answered a task with {other:?}"),
+        }
+    }
+    Ok(())
+}
+
+/// Sends the core's reports (accepted, refused, running, finished) to the
+/// gateway, oldest first. A report the gateway refuses for good (an
+/// out-of-order status, a task it doesn't know) is dropped; on any other
+/// error the rest wait for the next check-in.
+async fn reports(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+) -> anyhow::Result<()> {
+    for _ in 0..100 {
+        let Response::Report { report } = core.call(&Request::NextReport).await? else {
+            anyhow::bail!("the core has no reports");
         };
-        // A task too malformed to name itself can't be reported; the core
-        // logged it.
-        let Some(task_id) = task_id else { continue };
-        tracing::info!(%task_id, status, "task");
-        gateway
+        let Some(r) = report else { return Ok(()) };
+        let sent = gateway
             .report_task(ReportTaskRequest {
-                task_id: task_id.to_string(),
-                status: status.into(),
-                reason,
-                ..ReportTaskRequest::default()
+                task_id: r.task_id.to_string(),
+                status: r.status.clone(),
+                reason: r.reason,
+                exit_code: r.exit_code,
+                stdout: r.stdout.into_bytes(),
+                stderr: r.stderr.into_bytes(),
+                output_truncated: r.output_truncated,
             })
-            .await?;
+            .await;
+        match sent {
+            Ok(_) => {}
+            Err(status) if matches!(status.code(), Code::InvalidArgument | Code::NotFound) => {
+                tracing::warn!(task_id = %r.task_id, status = r.status, error = %status.message(), "the gateway refused a report");
+            }
+            Err(status) => return Err(status.into()),
+        }
+        expect_ok(
+            core.call(&Request::ReportDelivered {
+                task_id: r.task_id,
+                status: r.status,
+            })
+            .await?,
+        )?;
     }
     Ok(())
 }
@@ -399,6 +431,9 @@ async fn check_in(
         // isn't a reason to stop checking in.
         if let Err(e) = tasks(core, &mut gateway).await {
             tracing::warn!(error = %e, "couldn't handle tasks");
+        }
+        if let Err(e) = reports(core, &mut gateway).await {
+            tracing::warn!(error = %e, "couldn't send task reports");
         }
         if let Err(e) = inventory(core, &mut gateway, &mut sent, timing).await {
             tracing::warn!(error = %e, "couldn't send the inventory");

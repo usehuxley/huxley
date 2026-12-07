@@ -52,6 +52,8 @@ struct Raw {
     #[serde(default)]
     socket: Option<PathBuf>,
     #[serde(default)]
+    exec_socket: Option<PathBuf>,
+    #[serde(default)]
     net_uid: Option<u32>,
     #[serde(default)]
     net_user: Option<String>,
@@ -86,6 +88,10 @@ pub struct AgentConfig {
     pub state_dir: PathBuf,
     /// The core's socket, which the network process connects to.
     pub socket: PathBuf,
+    /// The core's root-only socket (SYSTEM-only pipe on Windows), which the
+    /// exec process connects to for verified runs. Never the network
+    /// process's.
+    pub exec_socket: PathBuf,
     /// The uid the network process runs as; the core accepts only it (and
     /// its own uid). Unset: looked up from `net_user`.
     pub net_uid: Option<u32>,
@@ -117,6 +123,15 @@ const DEFAULT_SOCKET: &str = "/var/run/huxley-agent/core.sock";
 const DEFAULT_SOCKET: &str = r"\\.\pipe\huxley-agent-core";
 #[cfg(not(any(target_os = "macos", windows)))]
 const DEFAULT_SOCKET: &str = "/run/huxley-agent/core.sock";
+
+/// The exec socket beside the core's (a pipe of its own on Windows).
+pub fn default_exec_socket(socket: &Path) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"\\.\pipe\huxley-agent-exec")
+    } else {
+        socket.with_file_name("exec.sock")
+    }
+}
 
 impl AgentConfig {
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
@@ -162,6 +177,9 @@ impl AgentConfig {
             state_dir: raw
                 .state_dir
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE)),
+            exec_socket: raw.exec_socket.unwrap_or_else(|| {
+                default_exec_socket(raw.socket.as_deref().unwrap_or(Path::new(DEFAULT_SOCKET)))
+            }),
             socket: raw.socket.unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET)),
             net_uid: raw.net_uid,
             net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),

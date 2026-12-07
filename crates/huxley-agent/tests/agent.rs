@@ -653,6 +653,7 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     use huxley_agent_gateway::{approvals, dispatch, policy};
     const RP: &str = "huxley.example.com";
     const ORIGIN: &str = "https://huxley.example.com";
+    const SOURCE: &str = "import os, json\nprint('ran', os.environ['HUXLEY_TASK_ID'], json.load(open(os.environ['HUXLEY_PARAMETERS'])))";
     let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
     let check = Check {
         rp_id: RP,
@@ -729,11 +730,11 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
 
     // A script in the provider, approved.
     let script = Uuid::now_v7();
-    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Uptime', 'pwsh', '', '{}', 1)")
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Uptime', 'python', '', '{}', 1)")
         .bind(script).bind(provider).bind(format!("uptime-{}", &script.simple().to_string()[..8]))
         .execute(&mut *tx).await.unwrap();
-    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, 'Get-Uptime', '{\"type\":\"object\"}')")
-        .bind(script).bind(provider).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, $3, '{\"type\":\"object\"}')")
+        .bind(script).bind(provider).bind(SOURCE).execute(&mut *tx).await.unwrap();
     let target = approvals::script_version(&mut tx, script, 1).await.unwrap();
     let approval = Approval {
         statement: b64(&target.bytes),
@@ -783,6 +784,15 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     );
     let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
     tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    // The exec process, on the core's root-only exec socket.
+    let exec_listener = huxley_agent::transport::bind_exec(&core.exec_socket()).unwrap();
+    tokio::spawn(core::serve_exec(core.clone(), exec_listener, stop.clone()));
+    let work = tempfile::tempdir().unwrap();
+    tokio::spawn(huxley_agent::exec::run(
+        core.exec_socket(),
+        work.path().to_path_buf(),
+        stop.child_token(),
+    ));
     tokio::spawn(net::run(
         socket.clone(),
         fast(Duration::ZERO),
@@ -812,12 +822,13 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
         let pools = &pools;
         async move {
             let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-            let row: (String, Option<String>) =
-                sqlx::query_as("SELECT status, reason FROM agent_tasks WHERE id = $1")
-                    .bind(id)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .unwrap();
+            let row: (String, Option<String>, Option<String>, Option<i32>) = sqlx::query_as(
+                "SELECT status, reason, stdout, exit_code FROM agent_tasks WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
             tx.commit().await.unwrap();
             row
         }
@@ -847,12 +858,20 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
         }
     };
 
-    // A task the core accepts.
+    // A task the core accepts, and the exec process runs: its output and
+    // exit code come back through the core, the network process and the
+    // gateway.
     let accepted = run(&pools).await;
-    wait_for("the core accepts the task", || async {
-        Some(task_status(accepted).await).filter(|(s, _)| s == "accepted")
+    let (_, _, stdout, exit_code) = wait_for("the task runs and succeeds", || async {
+        Some(task_status(accepted).await).filter(|(s, ..)| s == "succeeded")
     })
     .await;
+    assert_eq!(exit_code, Some(0));
+    assert!(
+        stdout
+            .unwrap_or_default()
+            .contains(&format!("ran {accepted}"))
+    );
 
     // A task altered after it was signed (as a compromised server or queue
     // might): the core refuses it, and says why.
@@ -861,8 +880,8 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     sqlx::query("UPDATE agent_tasks SET task = jsonb_set(task, '{source}', '\"Remove-Item C:\\\\ -Recurse\"') WHERE id = $1")
         .bind(tampered).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    let (_, reason) = wait_for("the core refuses the altered task", || async {
-        Some(task_status(tampered).await).filter(|(s, _)| s == "rejected")
+    let (_, reason, ..) = wait_for("the core refuses the altered task", || async {
+        Some(task_status(tampered).await).filter(|(s, ..)| s == "rejected")
     })
     .await;
     assert!(
