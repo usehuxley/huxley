@@ -27,7 +27,7 @@ fi
 /bin/mkdir -p "/Library/Application Support/Huxley Agent" /var/log/huxley-agent
 /bin/chmod 0755 "/Library/Application Support/Huxley Agent"
 
-for daemon in core net; do
+for daemon in core net exec; do
     plist="/Library/LaunchDaemons/com.usehuxley.agent.$daemon.plist"
     /usr/sbin/chown root:wheel "$plist"
     /bin/chmod 0644 "$plist"

@@ -291,7 +291,7 @@ Why a third process? Anything the core started would inherit its no-network sand
 
 ## Running the agent (macOS)
 
-The same binary (universal: Intel and Apple silicon) and the same two processes, under launchd. The `.pkg` installs both daemons and creates the `_huxleyagent` account. The core waits until the config arrives at `/Library/Application Support/Huxley Agent/agent.toml`, for example from MDM. The package is unsigned until the project's Apple Developer ID exists; then it's signed and notarized. The network process runs as `_huxleyagent`. The core runs as root under a launchd **sandbox profile that refuses IP traffic**, while its local socket to the network process stays open. Setting that profile from inside the process would need foreign-function calls the codebase forbids, so launchd applies it.
+The same binary (universal: Intel and Apple silicon) and the same three processes, under launchd. The `.pkg` installs the three daemons and creates the `_huxleyagent` account. The core waits until the config arrives at `/Library/Application Support/Huxley Agent/agent.toml`, for example from MDM. The package is unsigned until the project's Apple Developer ID exists; then it's signed and notarized. The network process runs as `_huxleyagent`. The core runs as root under a launchd **sandbox profile that refuses IP traffic**, while its local socket to the network process stays open. Setting that profile from inside the process would need foreign-function calls the codebase forbids, so launchd applies it. The exec daemon (`com.usehuxley.agent.exec`) runs as root without that profile, so scripts have the network. It holds no keys and takes runs only from the core's root-only exec socket, `/var/run/huxley-agent/exec.sock`.
 
 On macOS the inventory comes from the system's own tools, run by absolute path with no shell:
 
@@ -310,12 +310,13 @@ Some facts need privacy permissions that an MDM configuration profile (PPPC) can
 
 ## Running the agent (Windows)
 
-Two services from the same `huxley-agent.exe`. The `.msi` installs both services, the firewall rules and the ACLs, and so does `packaging/windows/install.ps1`. Put the config at `C:\\ProgramData\\Huxley\\Agent\\huxley-agent.toml` through Intune, GPO or your RMM, before or after installing; the core waits for it. The MSI is unsigned until the project's code-signing certificate exists.
+Three services from the same `huxley-agent.exe`. The `.msi` installs the services, the firewall rules and the ACLs, and so does `packaging/windows/install.ps1`. Put the config at `C:\\ProgramData\\Huxley\\Agent\\huxley-agent.toml` through Intune, GPO or your RMM, before or after installing; the core waits for it. The MSI is unsigned until the project's code-signing certificate exists.
 
 | Service | Runs as | Does |
 |---|---|---|
 | `HuxleyAgentCore` | LocalSystem | Holds the keys, encrypted with DPAPI so only SYSTEM on this machine can read them, plus the state and local audit log in `C:\ProgramData\Huxley\Agent` (SYSTEM and Administrators only). **It has no network:** Windows Firewall rules block its service SID in both directions. |
 | `HuxleyAgentNet` | `NT SERVICE\HuxleyAgentNet`, its own virtual account | The only part on the network. It holds no keys. |
+| `HuxleyAgentExec` | LocalSystem | Runs the scripts the core has verified, with the network. It holds no keys. Runs go through the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM, never the network service. Each run gets a directory under `C:\ProgramData\Huxley\Agent\runs`. |
 
 They talk over the named pipe `\\.\pipe\huxley-agent-core`. Its access list admits only SYSTEM and the network service's SID. Network logons are refused, and so are remote clients.
 

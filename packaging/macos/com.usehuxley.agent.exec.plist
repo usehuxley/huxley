@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Huxley agent's exec process (design §6.10.4.2, §6.10.4.5): runs the
+  scripts the core has verified. Root, with the device's network (scripts
+  download, install and reach servers), but no keys: it takes runs only
+  from the core's root-only exec socket. No sandbox profile, unlike the
+  core: anything the core started would inherit its network ban.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.usehuxley.agent.exec</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/libexec/huxley-agent</string>
+    <string>exec</string>
+    <string>--socket</string>
+    <string>/var/run/huxley-agent/exec.sock</string>
+    <string>--work-dir</string>
+    <string>/Library/Application Support/Huxley Agent/runs</string>
+  </array>
+  <key>UserName</key>
+  <string>root</string>
+  <key>GroupName</key>
+  <string>wheel</string>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/var/log/huxley-agent/exec.log</string>
+</dict>
+</plist>
