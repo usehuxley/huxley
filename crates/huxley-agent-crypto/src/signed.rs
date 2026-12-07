@@ -25,8 +25,14 @@ pub enum Label {
     Policy,
     /// A task envelope, signed by the dispatch key (§6.10.3.4).
     Envelope,
-    /// TUF metadata or a release artifact signature (§6.10.6).
+    /// A release artifact's detached signature (§6.10.6).
     Release,
+    /// TUF metadata (§6.10.6), one label per role, so one role's signature
+    /// can't be passed off as another's.
+    TufRoot,
+    TufTimestamp,
+    TufSnapshot,
+    TufTargets,
 }
 
 impl Label {
@@ -35,6 +41,10 @@ impl Label {
             Self::Policy => "policy v1",
             Self::Envelope => "envelope v1",
             Self::Release => "release v1",
+            Self::TufRoot => "tuf root v1",
+            Self::TufTimestamp => "tuf timestamp v1",
+            Self::TufSnapshot => "tuf snapshot v1",
+            Self::TufTargets => "tuf targets v1",
         }
     }
 }
@@ -140,6 +150,63 @@ impl Signed {
     }
 }
 
+impl Signed {
+    /// Checks that it is a `label` and that at least `threshold` distinct
+    /// keys of `keys` signed it validly (TUF roles, §6.10.6). Returns the
+    /// payload bytes. Signatures by other keys are ignored.
+    pub fn verify_threshold(
+        &self,
+        label: Label,
+        keys: &[&PublicKey],
+        threshold: usize,
+        allowed: &[SignatureSuite],
+    ) -> CryptoResult<Vec<u8>> {
+        if self.label != label.as_str() {
+            return Err(CryptoError::WrongLabel {
+                expected: label.as_str().to_owned(),
+                found: self.label.chars().take(64).collect(),
+            });
+        }
+        if threshold == 0 {
+            return Err(CryptoError::Malformed("a threshold of zero"));
+        }
+        if self.signatures.len() > MAX_SIGNATURES {
+            return Err(CryptoError::Malformed("too many signatures"));
+        }
+        let payload = self.unverified_payload()?;
+        let mut valid: Vec<Fingerprint> = Vec::new();
+        for key in keys {
+            if !allowed.contains(&key.suite()) {
+                continue;
+            }
+            let fingerprint = key.fingerprint();
+            if valid.contains(&fingerprint) {
+                continue;
+            }
+            let Some(sig) = self
+                .signatures
+                .iter()
+                .find(|s| s.key == fingerprint && s.suite == key.suite())
+            else {
+                continue;
+            };
+            let Ok(raw) = decode_bounded(&sig.sig, 64 * 1024, "signature") else {
+                continue;
+            };
+            if key.verify(label.as_str(), &payload, &raw).is_ok() {
+                valid.push(fingerprint);
+            }
+        }
+        if valid.len() < threshold {
+            return Err(CryptoError::MissingSignature(format!(
+                "{} of {threshold} required signatures",
+                valid.len()
+            )));
+        }
+        Ok(payload)
+    }
+}
+
 fn decode_bounded(text: &str, max: usize, what: &'static str) -> CryptoResult<Vec<u8>> {
     // base64 expands by 4/3; refuse before decoding anything huge.
     if text.len() > max / 3 * 4 + 4 {
@@ -152,6 +219,27 @@ fn decode_bounded(text: &str, max: usize, what: &'static str) -> CryptoResult<Ve
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn thresholds_count_distinct_valid_keys() {
+        let keys: Vec<SigningKey> = (0..3)
+            .map(|_| SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap())
+            .collect();
+        let publics: Vec<PublicKey> = keys.iter().map(SigningKey::public).collect();
+        let refs: Vec<&PublicKey> = publics.iter().collect();
+        let one = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0]]).unwrap();
+        let two = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0], &keys[2]]).unwrap();
+        assert!(one.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).is_err());
+        assert_eq!(two.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).unwrap(), b"t");
+        // The same key twice is one key.
+        let twice = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0], &keys[0]]).unwrap();
+        assert!(twice.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).is_err());
+        // Another role's label doesn't verify.
+        assert!(two.verify_threshold(Label::TufSnapshot, &refs, 1, DISPATCH).is_err());
+        // A threshold of zero is refused.
+        assert!(two.verify_threshold(Label::TufTimestamp, &refs, 0, DISPATCH).is_err());
+    }
+
     use super::*;
 
     const DISPATCH: &[SignatureSuite] = &[SignatureSuite::Ed25519MlDsa87];
