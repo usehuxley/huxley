@@ -111,6 +111,24 @@ impl Repository {
         Self { dir: dir.into() }
     }
 
+    /// The repository a provider's devices use: its own, when the provider
+    /// signs its own releases (`providers/<provider id>/`, design
+    /// §6.10.7.1), or this one. Devices pinned to the provider's own update
+    /// root can verify only that one, and devices pinned to Huxley's root
+    /// only this one.
+    #[must_use]
+    pub fn for_provider(&self, provider: Option<Uuid>) -> Self {
+        provider
+            .map(|id| self.dir.join("providers").join(id.to_string()))
+            .filter(|dir| dir.is_dir())
+            .map_or_else(|| self.clone(), Self::new)
+    }
+
+    /// Where its files are.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
         std::fs::read(self.dir.join(name))
     }
@@ -158,7 +176,7 @@ impl Repository {
         let target = targets.targets.get(name).ok_or(RegistryError::NotFound)?;
         // A target name is a plain file name (the release tooling makes
         // sure); refuse anything else outright.
-        if name.contains(['/', '\\']) || name.starts_with('.') {
+        if !huxley_agent_proto::update::plain_name(name) {
             return Err(RegistryError::NotFound);
         }
         let path: &Path = &self.dir.join("targets").join(name);

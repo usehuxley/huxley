@@ -245,3 +245,18 @@ async fn rollout_settings_decide_who_moves_and_files_come_in_pieces() {
     assert!(served.chunk(&targets, "../1.root.json", 0).is_err());
     assert!(served.chunk(&targets, "not-a-target", 0).is_err());
 }
+
+#[test]
+fn a_provider_that_signs_its_own_releases_gets_its_own_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let (own, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let provider_dir = dir.path().join("providers").join(own.to_string());
+    std::fs::create_dir_all(&provider_dir).unwrap();
+    std::fs::write(dir.path().join("targets.json"), b"huxley").unwrap();
+    std::fs::write(provider_dir.join("targets.json"), b"own").unwrap();
+    let served = Repository::new(dir.path());
+    let read = |r: &Repository| std::fs::read(r.dir().join("targets.json")).unwrap();
+    assert_eq!(read(&served.for_provider(Some(own))), b"own");
+    assert_eq!(read(&served.for_provider(Some(other))), b"huxley");
+    assert_eq!(read(&served.for_provider(None)), b"huxley");
+}

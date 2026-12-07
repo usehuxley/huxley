@@ -43,16 +43,7 @@ pub fn format_of(platform: &str) -> Option<&str> {
         .filter(|f| matches!(*f, "deb" | "rpm" | "pkg" | "msi"))
 }
 
-/// Whether a release's name is a plain file name: it names the file the
-/// download is kept in.
-pub fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 200
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
-}
+pub use huxley_agent_proto::update::plain_name;
 
 /// A release being downloaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

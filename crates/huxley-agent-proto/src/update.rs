@@ -453,6 +453,17 @@ impl Targets {
     }
 }
 
+/// Whether a release's name is a plain file name: it names the file the
+/// download is kept in, on devices and in the repository.
+pub fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+}
+
 /// `major.minor.patch` as numbers, for comparing.
 pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let mut parts = text.split('.').map(|p| p.parse::<u64>().ok());
