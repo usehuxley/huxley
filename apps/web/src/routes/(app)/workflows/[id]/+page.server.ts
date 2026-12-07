@@ -30,7 +30,19 @@ export const load: PageServerLoad = async (event) => {
 	const accounts = user.grantedPermissions.includes('service_account:manage')
 		? ((await client.GET('/api/v1/service-accounts')).data ?? [])
 		: [];
+	// Standing approvals for the Huxley agent: only for workflows that run
+	// scripts on devices, for people who may run them (agent:run).
+	const runsScripts = JSON.stringify(workflow.data.draft ?? {}).includes('core.agent.run_script');
+	const standing =
+		runsScripts && user.grantedPermissions.includes('agent:run')
+			? ((
+					await client.GET('/api/v1/agents/standing-approvals', {
+						params: { query: { workflowId: id } }
+					})
+				).data ?? null)
+			: null;
 	return {
+		standing,
 		actions: actions.data ?? [],
 		serviceAccounts: accounts
 			.filter((a) => a.status === 'active')
@@ -63,6 +75,20 @@ function inputsFrom(form: FormData): { inputs: Record<string, unknown> } | { mes
 
 export const actions: Actions = {
 	tag: itemTagAction('workflow'),
+	revokeStanding: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/standing-approvals/{id}/revoke', {
+			params: { path: { id } }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
+		}
+		return { message: 'Revoked the standing approval.' };
+	},
 	save: async (event) => {
 		const form = await event.request.formData();
 		const yaml = formString(form, 'yaml');
