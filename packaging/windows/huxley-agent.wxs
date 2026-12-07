@@ -36,8 +36,18 @@
             <ServiceDependency Id="HuxleyAgentCore" />
             <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
           </ServiceInstall>
+<!-- The exec process: LocalSystem with the network, no keys; runs
+               what the core has verified, from its SYSTEM-only pipe. -->
+          <ServiceInstall Id="ExecService" Name="HuxleyAgentExec" DisplayName="Huxley agent (exec)"
+                          Description="Runs the scripts the Huxley agent's core has verified. Holds no keys."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                          Arguments="exec --service" Vital="yes">
+            <ServiceDependency Id="HuxleyAgentCore" />
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
           <ServiceControl Id="ControlCore" Name="HuxleyAgentCore" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlNet" Name="HuxleyAgentNet" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="ControlExec" Name="HuxleyAgentExec" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
       </Directory>
     </StandardDirectory>

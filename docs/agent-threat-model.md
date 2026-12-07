@@ -43,6 +43,18 @@ The trust boundaries are:
 | **E**levation | A script approved as low-privilege dispatched as SYSTEM | `run_as` is part of the approval statement; the envelope's `run_as` must match it |
 | | An `inventory` device made to run code | The ceiling is checked locally; only a root-signed policy or a local admin can raise it |
 
+### Endpoint agent: `huxley-agent-exec` (root, network, no keys)
+
+Scripts need the network, and anything the core starts would inherit its sandbox, so a third process runs them.
+
+| Threat | Mitigation |
+|---|---|
+| The network process asks exec to run something | Exec has no listener: it connects to the core's **exec socket** (0600, root only; a SYSTEM-only pipe on Windows), which the network process can't open. It runs only what the core hands it, after the core's checks. |
+| Something swaps the script on disk before it runs | The source is hashed again from disk just before the interpreter starts. |
+| A compromised exec process | It can run code as root on this device, which is what it's for. It holds no keys, so it can't sign TLS, open other tasks' secrets, approve scripts or touch other devices. |
+| Secrets leak through output or leftovers | Secrets sit in a root-only file, overwritten after the run, and their values are scrubbed from the output. Each run's directory is removed. |
+| A runaway script | The timeout kills the whole process tree (a process group on Unix, `taskkill /T` on Windows), and output is capped. |
+
 ### Endpoint agent: `huxley-agent-net` (unprivileged, network)
 
 | Threat | Control |

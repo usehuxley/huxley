@@ -16,6 +16,7 @@
 pub mod audit;
 pub mod config;
 pub mod core;
+pub mod exec;
 pub mod facts;
 pub mod inventory;
 pub mod ipc;

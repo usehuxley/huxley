@@ -56,7 +56,15 @@ pub struct Core {
     log: Mutex<LocalLog>,
     facts: FactSource,
     inventory: InventorySource,
+    /// Wakes an exec process waiting for a run.
+    runs_ready: tokio::sync::Notify,
 }
+
+/// Reports kept at most (the oldest go first when the gateway is away for
+/// long).
+const MAX_REPORTS: usize = 1000;
+/// How long the exec process's request for a run waits.
+const RUN_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
 impl std::fmt::Debug for Core {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -74,6 +82,43 @@ fn is_certificate_verify(message: &[u8]) -> bool {
         && message[..64].iter().all(|&b| b == b' ')
         && &message[64..fixed] == CERTIFICATE_VERIFY_PREFIX
         && matches!(message.len() - fixed, 32 | 48)
+}
+
+fn report(task_id: Uuid, status: &str, reason: &str) -> ipc::TaskReport {
+    ipc::TaskReport {
+        task_id,
+        status: status.into(),
+        reason: reason.into(),
+        exit_code: None,
+        stdout: String::new(),
+        stderr: String::new(),
+        output_truncated: false,
+    }
+}
+
+fn push_report(state: &mut State, r: ipc::TaskReport) {
+    state.reports.push(r);
+    if state.reports.len() > MAX_REPORTS {
+        let extra = state.reports.len() - MAX_REPORTS;
+        state.reports.drain(..extra);
+    }
+}
+
+fn outcome_failed(reason: &str) -> ipc::RunOutcome {
+    ipc::RunOutcome {
+        status: "failed".into(),
+        exit_code: None,
+        stdout: String::new(),
+        stderr: String::new(),
+        truncated: false,
+        reason: reason.into(),
+    }
+}
+
+fn exec_error(e: impl std::fmt::Display) -> ipc::ExecResponse {
+    ipc::ExecResponse::Error {
+        message: e.to_string(),
+    }
 }
 
 fn error(message: impl Into<String>) -> Response {
@@ -96,6 +141,18 @@ impl Core {
             state.ca_pem = Some(config.ca_pem.clone());
         }
         let mut log = LocalLog::open(&store.path("audit.log"))?;
+        // Runs the exec process had when the agent stopped didn't finish.
+        for task_id in std::mem::take(&mut state.in_flight) {
+            push_report(
+                &mut state,
+                report(
+                    task_id,
+                    "failed",
+                    "interrupted: the agent stopped while it ran",
+                ),
+            );
+        }
+        store.save(&state)?;
         log.append(
             "core.started",
             json!({
@@ -127,6 +184,7 @@ impl Core {
             log: Mutex::new(log),
             facts: Box::new(crate::facts::collect),
             inventory: Box::new(crate::inventory::collect),
+            runs_ready: tokio::sync::Notify::new(),
         })
     }
 
@@ -421,6 +479,23 @@ impl Core {
             }
             Request::Policy { signed_json } => self.accept_policy(&signed_json).await,
             Request::Task { task_json } => self.check_task(&task_json).await,
+            Request::NextReport => Response::Report {
+                report: self.state.lock().await.reports.first().cloned(),
+            },
+            Request::ReportDelivered { task_id, status } => {
+                let mut state = self.state.lock().await;
+                if let Some(i) = state
+                    .reports
+                    .iter()
+                    .position(|r| r.task_id == task_id && r.status == status)
+                {
+                    state.reports.remove(i);
+                }
+                match self.store.save(&state) {
+                    Ok(()) => Response::Ok,
+                    Err(e) => error(e.to_string()),
+                }
+            }
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
                 Response::HeartbeatInfo {
@@ -501,6 +576,13 @@ impl Core {
                 json!({ "taskId": task_id, "reason": reason }),
             )
             .await;
+            if let Some(id) = task_id {
+                let mut state = self.state.lock().await;
+                push_report(&mut state, report(id, "rejected", &reason));
+                if let Err(e) = self.store.save(&state) {
+                    tracing::error!(error = %e, "couldn't save the state");
+                }
+            }
             Response::TaskRejected { task_id, reason }
         };
         let task: huxley_agent_proto::task::Task = match serde_json::from_str(task_json) {
@@ -550,10 +632,26 @@ impl Core {
             verified.envelope.nonce.clone(),
             verified.envelope.expires_at,
         );
+        state.pending_runs.push(crate::state::PendingRun {
+            task_id: verified.envelope.task_id,
+            language: verified.statement.language.clone(),
+            source: verified.source.clone(),
+            source_sha384: verified.statement.source_sha384.clone(),
+            parameters: verified.envelope.parameters.clone(),
+            secrets: verified.secrets.clone(),
+            limits: verified.envelope.limits,
+            run_as: verified.envelope.run_as.clone(),
+            expires_at: verified.envelope.expires_at,
+        });
+        push_report(
+            &mut state,
+            report(verified.envelope.task_id, "accepted", ""),
+        );
         if let Err(e) = self.store.save(&state) {
             return error(e.to_string());
         }
         drop(state);
+        self.runs_ready.notify_one();
         let task_id = verified.envelope.task_id;
         self.record(
             "task.accepted",
@@ -569,6 +667,151 @@ impl Core {
         )
         .await;
         Response::TaskAccepted { task_id }
+    }
+
+    /// The next verified run for the exec process, waiting a while for
+    /// one. Runs that expired while waiting are reported, not run.
+    async fn next_run(&self) -> ipc::ExecResponse {
+        let deadline = tokio::time::Instant::now() + RUN_WAIT;
+        loop {
+            let ready = self.runs_ready.notified();
+            let next = {
+                let now = time::OffsetDateTime::now_utc().unix_timestamp();
+                let mut state = self.state.lock().await;
+                let (expired, live): (Vec<_>, Vec<_>) = std::mem::take(&mut state.pending_runs)
+                    .into_iter()
+                    .partition(|r| r.expires_at <= now);
+                state.pending_runs = live;
+                for r in expired {
+                    push_report(
+                        &mut state,
+                        report(r.task_id, "failed", "expired before it could run"),
+                    );
+                }
+                let next = if state.pending_runs.is_empty() {
+                    None
+                } else {
+                    Some(state.pending_runs.remove(0))
+                };
+                if let Some(run) = &next {
+                    state.in_flight.push(run.task_id);
+                }
+                if let Err(e) = self.store.save(&state) {
+                    return exec_error(e);
+                }
+                next
+            };
+            if let Some(run) = next {
+                return self.open_run(run).await;
+            }
+            if tokio::time::timeout_at(deadline, ready).await.is_err() {
+                return ipc::ExecResponse::Idle;
+            }
+        }
+    }
+
+    /// Opens a run's secrets (sealed to this device for this task) and
+    /// hands it over.
+    async fn open_run(&self, run: crate::state::PendingRun) -> ipc::ExecResponse {
+        let secrets = match &run.secrets {
+            None => None,
+            Some(sealed) => {
+                let opened = self
+                    .store
+                    .kem_key()
+                    .and_then(|k| Ok(k.open(sealed, run.task_id.as_bytes())?));
+                if let Ok(Ok(text)) = opened.map(|b| String::from_utf8(b.to_vec())) {
+                    Some(text)
+                } else {
+                    self.finish(
+                        run.task_id,
+                        outcome_failed("the secrets couldn't be opened on this device"),
+                    )
+                    .await;
+                    return ipc::ExecResponse::Idle;
+                }
+            }
+        };
+        self.record("task.started", json!({ "taskId": run.task_id }))
+            .await;
+        ipc::ExecResponse::Run {
+            job: Box::new(ipc::RunJob {
+                task_id: run.task_id,
+                language: run.language,
+                source: run.source,
+                source_sha384: run.source_sha384,
+                parameters: run.parameters,
+                secrets,
+                timeout_secs: run.limits.timeout_secs,
+                output_bytes: run.limits.output_bytes,
+                run_as: run.run_as,
+            }),
+        }
+    }
+
+    /// Records how a run ended, for the gateway and the local log.
+    async fn finish(&self, task_id: Uuid, outcome: ipc::RunOutcome) -> ipc::ExecResponse {
+        let mut state = self.state.lock().await;
+        let Some(i) = state.in_flight.iter().position(|id| *id == task_id) else {
+            return exec_error("not a run in progress");
+        };
+        state.in_flight.remove(i);
+        let status = match outcome.status.as_str() {
+            "succeeded" | "failed" | "timed_out" => outcome.status.clone(),
+            _ => "failed".into(),
+        };
+        push_report(
+            &mut state,
+            ipc::TaskReport {
+                task_id,
+                status: status.clone(),
+                reason: outcome.reason.clone(),
+                exit_code: outcome.exit_code,
+                stdout: outcome.stdout,
+                stderr: outcome.stderr,
+                output_truncated: outcome.truncated,
+            },
+        );
+        let saved = self.store.save(&state);
+        drop(state);
+        self.record(
+            "task.finished",
+            json!({
+                "taskId": task_id,
+                "status": status,
+                "exitCode": outcome.exit_code,
+                "reason": outcome.reason,
+            }),
+        )
+        .await;
+        match saved {
+            Ok(()) => ipc::ExecResponse::Ok,
+            Err(e) => exec_error(e),
+        }
+    }
+
+    /// Requests from the exec process (over the exec socket only).
+    pub async fn handle_exec(&self, request: ipc::ExecRequest) -> ipc::ExecResponse {
+        match request {
+            ipc::ExecRequest::NextRun => self.next_run().await,
+            ipc::ExecRequest::Started { task_id } => {
+                let mut state = self.state.lock().await;
+                if !state.in_flight.contains(&task_id) {
+                    return exec_error("not a run in progress");
+                }
+                push_report(&mut state, report(task_id, "running", ""));
+                match self.store.save(&state) {
+                    Ok(()) => ipc::ExecResponse::Ok,
+                    Err(e) => exec_error(e),
+                }
+            }
+            ipc::ExecRequest::Finished { task_id, outcome } => self.finish(task_id, outcome).await,
+        }
+    }
+
+    /// Where the exec process connects.
+    pub fn exec_socket(&self) -> std::path::PathBuf {
+        self.config.exec_socket.clone()
     }
 
     /// The network process's uid (Unix), for the transport's peer check.
@@ -614,6 +857,37 @@ pub async fn serve(
         tokio::spawn(async move {
             while let Ok(request) = ipc::read_frame::<Request>(&mut stream).await {
                 let response = core.handle(request).await;
+                if ipc::write_frame(&mut stream, &response).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+}
+
+/// Serves the exec process on the exec socket: verified runs out, outcomes
+/// in. Only the core's own user (SYSTEM on Windows) can connect.
+pub async fn serve_exec(
+    core: Arc<Core>,
+    mut listener: crate::transport::Listener,
+    shutdown: CancellationToken,
+) {
+    loop {
+        let accepted = tokio::select! {
+            () = shutdown.cancelled() => return,
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((mut stream, allowed)) = accepted else {
+            continue;
+        };
+        if !allowed {
+            tracing::warn!("refused a connection to the exec socket from another user");
+            continue;
+        }
+        let core = core.clone();
+        tokio::spawn(async move {
+            while let Ok(request) = ipc::read_frame::<ipc::ExecRequest>(&mut stream).await {
+                let response = core.handle_exec(request).await;
                 if ipc::write_frame(&mut stream, &response).await.is_err() {
                     break;
                 }

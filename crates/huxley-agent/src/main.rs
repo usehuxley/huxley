@@ -1,4 +1,4 @@
-//! `huxley-agent core | net | status | verify-log`.
+//! `huxley-agent core | net | exec | status | verify-log`.
 
 use std::path::PathBuf;
 
@@ -28,6 +28,19 @@ enum Command {
         #[arg(long, default_value = default_socket())]
         socket: PathBuf,
         /// Run under the Windows service manager (as `HuxleyAgentNet`).
+        #[arg(long)]
+        service: bool,
+    },
+    /// Runs the scripts the core has verified (root or SYSTEM, with the
+    /// device's network, holding no keys).
+    Exec {
+        /// The core's exec socket (a named pipe on Windows).
+        #[arg(long, default_value = default_exec_socket())]
+        socket: PathBuf,
+        /// Where each run gets its own directory (root only).
+        #[arg(long, default_value = default_work_dir())]
+        work_dir: PathBuf,
+        /// Run under the Windows service manager (as `HuxleyAgentExec`).
         #[arg(long)]
         service: bool,
     },
@@ -64,6 +77,26 @@ const fn default_socket() -> &'static str {
     }
 }
 
+const fn default_exec_socket() -> &'static str {
+    if cfg!(target_os = "windows") {
+        r"\\.\pipe\huxley-agent-exec"
+    } else if cfg!(target_os = "macos") {
+        "/var/run/huxley-agent/exec.sock"
+    } else {
+        "/run/huxley-agent/exec.sock"
+    }
+}
+
+const fn default_work_dir() -> &'static str {
+    if cfg!(target_os = "windows") {
+        r"C:\ProgramData\Huxley\Agent\runs"
+    } else if cfg!(target_os = "macos") {
+        "/Library/Application Support/Huxley Agent/runs"
+    } else {
+        "/var/lib/huxley-agent-exec"
+    }
+}
+
 fn logging() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -95,8 +128,14 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
     let socket = config.socket.clone();
     let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
     let listener = huxley_agent::core::bind(&socket, core.net_uid(), core.net_gid())?;
+    let exec_listener = huxley_agent::transport::bind_exec(&core.exec_socket())?;
     // Everything the core needs is open: from here, no network.
     huxley_agent::sandbox::forbid_network()?;
+    tokio::spawn(huxley_agent::core::serve_exec(
+        core.clone(),
+        exec_listener,
+        stop.clone(),
+    ));
     huxley_agent::core::serve(core, listener, stop).await;
     Ok(())
 }
@@ -107,6 +146,18 @@ async fn run_net(socket: PathBuf, stop: CancellationToken) -> anyhow::Result<()>
         anyhow::bail!("the network process must not run as root");
     }
     huxley_agent::net::run(socket, huxley_agent::net::Timing::default(), stop).await
+}
+
+async fn run_exec(
+    socket: PathBuf,
+    work_dir: PathBuf,
+    stop: CancellationToken,
+) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    if !rustix::process::geteuid().is_root() {
+        anyhow::bail!("the exec process runs scripts as root: start it as root");
+    }
+    huxley_agent::exec::run(socket, work_dir, stop).await
 }
 
 /// Runs `body` until Ctrl-C (or SIGINT), outside a service manager.
@@ -163,6 +214,20 @@ fn main() -> anyhow::Result<()> {
                 })
             } else {
                 interactive(|stop| run_core(config, stop))
+            }
+        }
+        Command::Exec {
+            socket,
+            work_dir,
+            service,
+        } => {
+            logging();
+            if service {
+                as_service(huxley_agent::transport::EXEC_SERVICE, move |stop| {
+                    run_exec(socket.clone(), work_dir.clone(), stop)
+                })
+            } else {
+                interactive(|stop| run_exec(socket, work_dir, stop))
             }
         }
         Command::Net { socket, service } => {

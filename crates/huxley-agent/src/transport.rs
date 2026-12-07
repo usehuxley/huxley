@@ -12,6 +12,7 @@ use std::path::Path;
 /// The Windows service names (and so their service SIDs).
 pub const CORE_SERVICE: &str = "HuxleyAgentCore";
 pub const NET_SERVICE: &str = "HuxleyAgentNet";
+pub const EXEC_SERVICE: &str = "HuxleyAgentExec";
 
 /// A service's SID (`NT SERVICE\<name>`): S-1-5-80 followed by the SHA-1
 /// of the upper-cased name in UTF-16LE, as five little-endian integers.
@@ -31,6 +32,10 @@ pub fn service_sid(name: &str) -> String {
         .collect();
     format!("S-1-5-80-{}", parts.join("-"))
 }
+
+/// The exec pipe's: SYSTEM only (the core and the exec process), network
+/// logons refused. The network service can't open it.
+pub const EXEC_PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)";
 
 /// The pipe's security descriptor: protected DACL, full access for
 /// SYSTEM, read/write for the network service, network logons refused.
@@ -84,6 +89,22 @@ mod imp {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
         group(path)?;
         Ok(Listener { inner, net_uid })
+    }
+
+    /// Binds the exec socket: 0600, owned by the core's user (root), and
+    /// only that uid may connect: the network process never can.
+    pub fn bind_exec(path: &Path) -> std::io::Result<Listener> {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let _ = std::fs::remove_file(path);
+        let inner = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Listener {
+            inner,
+            net_uid: None,
+        })
     }
 
     impl Listener {
@@ -144,6 +165,18 @@ mod imp {
         Ok(Listener { inner })
     }
 
+    /// Creates the exec pipe: SYSTEM only (see [`super::EXEC_PIPE_SDDL`]).
+    pub fn bind_exec(path: &Path) -> std::io::Result<Listener> {
+        let wide = widestring::U16CString::from_str(super::EXEC_PIPE_SDDL)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let descriptor = SecurityDescriptor::deserialize(&wide)?;
+        let mut options = PipeListenerOptions::new().path(path);
+        options.security_descriptor = Some(descriptor);
+        options.accept_remote = false;
+        let inner = options.create_tokio_duplex::<pipe_mode::Bytes>()?;
+        Ok(Listener { inner })
+    }
+
     impl Listener {
         /// The next connection; the access list already decided who may
         /// open the pipe.
@@ -161,7 +194,7 @@ mod imp {
     }
 }
 
-pub use imp::{BlockingStream, Listener, Stream, bind, connect, connect_blocking};
+pub use imp::{BlockingStream, Listener, Stream, bind, bind_exec, connect, connect_blocking};
 
 #[cfg(test)]
 mod tests {
@@ -179,5 +212,19 @@ mod tests {
             service_sid("TrustedInstaller")
         );
         assert!(pipe_sddl("S-1-5-80-1").starts_with("D:P(D;;GA;;;NU)"));
+        // The exec pipe admits SYSTEM only: no service SID, so not the
+        // network process.
+        assert!(!EXEC_PIPE_SDDL.contains("S-1-5-80"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_exec_socket_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exec.sock");
+        let _listener = bind_exec(&path).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 }

@@ -1,4 +1,4 @@
-# Installs the Huxley agent as two Windows services (design §6.10.4.2).
+# Installs the Huxley agent as three Windows services (design §6.10.4.2).
 # Run as Administrator. The signed MSI does the same; this script is for
 # testing and for deployment tools that prefer a script.
 #
@@ -9,6 +9,9 @@
 # - HuxleyAgentNet runs as its own virtual account (NT SERVICE\HuxleyAgentNet)
 #   and is the only part on the network. The core's named pipe admits only
 #   SYSTEM and that account.
+# - HuxleyAgentExec runs as LocalSystem with the network, holding no keys:
+#   it runs the scripts the core has verified, taken from the core's exec
+#   pipe, which admits only SYSTEM (never the network process).
 
 param(
     [Parameter(Mandatory)] [string] $Binary,
@@ -29,7 +32,7 @@ Copy-Item -Force $Config (Join-Path $data 'huxley-agent.toml')
 icacls $programFiles /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
 icacls $data /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
-foreach ($name in 'HuxleyAgentNet', 'HuxleyAgentCore') {
+foreach ($name in 'HuxleyAgentExec', 'HuxleyAgentNet', 'HuxleyAgentCore') {
     if (Get-Service $name -ErrorAction SilentlyContinue) {
         Stop-Service $name -Force -ErrorAction SilentlyContinue
         sc.exe delete $name | Out-Null
@@ -44,6 +47,10 @@ sc.exe create HuxleyAgentNet binPath= "`"$exe`" net --service" obj= "NT SERVICE\
 sc.exe sidtype HuxleyAgentNet unrestricted | Out-Null
 sc.exe description HuxleyAgentNet "Connects the Huxley agent to its gateway. Holds no keys." | Out-Null
 
+sc.exe create HuxleyAgentExec binPath= "`"$exe`" exec --service" obj= LocalSystem start= auto depend= HuxleyAgentCore DisplayName= "Huxley agent (exec)" | Out-Null
+sc.exe sidtype HuxleyAgentExec unrestricted | Out-Null
+sc.exe description HuxleyAgentExec "Runs the scripts the Huxley agent's core has verified. Holds no keys." | Out-Null
+
 # The core has no network: block its service SID in both directions.
 Get-NetFirewallRule -Group 'Huxley agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 foreach ($direction in 'Outbound', 'Inbound') {
@@ -53,4 +60,5 @@ foreach ($direction in 'Outbound', 'Inbound') {
 
 Start-Service HuxleyAgentCore
 Start-Service HuxleyAgentNet
+Start-Service HuxleyAgentExec
 & $exe status --config (Join-Path $data 'huxley-agent.toml')

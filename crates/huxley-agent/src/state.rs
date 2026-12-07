@@ -35,6 +35,29 @@ pub struct State {
     /// Task nonces seen, with when they expire: a task is accepted once.
     #[serde(default)]
     pub nonces: std::collections::BTreeMap<String, i64>,
+    /// Accepted tasks waiting for the exec process (secrets still sealed).
+    #[serde(default)]
+    pub pending_runs: Vec<PendingRun>,
+    /// Runs handed to the exec process and not finished.
+    #[serde(default)]
+    pub in_flight: Vec<uuid::Uuid>,
+    /// Reports for the gateway, oldest first.
+    #[serde(default)]
+    pub reports: Vec<crate::ipc::TaskReport>,
+}
+
+/// An accepted task, waiting to run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingRun {
+    pub task_id: uuid::Uuid,
+    pub language: String,
+    pub source: String,
+    pub source_sha384: String,
+    pub parameters: serde_json::Value,
+    pub secrets: Option<huxley_agent_crypto::Sealed>,
+    pub limits: huxley_agent_proto::task::Limits,
+    pub run_as: String,
+    pub expires_at: i64,
 }
 
 #[derive(Debug, Clone)]

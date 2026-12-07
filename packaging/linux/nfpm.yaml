@@ -28,6 +28,8 @@ contents:
     dst: /usr/lib/systemd/system/huxley-agent-core.service
   - src: ./huxley-agent-net.service
     dst: /usr/lib/systemd/system/huxley-agent-net.service
+  - src: ./huxley-agent-exec.service
+    dst: /usr/lib/systemd/system/huxley-agent-exec.service
   - src: ./huxley-agent.sysusers
     dst: /usr/lib/sysusers.d/huxley-agent.conf
   - dst: /etc/huxley-agent
