@@ -248,6 +248,15 @@ Events for triggers:
 - `agent.device_offline`: an active device hasn't checked in for 10 minutes. It's announced once, with `deviceId`, `hostname` and `lastSeenAt`.
 - `agent.device_online`: it checked in again, with `offlineSince`.
 
+## What clients see and control
+
+In the portal, under **Huxley agent**, a client's admins (`portal.agent:read`, and `portal.agent:manage` to change things) see:
+- their devices, with each one's ceiling, version and last check-in;
+- the CA fingerprints and the MSP's **signing root**: its custody (offline hardware keys or KMS) and fingerprint;
+- **every run on their devices:** script, version, who approved it, status, exit code, reason and the first lines of output, with a **CSV export** for audits.
+
+They can **lower** what the agent may do on their devices, to inventory only or approved scripts only, and turn off one-off scripts. Huxley stops sending scripts as soon as the change is saved. The next draft policy lists it per client (`ceilings.per_client`, `adhoc.per_client`), and once the root holder signs it, the devices enforce it themselves. Clients can't raise anything past what's installed on a device. Co-approval by a client's own contacts comes later.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:

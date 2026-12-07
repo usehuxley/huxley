@@ -17,6 +17,7 @@
 pub mod approvals;
 pub mod ca;
 pub mod cmdb_sync;
+pub mod controls;
 pub mod dispatch;
 pub mod policy;
 pub mod registry;
