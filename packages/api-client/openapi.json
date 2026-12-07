@@ -5635,6 +5635,130 @@
 				}
 			}
 		},
+		"/api/v1/agents/standing-approvals": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "A workflow's standing approvals (`agent:run` at its organization).",
+				"operationId": "list_agent_standing_approvals",
+				"parameters": [
+					{
+						"name": "workflowId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StandingView"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Records a standing approval, with the person's passkey over the\nstatement from `/confirm`.",
+				"operationId": "create_agent_standing_approval",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewStanding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StandingView"
+								}
+							}
+						}
+					},
+					"428": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/standing-approvals/confirm": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "The statement to sign for a standing approval of the workflow's\npublished version.",
+				"operationId": "confirm_agent_standing_approval",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewStanding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConfirmationChallenge"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/standing-approvals/{id}/revoke": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Revokes a standing approval.",
+				"operationId": "revoke_agent_standing_approval",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StandingView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/tasks": {
 			"get": {
 				"tags": ["agents"],
@@ -52456,6 +52580,40 @@
 				},
 				"additionalProperties": false
 			},
+			"NewStanding": {
+				"type": "object",
+				"description": "What to approve.",
+				"required": ["workflowId", "maxDevices"],
+				"properties": {
+					"confirmation": {
+						"type": ["object", "null"],
+						"description": "The passkey over the statement from the challenge."
+					},
+					"days": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "How long it lasts (default 90 days, at most 365).",
+						"minimum": 0
+					},
+					"maxClients": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Clients per run (default 1).",
+						"minimum": 0
+					},
+					"maxDevices": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Devices per run and per 15 minutes (at most 1000).",
+						"minimum": 0
+					},
+					"workflowId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewStatusReport": {
 				"type": "object",
 				"required": ["body"],
@@ -63750,6 +63908,67 @@
 			"StandardPriority": {
 				"type": "string",
 				"enum": ["low", "medium", "high", "critical"]
+			},
+			"StandingView": {
+				"type": "object",
+				"description": "A standing approval, as people see it.",
+				"required": [
+					"id",
+					"orgId",
+					"workflowId",
+					"workflowVersion",
+					"maxDevices",
+					"maxClients",
+					"expiresAt",
+					"createdAt",
+					"current"
+				],
+				"properties": {
+					"approvedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"current": {
+						"type": "boolean",
+						"description": "The workflow's published version is still this one."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"maxClients": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"maxDevices": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"workflowId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"workflowVersion": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
 			},
 			"StartConversation": {
 				"type": "object",
