@@ -141,7 +141,18 @@ impl Core {
         let store = Store::open(&config.state_dir)?;
         let mut state = store.load()?;
         let identity = crate::identity::open(&store, state.identity_backing, hardware)?;
+        let public = URL_SAFE_NO_PAD.encode(identity.public_key());
+        if state
+            .identity_public
+            .as_deref()
+            .is_some_and(|known| known != public)
+        {
+            anyhow::bail!(
+                "the identity key isn't the one this device enrolled with (was its TPM cleared?): uninstall the agent's state and enrol it again"
+            );
+        }
         state.identity_backing = Some(identity.backing());
+        state.identity_public = Some(public);
         let kem_public = store.kem_key()?.public()?.to_bytes();
         if state.ca_pem.is_none() {
             state.ca_pem = Some(config.ca_pem.clone());

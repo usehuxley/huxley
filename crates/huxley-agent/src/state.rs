@@ -16,6 +16,10 @@ pub struct State {
     /// is bound to it.
     #[serde(default)]
     pub identity_backing: Option<crate::identity::Backing>,
+    /// The identity key's public key (base64url SEC1 point), to notice a
+    /// hardware key that changed (a cleared TPM makes a new one).
+    #[serde(default)]
+    pub identity_public: Option<String>,
     pub device_id: Option<Uuid>,
     pub org_id: Option<Uuid>,
     /// Proves this device made its enrolment; spent with the first

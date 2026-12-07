@@ -54,6 +54,9 @@ jobs:
       HUXLEY_REQUIRE_VAULT_TESTS: "1"
       # Fail rather than skip the script sandbox tests (rootless Podman).
       HUXLEY_REQUIRE_PODMAN_TESTS: "1"
+      # A TPM simulator for the agent's hardware identity key.
+      HUXLEY_TEST_TPM: 127.0.0.1:2321
+      HUXLEY_REQUIRE_TPM_TESTS: "1"
       # Line tables are enough for test backtraces, and the full debug info
       # of a workspace this size fills the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -80,6 +83,14 @@ jobs:
           podman pull -q docker.io/library/python:3.13-alpine
           podman pull -q docker.io/library/node:26.13.1-alpine
           podman pull -q mcr.microsoft.com/powershell:7.5-alpine-3.20
+      - name: Start a TPM simulator
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq swtpm
+          mkdir -p "$RUNNER_TEMP/tpm"
+          swtpm socket --tpm2 --tpmstate dir="$RUNNER_TEMP/tpm" \
+            --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 \
+            --flags not-need-init,startup-clear --daemon
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
 

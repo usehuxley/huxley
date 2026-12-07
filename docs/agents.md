@@ -479,6 +479,12 @@ The agent is one binary, `huxley-agent`, run as three services. The `.deb` and `
 | `huxley-agent-net` | `huxley-agent` | The only part on the network. It holds no keys: the core signs its TLS handshakes, and signs nothing but TLS 1.3 client `CertificateVerify` messages. It refuses to run as root. |
 | `huxley-agent-exec` | root | Runs the scripts the core has verified, with the device's normal network, because scripts download, install and reach servers. **It holds no keys** and takes runs only from the core's exec socket, `/run/huxley-agent/exec.sock` (0600, root only, so the network process can't open it). Each run gets a directory under `/var/lib/huxley-agent-exec`, removed afterwards. |
 
+**The identity key lives in the TPM** when the device has a TPM 2.0 the kernel exposes (`/dev/tpmrm0`):
+- **Made inside the TPM.** It's an ECDSA P-256 primary key under the owner hierarchy, made in the TPM and marked so it can't leave it. The TPM derives the same key at every start, so nothing about it is stored.
+- **Otherwise, a key file** in the state directory. That covers devices without a TPM, and TPMs whose owner hierarchy has a password.
+- **The backing is fixed at enrolment,** since the certificate is bound to the key. A device with a key file keeps it. A device enrolled with its TPM stops, with a clear message, if the TPM is missing or was cleared (clearing gives a new key), instead of quietly making another key. Enrol it again in that case.
+- `huxley-agent status` shows which backing the device has.
+
 They talk over `/run/huxley-agent/core.sock`: 0660, owned by the `huxley-agent` group, and the core checks the caller's uid as well. The core checks everything the network process brings back. A certificate must chain to a pinned CA, carry this device's key, and name this device. A new CA bundle is accepted only if it shares a CA with the trusted one.
 
 ```sh

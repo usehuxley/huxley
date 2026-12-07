@@ -25,6 +25,7 @@ pub mod net;
 pub mod sandbox;
 pub mod signer;
 pub mod state;
+pub mod tpm;
 pub mod transport;
 pub mod update;
 #[cfg(windows)]
