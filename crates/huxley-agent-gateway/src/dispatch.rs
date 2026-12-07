@@ -144,7 +144,7 @@ pub async fn ensure_key(
 }
 
 /// The newest live dispatch key the current policy lists, unlocked.
-async fn signing_key(
+pub(crate) async fn signing_key(
     conn: &mut PgConnection,
     crypto: &Crypto,
     org_id: Uuid,
@@ -470,8 +470,12 @@ pub struct TaskView {
     pub org_id: Uuid,
     pub device_id: Uuid,
     pub hostname: String,
-    pub script_id: Uuid,
-    pub version: i32,
+    /// The script version it runs, or…
+    pub script_id: Option<Uuid>,
+    pub version: Option<i32>,
+    /// …the ad-hoc run it's part of.
+    pub adhoc_run_id: Option<Uuid>,
+    /// The script's name, or the ad-hoc run's title.
     pub script_name: String,
     /// queued, delivered, accepted, rejected, running, succeeded, failed,
     /// `timed_out` or expired.
@@ -496,11 +500,12 @@ pub struct TaskView {
 }
 
 const TASK_VIEW: &str = "SELECT t.id, t.org_id, t.device_id, d.hostname, t.script_id, t.version, \
-    s.name AS script_name, \
+    t.adhoc_run_id, coalesce(s.name, a.title, '') AS script_name, \
     CASE WHEN t.status IN ('queued', 'delivered') AND t.expires_at <= now() THEN 'expired' ELSE t.status END AS status, \
     t.reason, t.exit_code, t.stdout, t.stderr, t.output_truncated, t.expires_at, t.created_by, \
     t.created_at, t.delivered_at, t.accepted_at, t.finished_at \
-    FROM agent_tasks t JOIN agent_devices d ON d.id = t.device_id JOIN scripts s ON s.id = t.script_id";
+    FROM agent_tasks t JOIN agent_devices d ON d.id = t.device_id \
+    LEFT JOIN scripts s ON s.id = t.script_id LEFT JOIN agent_adhoc_runs a ON a.id = t.adhoc_run_id";
 
 pub async fn get_task(conn: &mut PgConnection, id: Uuid) -> RegistryResult<TaskView> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{TASK_VIEW} WHERE t.id = $1")))

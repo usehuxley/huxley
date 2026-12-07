@@ -153,6 +153,7 @@ pub async fn draft(
     let approvers = crate::approvals::policy_approvers(&mut *conn, org_id).await?;
     let dispatch_keys = crate::dispatch::policy_keys(&mut *conn, org_id).await?;
     let controls = crate::controls::for_policy(&mut *conn, org_id).await?;
+    let rules = crate::adhoc::rules(&mut *conn, org_id).await?;
     // Keep the current policy's rules; the version moves on and the
     // approvers are the live ones.
     if let Some((version, signed)) = current {
@@ -168,6 +169,7 @@ pub async fn draft(
             policy.dispatch_keys = dispatch_keys;
             policy.ceilings.per_client = controls.ceilings;
             policy.adhoc.per_client = controls.adhoc;
+            policy.adhoc.enabled = rules.adhoc_enabled;
             policy.approvals.client_quorum = controls.client_quorum;
             policy.approvals.client_rp = client_rp;
             return Ok(policy);
@@ -197,8 +199,8 @@ pub async fn draft(
             ..huxley_agent_proto::policy::Ceilings::default()
         },
         adhoc: huxley_agent_proto::policy::AdHoc {
+            enabled: rules.adhoc_enabled,
             per_client: controls.adhoc,
-            ..huxley_agent_proto::policy::AdHoc::default()
         },
     })
 }

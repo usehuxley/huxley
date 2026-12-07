@@ -37642,8 +37642,6 @@
 					"orgId",
 					"deviceId",
 					"hostname",
-					"scriptId",
-					"version",
 					"scriptName",
 					"status",
 					"outputTruncated",
@@ -37654,6 +37652,11 @@
 					"acceptedAt": {
 						"type": ["string", "null"],
 						"format": "date-time"
+					},
+					"adhocRunId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "…the ad-hoc run it's part of."
 					},
 					"createdAt": {
 						"type": "string",
@@ -37701,11 +37704,13 @@
 						"type": ["string", "null"]
 					},
 					"scriptId": {
-						"type": "string",
-						"format": "uuid"
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The script version it runs, or…"
 					},
 					"scriptName": {
-						"type": "string"
+						"type": "string",
+						"description": "The script's name, or the ad-hoc run's title."
 					},
 					"status": {
 						"type": "string",
@@ -37719,7 +37724,7 @@
 						"description": "As the device reported it: untrusted text."
 					},
 					"version": {
-						"type": "integer",
+						"type": ["integer", "null"],
 						"format": "int32"
 					}
 				}
@@ -54644,19 +54649,23 @@
 					"deviceId",
 					"hostname",
 					"scriptName",
-					"version",
+					"adhoc",
 					"approvers",
 					"status",
 					"outputSummary",
 					"createdAt"
 				],
 				"properties": {
+					"adhoc": {
+						"type": "boolean",
+						"description": "An ad-hoc script, approved for this run only."
+					},
 					"approvers": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						},
-						"description": "Who approved this script version."
+						"description": "Who approved this script version, or this ad-hoc run."
 					},
 					"createdAt": {
 						"type": "string",
@@ -54689,14 +54698,16 @@
 						"type": ["string", "null"]
 					},
 					"scriptName": {
-						"type": "string"
+						"type": "string",
+						"description": "The script's name, or the ad-hoc run's title."
 					},
 					"status": {
 						"type": "string"
 					},
 					"version": {
-						"type": "integer",
-						"format": "int32"
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The script version (none for an ad-hoc run)."
 					}
 				}
 			},

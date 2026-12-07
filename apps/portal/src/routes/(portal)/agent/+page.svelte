@@ -224,7 +224,7 @@
 					<li class="flex flex-col gap-1 py-2.5">
 						<p class="text-fg">
 							<span class="font-medium">{run.scriptName}</span>
-							v{run.version} on {run.hostname}
+							{run.adhoc ? 'ad-hoc' : `v${run.version}`} on {run.hostname}
 							<Badge tone={RUN_TONE[run.status] ?? 'neutral'}>{run.status.replace('_', ' ')}</Badge>
 						</p>
 						<p class="text-xs text-fg-muted">

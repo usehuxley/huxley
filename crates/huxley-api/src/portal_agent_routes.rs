@@ -224,9 +224,13 @@ pub struct PortalAgentRun {
     pub id: Uuid,
     pub device_id: Uuid,
     pub hostname: String,
+    /// The script's name, or the ad-hoc run's title.
     pub script_name: String,
-    pub version: i32,
-    /// Who approved this script version.
+    /// The script version (none for an ad-hoc run).
+    pub version: Option<i32>,
+    /// An ad-hoc script, approved for this run only.
+    pub adhoc: bool,
+    /// Who approved this script version, or this ad-hoc run.
     pub approvers: Vec<String>,
     pub status: String,
     pub exit_code: Option<i32>,
@@ -301,10 +305,14 @@ pub async fn runs(
     for t in tasks.into_iter().filter(|t| t.org_id == org) {
         let approvers: Vec<String> = sqlx::query_scalar(
             "SELECT p.name FROM agent_script_approvals a JOIN agent_approvers p ON p.id = a.approver_id \
-              WHERE a.script_id = $1 AND a.version = $2 ORDER BY a.created_at",
+              WHERE a.script_id = $1 AND a.version = $2 \
+             UNION ALL \
+             SELECT p.name FROM agent_adhoc_approvals a JOIN agent_approvers p ON p.id = a.approver_id \
+              WHERE a.run_id = $3",
         )
         .bind(t.script_id)
         .bind(t.version)
+        .bind(t.adhoc_run_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -315,6 +323,7 @@ pub async fn runs(
             hostname: t.hostname,
             script_name: t.script_name,
             version: t.version,
+            adhoc: t.adhoc_run_id.is_some(),
             approvers,
             status: t.status,
             exit_code: t.exit_code,
@@ -333,7 +342,8 @@ pub async fn runs(
                 r.id.to_string(),
                 r.hostname.clone(),
                 r.script_name.clone(),
-                r.version.to_string(),
+                r.version
+                    .map_or_else(|| "ad-hoc".to_owned(), |v| v.to_string()),
                 r.approvers.join("; "),
                 r.status.clone(),
                 r.exit_code.map(|c| c.to_string()).unwrap_or_default(),
