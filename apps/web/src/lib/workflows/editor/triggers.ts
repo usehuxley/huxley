@@ -86,7 +86,7 @@ export const TRIGGERS: TriggerSpec[] = [
 		description: 'Something happening in Huxley, such as a ticket being created.',
 		template: { event: 'ticket.created' },
 		fields: [
-			{ path: 'event', label: 'Event', kind: 'text', hint: 'e.g. ticket.created' },
+			{ path: 'event', label: 'Event', kind: 'text', hint: 'e.g. ticket.created, agent.task_finished' },
 			{
 				path: 'filter',
 				label: 'Only if',

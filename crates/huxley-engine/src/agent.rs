@@ -1,0 +1,286 @@
+//! The Huxley Agent in workflows (design §6.10.5.5): running approved
+//! scripts on devices, and reading devices, tasks and inventory.
+//!
+//! `core.agent.run_script` builds tasks through the same dispatch the API
+//! uses (each one checked as the device will check it), linked to the step
+//! attempt so a retried job finds them instead of running twice, and waits
+//! by checking the tasks every few seconds until every device has
+//! finished. Devices only ever run what the org root's policy and the
+//! script's approvals allow; the workflow can't widen that.
+
+use std::time::Duration as StdDuration;
+
+use huxley_agent_gateway::dispatch::{self, NewTasks, StepLink, TaskView};
+use huxley_agent_gateway::registry::{self, RegistryError};
+use huxley_core::{RequestContext, Via};
+use huxley_db::{OrgScope, begin_scoped};
+use serde_json::{Value as Json, json};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::journal::Record;
+use crate::step::Executed;
+use crate::triage::{id, internal};
+use crate::walk::error;
+use crate::{Engine, EngineResult};
+
+/// How often a waiting step looks at its tasks.
+const POLL: Duration = Duration::seconds(10);
+/// Statuses a task doesn't leave.
+const FINISHED: &[&str] = &["succeeded", "failed", "timed_out", "rejected", "expired"];
+
+fn agent_error(e: RegistryError) -> Json {
+    match e {
+        RegistryError::NotFound => error("not_found", "not found here"),
+        RegistryError::Invalid(message) => error("agent", message),
+        other => internal(other),
+    }
+}
+
+fn task_json(t: &TaskView) -> Json {
+    json!({
+        "id": t.id,
+        "deviceId": t.device_id,
+        "hostname": t.hostname,
+        "scriptId": t.script_id,
+        "version": t.version,
+        "status": t.status,
+        "exitCode": t.exit_code,
+        "stdout": t.stdout,
+        "stderr": t.stderr,
+        "outputTruncated": t.output_truncated,
+        "reason": t.reason,
+    })
+}
+
+fn output(tasks: &[TaskView]) -> Json {
+    json!({
+        "tasks": tasks.iter().map(task_json).collect::<Vec<_>>(),
+        "allSucceeded": !tasks.is_empty() && tasks.iter().all(|t| t.status == "succeeded"),
+    })
+}
+
+fn number(input: &Json, key: &str) -> Result<Option<u32>, Json> {
+    match &input[key] {
+        Json::Null => Ok(None),
+        v => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| error("input", format!("{key} is a whole number"))),
+    }
+}
+
+/// Device IDs from a list of IDs (or of objects with an `id`).
+fn device_ids(input: &Json) -> Result<Vec<Uuid>, Json> {
+    let list = match &input["devices"] {
+        Json::Array(items) => items.clone(),
+        Json::String(s) => vec![Json::String(s.clone())],
+        _ => return Err(error("input", "devices is a list of device ids")),
+    };
+    list.iter()
+        .map(|v| {
+            v.as_str()
+                .or_else(|| v["id"].as_str())
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| error("input", "devices is a list of device ids"))
+        })
+        .collect()
+}
+
+impl Engine {
+    /// The step job of `core.agent.run_script`.
+    pub(crate) async fn park_agent_run(
+        &self,
+        run_id: Uuid,
+        org_id: Uuid,
+        record: &Record,
+        input: &Json,
+        timeout: Option<StdDuration>,
+    ) -> EngineResult<Executed> {
+        let link = StepLink {
+            run_id,
+            step_key: record.step_key.clone(),
+            attempt: record.attempt,
+        };
+        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+        let existing = dispatch::tasks_for_step(&mut tx, &link)
+            .await
+            .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        tx.commit().await?;
+        if existing.is_empty() {
+            return Ok(match self.start_agent_run(org_id, &link, input).await {
+                Ok(tasks) if input["wait"] == Json::Bool(false) => Executed::Done(output(&tasks)),
+                Ok(_) => {
+                    let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+                    sqlx::query(
+                        "UPDATE step_runs SET status = 'waiting' \
+                          WHERE run_id = $1 AND step_key = $2 AND attempt = $3 AND status = 'running'",
+                    )
+                    .bind(run_id)
+                    .bind(&record.step_key)
+                    .bind(record.attempt)
+                    .execute(&mut *tx)
+                    .await?;
+                    tx.commit().await?;
+                    Executed::NotYet(OffsetDateTime::now_utc() + POLL)
+                }
+                Err(failure) => Executed::Failed(failure),
+            });
+        }
+        if existing
+            .iter()
+            .all(|t| FINISHED.contains(&t.status.as_str()))
+        {
+            return Ok(Executed::Done(output(&existing)));
+        }
+        // Long enough for an offline device to pick the task up and run it,
+        // unless the step sets its own timeout.
+        let started = existing
+            .iter()
+            .map(|t| t.created_at)
+            .min()
+            .unwrap_or_else(OffsetDateTime::now_utc);
+        let deadline = if let Some(t) = timeout {
+            started + Duration::try_from(t).unwrap_or(Duration::hours(1))
+        } else {
+            let run_for = i64::from(
+                number(input, "timeout_secs")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(dispatch::DEFAULT_TIMEOUT_SECS),
+            );
+            existing
+                .iter()
+                .map(|t| t.expires_at)
+                .max()
+                .unwrap_or(started)
+                + Duration::seconds(run_for + 60)
+        };
+        let now = OffsetDateTime::now_utc();
+        if now >= deadline {
+            let mut failure = error("timeout", "not every device finished in time");
+            failure["tasks"] = output(&existing)["tasks"].clone();
+            return Ok(Executed::Failed(failure));
+        }
+        Ok(Executed::NotYet((now + POLL).min(deadline)))
+    }
+
+    /// Builds the tasks: the script by key, devices in the run's
+    /// organization or below only.
+    async fn start_agent_run(
+        &self,
+        org_id: Uuid,
+        link: &StepLink,
+        input: &Json,
+    ) -> Result<Vec<TaskView>, Json> {
+        let key = input["script"].as_str().map(str::trim).unwrap_or_default();
+        if key.is_empty() {
+            return Err(error("input", "script is the library script's key"));
+        }
+        let devices = device_ids(input)?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let script = huxley_scripts::find(&mut tx, org_id, key)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| {
+                error(
+                    "definition",
+                    format!("there's no published script `{key}` here"),
+                )
+            })?;
+        let orgs: Vec<Uuid> =
+            sqlx::query_scalar("SELECT org_id FROM agent_devices WHERE id = ANY($1)")
+                .bind(&devices)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(internal)?;
+        if orgs.len() != devices.len() || orgs.iter().any(|o| !subtree.contains(o)) {
+            return Err(error("not_found", "a device isn't in this organization"));
+        }
+        let version = match &input["version"] {
+            Json::Null => None,
+            v => Some(
+                v.as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .ok_or_else(|| error("input", "version is a whole number"))?,
+            ),
+        };
+        let request = NewTasks {
+            script_id: script.id,
+            version,
+            device_ids: devices,
+            parameters: match &input["parameters"] {
+                Json::Null => json!({}),
+                p => p.clone(),
+            },
+            timeout_secs: number(input, "timeout_secs")?,
+            expires_in_minutes: number(input, "expires_in_minutes")?,
+        };
+        let ctx = RequestContext::system(Via::Workflow);
+        let tasks = dispatch::create_tasks(&mut tx, &self.crypto, &ctx, &request, Some(link))
+            .await
+            .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(tasks)
+    }
+
+    /// `core.agent.get_task`.
+    pub(crate) async fn agent_get_task(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let task_id = id(input, "task_id")?.ok_or_else(|| error("input", "task_id is required"))?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let task = dispatch::get_task(&mut tx, task_id)
+            .await
+            .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(task_json(&task))
+    }
+
+    /// `core.agent.list_devices`.
+    pub(crate) async fn agent_list_devices(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let devices = registry::list_devices(&mut tx).await.map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        let status = input["status"].as_str();
+        let os = input["os"].as_str();
+        let devices: Vec<Json> = devices
+            .iter()
+            .filter(|d| status.is_none_or(|s| d.status.as_str() == s))
+            .filter(|d| os.is_none_or(|o| d.os == o))
+            .map(|d| serde_json::to_value(d).unwrap_or(Json::Null))
+            .collect();
+        Ok(json!({ "devices": devices }))
+    }
+
+    /// `core.agent.get_inventory`.
+    pub(crate) async fn agent_get_inventory(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let device =
+            id(input, "device_id")?.ok_or_else(|| error("input", "device_id is required"))?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let inventory = registry::get_inventory(&mut tx, device)
+            .await
+            .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(serde_json::to_value(inventory).unwrap_or(Json::Null))
+    }
+}

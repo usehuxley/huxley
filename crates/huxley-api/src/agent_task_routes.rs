@@ -65,7 +65,7 @@ pub async fn create_tasks(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let tasks = dispatch::create_tasks(&mut tx, &state.crypto, &authed.user.ctx, &body)
+    let tasks = dispatch::create_tasks(&mut tx, &state.crypto, &authed.user.ctx, &body, None)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;

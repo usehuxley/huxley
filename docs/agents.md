@@ -210,6 +210,28 @@ Huxley builds one task per device and signs it with the provider's **dispatch ke
 - **Status:** `GET /api/v1/agents/tasks` and `/tasks/{id}` show it: `queued` → `delivered` → `accepted` or `rejected` (with the device's reason), then the run's outcome. Devices report only on their own tasks, and they can't skip a step.
 
 
+## In workflows
+
+Built-in steps, under **Actions** and **Data** in the workflow editor:
+
+| Step | Does | Output |
+|---|---|---|
+| `core.agent.run_script` | Runs an approved library script (`script`: its key; `version` optional) on `devices` (a list of device IDs, at most 25 of one client), with `parameters`. Each device checks everything itself. With `wait` (the default) the step waits for every device to finish. | `{ tasks: [{ id, deviceId, hostname, status, exitCode, stdout, stderr, reason }], allSucceeded }` |
+| `core.agent.get_task` | One task (`task_id`). | The task |
+| `core.agent.list_devices` | Devices in the run's organization and below, optionally by `status` and `os`. | `{ devices }` |
+| `core.agent.get_inventory` | A device's latest inventory (`device_id`). | The inventory |
+
+- **Where it can run:** a workflow reaches only devices in its own organization and below. A client's workflow can't target another client's devices.
+- **Repeats:** a retried step job finds the tasks it already made instead of running the script again.
+- **Waiting:** a waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. A step `timeout` overrides that.
+- **Device output** in `stdout` and `stderr` is untrusted text: don't feed it into an expression that decides anything sensitive without checking it.
+
+Events for triggers:
+- `agent.device_enrolled`
+- `agent.inventory_changed`
+- `agent.task_finished`: succeeded, failed or `timed_out`, with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`
+- `agent.task_rejected`: the device refused the task
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:

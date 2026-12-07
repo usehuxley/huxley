@@ -857,6 +857,15 @@ pub async fn enroll(
         ip,
     )
     .await?;
+    announce(
+        &mut *conn,
+        token.org_id,
+        "agent.device_enrolled",
+        "agent_device",
+        id,
+        json!({ "deviceId": id, "hostname": hostname, "os": os, "status": status.as_str() }),
+    )
+    .await?;
     Ok(Enrolled {
         device_id: id,
         poll_secret,
@@ -1058,6 +1067,31 @@ pub async fn heartbeat(
     Ok(())
 }
 
+/// Announces an `agent.*` event for workflow triggers (design §6.10.5.5),
+/// in the same transaction as the change.
+pub async fn announce(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    event_type: &str,
+    subject_type: &str,
+    subject_id: Uuid,
+    payload: serde_json::Value,
+) -> RegistryResult<()> {
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type,
+            org_id: Some(org_id),
+            subject_type,
+            subject_id,
+            payload,
+        },
+    )
+    .await
+    .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+    Ok(())
+}
+
 /// Stores a device's inventory after checking it (hostile input,
 /// §6.10.5.3). Returns whether it changed since the last one.
 pub async fn store_inventory(
@@ -1091,7 +1125,19 @@ pub async fn store_inventory(
     .bind(collected)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(changed.unwrap_or(false))
+    let changed = changed.unwrap_or(false);
+    if changed {
+        announce(
+            &mut *conn,
+            device.org_id,
+            "agent.inventory_changed",
+            "agent_device",
+            device.id,
+            json!({ "deviceId": device.id }),
+        )
+        .await?;
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@
 
 mod action;
 mod advisory;
+mod agent;
 mod ai;
 pub use ai::{fence, with_note};
 pub mod approval;

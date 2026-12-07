@@ -215,6 +215,29 @@ pub struct NewTasks {
     pub expires_in_minutes: Option<u32>,
 }
 
+/// The workflow step attempt that makes tasks (`core.agent.run_script`).
+#[derive(Debug, Clone)]
+pub struct StepLink {
+    pub run_id: Uuid,
+    pub step_key: String,
+    pub attempt: i32,
+}
+
+/// The tasks a workflow step attempt made, if any.
+pub async fn tasks_for_step(
+    conn: &mut PgConnection,
+    link: &StepLink,
+) -> RegistryResult<Vec<TaskView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{TASK_VIEW} WHERE t.run_id = $1 AND t.step_key = $2 AND t.attempt = $3 ORDER BY d.hostname"
+    )))
+    .bind(link.run_id)
+    .bind(&link.step_key)
+    .bind(link.attempt)
+    .fetch_all(conn)
+    .await?)
+}
+
 fn empty_object() -> serde_json::Value {
     json!({})
 }
@@ -313,6 +336,7 @@ pub async fn create_tasks(
     crypto: &Crypto,
     ctx: &RequestContext,
     request: &NewTasks,
+    link: Option<&StepLink>,
 ) -> RegistryResult<Vec<TaskView>> {
     let mut device_ids = request.device_ids.clone();
     device_ids.sort_unstable();
@@ -450,8 +474,8 @@ pub async fn create_tasks(
         .map_err(|e| invalid(format!("{} would refuse it: {e}", d.hostname)))?;
         sqlx::query(
             "INSERT INTO agent_tasks (id, org_id, provider_org_id, device_id, script_id, version, \
-                                      task, expires_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                                      task, expires_at, created_by, run_id, step_key, attempt) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(envelope.task_id)
         .bind(d.org_id)
@@ -462,6 +486,9 @@ pub async fn create_tasks(
         .bind(sqlx::types::Json(&built))
         .bind(expires_at)
         .bind(ctx.actor.id())
+        .bind(link.map(|l| l.run_id))
+        .bind(link.map(|l| l.step_key.as_str()))
+        .bind(link.map(|l| l.attempt))
         .execute(&mut *conn)
         .await?;
         audit::record(
