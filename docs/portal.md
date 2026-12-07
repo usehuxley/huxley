@@ -111,7 +111,7 @@ When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley age
 - Their provider's **signing root**: how it's kept, and its fingerprint.
 - **What the agent may do here:** admins can lower it to inventory only or approved scripts only, and turn off one-off scripts. Huxley stops sending scripts at once, and the devices enforce it once the provider signs its next policy.
 
-- **Co-approval:** admins can require their own approvers' approvals as well as the provider's (0 to 5). Client approvers and admins enrol with a passkey and approve the provider's approved scripts for their devices, on the same page.
+- **Co-approval:** admins can require their own approvers' approvals as well as the provider's (0 to 5). Client approvers and admins enrol with a passkey and approve the provider's approved scripts for their devices, on the same page. One-off (ad-hoc) runs on their devices wait there too, with the full script shown, and each approval covers that one run.
 
 ## Approvals
 
