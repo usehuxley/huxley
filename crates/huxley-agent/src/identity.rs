@@ -134,9 +134,26 @@ impl rcgen::SigningKey for Identity {
 /// A hardware key provider for this platform, if there is one.
 pub type Hardware = Box<dyn Fn() -> anyhow::Result<Option<Box<dyn IdentityKey>>> + Send + Sync>;
 
-/// This platform's hardware, if the agent supports any here (none yet).
+/// This platform's hardware: the TPM on Linux, through the kernel's
+/// resource manager. (Windows' TPM and Apple's Secure Enclave come later.)
 pub fn platform_hardware() -> Hardware {
-    Box::new(|| Ok(None))
+    Box::new(|| {
+        if !cfg!(target_os = "linux") {
+            return Ok(None);
+        }
+        let Some(device) = crate::tpm::Device::open() else {
+            return Ok(None);
+        };
+        match crate::tpm::TpmKey::open(Box::new(device)) {
+            Ok(key) => Ok(Some(Box::new(key) as Box<dyn IdentityKey>)),
+            // A TPM that won't make the key (an owner password set, say):
+            // a new device uses a key file instead.
+            Err(e) => {
+                tracing::warn!(error = %e, "the TPM can't hold the identity key; using a key file");
+                Ok(None)
+            }
+        }
+    })
 }
 
 /// The identity key: the backing the device enrolled with, or for a new
