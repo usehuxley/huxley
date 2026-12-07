@@ -2515,6 +2515,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "huxley-agent-release"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "clap",
+ "huxley-agent-crypto",
+ "huxley-agent-proto",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
 name = "huxley-ai"
 version = "0.1.0"
 dependencies = [
@@ -3389,6 +3404,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "huxley-agent-gateway",
+ "huxley-agent-release",
  "huxley-api",
  "huxley-auth",
  "huxley-authz",
