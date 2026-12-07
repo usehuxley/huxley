@@ -55,13 +55,51 @@ pub struct EnrolmentStatement {
 
 pub const ENROLMENT_KIND: &str = "approver-enrolment";
 
+/// Who an approver is: a staff user (the MSP's), or a portal contact of a
+/// client (co-approval, §6.10.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    User(Uuid),
+    Portal { account: Uuid, client: Uuid },
+}
+
+impl Who {
+    /// The ID an enrolment statement names (`userId`).
+    pub const fn id(self) -> Uuid {
+        match self {
+            Self::User(id) | Self::Portal { account: id, .. } => id,
+        }
+    }
+    const fn user(self) -> Option<Uuid> {
+        match self {
+            Self::User(id) => Some(id),
+            Self::Portal { .. } => None,
+        }
+    }
+    const fn account(self) -> Option<Uuid> {
+        match self {
+            Self::User(_) => None,
+            Self::Portal { account, .. } => Some(account),
+        }
+    }
+    const fn client(self) -> Option<Uuid> {
+        match self {
+            Self::User(_) => None,
+            Self::Portal { client, .. } => Some(client),
+        }
+    }
+}
+
 /// A live (or revoked) approver.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApproverView {
     pub id: Uuid,
     pub org_id: Uuid,
-    pub user_id: Uuid,
+    /// The staff user, for the MSP's approvers.
+    pub user_id: Option<Uuid>,
+    /// The client, for a client's own approvers (portal contacts).
+    pub client_org_id: Option<Uuid>,
     pub name: String,
     pub fingerprint: String,
     /// Whether the policy agents hold lists this approver yet.
@@ -86,7 +124,8 @@ pub struct MyApprover {
 struct ApproverRow {
     id: Uuid,
     org_id: Uuid,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
+    client_org_id: Option<Uuid>,
     name: String,
     key: sqlx::types::Json<ApproverKey>,
     fingerprint: String,
@@ -95,8 +134,7 @@ struct ApproverRow {
     revoked_at: Option<OffsetDateTime>,
 }
 
-const APPROVER_COLS: &str =
-    "id, org_id, user_id, name, key, fingerprint, wrapped_seed, created_at, revoked_at";
+const APPROVER_COLS: &str = "id, org_id, user_id, client_org_id, name, key, fingerprint, wrapped_seed, created_at, revoked_at";
 
 /// The approvers' fingerprints in the newest uploaded policy.
 async fn policy_fingerprints(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<Vec<String>> {
@@ -136,6 +174,7 @@ fn view(row: ApproverRow, in_policy: &[String]) -> ApproverView {
         id: row.id,
         org_id: row.org_id,
         user_id: row.user_id,
+        client_org_id: row.client_org_id,
         name: row.name,
         fingerprint: row.fingerprint,
         created_at: row.created_at,
@@ -176,7 +215,7 @@ pub async fn policy_approvers(
             id: r.id,
             name: r.name,
             key: r.key.0,
-            client_org_id: None,
+            client_org_id: r.client_org_id,
         })
         .collect())
 }
@@ -184,14 +223,15 @@ pub async fn policy_approvers(
 async fn live_approver(
     conn: &mut PgConnection,
     org_id: Uuid,
-    user_id: Uuid,
+    who: Who,
 ) -> RegistryResult<Option<ApproverRow>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {APPROVER_COLS} FROM agent_approvers \
-          WHERE org_id = $1 AND user_id = $2 AND revoked_at IS NULL"
+          WHERE org_id = $1 AND (user_id = $2 OR portal_account_id = $3) AND revoked_at IS NULL"
     )))
     .bind(org_id)
-    .bind(user_id)
+    .bind(who.user())
+    .bind(who.account())
     .fetch_optional(conn)
     .await?)
 }
@@ -200,22 +240,20 @@ async fn live_approver(
 pub async fn my_approver(
     conn: &mut PgConnection,
     org_id: Uuid,
-    user_id: Uuid,
+    who: Who,
 ) -> RegistryResult<Option<MyApprover>> {
-    Ok(live_approver(conn, org_id, user_id)
-        .await?
-        .map(|r| MyApprover {
-            id: r.id,
-            credential_id: r.key.0.passkey.credential_id.clone(),
-            wrapped_seed: r.wrapped_seed.0,
-        }))
+    Ok(live_approver(conn, org_id, who).await?.map(|r| MyApprover {
+        id: r.id,
+        credential_id: r.key.0.passkey.credential_id.clone(),
+        wrapped_seed: r.wrapped_seed.0,
+    }))
 }
 
 /// Starts an enrolment: a single-use nonce for the statement, 10 minutes.
 pub async fn begin_enrolment(
     conn: &mut PgConnection,
     org_id: Uuid,
-    user_id: Uuid,
+    who: Who,
 ) -> RegistryResult<String> {
     sqlx::query("DELETE FROM agent_approver_enrolments WHERE expires_at < now()")
         .execute(&mut *conn)
@@ -229,12 +267,13 @@ pub async fn begin_enrolment(
         URL_SAFE_NO_PAD.encode(bytes)
     };
     sqlx::query(
-        "INSERT INTO agent_approver_enrolments (nonce, org_id, user_id, expires_at) \
-         VALUES ($1, $2, $3, now() + interval '10 minutes')",
+        "INSERT INTO agent_approver_enrolments (nonce, org_id, user_id, portal_account_id, expires_at) \
+         VALUES ($1, $2, $3, $4, now() + interval '10 minutes')",
     )
     .bind(&nonce)
     .bind(org_id)
-    .bind(user_id)
+    .bind(who.user())
+    .bind(who.account())
     .execute(conn)
     .await?;
     Ok(nonce)
@@ -244,7 +283,7 @@ pub async fn begin_enrolment(
 #[derive(Debug)]
 pub struct Enrolment<'a> {
     pub org_id: Uuid,
-    pub user_id: Uuid,
+    pub who: Who,
     pub name: &'a str,
     /// The passkey the assertion names, from the user's registered passkeys.
     pub passkey: PasskeyCredential,
@@ -287,7 +326,7 @@ pub async fn finish_enrolment(
     .map_err(|e| invalid(format!("the enrolment doesn't verify: {e}")))?;
     if statement.kind != ENROLMENT_KIND
         || statement.org_id != enrolment.org_id
-        || statement.user_id != enrolment.user_id
+        || statement.user_id != enrolment.who.id()
         || enrolment.approval.assertion.credential_id != key.passkey.credential_id
         || enrolment.wrapped_seed.credential_id != key.passkey.credential_id
     {
@@ -297,11 +336,13 @@ pub async fn finish_enrolment(
     }
     let used = sqlx::query(
         "DELETE FROM agent_approver_enrolments \
-          WHERE nonce = $1 AND org_id = $2 AND user_id = $3 AND expires_at > now()",
+          WHERE nonce = $1 AND org_id = $2 AND (user_id = $3 OR portal_account_id = $4) \
+            AND expires_at > now()",
     )
     .bind(&statement.nonce)
     .bind(enrolment.org_id)
-    .bind(enrolment.user_id)
+    .bind(enrolment.who.user())
+    .bind(enrolment.who.account())
     .execute(&mut *conn)
     .await?;
     if used.rows_affected() != 1 {
@@ -311,20 +352,24 @@ pub async fn finish_enrolment(
     }
     sqlx::query(
         "UPDATE agent_approvers SET revoked_at = now() \
-          WHERE org_id = $1 AND user_id = $2 AND revoked_at IS NULL",
+          WHERE org_id = $1 AND (user_id = $2 OR portal_account_id = $3) AND revoked_at IS NULL",
     )
     .bind(enrolment.org_id)
-    .bind(enrolment.user_id)
+    .bind(enrolment.who.user())
+    .bind(enrolment.who.account())
     .execute(&mut *conn)
     .await?;
     let fingerprint = key.fingerprint().to_string();
     let row: ApproverRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO agent_approvers (id, org_id, user_id, name, key, fingerprint, wrapped_seed) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {APPROVER_COLS}"
+        "INSERT INTO agent_approvers (id, org_id, user_id, portal_account_id, client_org_id, name, key, \
+             fingerprint, wrapped_seed) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {APPROVER_COLS}"
     )))
     .bind(Uuid::now_v7())
     .bind(enrolment.org_id)
-    .bind(enrolment.user_id)
+    .bind(enrolment.who.user())
+    .bind(enrolment.who.account())
+    .bind(enrolment.who.client())
     .bind(name)
     .bind(sqlx::types::Json(&key))
     .bind(&fingerprint)
@@ -372,8 +417,12 @@ pub async fn revoke_approver(
     Ok(view(row, &in_policy))
 }
 
-/// The approver's provider and user (to check who may revoke it).
-pub async fn approver_owner(conn: &mut PgConnection, id: Uuid) -> RegistryResult<(Uuid, Uuid)> {
+/// The approver's provider and staff user, if any (to check who may
+/// revoke it).
+pub async fn approver_owner(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> RegistryResult<(Uuid, Option<Uuid>)> {
     sqlx::query_as("SELECT org_id, user_id FROM agent_approvers WHERE id = $1")
         .bind(id)
         .fetch_optional(conn)
@@ -465,7 +514,9 @@ pub struct ApprovalView {
     pub id: Uuid,
     pub approver_id: Uuid,
     pub approver_name: String,
-    pub user_id: Uuid,
+    pub user_id: Option<Uuid>,
+    /// Set when a client's own approver gave it (co-approval).
+    pub client_org_id: Option<Uuid>,
     pub fingerprint: String,
     pub post_quantum: bool,
     /// The approver has been revoked: the approval no longer counts.
@@ -480,7 +531,7 @@ pub async fn script_approvals(
     version: i32,
 ) -> RegistryResult<Vec<ApprovalView>> {
     Ok(sqlx::query_as(
-        "SELECT a.id, a.approver_id, p.name AS approver_name, p.user_id, p.fingerprint, \
+        "SELECT a.id, a.approver_id, p.name AS approver_name, p.user_id, p.client_org_id, p.fingerprint, \
                 a.post_quantum, p.revoked_at IS NOT NULL AS revoked, a.created_at \
            FROM agent_script_approvals a JOIN agent_approvers p ON p.id = a.approver_id \
           WHERE a.script_id = $1 AND a.version = $2 ORDER BY a.created_at",
@@ -498,18 +549,26 @@ pub async fn approve_script(
     ctx: &RequestContext,
     script_id: Uuid,
     version: i32,
-    user_id: Uuid,
+    who: Who,
     approval: &Approval,
     check: &Check<'_>,
 ) -> RegistryResult<ApprovalView> {
     let target = script_version(&mut *conn, script_id, version).await?;
     let provider = target.statement.provider_org_id;
-    let approver = live_approver(&mut *conn, provider, user_id)
+    let approver = live_approver(&mut *conn, provider, who)
         .await?
         .ok_or_else(|| invalid("enrol as an approver first"))?;
+    // A client's approvers approve only scripts that may run on its
+    // devices: the provider's, or the client's own.
+    if let Some(client) = who.client()
+        && target.statement.org_id != provider
+        && target.statement.org_id != client
+    {
+        return Err(RegistryError::NotFound);
+    }
     let rules = rules(&mut *conn, provider).await?;
     let author_may_approve = rules.as_ref().is_some_and(|r| r.quorum.author_may_approve);
-    if !author_may_approve && target.created_by == Some(user_id) {
+    if !author_may_approve && who.user().is_some() && target.created_by == who.user() {
         return Err(invalid(
             "the policy doesn't let authors approve their own scripts",
         ));

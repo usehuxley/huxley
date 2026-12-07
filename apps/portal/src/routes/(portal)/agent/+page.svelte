@@ -1,5 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import {
+		approveStatement,
+		enrolApprover,
+		type ApprovalTarget,
+		type EnrolmentChallenge
+	} from '#lib/agent-crypto.ts';
+	import { isCancelled, postJson } from '#lib/passkey.ts';
 	import { resolve } from '$app/paths';
 	import { MonitorSmartphone } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
@@ -8,10 +16,75 @@
 	let { data, form }: PageProps = $props();
 	let ceiling = $state('');
 	let adhoc = $state(true);
+	let coApprovals = $state(0);
 	$effect(() => {
 		ceiling = data.agents.controls.ceiling;
 		adhoc = data.agents.controls.adhocEnabled;
+		coApprovals = data.agents.controls.coApprovals;
 	});
+
+	// Co-approval: the company's approvers enrol and approve with their
+	// passkey; it unlocks a post-quantum key made in this browser.
+	let approverName = $state('');
+	let busy = $state('');
+	let problem = $state('');
+	async function enrol(e: SubmitEvent) {
+		e.preventDefault();
+		busy = 'enrol';
+		problem = '';
+		try {
+			const start = await postJson<EnrolmentChallenge & { message?: string }>(
+				resolve('/(portal)/agent/approvers')
+			);
+			if (!start.ok) {
+				problem = start.data.message ?? 'Could not start.';
+				return;
+			}
+			const body = await enrolApprover(start.data, approverName.trim());
+			const done = await postJson<{ message?: string }>(
+				resolve('/(portal)/agent/approvers/finish'),
+				{ name: body.name, approval: body.approval, wrappedSeed: body.wrappedSeed }
+			);
+			if (!done.ok) problem = done.data.message ?? 'Could not enrol.';
+			else await invalidateAll();
+		} catch (err) {
+			if (!isCancelled(err)) problem = err instanceof Error ? err.message : 'Could not enrol.';
+		} finally {
+			busy = '';
+		}
+	}
+	async function approve(script: {
+		scriptId: string;
+		version: number;
+		statementBytes: string;
+		digest: string;
+	}) {
+		if (!data.approvals?.me) return;
+		busy = `${script.scriptId}:${script.version}`;
+		problem = '';
+		try {
+			const body = await approveStatement({
+				statementBytes: script.statementBytes,
+				digest: script.digest,
+				rpId: data.approvals.rpId,
+				prfSalt: data.approvals.prfSalt,
+				me: data.approvals.me
+			} as unknown as ApprovalTarget);
+			const done = await postJson<{ message?: string }>(
+				resolve('/(portal)/agent/approve/[script]/[version]', {
+					script: script.scriptId,
+					version: String(script.version)
+				}),
+				body
+			);
+			if (!done.ok) problem = done.data.message ?? 'Could not approve it.';
+			else await invalidateAll();
+		} catch (err) {
+			if (!isCancelled(err)) problem = err instanceof Error ? err.message : 'Could not approve it.';
+		} finally {
+			busy = '';
+		}
+	}
 	const RUN_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
 		succeeded: 'success',
 		running: 'warning',
@@ -112,6 +185,17 @@
 					<input type="checkbox" name="adhoc" bind:checked={adhoc} />
 					Allow one-off scripts (each still needs an approval)
 				</label>
+				<label class="flex items-center gap-2">
+					Approvals your own approvers must add
+					<input
+						type="number"
+						name="coApprovals"
+						min="0"
+						max="5"
+						bind:value={coApprovals}
+						class="w-16 rounded border border-border-strong bg-surface px-2 py-1"
+					/>
+				</label>
 				<div><Button type="submit" size="sm">Save</Button></div>
 				{#if form?.message}<p class="text-fg-muted" role="status">{form.message}</p>{/if}
 			</form>
@@ -157,6 +241,57 @@
 			</ul>
 		{/if}
 	</Card>
+
+	{#if data.approvals}
+		<Card
+			title="Approve scripts for your devices"
+			description={data.approvals.required > 0
+				? `Scripts run on your devices only once ${data.approvals.required} of your approvers have approved them, as well as your provider's.`
+				: 'Your approvals are optional now; require them above to make them count.'}
+		>
+			{#if !data.approvals.me}
+				<form class="flex flex-wrap items-end gap-2 text-sm" onsubmit={enrol}>
+					<label class="flex flex-col gap-1">
+						Enrol yourself as an approver
+						<input
+							bind:value={approverName}
+							required
+							maxlength="200"
+							placeholder="e.g. your laptop"
+							class="rounded border border-border-strong bg-surface px-2 py-1"
+						/>
+					</label>
+					<Button type="submit" size="sm" disabled={busy !== ''}>
+						{busy === 'enrol' ? 'Waiting for your passkey…' : 'Enrol with my passkey'}
+					</Button>
+				</form>
+			{:else if data.approvals.scripts.length === 0}
+				<p class="text-sm text-fg-muted">Your provider hasn’t approved any scripts yet.</p>
+			{:else}
+				<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Scripts to approve">
+					{#each data.approvals.scripts as script (`${script.scriptId}:${script.version}`)}
+						<li class="flex flex-wrap items-center gap-2 py-2.5">
+							<span class="font-medium text-fg">{script.name}</span>
+							<span class="text-fg-muted">v{script.version} · {script.language}</span>
+							<span class="text-xs text-fg-subtle">
+								{script.clientApprovals} of yours, {script.mspApprovals} of your provider’s
+							</span>
+							{#if script.approvedByMe}
+								<Badge tone="success">Approved by you</Badge>
+							{:else}
+								<Button size="sm" disabled={busy !== ''} onclick={() => approve(script)}>
+									{busy === `${script.scriptId}:${script.version}`
+										? 'Waiting for your passkey…'
+										: 'Approve'}
+								</Button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if problem}<p class="mt-2 text-sm text-danger" role="alert">{problem}</p>{/if}
+		</Card>
+	{/if}
 
 	{#if data.agents.root}
 		<Card

@@ -398,6 +398,8 @@ mod tests {
                 rp_id: "huxley.example.com".into(),
                 quorum: Quorum::default(),
                 cli_only_scripts: Vec::new(),
+                client_quorum: std::collections::BTreeMap::new(),
+                client_rp: None,
             },
             revoked_approvals: Vec::new(),
             ceilings: huxley_agent_proto::policy::Ceilings::default(),

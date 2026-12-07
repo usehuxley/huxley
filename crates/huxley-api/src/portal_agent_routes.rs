@@ -25,6 +25,19 @@ pub fn routes() -> Router<AppState> {
         .route("/agents", get(agents))
         .route("/agents/controls", axum::routing::put(set_controls))
         .route("/agents/runs", get(runs))
+        .route("/agents/approvals", get(approvals))
+        .route(
+            "/agents/approvers/enrol",
+            axum::routing::post(begin_enrolment),
+        )
+        .route(
+            "/agents/approvers/enrol/finish",
+            axum::routing::post(finish_enrolment),
+        )
+        .route(
+            "/agents/approvals/scripts/{script_id}/versions/{version}",
+            axum::routing::post(approve_script),
+        )
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -161,6 +174,10 @@ pub struct SetAgentControls {
     /// `scripts+adhoc` (no further limit than what's installed).
     pub ceiling: String,
     pub adhoc_enabled: bool,
+    /// Approvals your own approvers must add to your provider's, for
+    /// scripts on your devices (0 to 5; default 0).
+    #[serde(default)]
+    pub co_approvals: Option<i32>,
 }
 
 /// Lowers (or restores) what the agent may do on your company's devices.
@@ -191,6 +208,7 @@ pub async fn set_controls(
         org,
         &body.ceiling,
         body.adhoc_enabled,
+        body.co_approvals.unwrap_or(0),
         Some(authed.principal.account_id),
     )
     .await
@@ -344,4 +362,349 @@ pub async fn runs(
             .into_response());
     }
     Ok(Json(runs).into_response())
+}
+
+// Co-approval (design §6.10.8): a client's own approvers, portal contacts
+// with a passkey and an ML-DSA-87 key, approve scripts that may run on the
+// company's devices, as well as the MSP's approvers. Their approvals are
+// made in the portal, at its relying party, and agents check them against
+// the policy's `client_rp`.
+
+use huxley_agent_crypto::approval::{self as approval_crypto, Approval, Check};
+use huxley_agent_crypto::wrap::{self, Purpose, Wrapped};
+use huxley_agent_gateway::approvals::{self, Who};
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// The portal's relying party and origin (its passkeys are bound to
+/// `portal_public_url`).
+fn portal_rp(state: &AppState) -> ApiResult<(String, String)> {
+    let url = state.config.portal_public_url.as_deref().ok_or_else(|| {
+        ApiError::unavailable(
+            "Approving needs the portal's public URL (http.api.portal_public_url).",
+        )
+    })?;
+    let origin = url.trim_end_matches('/').to_owned();
+    Ok((crate::agent_routes::url_host(&origin), origin))
+}
+
+/// The approver identity of the visitor, and their company's provider.
+async fn approver_of(state: &AppState, authed: &PortalAuthed) -> ApiResult<(Who, Uuid)> {
+    if state.agents.is_none() {
+        return Err(ApiError::not_found());
+    }
+    if !authed.principal.can(Perm::AgentsApprove) {
+        return Err(ApiError::forbidden());
+    }
+    let client = authed.principal.org_id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let provider = huxley_agent_gateway::policy::provider_of(&mut tx, client)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((
+        Who::Portal {
+            account: authed.principal.account_id,
+            client,
+        },
+        provider,
+    ))
+}
+
+/// A script version the company's approvers may approve.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalScriptApproval {
+    pub script_id: Uuid,
+    pub version: i32,
+    pub name: String,
+    pub language: String,
+    /// base64url SHA-384 of the source.
+    pub source_sha384: String,
+    /// base64url of the statement's exact bytes.
+    pub statement_bytes: String,
+    /// base64url digest: the passkey's challenge.
+    pub digest: String,
+    /// The MSP's approvals so far.
+    pub msp_approvals: i64,
+    /// Your company's approvals so far.
+    pub client_approvals: i64,
+    pub approved_by_me: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAgentApprovals {
+    /// Approvals your company's approvers must add (your controls).
+    pub required: i32,
+    pub rp_id: String,
+    pub prf_salt: String,
+    /// Your approver key, to approve with.
+    pub me: Option<approvals::MyApprover>,
+    pub scripts: Vec<PortalScriptApproval>,
+}
+
+/// Script versions the MSP approved that may run on your devices, and
+/// what your company's approvers have approved.
+#[utoipa::path(get, path = "/api/portal/v1/agents/approvals", operation_id = "portal_agent_approvals", tag = "portal",
+    responses((status = 200, body = PortalAgentApprovals),
+              (status = 403, body = ApiError, content_type = "application/problem+json")))]
+pub async fn approvals(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<PortalAgentApprovals>> {
+    let (who, provider) = approver_of(&state, &authed).await?;
+    let (rp_id, _) = portal_rp(&state)?;
+    let client = authed.principal.org_id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let required = huxley_agent_gateway::controls::get(&mut tx, client)
+        .await
+        .map_err(crate::agent_routes::map_err)?
+        .co_approvals;
+    let me = approvals::my_approver(&mut tx, provider, who)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    // The newest MSP-approved version of each script that may run here.
+    let versions: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT DISTINCT ON (s.id) s.id, a.version FROM agent_script_approvals a \
+           JOIN agent_approvers p ON p.id = a.approver_id \
+           JOIN scripts s ON s.id = a.script_id \
+          WHERE p.org_id = $1 AND p.client_org_id IS NULL AND p.revoked_at IS NULL \
+            AND (s.org_id = $1 OR s.org_id = $2) \
+          ORDER BY s.id, a.version DESC LIMIT 200",
+    )
+    .bind(provider)
+    .bind(client)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let mut scripts = Vec::new();
+    for (script_id, version) in versions {
+        let target = approvals::script_version(&mut tx, script_id, version)
+            .await
+            .map_err(crate::agent_routes::map_err)?;
+        let given = approvals::script_approvals(&mut tx, script_id, version)
+            .await
+            .map_err(crate::agent_routes::map_err)?;
+        let live = given.iter().filter(|a| !a.revoked);
+        scripts.push(PortalScriptApproval {
+            script_id,
+            version,
+            name: target.statement.name.clone(),
+            language: target.statement.language.clone(),
+            source_sha384: target.statement.source_sha384.clone(),
+            statement_bytes: b64(&target.bytes),
+            digest: b64(&approval_crypto::digest(&target.bytes)),
+            msp_approvals: i64::try_from(
+                live.clone().filter(|a| a.client_org_id.is_none()).count(),
+            )
+            .unwrap_or(0),
+            client_approvals: i64::try_from(
+                live.clone()
+                    .filter(|a| a.client_org_id == Some(client))
+                    .count(),
+            )
+            .unwrap_or(0),
+            approved_by_me: me
+                .as_ref()
+                .is_some_and(|m| given.iter().any(|a| a.approver_id == m.id && !a.revoked)),
+        });
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(PortalAgentApprovals {
+        required,
+        rp_id,
+        prf_salt: b64(&wrap::prf_salt(Purpose::ApproverKey)),
+        me,
+        scripts,
+    }))
+}
+
+/// What the browser needs to enrol a company approver.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalEnrolmentChallenge {
+    /// The provider whose policy will list you.
+    pub org_id: Uuid,
+    /// Your portal account (the statement's `userId`).
+    pub user_id: Uuid,
+    pub nonce: String,
+    pub rp_id: String,
+    pub prf_salt: String,
+    pub credential_ids: Vec<String>,
+}
+
+/// Starts enrolling the visitor as one of the company's approvers.
+#[utoipa::path(post, path = "/api/portal/v1/agents/approvers/enrol", operation_id = "portal_begin_agent_approver", tag = "portal",
+    responses((status = 200, body = PortalEnrolmentChallenge)))]
+pub async fn begin_enrolment(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<PortalEnrolmentChallenge>> {
+    let (who, provider) = approver_of(&state, &authed).await?;
+    let (rp_id, _) = portal_rp(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let credential_ids: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT credential_id FROM portal_passkeys WHERE account_id = $1")
+            .bind(authed.principal.account_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    if credential_ids.is_empty() {
+        return Err(ApiError::validation().with_detail("Add a passkey to your profile first."));
+    }
+    let nonce = approvals::begin_enrolment(&mut tx, provider, who)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(PortalEnrolmentChallenge {
+        org_id: provider,
+        user_id: who.id(),
+        nonce,
+        rp_id,
+        prf_salt: b64(&wrap::prf_salt(Purpose::ApproverKey)),
+        credential_ids: credential_ids.iter().map(|c| b64(c)).collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortalFinishEnrolment {
+    pub name: String,
+    #[schema(value_type = Object)]
+    pub approval: Approval,
+    #[schema(value_type = Object)]
+    pub wrapped_seed: Wrapped,
+}
+
+/// The visitor's portal passkey as the agent's verifier takes it.
+async fn portal_passkey(
+    tx: &mut sqlx::PgConnection,
+    account: Uuid,
+    credential_id: &str,
+) -> ApiResult<huxley_agent_crypto::webauthn::PasskeyCredential> {
+    use base64::Engine as _;
+    let id = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(credential_id)
+        .map_err(|_| ApiError::validation().with_detail("Unknown passkey."))?;
+    let row: Option<(sqlx::types::Json<webauthn_rs::prelude::Passkey>,)> = sqlx::query_as(
+        "SELECT passkey FROM portal_passkeys WHERE account_id = $1 AND credential_id = $2",
+    )
+    .bind(account)
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let raw = row
+        .and_then(|(p,)| huxley_auth::passkey::raw_key_of(&p.0, &id))
+        .ok_or_else(|| {
+            ApiError::validation()
+                .with_detail("That passkey isn't yours, or uses an algorithm agents can't check.")
+        })?;
+    Ok(huxley_agent_crypto::webauthn::PasskeyCredential {
+        credential_id: credential_id.to_owned(),
+        algorithm: if raw.algorithm == "EdDSA" {
+            huxley_agent_crypto::webauthn::CoseAlgorithm::EdDsa
+        } else {
+            huxley_agent_crypto::webauthn::CoseAlgorithm::Es256
+        },
+        public_key: b64(&raw.public_key),
+    })
+}
+
+/// Finishes enrolling: both signatures over the statement are checked. The
+/// MSP's next signed policy lists you.
+#[utoipa::path(post, path = "/api/portal/v1/agents/approvers/enrol/finish", operation_id = "portal_finish_agent_approver", tag = "portal",
+    request_body = PortalFinishEnrolment,
+    responses((status = 201, body = approvals::ApproverView)))]
+pub async fn finish_enrolment(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Json(body): Json<PortalFinishEnrolment>,
+) -> ApiResult<(axum::http::StatusCode, Json<approvals::ApproverView>)> {
+    let (who, provider) = approver_of(&state, &authed).await?;
+    let (rp_id, origin) = portal_rp(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let passkey = portal_passkey(
+        &mut tx,
+        authed.principal.account_id,
+        &body.approval.assertion.credential_id,
+    )
+    .await?;
+    let view = approvals::finish_enrolment(
+        &mut tx,
+        &authed.ctx,
+        approvals::Enrolment {
+            org_id: provider,
+            who,
+            name: &body.name,
+            passkey,
+            approval: &body.approval,
+            wrapped_seed: body.wrapped_seed,
+        },
+        &Check {
+            rp_id: &rp_id,
+            origins: &[origin.as_str()],
+            user_verification: true,
+            require_post_quantum: true,
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((axum::http::StatusCode::CREATED, Json(view)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortalApproveScript {
+    #[schema(value_type = Object)]
+    pub approval: Approval,
+}
+
+/// Approves a script version for your company's devices.
+#[utoipa::path(post, path = "/api/portal/v1/agents/approvals/scripts/{script_id}/versions/{version}", operation_id = "portal_approve_agent_script", tag = "portal",
+    params(("script_id" = Uuid, Path), ("version" = i32, Path)),
+    request_body = PortalApproveScript,
+    responses((status = 201, body = approvals::ApprovalView)))]
+pub async fn approve_script(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    axum::extract::Path((script_id, version)): axum::extract::Path<(Uuid, i32)>,
+    Json(body): Json<PortalApproveScript>,
+) -> ApiResult<(axum::http::StatusCode, Json<approvals::ApprovalView>)> {
+    let (who, _) = approver_of(&state, &authed).await?;
+    let (rp_id, origin) = portal_rp(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let view = approvals::approve_script(
+        &mut tx,
+        &authed.ctx,
+        script_id,
+        version,
+        who,
+        &body.approval,
+        &Check {
+            rp_id: &rp_id,
+            origins: &[origin.as_str()],
+            user_verification: true,
+            require_post_quantum: true,
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((axum::http::StatusCode::CREATED, Json(view)))
 }

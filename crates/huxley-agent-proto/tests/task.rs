@@ -75,6 +75,8 @@ fn world(approvers: usize, quorum: u32) -> World {
                 author_may_approve: false,
             },
             cli_only_scripts: Vec::new(),
+            client_quorum: std::collections::BTreeMap::new(),
+            client_rp: None,
         },
         revoked_approvals: Vec::new(),
         ceilings: Ceilings {
@@ -403,4 +405,64 @@ fn parameters_must_fit_the_schema_and_secrets_the_envelope() {
         .open(ok.secrets.as_ref().unwrap(), ok.envelope.task_id.as_bytes())
         .unwrap();
     assert_eq!(&opened[..], b"hunter2");
+}
+
+#[test]
+fn a_client_can_require_its_own_approvers_too() {
+    const PORTAL_RP: &str = "portal.example.com";
+    const PORTAL: &str = "https://portal.example.com";
+    let mut w = world(1, 1);
+    // A client approver (a portal contact's passkey and ML-DSA-87 key).
+    let (contact, contact_pq) = (SoftPasskey::new(), ApproverPqKey::generate().unwrap().0);
+    w.policy.approvers.push(Approver {
+        id: Uuid::now_v7(),
+        name: "Client contact".into(),
+        key: ApproverKey {
+            passkey: contact.credential(),
+            ml_dsa_87: Some(contact_pq.public()),
+        },
+        client_org_id: Some(w.client),
+    });
+    w.policy.approvals.client_quorum.insert(w.client, 1);
+    w.policy.approvals.client_rp = Some(huxley_agent_proto::policy::RelyingParty {
+        rp_id: PORTAL_RP.into(),
+        origins: vec![PORTAL.into()],
+    });
+    let client_approval = |rp: &str, origin: &str| Approval {
+        statement: b64(&w.statement),
+        assertion: contact.assert(rp, origin, &digest(&w.statement), UP_UV),
+        ml_dsa_87: Some(contact_pq.sign(&w.statement).unwrap()),
+    };
+    let env = w.envelope();
+    let msp = w.approval(0, ORIGIN);
+    // The MSP's approval alone isn't enough here.
+    assert_eq!(
+        w.check(&w.task(&env, vec![msp.clone()])).unwrap_err(),
+        Rejected::ClientApprovals {
+            valid: 0,
+            required: 1
+        }
+    );
+    // The client's, made in the portal, completes it.
+    assert!(
+        w.check(&w.task(&env, vec![msp.clone(), client_approval(PORTAL_RP, PORTAL)]))
+            .is_ok()
+    );
+    // Made at the staff app's relying party, it doesn't count.
+    assert!(matches!(
+        w.check(&w.task(&env, vec![msp.clone(), client_approval(RP, ORIGIN)]))
+            .unwrap_err(),
+        Rejected::ClientApprovals { valid: 0, .. }
+    ));
+    // A client approver can't stand in for the MSP's quorum.
+    assert!(matches!(
+        w.check(&w.task(&env, vec![client_approval(PORTAL_RP, PORTAL)]))
+            .unwrap_err(),
+        Rejected::Approvals { valid: 0, .. }
+    ));
+    // Another client's devices don't need this client's approval.
+    let mut other = w.policy.clone();
+    other.approvals.client_quorum.clear();
+    other.approvals.client_quorum.insert(Uuid::now_v7(), 1);
+    assert!(verify(&w.task(&env, vec![msp]), &other, &w.device, NOW, |_| false).is_ok());
 }

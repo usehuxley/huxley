@@ -545,6 +545,7 @@ async fn the_agent_takes_policy_only_from_its_pinned_root() {
         provider,
         "huxley.example.com",
         vec!["https://huxley.example.com".into()],
+        None,
     )
     .await
     .unwrap();
@@ -591,9 +592,10 @@ async fn the_agent_takes_policy_only_from_its_pinned_root() {
 
     // A new version reaches it too.
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    let next = huxley_agent_gateway::policy::draft(&mut tx, provider, "huxley.example.com", vec![])
-        .await
-        .unwrap();
+    let next =
+        huxley_agent_gateway::policy::draft(&mut tx, provider, "huxley.example.com", vec![], None)
+            .await
+            .unwrap();
     assert_eq!(next.version, 2);
     huxley_agent_gateway::policy::upload_policy(
         &mut tx,
@@ -692,7 +694,7 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     let passkey = SoftPasskey::new();
     let (pq, seed) = ApproverPqKey::generate().unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    let nonce = approvals::begin_enrolment(&mut tx, provider, approver_user)
+    let nonce = approvals::begin_enrolment(&mut tx, provider, approvals::Who::User(approver_user))
         .await
         .unwrap();
     let statement = serde_json::to_vec(&serde_json::json!({
@@ -711,7 +713,7 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
         &ctx,
         approvals::Enrolment {
             org_id: provider,
-            user_id: approver_user,
+            who: approvals::Who::User(approver_user),
             name: "Approver",
             passkey: credential.clone(),
             approval: &enrolment,
@@ -741,9 +743,17 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
         assertion: passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
         ml_dsa_87: Some(pq.sign(&target.bytes).unwrap()),
     };
-    approvals::approve_script(&mut tx, &ctx, script, 1, approver_user, &approval, &check)
-        .await
-        .unwrap();
+    approvals::approve_script(
+        &mut tx,
+        &ctx,
+        script,
+        1,
+        approvals::Who::User(approver_user),
+        &approval,
+        &check,
+    )
+    .await
+    .unwrap();
 
     // The root signs a policy listing the dispatch key and the approver.
     let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
@@ -753,7 +763,7 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
         .await
         .unwrap();
-    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()])
+    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()], None)
         .await
         .unwrap();
     assert_eq!((draft.dispatch_keys.len(), draft.approvers.len()), (1, 1));

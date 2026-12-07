@@ -82,7 +82,7 @@ async fn world() -> Option<World> {
     // An approver and an approved script.
     let passkey = SoftPasskey::new();
     let (pq, seed) = ApproverPqKey::generate().unwrap();
-    let nonce = approvals::begin_enrolment(&mut tx, provider, user)
+    let nonce = approvals::begin_enrolment(&mut tx, provider, approvals::Who::User(user))
         .await
         .unwrap();
     let statement = serde_json::to_vec(&json!({
@@ -94,7 +94,7 @@ async fn world() -> Option<World> {
         &ctx,
         approvals::Enrolment {
             org_id: provider,
-            user_id: user,
+            who: approvals::Who::User(user),
             name: "Approver",
             passkey: credential.clone(),
             approval: &Approval {
@@ -126,7 +126,7 @@ async fn world() -> Option<World> {
         &ctx,
         script,
         1,
-        user,
+        approvals::Who::User(user),
         &Approval {
             statement: b64(&target.bytes),
             assertion: passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
@@ -151,7 +151,7 @@ async fn world() -> Option<World> {
     dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
         .await
         .unwrap();
-    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()])
+    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()], None)
         .await
         .unwrap();
     policy::upload_policy(&mut tx, &ctx, provider, &draft.sign(&[&root_key]).unwrap())

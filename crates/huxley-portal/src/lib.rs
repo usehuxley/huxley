@@ -106,6 +106,9 @@ pub enum Perm {
     /// Lower what the Huxley agent may do on the company's devices, and
     /// turn off ad-hoc scripts.
     AgentsManage,
+    /// Approve scripts to run on the company's devices, with a passkey
+    /// (co-approval, design §6.10.8).
+    AgentsApprove,
 }
 
 impl Role {
@@ -117,7 +120,8 @@ impl Role {
             | Perm::Quotes
             | Perm::Invoices
             | Perm::Compliance
-            | Perm::Plans => {
+            | Perm::Plans
+            | Perm::AgentsApprove => {
                 matches!(self, Self::ClientApprover | Self::ClientAdmin)
             }
             Perm::TicketsCompany
@@ -145,6 +149,7 @@ impl Role {
             (Perm::Plans, "portal.plan:read"),
             (Perm::Agents, "portal.agent:read"),
             (Perm::AgentsManage, "portal.agent:manage"),
+            (Perm::AgentsApprove, "portal.agent:approve"),
         ]
         .into_iter()
         .filter(|(p, _)| self.can(*p))
@@ -206,7 +211,8 @@ mod tests {
                 "portal.compliance:read",
                 "portal.plan:read",
                 "portal.agent:read",
-                "portal.agent:manage"
+                "portal.agent:manage",
+                "portal.agent:approve"
             ]
         );
         assert!(Role::ClientApprover.can(Perm::Compliance));

@@ -21,6 +21,80 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/approvals': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Script versions the MSP approved that may run on your devices, and
+		 *     what your company's approvers have approved.
+		 */
+		get: operations['portal_agent_approvals'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/approvals/scripts/{script_id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a script version for your company's devices. */
+		post: operations['portal_approve_agent_script'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/approvers/enrol': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Starts enrolling the visitor as one of the company's approvers. */
+		post: operations['portal_begin_agent_approver'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/approvers/enrol/finish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Finishes enrolling: both signatures over the statement are checked. The
+		 *     MSP's next signed policy lists you.
+		 */
+		post: operations['portal_finish_agent_approver'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/controls': {
 		parameters: {
 			query?: never;
@@ -13915,6 +13989,11 @@ export interface components {
 			/** Format: uuid */
 			approverId: string;
 			approverName: string;
+			/**
+			 * Format: uuid
+			 * @description Set when a client's own approver gave it (co-approval).
+			 */
+			clientOrgId?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			fingerprint: string;
@@ -13924,7 +14003,7 @@ export interface components {
 			/** @description The approver has been revoked: the approval no longer counts. */
 			revoked: boolean;
 			/** Format: uuid */
-			userId: string;
+			userId?: string | null;
 		};
 		/** @description A task, as people see it. */
 		AgentTask: {
@@ -14458,6 +14537,11 @@ export interface components {
 		};
 		/** @description A live (or revoked) approver. */
 		ApproverView: {
+			/**
+			 * Format: uuid
+			 * @description The client, for a client's own approvers (portal contacts).
+			 */
+			clientOrgId?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			fingerprint: string;
@@ -14470,8 +14554,11 @@ export interface components {
 			orgId: string;
 			/** Format: date-time */
 			revokedAt?: string | null;
-			/** Format: uuid */
-			userId: string;
+			/**
+			 * Format: uuid
+			 * @description The staff user, for the MSP's approvers.
+			 */
+			userId?: string | null;
 		};
 		ArchiveOrgRequest: {
 			/** Format: int32 */
@@ -15971,6 +16058,12 @@ export interface components {
 			adhocEnabled: boolean;
 			/** @description `inventory`, `scripts` or `scripts+adhoc` (no further limit). */
 			ceiling: string;
+			/**
+			 * Format: int32
+			 * @description Approvals the client's own approvers must add to the MSP's for
+			 *     scripts on its devices (0: none).
+			 */
+			coApprovals: number;
 			/** Format: uuid */
 			orgId: string;
 			/** Format: date-time */
@@ -20868,6 +20961,17 @@ export interface components {
 		};
 		/** @enum {string} */
 		PortalAccountStatus: 'invited' | 'active' | 'disabled';
+		PortalAgentApprovals: {
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			/**
+			 * Format: int32
+			 * @description Approvals your company's approvers must add (your controls).
+			 */
+			required: number;
+			rpId: string;
+			scripts: components['schemas']['PortalScriptApproval'][];
+		};
 		/** @description One of the company's devices with the agent. */
 		PortalAgentDevice: {
 			agentVersion?: string | null;
@@ -20968,6 +21072,9 @@ export interface components {
 			status: string;
 			title: string;
 		};
+		PortalApproveScript: {
+			approval: Record<string, never>;
+		};
 		PortalArticle: {
 			/** @description Rendered from markdown, safe to show. */
 			bodyHtml: string;
@@ -21049,6 +21156,28 @@ export interface components {
 			typeName: string;
 			/** Format: date */
 			warrantyEndsOn?: string | null;
+		};
+		/** @description What the browser needs to enrol a company approver. */
+		PortalEnrolmentChallenge: {
+			credentialIds: string[];
+			nonce: string;
+			/**
+			 * Format: uuid
+			 * @description The provider whose policy will list you.
+			 */
+			orgId: string;
+			prfSalt: string;
+			rpId: string;
+			/**
+			 * Format: uuid
+			 * @description Your portal account (the statement's `userId`).
+			 */
+			userId: string;
+		};
+		PortalFinishEnrolment: {
+			approval: Record<string, never>;
+			name: string;
+			wrappedSeed: Record<string, never>;
 		};
 		PortalFinishPasskey: {
 			/** Format: uuid */
@@ -21435,6 +21564,32 @@ export interface components {
 		 * @enum {string}
 		 */
 		PortalRole: 'client_user' | 'client_approver' | 'client_admin';
+		/** @description A script version the company's approvers may approve. */
+		PortalScriptApproval: {
+			approvedByMe: boolean;
+			/**
+			 * Format: int64
+			 * @description Your company's approvals so far.
+			 */
+			clientApprovals: number;
+			/** @description base64url digest: the passkey's challenge. */
+			digest: string;
+			language: string;
+			/**
+			 * Format: int64
+			 * @description The MSP's approvals so far.
+			 */
+			mspApprovals: number;
+			name: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description base64url SHA-384 of the source. */
+			sourceSha384: string;
+			/** @description base64url of the statement's exact bytes. */
+			statementBytes: string;
+			/** Format: int32 */
+			version: number;
+		};
 		PortalSetPassword: {
 			password: string;
 		};
@@ -24228,6 +24383,12 @@ export interface components {
 			 *     `scripts+adhoc` (no further limit than what's installed).
 			 */
 			ceiling: string;
+			/**
+			 * Format: int32
+			 * @description Approvals your own approvers must add to your provider's, for
+			 *     scripts on your devices (0 to 5; default 0).
+			 */
+			coApprovals?: number | null;
 		};
 		SetAiProviderRequest: {
 			/** Format: uuid */
@@ -26535,6 +26696,101 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_agent_approvals: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgentApprovals'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_approve_agent_script: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				script_id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalApproveScript'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentScriptApproval'];
+				};
+			};
+		};
+	};
+	portal_begin_agent_approver: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalEnrolmentChallenge'];
+				};
+			};
+		};
+	};
+	portal_finish_agent_approver: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalFinishEnrolment'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApproverView'];
 				};
 			};
 		};

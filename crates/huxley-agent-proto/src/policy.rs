@@ -97,6 +97,22 @@ pub struct ApprovalRules {
     /// Scripts that must be approved in the CLI (§6.10.3.9).
     #[serde(default)]
     pub cli_only_scripts: Vec<Uuid>,
+    /// Co-approval (§6.10.8): approvals a client's own approvers must add,
+    /// for scripts on that client's devices.
+    #[serde(default)]
+    pub client_quorum: BTreeMap<Uuid, u32>,
+    /// Where client approvers approve: the portal's relying party and
+    /// origins (its passkeys are the portal's, not the staff app's).
+    #[serde(default)]
+    pub client_rp: Option<RelyingParty>,
+}
+
+/// A WebAuthn relying party and the origins approvals may come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelyingParty {
+    pub rp_id: String,
+    pub origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +320,8 @@ mod tests {
                 rp_id: "huxley.example.com".into(),
                 quorum: Quorum::default(),
                 cli_only_scripts: Vec::new(),
+                client_quorum: std::collections::BTreeMap::new(),
+                client_rp: None,
             },
             revoked_approvals: Vec::new(),
             ceilings: Ceilings::default(),

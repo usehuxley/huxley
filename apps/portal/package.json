@@ -55,6 +55,7 @@
 		"vitest-browser-svelte": "^3.1.0"
 	},
 	"dependencies": {
+		"@noble/post-quantum": "0.7.1",
 		"qrcode": "^1.5.4"
 	}
 }
