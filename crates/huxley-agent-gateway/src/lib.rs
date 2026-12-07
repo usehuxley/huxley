@@ -17,10 +17,12 @@
 pub mod approvals;
 pub mod ca;
 pub mod cmdb_sync;
+pub mod dispatch;
 pub mod policy;
 pub mod registry;
 pub mod run;
 pub mod service;
+pub mod tasks;
 pub mod tls;
 
 pub use huxley_agent_proto::{client, proto};

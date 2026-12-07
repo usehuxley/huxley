@@ -2276,6 +2276,44 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/tasks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The newest tasks the caller may see (`agent:run`). */
+		get: operations['list_agent_tasks'];
+		put?: never;
+		/**
+		 * Runs an approved script version on one or more devices (at most 25, of
+		 *     one client, until passkey confirmations for larger runs land).
+		 */
+		post: operations['create_agent_tasks'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tasks/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One task, with what the device reported. */
+		get: operations['get_agent_task'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/tokens': {
 		parameters: {
 			query?: never;
@@ -13768,6 +13806,45 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
+		/** @description A task, as people see it. */
+		AgentTask: {
+			/** Format: date-time */
+			acceptedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/** Format: date-time */
+			deliveredAt?: string | null;
+			/** Format: uuid */
+			deviceId: string;
+			/** Format: int32 */
+			exitCode?: number | null;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			hostname: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			outputTruncated: boolean;
+			reason?: string | null;
+			/** Format: uuid */
+			scriptId: string;
+			scriptName: string;
+			/**
+			 * @description queued, delivered, accepted, rejected, running, succeeded, failed,
+			 *     `timed_out` or expired.
+			 */
+			status: string;
+			stderr?: string | null;
+			/** @description As the device reported it: untrusted text. */
+			stdout?: string | null;
+			/** Format: int32 */
+			version: number;
+		};
 		/**
 		 * @description What to aggregate.
 		 * @enum {string}
@@ -19789,6 +19866,26 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+		};
+		/** @description What to run, where. */
+		NewAgentTasks: {
+			deviceIds: string[];
+			/**
+			 * Format: int32
+			 * @description How long a device that's offline may still pick it up.
+			 */
+			expiresInMinutes?: number | null;
+			/** @description The run's parameters, checked against the approved schema. */
+			parameters?: unknown;
+			/** Format: uuid */
+			scriptId: string;
+			/** Format: int32 */
+			timeoutSecs?: number | null;
+			/**
+			 * Format: int32
+			 * @description The approved version to run (default: the published one).
+			 */
+			version?: number | null;
 		};
 		/** @description A new link, with its token (shown only now). */
 		NewAuditLink: components['schemas']['AuditLink'] & {
@@ -30123,6 +30220,82 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tasks: {
+		parameters: {
+			query?: {
+				deviceId?: string;
+				scriptId?: string;
+				/** @description At most 500 (default 100). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentTask'][];
+				};
+			};
+		};
+	};
+	create_agent_tasks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentTasks'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentTask'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_task: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentTask'];
 				};
 			};
 		};

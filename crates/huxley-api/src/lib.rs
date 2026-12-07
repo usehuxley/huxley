@@ -12,6 +12,7 @@ mod advisory_review_routes;
 mod advisory_routes;
 pub mod agent_approval_routes;
 pub mod agent_routes;
+pub mod agent_task_routes;
 pub mod agreement_routes;
 mod ai_routes;
 pub mod analytics_routes;

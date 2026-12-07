@@ -466,6 +466,15 @@ pub async fn get_policy(
         .await
         .map_err(map_err)?;
     let draft = if root.is_some() {
+        // The draft lists the dispatch key, so make it if there's none.
+        huxley_agent_gateway::dispatch::ensure_key(
+            &mut tx,
+            &state.crypto,
+            &authed.user.ctx,
+            q.org_id,
+        )
+        .await
+        .map_err(map_err)?;
         Some(
             huxley_agent_gateway::policy::draft(
                 &mut tx,

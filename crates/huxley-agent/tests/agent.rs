@@ -93,12 +93,23 @@ fn config_with_root(
     token: &str,
     root: Option<&huxley_agent_crypto::PublicKey>,
 ) -> AgentConfig {
+    config_full(dir, gateway, ca_pem, token, root, "inventory")
+}
+
+fn config_full(
+    dir: &Path,
+    gateway: &str,
+    ca_pem: &str,
+    token: &str,
+    root: Option<&huxley_agent_crypto::PublicKey>,
+    ceiling: &str,
+) -> AgentConfig {
     let root = root.map_or(String::new(), |r| {
         format!("root_key = \"{}\"\n", r.to_text())
     });
     let text = format!(
         "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
-         ceiling = \"inventory\"\n{root}state_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n",
+         ceiling = \"{ceiling}\"\n{root}state_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n",
         dir.join("state").display(),
         dir.join("run/core.sock").display(),
     );
@@ -628,5 +639,234 @@ async fn the_agent_takes_policy_only_from_its_pinned_root() {
     let log = std::fs::read_to_string(state_dir.join("audit.log")).unwrap();
     assert!(log.contains("policy.accepted"));
     assert!(log.contains("policy.refused"));
+    stop.cancel();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // one task, from approval to the device's verdict
+async fn a_dispatched_task_reaches_the_core_which_checks_it() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, Check, digest};
+    use huxley_agent_crypto::webauthn::testing::{SoftPasskey, UP_UV};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    use huxley_agent_crypto::{SignatureSuite, SigningKey};
+    use huxley_agent_gateway::{approvals, dispatch, policy};
+    const RP: &str = "huxley.example.com";
+    const ORIGIN: &str = "https://huxley.example.com";
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let check = Check {
+        rp_id: RP,
+        origins: &[ORIGIN],
+        user_verification: true,
+        require_post_quantum: true,
+    };
+    let Some(pools) = pools().await else { return };
+    let root_org = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root_org,
+        huxley_orgs::OrgKind::Provider,
+        &huxley_db::testing::unique("Task MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let approver_user = huxley_auth::create_user(
+        &mut tx,
+        &ctx,
+        &format!("{}@example.com", Uuid::now_v7().simple()),
+        "Approver",
+        "correct horse battery staple 1",
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+
+    // An approver, enrolled with a passkey and an ML-DSA-87 key.
+    let passkey = SoftPasskey::new();
+    let (pq, seed) = ApproverPqKey::generate().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let nonce = approvals::begin_enrolment(&mut tx, provider, approver_user)
+        .await
+        .unwrap();
+    let statement = serde_json::to_vec(&serde_json::json!({
+        "kind": "approver-enrolment", "orgId": provider, "userId": approver_user,
+        "nonce": nonce, "mlDsa87": pq.public(),
+    }))
+    .unwrap();
+    let credential = passkey.credential();
+    let enrolment = Approval {
+        statement: b64(&statement),
+        assertion: passkey.assert(RP, ORIGIN, &digest(&statement), UP_UV),
+        ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+    };
+    approvals::finish_enrolment(
+        &mut tx,
+        &ctx,
+        approvals::Enrolment {
+            org_id: provider,
+            user_id: approver_user,
+            name: "Approver",
+            passkey: credential.clone(),
+            approval: &enrolment,
+            wrapped_seed: wrap::wrap(
+                &[1; 32],
+                Purpose::ApproverKey,
+                &credential.credential_id,
+                &seed[..],
+            )
+            .unwrap(),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+
+    // A script in the provider, approved.
+    let script = Uuid::now_v7();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Uptime', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(provider).bind(format!("uptime-{}", &script.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, 'Get-Uptime', '{\"type\":\"object\"}')")
+        .bind(script).bind(provider).execute(&mut *tx).await.unwrap();
+    let target = approvals::script_version(&mut tx, script, 1).await.unwrap();
+    let approval = Approval {
+        statement: b64(&target.bytes),
+        assertion: passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
+        ml_dsa_87: Some(pq.sign(&target.bytes).unwrap()),
+    };
+    approvals::approve_script(&mut tx, &ctx, script, 1, approver_user, &approval, &check)
+        .await
+        .unwrap();
+
+    // The root signs a policy listing the dispatch key and the approver.
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    policy::register_root(&mut tx, &ctx, provider, &root.public().to_text(), "offline")
+        .await
+        .unwrap();
+    dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
+        .await
+        .unwrap();
+    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()])
+        .await
+        .unwrap();
+    assert_eq!((draft.dispatch_keys.len(), draft.approvers.len()), (1, 1));
+    policy::upload_policy(&mut tx, &ctx, provider, &draft.sign(&[&root]).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // A device installed to allow scripts, enrolled and approved.
+    let stop = CancellationToken::new();
+    let (address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, provider).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_full(
+        dir.path(),
+        &address,
+        &ca_pem,
+        &secret,
+        Some(&root.public()),
+        "scripts",
+    );
+    let socket = config.socket.clone();
+    let core = Arc::new(
+        Core::open(config)
+            .unwrap()
+            .with_facts(test_device())
+            .with_inventory(test_inventory(Uuid::now_v7().to_string())),
+    );
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        stop.child_token(),
+    ));
+    let (device, _, _) =
+        wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &ctx, device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // Checked in with its policy and its ceiling.
+    wait_for("check-in with the scripts ceiling", || async {
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        let ceiling: Option<String> =
+            sqlx::query_scalar("SELECT ceiling FROM agent_devices WHERE id = $1")
+                .bind(device)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        ceiling.filter(|c| c == "scripts")
+    })
+    .await;
+    let task_status = |id: Uuid| {
+        let pools = &pools;
+        async move {
+            let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+            let row: (String, Option<String>) =
+                sqlx::query_as("SELECT status, reason FROM agent_tasks WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .unwrap();
+            tx.commit().await.unwrap();
+            row
+        }
+    };
+    let run = |pools: &TestPools| {
+        let (pools, crypto, ctx) = (pools.app.clone(), crypto.clone(), ctx.clone());
+        async move {
+            let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
+            let tasks = dispatch::create_tasks(
+                &mut tx,
+                &crypto,
+                &ctx,
+                &dispatch::NewTasks {
+                    script_id: script,
+                    version: None,
+                    device_ids: vec![device],
+                    parameters: serde_json::json!({}),
+                    timeout_secs: None,
+                    expires_in_minutes: None,
+                },
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            tasks[0].id
+        }
+    };
+
+    // A task the core accepts.
+    let accepted = run(&pools).await;
+    wait_for("the core accepts the task", || async {
+        Some(task_status(accepted).await).filter(|(s, _)| s == "accepted")
+    })
+    .await;
+
+    // A task altered after it was signed (as a compromised server or queue
+    // might): the core refuses it, and says why.
+    let tampered = run(&pools).await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_tasks SET task = jsonb_set(task, '{source}', '\"Remove-Item C:\\\\ -Recurse\"') WHERE id = $1")
+        .bind(tampered).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (_, reason) = wait_for("the core refuses the altered task", || async {
+        Some(task_status(tampered).await).filter(|(s, _)| s == "rejected")
+    })
+    .await;
+    assert!(
+        reason.unwrap_or_default().contains("source"),
+        "the reason names the source"
+    );
     stop.cancel();
 }

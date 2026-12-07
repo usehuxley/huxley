@@ -17,7 +17,8 @@ use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
     GetPolicyRequest, GetPolicyResponse, HeartbeatRequest, HeartbeatResponse, InventoryRequest,
-    InventoryResponse, RenewRequest, RenewResponse,
+    InventoryResponse, NextTaskRequest, NextTaskResponse, RenewRequest, RenewResponse,
+    ReportTaskRequest, ReportTaskResponse,
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
@@ -260,6 +261,49 @@ impl AgentGateway for Gateway {
             },
             _ => GetPolicyResponse::default(),
         }))
+    }
+
+    async fn next_task(
+        &self,
+        request: Request<NextTaskRequest>,
+    ) -> Result<Response<NextTaskResponse>, Status> {
+        let device = self.device(&request).await?;
+        let mut tx = self.scoped(&device).await?;
+        let task = crate::tasks::next_task(&mut tx, &device)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(NextTaskResponse {
+            task_json: task.map(String::into_bytes).unwrap_or_default(),
+        }))
+    }
+
+    async fn report_task(
+        &self,
+        request: Request<ReportTaskRequest>,
+    ) -> Result<Response<ReportTaskResponse>, Status> {
+        let device = self.device(&request).await?;
+        let r = request.into_inner();
+        let task_id =
+            uuid::Uuid::parse_str(&r.task_id).map_err(|_| Status::invalid_argument("task_id"))?;
+        let mut tx = self.scoped(&device).await?;
+        crate::tasks::report(
+            &mut tx,
+            &device,
+            &crate::tasks::Report {
+                task_id,
+                status: r.status,
+                reason: r.reason,
+                exit_code: r.exit_code,
+                stdout: r.stdout,
+                stderr: r.stderr,
+                output_truncated: r.output_truncated,
+            },
+        )
+        .await
+        .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(ReportTaskResponse {}))
     }
 
     async fn heartbeat(
