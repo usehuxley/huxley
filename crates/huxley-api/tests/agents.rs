@@ -1479,6 +1479,7 @@ async fn runs_on_several_clients_need_the_persons_passkey() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // the passkey flow, start to finish
 async fn standing_approvals_take_the_persons_passkey_once() {
     let Some(pools) = pools().await else { return };
     let root = ensure_root(&pools).await;
