@@ -572,6 +572,9 @@ pub enum Step {
     /// A Huxley agent device's latest inventory.
     #[serde(rename = "core.agent.get_inventory")]
     AgentGetInventory(AgentGetInventoryStep),
+    /// An organization's Huxley agent posture and runs, as evidence.
+    #[serde(rename = "core.agent.get_evidence")]
+    AgentGetEvidence(AgentGetEvidenceStep),
     /// Email a public note to the ticket's requester (the `servicedesk`
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
@@ -1127,6 +1130,11 @@ step!(AgentGetInventoryStep {
     pub inventory: AgentGetInventory,
 });
 
+step!(AgentGetEvidenceStep {
+    #[serde(default, rename = "with")]
+    pub evidence: AgentGetEvidence,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -1158,6 +1166,7 @@ const fn is_true(value: &bool) -> bool {
 
 impl Step {
     /// The fields every step has.
+    #[allow(clippy::too_many_lines)] // one line per kind of step
     pub fn common(&self) -> Common<'_> {
         macro_rules! common {
             ($($variant:ident),*) => {
@@ -1248,6 +1257,7 @@ impl Step {
             AgentGetTask,
             AgentListDevices,
             AgentGetInventory,
+            AgentGetEvidence,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -1342,6 +1352,7 @@ impl Step {
             Self::AgentGetTask(_) => "core.agent.get_task",
             Self::AgentListDevices(_) => "core.agent.list_devices",
             Self::AgentGetInventory(_) => "core.agent.get_inventory",
+            Self::AgentGetEvidence(_) => "core.agent.get_evidence",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -2452,6 +2463,21 @@ pub struct AgentListDevices {
 #[serde(deny_unknown_fields)]
 pub struct AgentGetInventory {
     pub device_id: Value,
+}
+
+/// An organization's Huxley agent posture and what ran on its devices
+/// (`core.agent.get_evidence`), for GRC control tests and audits: the
+/// signing root, the signed policy's rules, the organization's controls,
+/// approvers, devices, and runs by script with who approved them, over the
+/// last `days` (default 30, at most 366). `org_id`: the run's organization
+/// or one below it (default: the run's). Output: the evidence.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentGetEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
 }
 
 /// A warranty to record (`core.asset.set_warranty`) for an asset at the

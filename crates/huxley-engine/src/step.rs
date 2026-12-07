@@ -219,6 +219,7 @@ impl Engine {
             Step::AgentGetTask(_) => self.agent_get_task(org_id, input).await.into(),
             Step::AgentListDevices(_) => self.agent_list_devices(org_id, input).await.into(),
             Step::AgentGetInventory(_) => self.agent_get_inventory(org_id, input).await.into(),
+            Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
             Step::HttpRequest(_) => crate::http::request(&self.egress, input).await.into(),
             Step::IntegrationAction(_) => match self.call_action(run_id, org_id, input).await {
                 Ok(Ok(output)) => Executed::Done(output),

@@ -5945,6 +5945,46 @@
 				}
 			}
 		},
+		"/api/v1/agents/evidence": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "An organization's Huxley agent posture and what ran on its devices,\nfor audits and GRC evidence: the signing root, the signed policy's\nrules, the organization's controls, approvers, devices, and runs by\nscript with who approved them. Metadata only (no sources or output).",
+				"operationId": "get_agent_evidence",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization (a client, or the provider).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "days",
+						"in": "query",
+						"description": "The period the runs cover, 1 to 366 days (default 30).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentEvidence"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/policy": {
 			"get": {
 				"tags": ["agents"],
@@ -38036,6 +38076,140 @@
 					}
 				}
 			},
+			"AgentApproverCounts": {
+				"type": "object",
+				"required": ["provider", "providerPostQuantum", "client"],
+				"properties": {
+					"client": {
+						"type": "integer",
+						"format": "int64",
+						"description": "This organization's own live approvers (co-approval)."
+					},
+					"provider": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The provider's live approvers."
+					},
+					"providerPostQuantum": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Of them, how many have a post-quantum key."
+					}
+				}
+			},
+			"AgentControlsEvidence": {
+				"type": "object",
+				"description": "The organization's own controls (set in the portal).",
+				"required": ["ceiling", "adhocEnabled", "coApprovals"],
+				"properties": {
+					"adhocEnabled": {
+						"type": "boolean"
+					},
+					"ceiling": {
+						"type": "string"
+					},
+					"coApprovals": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"AgentDeviceCounts": {
+				"type": "object",
+				"required": ["total", "byStatus", "byCeiling"],
+				"properties": {
+					"byCeiling": {
+						"type": "object",
+						"description": "Active devices by installed ceiling.",
+						"additionalProperties": {
+							"type": "integer",
+							"format": "int64"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"byStatus": {
+						"type": "object",
+						"description": "By status: pending, active, quarantined, revoked.",
+						"additionalProperties": {
+							"type": "integer",
+							"format": "int64"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"total": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
+			"AgentEvidence": {
+				"type": "object",
+				"required": [
+					"orgId",
+					"providerOrgId",
+					"generatedAt",
+					"periodDays",
+					"controls",
+					"approvers",
+					"devices",
+					"runs"
+				],
+				"properties": {
+					"approvers": {
+						"$ref": "#/components/schemas/AgentApproverCounts"
+					},
+					"controls": {
+						"$ref": "#/components/schemas/AgentControlsEvidence"
+					},
+					"devices": {
+						"$ref": "#/components/schemas/AgentDeviceCounts"
+					},
+					"generatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"periodDays": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The period the runs cover, in days up to `generatedAt`."
+					},
+					"policy": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AgentPolicyEvidence"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"providerOrgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"root": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AgentRootEvidence"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"runs": {
+						"$ref": "#/components/schemas/AgentRunEvidence"
+					}
+				}
+			},
 			"AgentOrg": {
 				"type": "object",
 				"required": ["orgId"],
@@ -38044,6 +38218,71 @@
 						"type": "string",
 						"format": "uuid",
 						"description": "A provider organization."
+					}
+				}
+			},
+			"AgentPolicyEvidence": {
+				"type": "object",
+				"description": "What the signed policy in force says about this organization.",
+				"required": [
+					"version",
+					"issuedAt",
+					"ceiling",
+					"adhocAllowed",
+					"quorum",
+					"authorMayApprove",
+					"requirePostQuantum",
+					"clientQuorum",
+					"cliOnlyScripts",
+					"cliOnlyAdhoc",
+					"revokedApprovals"
+				],
+				"properties": {
+					"adhocAllowed": {
+						"type": "boolean"
+					},
+					"authorMayApprove": {
+						"type": "boolean"
+					},
+					"ceiling": {
+						"type": "string",
+						"description": "The most a device of this organization may do."
+					},
+					"cliOnlyAdhoc": {
+						"type": "boolean"
+					},
+					"cliOnlyScripts": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"clientQuorum": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals this organization's own approvers must add.",
+						"minimum": 0
+					},
+					"issuedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"quorum": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals a script needs from the provider's approvers.",
+						"minimum": 0
+					},
+					"requirePostQuantum": {
+						"type": "boolean",
+						"description": "Both halves (passkey and ML-DSA-87) on every approval."
+					},
+					"revokedApprovals": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"version": {
+						"type": "integer",
+						"format": "int64",
+						"minimum": 0
 					}
 				}
 			},
@@ -38100,6 +38339,51 @@
 					}
 				}
 			},
+			"AgentRootEvidence": {
+				"type": "object",
+				"description": "The provider's signing root.",
+				"required": ["fingerprint", "custody"],
+				"properties": {
+					"custody": {
+						"type": "string",
+						"description": "`offline` (hardware security keys) or `kms`."
+					},
+					"fingerprint": {
+						"type": "string"
+					}
+				}
+			},
+			"AgentRunEvidence": {
+				"type": "object",
+				"required": ["total", "byStatus", "adhoc", "scripts"],
+				"properties": {
+					"adhoc": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"byStatus": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "integer",
+							"format": "int64"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"scripts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentScriptRuns"
+						},
+						"description": "What ran, grouped by script version or ad-hoc run, newest first."
+					},
+					"total": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"AgentScriptApproval": {
 				"type": "object",
 				"description": "One approval of a script version.",
@@ -38146,6 +38430,55 @@
 					"userId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					}
+				}
+			},
+			"AgentScriptRuns": {
+				"type": "object",
+				"required": ["name", "runs", "succeeded", "failed", "rejected", "approvers", "lastRunAt"],
+				"properties": {
+					"adhocRunId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"approvers": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Who approved it (the approvers' names)."
+					},
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"lastRunAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"name": {
+						"type": "string",
+						"description": "The script's name, or the ad-hoc run's title."
+					},
+					"rejected": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"runs": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"scriptId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"succeeded": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32"
 					}
 				}
 			},

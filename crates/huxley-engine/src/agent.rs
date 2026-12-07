@@ -285,4 +285,35 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         Ok(serde_json::to_value(inventory).unwrap_or(Json::Null))
     }
+
+    /// `core.agent.get_evidence`: for the run's organization, or one below
+    /// it. Read in system scope once the organization is known to be in
+    /// the run's subtree: the provider's root, policy and approvers live
+    /// above a client.
+    pub(crate) async fn agent_get_evidence(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let target = id(input, "org_id")?.unwrap_or(org_id);
+        let days = match &input["days"] {
+            Json::Null => 30,
+            v => v
+                .as_i64()
+                .filter(|d| (1..=huxley_agent_gateway::evidence::MAX_DAYS).contains(d))
+                .ok_or_else(|| error("input", "days is a whole number from 1 to 366"))?,
+        };
+        let subtree = self.subtree(org_id).await?;
+        if !subtree.contains(&target) {
+            return Err(error("not_found", "not found here"));
+        }
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let evidence = huxley_agent_gateway::evidence::snapshot(&mut tx, target, days)
+            .await
+            .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(serde_json::to_value(evidence).unwrap_or(Json::Null))
+    }
 }

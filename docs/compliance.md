@@ -176,6 +176,8 @@ The first workflow to record a result for a test becomes the test's workflow.
 | Intune devices are compliant | every managed device reports compliant | DeviceManagementManagedDevices.Read.All |
 | Intune devices are encrypted | every managed device reports its storage encrypted | DeviceManagementManagedDevices.Read.All |
 
+The **Huxley agent** has one too, which needs no integration: *only signed, approved code runs on endpoints*. It passes when a policy signed by an offline root is in force, approvals need both halves (passkey and post-quantum), and no device refused a task in the last 30 days. It records the agent's evidence snapshot with the result ([agents.md](./agents.md#evidence-for-audits-and-grc)).
+
 The data behind each result (for example, the accounts without MFA) is kept with the evidence.
 
 Each result becomes the control's evidence, replacing the test's last result. A pass is valid for the test's validity period. A failure raises `control.failed`, which a workflow can turn into a ticket. **Pause** a test to stop recording its results.
