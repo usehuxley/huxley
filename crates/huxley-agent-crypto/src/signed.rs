@@ -229,15 +229,32 @@ mod tests {
         let refs: Vec<&PublicKey> = publics.iter().collect();
         let one = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0]]).unwrap();
         let two = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0], &keys[2]]).unwrap();
-        assert!(one.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).is_err());
-        assert_eq!(two.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).unwrap(), b"t");
+        assert!(
+            one.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH)
+                .is_err()
+        );
+        assert_eq!(
+            two.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH)
+                .unwrap(),
+            b"t"
+        );
         // The same key twice is one key.
         let twice = Signed::sign(Label::TufTimestamp, b"t", &[&keys[0], &keys[0]]).unwrap();
-        assert!(twice.verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH).is_err());
+        assert!(
+            twice
+                .verify_threshold(Label::TufTimestamp, &refs, 2, DISPATCH)
+                .is_err()
+        );
         // Another role's label doesn't verify.
-        assert!(two.verify_threshold(Label::TufSnapshot, &refs, 1, DISPATCH).is_err());
+        assert!(
+            two.verify_threshold(Label::TufSnapshot, &refs, 1, DISPATCH)
+                .is_err()
+        );
         // A threshold of zero is refused.
-        assert!(two.verify_threshold(Label::TufTimestamp, &refs, 0, DISPATCH).is_err());
+        assert!(
+            two.verify_threshold(Label::TufTimestamp, &refs, 0, DISPATCH)
+                .is_err()
+        );
     }
 
     use super::*;
