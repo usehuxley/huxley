@@ -107,7 +107,11 @@ When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley age
 - Each device's **capability ceiling**: inventory only (no code can run), approved scripts, or approved and one-off scripts. The ceiling is set on the device: their provider can lower it, but can't raise it.
 - The SHA-384 fingerprints of the CA the agent pins. On any device, `huxley-agent status` prints the pinned CA, so a client can check it out of band.
 
-Lowering ceilings, the history of scripts run, and requiring their own approval come with signed scripts.
+- **Every script run on their devices:** who approved it, how it went, and the first lines of output. A CSV export is available for audits.
+- Their provider's **signing root**: how it's kept, and its fingerprint.
+- **What the agent may do here:** admins can lower it to inventory only or approved scripts only, and turn off one-off scripts. Huxley stops sending scripts at once, and the devices enforce it once the provider signs its next policy.
+
+Requiring their own approval for scripts comes later.
 
 ## Approvals
 
