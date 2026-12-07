@@ -36,6 +36,7 @@
 	import type { Path } from '#lib/workflows/editor/catalog.ts';
 	import type { Insert } from '#lib/workflows/editor/layout.ts';
 	import VisualEditor from '#lib/workflows/editor/VisualEditor.svelte';
+	import StandingApprovals from '#lib/agents/StandingApprovals.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -573,6 +574,10 @@
 			</ul>
 		{/if}
 	</section>
+
+	{#if data.standing}
+		<StandingApprovals list={data.standing} workflowId={workflow.id} />
+	{/if}
 
 	<section class="flex flex-col gap-2">
 		{@render sectionTitle('Recent runs', { label: 'All runs', onclick: () => (runsOpen = true) })}
