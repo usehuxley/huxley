@@ -25,7 +25,11 @@ export const load: PageServerLoad = async (event) => {
 			name: p.name,
 			approvers:
 				(await client.GET('/api/v1/agents/approvers', { params: { query: { orgId: p.id } } }))
-					.data ?? []
+					.data ?? [],
+			// What the next policy draft proposes (provider admins only).
+			rules:
+				(await client.GET('/api/v1/agents/policy-rules', { params: { query: { orgId: p.id } } }))
+					.data ?? null
 		}))
 	);
 	return {
@@ -90,6 +94,24 @@ export const actions: Actions = {
 		}
 		return {
 			message: `Approved ${data.hostname}. It gets its certificate when it next checks in.`
+		};
+	},
+	setRules: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const adhocEnabled = formString(form, 'adhocEnabled') === 'on';
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/agents/policy-rules', {
+			body: { orgId, rules: { adhocEnabled } }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		}
+		return {
+			message: `Ad-hoc scripts are ${data.adhocEnabled ? 'on' : 'off'} in the next policy draft. Devices follow once the org root signs it and it's uploaded.`
 		};
 	},
 	revokeApprover: async (event) => {

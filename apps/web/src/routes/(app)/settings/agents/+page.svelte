@@ -57,6 +57,16 @@
 			Devices with the agent connect to the agent gateway with their own certificate. New devices
 			wait here for approval, unless their token approves them.
 		</p>
+		{#if data.enabled && (data.user.grantedPermissions.includes('agent:run') || data.user.grantedPermissions.includes('agent:approve'))}
+			<p class="mt-2 text-sm">
+				<a
+					class="font-semibold text-accent hover:underline"
+					href={resolve('/(app)/settings/agents/adhoc')}
+				>
+					Ad-hoc scripts
+				</a>
+			</p>
+		{/if}
 	</header>
 
 	{#if !data.enabled}
@@ -262,6 +272,26 @@
 				{/if}
 				{#if data.user.grantedPermissions.includes('agent:approve')}
 					<EnrolApprover orgId={provider.orgId} />
+				{/if}
+				{#if provider.rules}
+					<form
+						method="POST"
+						action="?/setRules"
+						use:enhance
+						class="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4 text-sm"
+					>
+						<input type="hidden" name="orgId" value={provider.orgId} />
+						<label class="flex items-center gap-2 text-fg">
+							<input type="checkbox" name="adhocEnabled" checked={provider.rules.adhocEnabled} />
+							Allow ad-hoc scripts, approved with a passkey per run
+						</label>
+						<Button type="submit" variant="secondary" size="sm">Save for the next policy</Button>
+						<p class="w-full text-xs text-fg-subtle">
+							This changes the draft only. Devices allow ad-hoc scripts once the org root signs a
+							policy that says so, and only where they're installed with the
+							<code>scripts+adhoc</code> ceiling and the client hasn't turned them off.
+						</p>
+					</form>
 				{/if}
 			</Card>
 		{/each}
