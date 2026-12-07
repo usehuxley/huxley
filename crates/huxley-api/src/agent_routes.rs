@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/devices/{id}/revoke", post(revoke_device))
         .route("/root", get(get_root).post(register_root))
         .route("/policy", get(get_policy).post(upload_policy))
+        .route("/evidence", get(get_evidence))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -347,6 +348,44 @@ pub async fn revoke_device(
 pub struct OrgParam {
     /// A provider organization.
     pub org_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query, rename_all = "camelCase")]
+pub struct EvidenceParams {
+    /// The organization (a client, or the provider).
+    pub org_id: Uuid,
+    /// The period the runs cover, 1 to 366 days (default 30).
+    pub days: Option<i64>,
+}
+
+/// An organization's Huxley agent posture and what ran on its devices,
+/// for audits and GRC evidence: the signing root, the signed policy's
+/// rules, the organization's controls, approvers, devices, and runs by
+/// script with who approved them. Metadata only (no sources or output).
+#[utoipa::path(get, path = "/api/v1/agents/evidence", operation_id = "get_agent_evidence", tag = "agents",
+    params(EvidenceParams),
+    responses((status = 200, body = huxley_agent_gateway::evidence::Evidence)))]
+pub async fn get_evidence(
+    State(state): State<AppState>,
+    authed: Authed,
+    axum::extract::Query(q): axum::extract::Query<EvidenceParams>,
+) -> ApiResult<Json<huxley_agent_gateway::evidence::Evidence>> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_READ, q.org_id)
+        .await?;
+    // The provider's root, policy and approvers live above the client.
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let evidence =
+        huxley_agent_gateway::evidence::snapshot(&mut tx, q.org_id, q.days.unwrap_or(30))
+            .await
+            .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(evidence))
 }
 
 /// Checks `agent:manage` at a provider organization.

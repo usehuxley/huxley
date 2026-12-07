@@ -455,6 +455,28 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.agent.get_evidence',
+		label: 'Get agent evidence',
+		description:
+			'For GRC control tests and audits: the Huxley agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it.',
+		group: 'Data',
+		template: { with: {} },
+		fields: [
+			{
+				path: 'with.org_id',
+				label: 'Organization',
+				kind: 'expression',
+				hint: 'Leave empty for the run’s organization'
+			},
+			{
+				path: 'with.days',
+				label: 'Days of runs',
+				kind: 'expression',
+				hint: '1 to 366 (default 30)'
+			}
+		]
+	},
+	{
 		type: 'core.asset.set_warranty',
 		label: 'Record a warranty',
 		description:

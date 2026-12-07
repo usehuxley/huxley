@@ -29,6 +29,7 @@ const SOURCES: &[&str] = &[
     include_str!("../templates/entra-mfa-enforced.yaml"),
     include_str!("../templates/intune-devices-compliant.yaml"),
     include_str!("../templates/intune-devices-encrypted.yaml"),
+    include_str!("../templates/agent-approved-code.yaml"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -348,6 +349,49 @@ mod tests {
             assert!(problems.is_empty(), "{}: {problems:?}", info.key);
             assert_eq!(resolved.form.is_some(), info.has_form);
         }
+    }
+
+    /// The agent's control test passes only on clean evidence.
+    #[test]
+    fn the_agent_control_test_judges_its_evidence() {
+        use serde_json::json;
+        let engine = huxley_expr::Engine::new();
+        let values = BTreeMap::from([("test_id".to_owned(), "t-1".to_owned())]);
+        let w = resolve("agent-approved-code", &values, "w", "W", None)
+            .unwrap()
+            .workflow;
+        let steps = w["spec"]["steps"].as_array().unwrap();
+        let record = steps
+            .iter()
+            .find(|s| s["type"] == "core.grc.record_test")
+            .unwrap();
+        let judge = |evidence: Json| -> (bool, Json) {
+            let outputs = json!({ "evidence": { "output": evidence } });
+            let scope = huxley_expr::Scope::new().with("steps", &outputs);
+            let with = engine.eval(&record["with"], &scope).unwrap().value;
+            assert_eq!(with["test_id"], "t-1");
+            (with["passed"] == json!(true), with)
+        };
+        let clean = json!({
+            "root": { "custody": "offline", "fingerprint": "hxaf_x" },
+            "policy": { "version": 4, "requirePostQuantum": true },
+            "runs": { "total": 12, "byStatus": { "succeeded": 12 } },
+        });
+        let (passed, with) = judge(clean.clone());
+        assert!(passed, "{with}");
+        assert!(with["summary"].as_str().unwrap().contains("12 runs"));
+        assert_eq!(with["data"]["policy"]["version"], 4);
+        let mut refused = clean.clone();
+        refused["runs"]["byStatus"]["rejected"] = json!(1);
+        assert!(!judge(refused).0, "a device refused a task");
+        let mut kms = clean.clone();
+        kms["root"]["custody"] = json!("kms");
+        assert!(!judge(kms).0, "the root isn't offline");
+        let unsigned =
+            json!({ "root": null, "policy": null, "runs": { "total": 0, "byStatus": {} } });
+        let (passed, with) = judge(unsigned);
+        assert!(!passed, "no signed policy");
+        assert!(with["summary"].as_str().unwrap().contains("not signed yet"));
     }
 
     /// The compliance test templates judge Graph's answers as they should:

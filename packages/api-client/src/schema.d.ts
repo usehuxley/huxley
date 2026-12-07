@@ -2440,6 +2440,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/evidence': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's Huxley agent posture and what ran on its devices,
+		 *     for audits and GRC evidence: the signing root, the signed policy's
+		 *     rules, the organization's controls, approvers, devices, and runs by
+		 *     script with who approved them. Metadata only (no sources or output).
+		 */
+		get: operations['get_agent_evidence'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/policy': {
 		parameters: {
 			query?: never;
@@ -14180,12 +14202,93 @@ export interface components {
 			/** @description The tasks it made, once dispatched. */
 			tasks: components['schemas']['AgentTask'][];
 		};
+		AgentApproverCounts: {
+			/**
+			 * Format: int64
+			 * @description This organization's own live approvers (co-approval).
+			 */
+			client: number;
+			/**
+			 * Format: int64
+			 * @description The provider's live approvers.
+			 */
+			provider: number;
+			/**
+			 * Format: int64
+			 * @description Of them, how many have a post-quantum key.
+			 */
+			providerPostQuantum: number;
+		};
+		/** @description The organization's own controls (set in the portal). */
+		AgentControlsEvidence: {
+			adhocEnabled: boolean;
+			ceiling: string;
+			/** Format: int32 */
+			coApprovals: number;
+		};
+		AgentDeviceCounts: {
+			/** @description Active devices by installed ceiling. */
+			byCeiling: {
+				[key: string]: number;
+			};
+			/** @description By status: pending, active, quarantined, revoked. */
+			byStatus: {
+				[key: string]: number;
+			};
+			/** Format: int64 */
+			total: number;
+		};
+		AgentEvidence: {
+			approvers: components['schemas']['AgentApproverCounts'];
+			controls: components['schemas']['AgentControlsEvidence'];
+			devices: components['schemas']['AgentDeviceCounts'];
+			/** Format: date-time */
+			generatedAt: string;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: int64
+			 * @description The period the runs cover, in days up to `generatedAt`.
+			 */
+			periodDays: number;
+			policy?: components['schemas']['AgentPolicyEvidence'] | null;
+			/** Format: uuid */
+			providerOrgId: string;
+			root?: components['schemas']['AgentRootEvidence'] | null;
+			runs: components['schemas']['AgentRunEvidence'];
+		};
 		AgentOrg: {
 			/**
 			 * Format: uuid
 			 * @description A provider organization.
 			 */
 			orgId: string;
+		};
+		/** @description What the signed policy in force says about this organization. */
+		AgentPolicyEvidence: {
+			adhocAllowed: boolean;
+			authorMayApprove: boolean;
+			/** @description The most a device of this organization may do. */
+			ceiling: string;
+			cliOnlyAdhoc: boolean;
+			cliOnlyScripts: number;
+			/**
+			 * Format: int32
+			 * @description Approvals this organization's own approvers must add.
+			 */
+			clientQuorum: number;
+			/** Format: date-time */
+			issuedAt: string;
+			/**
+			 * Format: int32
+			 * @description Approvals a script needs from the provider's approvers.
+			 */
+			quorum: number;
+			/** @description Both halves (passkey and ML-DSA-87) on every approval. */
+			requirePostQuantum: boolean;
+			revokedApprovals: number;
+			/** Format: int64 */
+			version: number;
 		};
 		/**
 		 * @description What the next policy draft proposes, set by the provider's admins. The
@@ -14211,6 +14314,23 @@ export interface components {
 			draft?: Record<string, never> | null;
 			root?: components['schemas']['RootView'] | null;
 		};
+		/** @description The provider's signing root. */
+		AgentRootEvidence: {
+			/** @description `offline` (hardware security keys) or `kms`. */
+			custody: string;
+			fingerprint: string;
+		};
+		AgentRunEvidence: {
+			/** Format: int64 */
+			adhoc: number;
+			byStatus: {
+				[key: string]: number;
+			};
+			/** @description What ran, grouped by script version or ad-hoc run, newest first. */
+			scripts: components['schemas']['AgentScriptRuns'][];
+			/** Format: int64 */
+			total: number;
+		};
 		/** @description One approval of a script version. */
 		AgentScriptApproval: {
 			/** Format: uuid */
@@ -14231,6 +14351,28 @@ export interface components {
 			revoked: boolean;
 			/** Format: uuid */
 			userId?: string | null;
+		};
+		AgentScriptRuns: {
+			/** Format: uuid */
+			adhocRunId?: string | null;
+			/** @description Who approved it (the approvers' names). */
+			approvers: string[];
+			/** Format: int64 */
+			failed: number;
+			/** Format: date-time */
+			lastRunAt: string;
+			/** @description The script's name, or the ad-hoc run's title. */
+			name: string;
+			/** Format: int64 */
+			rejected: number;
+			/** Format: int64 */
+			runs: number;
+			/** Format: uuid */
+			scriptId?: string | null;
+			/** Format: int64 */
+			succeeded: number;
+			/** Format: int32 */
+			version?: number | null;
 		};
 		/** @description A task, as people see it. */
 		AgentTask: {
@@ -31161,6 +31303,30 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_evidence: {
+		parameters: {
+			query: {
+				/** @description The organization (a client, or the provider). */
+				orgId: string;
+				/** @description The period the runs cover, 1 to 366 days (default 30). */
+				days?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentEvidence'];
 				};
 			};
 		};

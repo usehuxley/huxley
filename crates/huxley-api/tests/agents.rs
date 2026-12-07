@@ -2451,6 +2451,40 @@ async fn adhoc_runs_need_the_signed_policy_then_a_passkey_per_run() {
             .contains("huxley agent approve")
     );
 
+    // The client's evidence for audits: posture and what ran, readable
+    // with agent:read at the client.
+    let (status, evidence) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/evidence?orgId={client}&days=7"),
+        &reader,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{evidence}");
+    assert_eq!(evidence["providerOrgId"], json!(msp));
+    assert_eq!(evidence["root"]["custody"], "offline");
+    assert_eq!(evidence["policy"]["adhocAllowed"], true);
+    assert_eq!(evidence["policy"]["cliOnlyAdhoc"], true);
+    assert_eq!(evidence["policy"]["requirePostQuantum"], true);
+    assert_eq!(evidence["approvers"]["provider"], 1);
+    assert_eq!(evidence["approvers"]["providerPostQuantum"], 1);
+    assert_eq!(evidence["devices"]["byCeiling"]["scripts+adhoc"], 1);
+    assert_eq!(evidence["runs"]["adhoc"], 1);
+    let spooler = evidence["runs"]["scripts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Restart the spooler")
+        .cloned()
+        .unwrap();
+    assert_eq!(spooler["runs"], 1);
+    assert_eq!(spooler["approvers"].as_array().unwrap().len(), 1);
+    assert!(
+        evidence.to_string().find("Restart-Service").is_none(),
+        "no sources"
+    );
+
     // Everything is in the audit log.
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE org_id = ANY($1) AND action LIKE 'agent.%' ORDER BY id",

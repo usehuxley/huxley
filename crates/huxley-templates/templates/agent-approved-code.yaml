@@ -1,0 +1,39 @@
+template:
+  key: agent-approved-code
+  name: "Compliance test: only signed, approved code runs on endpoints"
+  description: >-
+    Every morning, checks the Huxley agent's evidence for this organization: a policy signed by an
+    offline root is in force, approvals need both a passkey and a post-quantum signature, and no
+    device refused a task in the last 30 days (a refusal means something tried to run code that
+    wasn't approved, or was altered). Records the result, with the evidence, as a compliance
+    control test.
+  category: Compliance
+  bindings:
+    - { key: test_id, label: Control test ID, kind: text, default: "", help: "From the control's page in the compliance program" }
+    - { key: cron, label: When, kind: text, default: "0 6 * * *", help: "A cron schedule" }
+workflow:
+  apiVersion: usehuxley.io/v1
+  kind: Workflow
+  metadata: { key: agent-approved-code, name: "Compliance test: only approved code runs" }
+  spec:
+    triggers:
+      - { type: schedule, cron: "%{cron}" }
+    steps:
+      - id: evidence
+        type: core.agent.get_evidence
+        with: { days: 30 }
+      - id: record
+        type: core.grc.record_test
+        with:
+          test_id: "%{test_id}"
+          passed: >-
+            {{ steps.evidence.output.policy is not none
+               and steps.evidence.output.policy.requirePostQuantum
+               and steps.evidence.output.root.custody == 'offline'
+               and (steps.evidence.output.runs.byStatus.rejected or 0) == 0 }}
+          summary: >-
+            {{ steps.evidence.output.runs.total }} runs in 30 days,
+            {{ steps.evidence.output.runs.byStatus.rejected or 0 }} refused by devices;
+            policy {{ 'version ' ~ steps.evidence.output.policy.version if steps.evidence.output.policy is not none else 'not signed yet' }},
+            root kept {{ steps.evidence.output.root.custody if steps.evidence.output.root is not none else 'nowhere (none registered)' }}.
+          data: "{{ steps.evidence.output }}"

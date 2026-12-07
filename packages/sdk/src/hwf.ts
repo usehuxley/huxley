@@ -2660,6 +2660,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.agent.get_evidence';
+			with?: AgentGetEvidence;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.ticket.email_reply';
 			with: TicketEmailReply;
 	  }
@@ -4163,6 +4194,18 @@ export interface AgentGetInventory {
 	device_id: unknown;
 }
 /**
+ * An organization's Huxley agent posture and what ran on its devices
+ * (`core.agent.get_evidence`), for GRC control tests and audits: the
+ * signing root, the signed policy's rules, the organization's controls,
+ * approvers, devices, and runs by script with who approved them, over the
+ * last `days` (default 30, at most 366). `org_id`: the run's organization
+ * or one below it (default: the run's). Output: the evidence.
+ */
+export interface AgentGetEvidence {
+	days?: unknown;
+	org_id?: unknown;
+}
+/**
  * A public note to email to its ticket's requester
  * (`core.ticket.email_reply`), from the mailbox the ticket's mail came to
  * (else the nearest one at its organization or above). The subject carries
@@ -4271,6 +4314,21 @@ export interface Settings {
  * via the `definition` "AdvisoryReviewsDue".
  */
 export interface AdvisoryReviewsDue1 {}
+/**
+ * An organization's Huxley agent posture and what ran on its devices
+ * (`core.agent.get_evidence`), for GRC control tests and audits: the
+ * signing root, the signed policy's rules, the organization's controls,
+ * approvers, devices, and runs by script with who approved them, over the
+ * last `days` (default 30, at most 366). `org_id`: the run's organization
+ * or one below it (default: the run's). Output: the evidence.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentGetEvidence".
+ */
+export interface AgentGetEvidence1 {
+	days?: unknown;
+	org_id?: unknown;
+}
 /**
  * Huxley agent devices (`core.agent.list_devices`) in the run's
  * organization and below, optionally only those with a `status` (e.g.

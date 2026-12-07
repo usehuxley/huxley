@@ -499,3 +499,40 @@ async fn a_standing_approval_lets_a_workflow_version_reach_several_clients() {
         .await;
     assert_eq!(w.run(id).await.0, RunStatus::Failed);
 }
+
+#[tokio::test]
+async fn evidence_covers_the_runs_organization_and_not_others() {
+    let Some(w) = world().await else { return };
+    // The client's own evidence, from its workflow: its device, and the
+    // provider's root and policy above it.
+    let id = w
+        .start(
+            w.other_client,
+            "    - id: evidence\n      type: core.agent.get_evidence\n      with: { days: 7 }\n",
+            "    devices: \"{{ steps.evidence.output.devices.total }}\"\n    root: \"{{ steps.evidence.output.root.custody }}\"\n    quorum: \"{{ steps.evidence.output.policy.quorum }}\"\n    days: \"{{ steps.evidence.output.periodDays }}\"",
+        )
+        .await;
+    w.until("the evidence", 10, async || {
+        matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
+    })
+    .await;
+    let (status, outputs, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs = outputs.unwrap();
+    assert_eq!(outputs["devices"], json!(1));
+    assert_eq!(outputs["root"], json!("offline"));
+    assert_eq!(outputs["quorum"], json!(1));
+    assert_eq!(outputs["days"], json!(7));
+
+    // Another organization's evidence isn't the client's to read.
+    let steps = format!(
+        "    - id: evidence\n      type: core.agent.get_evidence\n      with: {{ org_id: \"{}\" }}\n",
+        w.provider
+    );
+    let id = w.start(w.other_client, &steps, "    x: \"1\"").await;
+    w.until("the refusal", 10, async || {
+        matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed)
+    })
+    .await;
+    assert_eq!(w.run(id).await.0, RunStatus::Failed);
+}

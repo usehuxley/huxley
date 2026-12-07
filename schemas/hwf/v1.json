@@ -21,6 +21,15 @@
       "description": "Business review cadence (`core.advisory.reviews_due`), in the run's\norganization and below: for each client whose service tier's cadence\nsays a review is due within its lead time, and that has none being\nprepared, the next review is created (assigned to the vCIO, assembled)\nand `review.due` raised; and each action item past its due date raises\n`action_item.overdue` once. Output: `{ reminders: [...] }`, each with a\n`kind` (`review_due`, `action_item_overdue`) and a `recipient`.",
       "type": "object"
     },
+    "AgentGetEvidence": {
+      "additionalProperties": false,
+      "description": "An organization's Huxley agent posture and what ran on its devices\n(`core.agent.get_evidence`), for GRC control tests and audits: the\nsigning root, the signed policy's rules, the organization's controls,\napprovers, devices, and runs by script with who approved them, over the\nlast `days` (default 30, at most 366). `org_id`: the run's organization\nor one below it (default: the run's). Output: the evidence.",
+      "properties": {
+        "days": true,
+        "org_id": true
+      },
+      "type": "object"
+    },
     "AgentGetInventory": {
       "additionalProperties": false,
       "description": "A Huxley agent device's latest inventory (`core.agent.get_inventory`):\nhardware, OS, disks, network, software. Output: the inventory.",
@@ -6689,6 +6698,73 @@
             "type",
             "id",
             "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An organization's Huxley agent posture and runs, as evidence.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.get_evidence",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentGetEvidence",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
           ],
           "type": "object"
         },

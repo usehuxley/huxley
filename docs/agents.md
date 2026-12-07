@@ -291,11 +291,49 @@ Built-in steps, under **Actions** and **Data** in the workflow editor:
 | `core.agent.get_task` | One task (`task_id`). | The task |
 | `core.agent.list_devices` | Devices in the run's organization and below, optionally by `status` and `os`. | `{ devices }` |
 | `core.agent.get_inventory` | A device's latest inventory (`device_id`). | The inventory |
+| `core.agent.get_evidence` | An organization's agent posture and what ran on its devices, for GRC control tests (`org_id`: the run's organization or one below it; `days`: 1 to 366, default 30). | The evidence (below) |
 
 - **Where it can run:** a workflow reaches only devices in its own organization and below. A client's workflow can't target another client's devices.
 - **Repeats:** a retried step job finds the tasks it already made instead of running the script again.
 - **Waiting:** a waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. A step `timeout` overrides that.
 - **Device output** in `stdout` and `stderr` is untrusted text: don't feed it into an expression that decides anything sensitive without checking it.
+
+### Evidence for audits and GRC
+
+"Who can run code on our endpoints, and what did they run?" is a common audit question. `GET /api/v1/agents/evidence?orgId=…&days=30` (`agent:read` at the organization) and the `core.agent.get_evidence` step answer it with one snapshot:
+
+| Part | What it holds |
+|---|---|
+| `root` | The provider's signing root: fingerprint, and `custody` (`offline` or `kms`) |
+| `policy` | The signed policy in force for this organization: version and date, the ceiling, whether ad-hoc scripts are allowed, the quorum and author rule, post-quantum approvals, the client's co-approval quorum, CLI-only rules, revoked approvals |
+| `controls` | The organization's own controls from the portal: ceiling, ad-hoc, co-approvals |
+| `approvers` | Live approvers: the provider's (and how many have a post-quantum key) and the organization's own |
+| `devices` | Devices by status, and active devices by installed ceiling |
+| `runs` | Runs in the period by status, ad-hoc runs, and what ran: per script version or ad-hoc run, the number of runs, successes, failures and rejections, who approved it, and when it last ran |
+
+It's metadata only: no script sources, output or secrets.
+
+As a **compliance control test** ([compliance.md](./compliance.md#automated-control-tests)), a workflow checks the snapshot and records the result with `core.grc.record_test`. The recorded result, with the snapshot as its data, is the control's evidence. The built-in template **Compliance test: only signed, approved code runs on endpoints** does this every morning. It passes when:
+- a policy signed by an offline root is in force;
+- approvals need both halves (the passkey and ML-DSA-87);
+- no device refused a task in the last 30 days.
+
+```yaml
+steps:
+  - id: evidence
+    type: core.agent.get_evidence
+    with: { days: 30 }
+  - id: record
+    type: core.grc.record_test
+    with:
+      test_id: "<the control test's ID>"
+      passed: >-
+        {{ steps.evidence.output.policy is not none
+           and steps.evidence.output.policy.requirePostQuantum
+           and steps.evidence.output.root.custody == 'offline'
+           and (steps.evidence.output.runs.byStatus.rejected or 0) == 0 }}
+      data: "{{ steps.evidence.output }}"
+```
 
 Events for triggers:
 - `agent.device_enrolled`

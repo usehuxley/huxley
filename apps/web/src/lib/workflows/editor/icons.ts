@@ -43,7 +43,8 @@ import {
 	UserRoundCheck,
 	MonitorCog,
 	MonitorSmartphone,
-	ListTree
+	ListTree,
+	ShieldCheck
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -108,6 +109,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.agent.get_task': MonitorCog,
 	'core.agent.list_devices': MonitorSmartphone,
 	'core.agent.get_inventory': ListTree,
+	'core.agent.get_evidence': ShieldCheck,
 	'core.ticket.create': TicketPlus,
 	'core.ticket.get': Ticket,
 	'core.ticket.find': TicketCheck,
