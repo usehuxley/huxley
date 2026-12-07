@@ -168,6 +168,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 - name: HUXLEY_AGENTS__ENABLED
   value: {{ .Values.agents.enabled | quote }}
+{{- if and .Values.agents.enabled .Values.agents.gateway.hosts }}
+# The gateway's name, written into the install configs Settings shows.
+- name: HUXLEY_AGENTS__GATEWAY__HOSTS
+  value: {{ printf "[%s]" (join "," .Values.agents.gateway.hosts) | quote }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}

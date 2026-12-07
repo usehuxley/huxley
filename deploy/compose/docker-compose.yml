@@ -46,6 +46,8 @@ x-huxley-env: &huxley-env
   # The Huxley agent (docs/agents.md): off unless enabled, with the gateway
   # started by --profile agents.
   HUXLEY_AGENTS__ENABLED: ${HUXLEY_AGENTS_ENABLED:-false}
+  # The gateway's name, written into the install configs Settings shows.
+  HUXLEY_AGENTS__GATEWAY__HOSTS: "[${HUXLEY_AGENT_DOMAIN:-agents.localhost}]"
   # Pack registries to browse, and publisher keys to trust (docs/packs.md).
   HUXLEY_PACKS__REGISTRIES: ${HUXLEY_PACK_REGISTRIES:-[]}
   HUXLEY_PACKS__TRUSTED_KEYS: ${HUXLEY_PACK_TRUSTED_KEYS:-[]}
