@@ -222,6 +222,14 @@ jobs:
           done
           exit 1
       - run: pnpm test
+      # The production images ship build/ with no node_modules: every
+      # server module must load without them (a package left out of the
+      # bundle is a 500 in production, not here).
+      - name: Server bundles are self-contained
+        run: |
+          pnpm --filter @usehuxley/web --filter @usehuxley/portal build
+          node scripts/check-ssr-bundle.mjs apps/web/build
+          node scripts/check-ssr-bundle.mjs apps/portal/build
 
   e2e:
     name: End-to-end (${{ matrix.modules }})
