@@ -23,6 +23,10 @@ service AgentGateway {
   rpc PushInventory(InventoryRequest) returns (InventoryResponse);
   // The provider's newest root-signed policy, if newer than the device's.
   rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
+  // The device's next queued task, if any (one per call: tasks are large).
+  rpc NextTask(NextTaskRequest) returns (NextTaskResponse);
+  // What happened to one of the device's tasks.
+  rpc ReportTask(ReportTaskRequest) returns (ReportTaskResponse);
 }
 
 message EnrollRequest {
@@ -120,3 +124,24 @@ message GetPolicyResponse {
   bytes signed_json = 1;
   uint64 version = 2;
 }
+
+message NextTaskRequest {}
+
+message NextTaskResponse {
+  // huxley_agent_proto::task::Task as JSON; empty when there's none. The
+  // core checks it against the policy before anything else.
+  bytes task_json = 1;
+}
+
+message ReportTaskRequest {
+  string task_id = 1;
+  // accepted, rejected, running, succeeded, failed or timed_out.
+  string status = 2;
+  string reason = 3;
+  optional int32 exit_code = 4;
+  bytes stdout = 5;
+  bytes stderr = 6;
+  bool output_truncated = 7;
+}
+
+message ReportTaskResponse {}

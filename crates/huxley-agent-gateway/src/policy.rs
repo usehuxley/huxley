@@ -150,6 +150,7 @@ pub async fn draft(
         .map_err(|e| RegistryError::Invalid(e.to_string()))?;
     let current = latest_policy(&mut *conn, org_id).await?;
     let approvers = crate::approvals::policy_approvers(&mut *conn, org_id).await?;
+    let dispatch_keys = crate::dispatch::policy_keys(&mut *conn, org_id).await?;
     // Keep the current policy's rules; the version moves on and the
     // approvers are the live ones.
     if let Some((version, signed)) = current {
@@ -162,6 +163,7 @@ pub async fn draft(
             policy.next_root = None;
             policy.issued_at = OffsetDateTime::now_utc().unix_timestamp();
             policy.approvers = approvers;
+            policy.dispatch_keys = dispatch_keys;
             return Ok(policy);
         }
     }
@@ -172,7 +174,7 @@ pub async fn draft(
         next_root: None,
         issued_at: OffsetDateTime::now_utc().unix_timestamp(),
         suites: huxley_agent_proto::policy::Suites::default(),
-        dispatch_keys: Vec::new(),
+        dispatch_keys,
         approvers,
         approvals: ApprovalRules {
             require_post_quantum: true,

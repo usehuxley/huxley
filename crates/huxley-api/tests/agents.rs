@@ -939,3 +939,332 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
     .await;
     assert_eq!(state["draft"]["approvers"], json!([]));
 }
+
+/// Enrols `email` as an approver at `provider` through the API, with a
+/// made-up PRF output. Returns the approver's ML-DSA-87 key and credential.
+async fn enrol_approver(
+    app: &axum::Router,
+    email: &str,
+    cookie: &str,
+    provider: Uuid,
+) -> (huxley_agent_crypto::approval::ApproverPqKey, String) {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, digest};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let (status, challenge) = call(
+        app,
+        "POST",
+        "/api/v1/agents/approvers/enrol",
+        cookie,
+        Some(json!({ "orgId": provider })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    let ids = challenge["credentialIds"].as_array().unwrap().clone();
+    let (pq, seed) = ApproverPqKey::generate().unwrap();
+    let statement = serde_json::to_vec(&json!({
+        "kind": "approver-enrolment", "orgId": provider, "userId": challenge["userId"],
+        "nonce": challenge["nonce"], "mlDsa87": pq.public(),
+    }))
+    .unwrap();
+    let approval = Approval {
+        statement: b64(&statement),
+        assertion: passkey_assertion(email, &ids, &digest(&statement)).await,
+        ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+    };
+    let cred = approval.assertion.credential_id.clone();
+    let wrapped = wrap::wrap(&[5u8; 32], Purpose::ApproverKey, &cred, &seed[..]).unwrap();
+    let (status, body) = call(app, "POST", "/api/v1/agents/approvers/enrol/finish", cookie,
+        Some(json!({ "orgId": provider, "name": "Approver", "approval": approval, "wrappedSeed": wrapped })))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    (pq, cred)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one run, from approval to the device's report
+async fn tasks_run_only_approved_scripts_on_listed_devices() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, digest};
+    use huxley_agent_proto::policy::Policy;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let client = org(&pools, msp, "Client").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+    let tech_email = user(&pools, "technician", Some(client)).await;
+    let tech = huxley_testkit::sign_in(&app, &tech_email, PASSWORD).await;
+    let tech_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&tech_email)
+        .fetch_one(&pools.app)
+        .await
+        .unwrap();
+
+    // A script in the client, two versions by the technician.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Disk report', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(client).bind(format!("disk-{}", &script.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    for version in [1, 2] {
+        sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, created_by) VALUES ($1, $2, $3, $4, '{\"type\":\"object\",\"properties\":{\"Drive\":{\"type\":\"string\"}},\"additionalProperties\":false}', $5)")
+            .bind(script).bind(version).bind(client).bind(format!("Get-PSDrive # v{version}")).bind(tech_id)
+            .execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // The owner enrols as an approver and approves version 1.
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let (_, v1) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        None,
+    )
+    .await;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(v1["statementBytes"].as_str().unwrap())
+        .unwrap();
+    let approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // A device of the client, active, installed to allow scripts.
+    let (_, token) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": client, "name": "Client", "expiresInDays": 1, "maxUses": 1 })),
+    )
+    .await;
+    let device = enrol(&pools, token["secret"].as_str().unwrap(), "client-pc").await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/devices/{device}/approve"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let run = json!({ "scriptId": script, "deviceIds": [device], "parameters": { "Drive": "C" } });
+
+    // No root, no policy: nothing can run.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // The root signs a policy listing the dispatch key and the approver.
+    let key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+    assert_eq!(
+        draft.dispatch_keys.len(),
+        1,
+        "the draft lists the dispatch key"
+    );
+    assert_eq!(draft.approvers.len(), 1);
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": draft.sign(&[&key]).unwrap() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Asking for the draft again doesn't make another key.
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(state["draft"]["dispatch_keys"].as_array().unwrap().len(), 1);
+
+    // Technicians can see devices but not run scripts on them.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &tech,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Parameters outside the approved schema, or an unapproved version, are
+    // refused here, before any device sees them.
+    let mut bad = run.clone();
+    bad["parameters"] = json!({ "Drive": "C", "Extra": "x" });
+    let (status, body) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(bad)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let mut v2 = run.clone();
+    v2["version"] = json!(2);
+    let (status, body) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(v2)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("approvals"), "{body}");
+
+    let (status, tasks) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task_id: Uuid = tasks[0]["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(tasks[0]["status"], "queued");
+
+    // The gateway hands it to the device once; the agent's checks pass.
+    let identity = registry::DeviceIdentity {
+        id: device,
+        org_id: client,
+        provider_org_id: Some(msp),
+        identity_key_hash: Vec::new(),
+        cert_expires_at: None,
+    };
+    let mut tx = begin_scoped(&pools.app, &OrgScope::Orgs(vec![client]))
+        .await
+        .unwrap();
+    let delivered = huxley_agent_gateway::tasks::next_task(&mut tx, &identity)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        huxley_agent_gateway::tasks::next_task(&mut tx, &identity)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    let task: huxley_agent_proto::task::Task = serde_json::from_str(&delivered).unwrap();
+    let verified = huxley_agent_proto::task::verify(
+        &task,
+        &draft,
+        &huxley_agent_proto::task::Device {
+            device_id: device,
+            org_id: client,
+            scripts_allowed: true,
+        },
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+        |_| false,
+    )
+    .unwrap();
+    assert_eq!(verified.envelope.parameters["Drive"], "C");
+
+    // The device reports; it can't skip ahead.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::Orgs(vec![client]))
+        .await
+        .unwrap();
+    let report = |status: &str| huxley_agent_gateway::tasks::Report {
+        task_id,
+        status: status.into(),
+        ..Default::default()
+    };
+    assert!(
+        huxley_agent_gateway::tasks::report(&mut tx, &identity, &report("succeeded"))
+            .await
+            .is_err()
+    );
+    tx.rollback().await.unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::Orgs(vec![client]))
+        .await
+        .unwrap();
+    huxley_agent_gateway::tasks::report(&mut tx, &identity, &report("accepted"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, got) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/tasks/{task_id}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["status"], "accepted");
+    let (_, listed) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/tasks?deviceId={device}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/tasks/{task_id}"),
+        &tech,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

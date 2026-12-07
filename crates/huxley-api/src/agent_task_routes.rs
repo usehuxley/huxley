@@ -1,0 +1,123 @@
+//! `/api/v1/agents/tasks`: running approved scripts on Huxley agent
+//! devices (design §6.10.5.4). Needs `agent:run` at every target device's
+//! organization (and to see results). The server builds and signs one task
+//! per device and checks it exactly as the device will before queueing it.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use huxley_agent_gateway::dispatch::{self, NewTasks, TaskView};
+use huxley_authz::permissions;
+use huxley_db::{OrgScope, begin_scoped};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::agent_routes::map_err;
+use crate::authz::Authed;
+use crate::{ApiError, ApiResult, AppState};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/tasks", get(list_tasks).post(create_tasks))
+        .route("/tasks/{id}", get(get_task))
+}
+
+fn db_err(e: impl std::fmt::Display) -> ApiError {
+    ApiError::internal(&e)
+}
+
+fn enabled(state: &AppState) -> ApiResult<()> {
+    state
+        .agents
+        .as_deref()
+        .map(|_| ())
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Runs an approved script version on one or more devices (at most 25, of
+/// one client, until passkey confirmations for larger runs land).
+#[utoipa::path(post, path = "/api/v1/agents/tasks", operation_id = "create_agent_tasks", tag = "agents",
+    request_body = NewTasks,
+    responses((status = 201, body = Vec<TaskView>),
+        (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_tasks(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<NewTasks>,
+) -> ApiResult<(StatusCode, Json<Vec<TaskView>>)> {
+    enabled(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let orgs: Vec<Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT org_id FROM agent_devices WHERE id = ANY($1)")
+            .bind(&body.device_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    for org in &orgs {
+        authed
+            .require_at(&state, permissions::AGENT_RUN, *org)
+            .await?;
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let tasks = dispatch::create_tasks(&mut tx, &state.crypto, &authed.user.ctx, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(tasks)))
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query, rename_all = "camelCase")]
+pub struct TaskFilter {
+    pub device_id: Option<Uuid>,
+    pub script_id: Option<Uuid>,
+    /// At most 500 (default 100).
+    pub limit: Option<i64>,
+}
+
+/// The newest tasks the caller may see (`agent:run`).
+#[utoipa::path(get, path = "/api/v1/agents/tasks", operation_id = "list_agent_tasks", tag = "agents",
+    params(TaskFilter), responses((status = 200, body = Vec<TaskView>)))]
+pub async fn list_tasks(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(q): Query<TaskFilter>,
+) -> ApiResult<Json<Vec<TaskView>>> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_RUN, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let tasks = dispatch::list_tasks(&mut tx, q.device_id, q.script_id, q.limit.unwrap_or(100))
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(tasks))
+}
+
+/// One task, with what the device reported.
+#[utoipa::path(get, path = "/api/v1/agents/tasks/{id}", operation_id = "get_agent_task", tag = "agents",
+    params(("id" = Uuid, Path)), responses((status = 200, body = TaskView)))]
+pub async fn get_task(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<TaskView>> {
+    enabled(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let task = dispatch::get_task(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(&state, permissions::AGENT_RUN, task.org_id)
+        .await?;
+    Ok(Json(task))
+}

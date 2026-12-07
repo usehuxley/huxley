@@ -507,6 +507,14 @@ impl Core {
             Ok(t) => t,
             Err(e) => return reject(None, format!("the task is malformed: {e}")).await,
         };
+        // The task's ID, unverified: only to report a refusal against (the
+        // gateway accepts reports only about this device's own tasks).
+        let claimed = task
+            .envelope
+            .unverified_payload()
+            .ok()
+            .and_then(|b| serde_json::from_slice::<huxley_agent_proto::task::Envelope>(&b).ok())
+            .map(|e| e.task_id);
         let mut state = self.state.lock().await;
         // The policy was verified when it was accepted.
         let policy = state
@@ -517,7 +525,7 @@ impl Core {
         let (Some(policy), Some(device_id), Some(org_id)) = (policy, state.device_id, state.org_id)
         else {
             drop(state);
-            return reject(None, "no policy yet, or not enrolled".into()).await;
+            return reject(claimed, "no policy yet, or not enrolled".into()).await;
         };
         let device = huxley_agent_proto::task::Device {
             device_id,
@@ -535,7 +543,7 @@ impl Core {
             Ok(v) => v,
             Err(why) => {
                 drop(state);
-                return reject(None, why.to_string()).await;
+                return reject(claimed, why.to_string()).await;
             }
         };
         state.nonces.insert(

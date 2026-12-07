@@ -188,7 +188,27 @@ The core refuses the task unless all of these hold:
 7. The parameters fit the approved schema.
 8. The secrets are exactly the ones the envelope names, or there are none.
 
-Every verdict is written to the device's local audit log, with the reason when a task is refused. Running accepted tasks comes in the next slice.
+Every verdict is written to the device's local audit log, with the reason when a task is refused, and reported back to Huxley.
+
+### Running a script on devices
+
+`POST /api/v1/agents/tasks` runs an approved script version on devices. It needs `agent:run` at each device's organization:
+
+```json
+{ "scriptId": "…", "deviceIds": ["…"], "parameters": { "Drive": "C" },
+  "timeoutSecs": 300, "expiresInMinutes": 60 }
+```
+
+Huxley builds one task per device and signs it with the provider's **dispatch key**. It then checks the task with the same verifier the device runs, so a task the device would refuse is refused straight away, with the reason. Only then is it queued.
+
+- **The dispatch key** is made when you first open the draft policy, and the draft lists it. Tasks can be signed once the root holder has signed and uploaded a policy that includes it.
+  - Its private half is encrypted with the provider's data key.
+  - The agent gateway can't read it, so a compromised gateway can't sign tasks.
+  - It's renewed a month before its year runs out, and the renewed key reaches devices with the next signed policy.
+- **Limits:** a run on more than 25 devices, or on several clients, needs a passkey confirmation. Until that's available, such runs are refused.
+- **Delivery and expiry:** devices pick up tasks when they check in (every minute by default). A device that's offline gets its task when it's back, unless the task has expired first. Tasks never run late.
+- **Status:** `GET /api/v1/agents/tasks` and `/tasks/{id}` show it: `queued` → `delivered` → `accepted` or `rejected` (with the device's reason), then the run's outcome. Devices report only on their own tasks, and they can't skip a step.
+
 
 ## Inventory
 

@@ -16,7 +16,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
     EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, HeartbeatRequest, InventoryRequest,
-    RenewRequest,
+    NextTaskRequest, RenewRequest, ReportTaskRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
@@ -287,6 +287,43 @@ async fn fetch_policy(
     Ok(Some(reply.version))
 }
 
+/// Tasks handled per check-in, at most.
+const TASKS_PER_CHECK_IN: usize = 10;
+
+/// Hands the device's queued tasks to the core, which checks each one, and
+/// reports its verdict. The network process only carries them: it can't
+/// tell the core a task is valid.
+async fn tasks(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+) -> anyhow::Result<()> {
+    for _ in 0..TASKS_PER_CHECK_IN {
+        let reply = gateway.next_task(NextTaskRequest {}).await?.into_inner();
+        if reply.task_json.is_empty() {
+            return Ok(());
+        }
+        let task_json = String::from_utf8(reply.task_json)?;
+        let (task_id, status, reason) = match core.call(&Request::Task { task_json }).await? {
+            Response::TaskAccepted { task_id } => (Some(task_id), "accepted", String::new()),
+            Response::TaskRejected { task_id, reason } => (task_id, "rejected", reason),
+            other => anyhow::bail!("the core answered a task with {other:?}"),
+        };
+        // A task too malformed to name itself can't be reported; the core
+        // logged it.
+        let Some(task_id) = task_id else { continue };
+        tracing::info!(%task_id, status, "task");
+        gateway
+            .report_task(ReportTaskRequest {
+                task_id: task_id.to_string(),
+                status: status.into(),
+                reason,
+                ..ReportTaskRequest::default()
+            })
+            .await?;
+    }
+    Ok(())
+}
+
 /// Checks in until something changes: the certificate is renewed (return
 /// to pick it up), or the gateway refuses the device.
 async fn check_in(
@@ -358,7 +395,11 @@ async fn check_in(
             }
             Err(status) => return Err(status.into()),
         }
-        // A failed inventory isn't a reason to stop checking in.
+        // Tasks first: they expire, inventory can wait. A failure of either
+        // isn't a reason to stop checking in.
+        if let Err(e) = tasks(core, &mut gateway).await {
+            tracing::warn!(error = %e, "couldn't handle tasks");
+        }
         if let Err(e) = inventory(core, &mut gateway, &mut sent, timing).await {
             tracing::warn!(error = %e, "couldn't send the inventory");
         }

@@ -74,7 +74,9 @@ fn platform_routes() -> Router<AppState> {
     Router::new()
         .nest(
             "/agents",
-            agent_routes::routes().merge(crate::agent_approval_routes::routes()),
+            agent_routes::routes()
+                .merge(crate::agent_approval_routes::routes())
+                .merge(crate::agent_task_routes::routes()),
         )
         .merge(crate::retention_routes::routes())
         .merge(crate::email_routes::routes())
