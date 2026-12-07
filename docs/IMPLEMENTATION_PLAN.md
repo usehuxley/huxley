@@ -526,9 +526,9 @@ Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the a
 
 ---
 
-## 6. Where things stand (2026-12-05)
+## 6. Where things stand (2026-12-07)
 
-Phases 0–14 are built and merged: the automation platform and every module through advisory and GRC. Nothing is released yet; there are no tags, published images or listings until the project owner decides.
+Phases 0–14 are built and merged: the automation platform and every module through advisory and GRC. Phase 15, the Huxley agent, is built through A4 (below). Nothing is released yet; there are no tags, published images or listings until the project owner decides.
 
 **Added along the way**, beyond the phases above:
 - Snippets (ADR-113), interface changes and pack origins (ADR-114), knowledge templates (ADR-115).
@@ -553,6 +553,15 @@ Phases 0–14 are built and merged: the automation platform and every module thr
    - **Cedar or not:** if conditions stay few and simple, record in ADR-006 that plain matching plus a condition table is enough; otherwise Cedar takes over behind `Principal::can_at_path` as planned.
 3. The `/api/v1` freeze, deprecation policy and upgrade guides, with a breaking-change check in CI (held until just before 1.0, so pre-1.0 changes stay cheap).
 4. The accessibility audit (WCAG 2.2 AA) and the i18n framework, now that the UI redesign has landed.
-5. The Huxley agent (Phase 15, moved before 1.0 on 2026-12-06 by ADR-123), reviewed in the same external penetration test.
+5. The Huxley agent (Phase 15, moved before 1.0 on 2026-12-06 by ADR-123), reviewed in the same external penetration test. **Built (#364–#391):**
+   - **A0–A1:** the gateway, enrolment and inventory on Windows, macOS and Linux.
+   - **A2:** the org root and its signed policy (`huxley-root`), hybrid approvals, tasks, the exec process, workflow steps, the blast-radius guard, standing approvals, client controls and co-approval.
+   - **A3:** TUF updates with rollout rings and pins, agents applying their own updates, release signatures, and `huxley agent sign`.
+   - **A4:** ad-hoc scripts with a passkey per run (with portal co-approval), `huxley agent approve` with a security key and policies that require it, and GRC evidence (`/agents/evidence`, `core.agent.get_evidence`, a control-test template).
+
+   **Still open:**
+   - **Hardware-backed identity keys** (TPM, Secure Enclave). Keys are files today, DPAPI-encrypted on Windows. Waiting on a decision: the identity key is P-384, but the Secure Enclave and many TPMs offer only P-256.
+   - The optional Shamir backup of the root.
+   - The exit criteria below, checked on real Windows, macOS and Linux devices.
 
 **Needs the project owner:** the external penetration test, QuickBooks Online and Xero sandbox checks, marketplace listings, and the 1.0 release itself.
