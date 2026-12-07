@@ -440,7 +440,10 @@ mod tests {
         let online = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
         let doc = |version: u64, root: &SigningKey| {
             let fp = |k: &SigningKey| k.public().fingerprint().to_string();
-            let role = |k: &SigningKey| RoleKeys { keys: vec![fp(k)], threshold: 1 };
+            let role = |k: &SigningKey| RoleKeys {
+                keys: vec![fp(k)],
+                threshold: 1,
+            };
             TufRoot {
                 kind: "root".into(),
                 version,
@@ -459,7 +462,12 @@ mod tests {
         assert_eq!(tuf_summary(&doc(1, &old))[0], "  update root version 1");
         // The new holder signs first, then the old one adds theirs.
         let partly = tuf_sign(&new, &doc(2, &new), None).unwrap();
-        assert!(trusted.clone().update_root(std::slice::from_ref(&partly), 0).is_err());
+        assert!(
+            trusted
+                .clone()
+                .update_root(std::slice::from_ref(&partly), 0)
+                .is_err()
+        );
         let both = tuf_sign(&old, &doc(2, &new), Some(partly)).unwrap();
         trusted.update_root(&[both], 0).unwrap();
         // A signature can't be added to another draft's file.

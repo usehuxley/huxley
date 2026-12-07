@@ -44,7 +44,10 @@ fn a_repository_is_built_checked_and_rotated() {
     };
     repo.add(&file, "1.2.0", "linux-x86_64", &keys).unwrap();
     let targets = repo.check().unwrap();
-    assert_eq!(targets.newest_for("linux-x86_64").unwrap().1.version, "1.2.0");
+    assert_eq!(
+        targets.newest_for("linux-x86_64").unwrap().1.version,
+        "1.2.0"
+    );
     repo.timestamp(&keys.timestamp).unwrap();
     repo.check().unwrap();
     assert!(
@@ -64,7 +67,8 @@ fn a_repository_is_built_checked_and_rotated() {
     assert_eq!(draft2.version, 2);
     assert!(repo.root_add(&sign::root(&draft2, &[&root2])).is_err());
     assert_eq!(
-        repo.root_add(&sign::root(&draft2, &[&root1, &root2])).unwrap(),
+        repo.root_add(&sign::root(&draft2, &[&root1, &root2]))
+            .unwrap(),
         2
     );
     repo.check().unwrap();
