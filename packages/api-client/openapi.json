@@ -5724,6 +5724,42 @@
 				}
 			}
 		},
+		"/api/v1/agents/tasks/confirm": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Whether a run needs the person's passkey (more than 25 devices, several\nclients, or past their sliding window), and if so the statement to sign.\nSend the run back to `POST /tasks` with `confirmation`.",
+				"operationId": "confirm_agent_tasks",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewAgentTasks"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "The challenge, or null when the run needs no confirmation",
+						"content": {
+							"application/json": {
+								"schema": {
+									"oneOf": [
+										{
+											"$ref": "#/components/schemas/ConfirmationChallenge"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/tasks/{id}": {
 			"get": {
 				"tags": ["agents"],
@@ -43295,6 +43331,29 @@
 					}
 				}
 			},
+			"ConfirmationChallenge": {
+				"type": "object",
+				"description": "A confirmation challenge: the statement to sign, and its digest (the\npasskey's challenge).",
+				"required": ["statement", "challenge", "expiresAt", "reason"],
+				"properties": {
+					"challenge": {
+						"type": "string",
+						"description": "base64url digest the passkey signs."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"reason": {
+						"type": "string",
+						"description": "Why the run needs it."
+					},
+					"statement": {
+						"type": "string",
+						"description": "base64url of the statement's bytes."
+					}
+				}
+			},
 			"ConnectedAppView": {
 				"type": "object",
 				"description": "An app connected to your account through OAuth.",
@@ -52066,6 +52125,10 @@
 				"description": "What to run, where.",
 				"required": ["scriptId", "deviceIds"],
 				"properties": {
+					"confirmation": {
+						"type": ["object", "null"],
+						"description": "The person's passkey over this run, when the run is large enough to\nneed one (from `POST /api/v1/agents/tasks/confirm`)."
+					},
 					"deviceIds": {
 						"type": "array",
 						"items": {

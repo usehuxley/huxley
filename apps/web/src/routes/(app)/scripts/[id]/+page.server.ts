@@ -81,36 +81,6 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	tag: itemTagAction('script'),
-	runOnDevices: async (event) => {
-		const form = await event.request.formData();
-		const deviceIds = form.getAll('deviceId').map(String);
-		let parameters: Record<string, unknown>;
-		try {
-			parameters = JSON.parse(formString(form, 'parameters') || '{}') as Record<string, unknown>;
-		} catch {
-			return fail(400, { message: 'The parameters must be valid JSON.' });
-		}
-		const timeout = Number.parseInt(formString(form, 'timeoutSecs'), 10);
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/agents/tasks', {
-			body: {
-				scriptId: event.params.id,
-				version: Number.parseInt(formString(form, 'version'), 10),
-				deviceIds,
-				parameters,
-				timeoutSecs: Number.isFinite(timeout) ? timeout : null
-			}
-		});
-		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not run it.') });
-		}
-		return {
-			message: `Queued on ${data.length} ${data.length === 1 ? 'device' : 'devices'}. Devices pick it up when they next check in.`
-		};
-	},
 	save: async (event) => {
 		const form = await event.request.formData();
 		const source = formString(form, 'source');

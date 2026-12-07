@@ -205,7 +205,14 @@ Huxley builds one task per device and signs it with the provider's **dispatch ke
   - Its private half is encrypted with the provider's data key.
   - The agent gateway can't read it, so a compromised gateway can't sign tasks.
   - It's renewed a month before its year runs out, and the renewed key reaches devices with the next signed policy.
-- **Limits:** a run on more than 25 devices, or on several clients, needs a passkey confirmation. Until that's available, such runs are refused.
+- **The blast-radius guard:** some runs need the person's **passkey over exactly that run**:
+  - runs on more than 25 devices;
+  - runs on several clients;
+  - runs that would take that person past 100 devices in 15 minutes, so a large run can't be split into small ones.
+
+  `POST /api/v1/agents/tasks/confirm` returns the statement to sign: who's asking, a single-use nonce, five minutes to use it, and the exact run. The run is then sent with `confirmation`. Without one the API answers `428` (`passkey-confirmation-required`). The script page asks for the passkey by itself. No run goes to more than 1000 devices.
+
+  The guard runs on the server. It protects against mistakes and a compromised account; a compromised server is what the devices' own checks are for. Workflows can't confirm, so their large runs are refused until standing approvals land.
 - **Delivery and expiry:** devices pick up tasks when they check in (every minute by default). A device that's offline gets its task when it's back, unless the task has expired first. Tasks never run late.
 - **Status:** `GET /api/v1/agents/tasks` and `/tasks/{id}` show it: `queued` → `delivered` → `accepted` or `rejected` (with the device's reason), then the run's outcome. Devices report only on their own tasks, and they can't skip a step.
 

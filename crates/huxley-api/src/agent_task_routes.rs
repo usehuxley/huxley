@@ -20,6 +20,7 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/tasks", get(list_tasks).post(create_tasks))
+        .route("/tasks/confirm", axum::routing::post(confirm_tasks))
         .route("/tasks/{id}", get(get_task))
 }
 
@@ -65,11 +66,90 @@ pub async fn create_tasks(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let tasks = dispatch::create_tasks(&mut tx, &state.crypto, &authed.user.ctx, &body, None)
-        .await
-        .map_err(map_err)?;
+    // A large run carries the person's passkey over exactly this run.
+    let confirmed = match &body.confirmation {
+        None => false,
+        Some(confirmation) => {
+            let user = authed.user.auth.user.id;
+            let passkey = crate::agent_approval_routes::passkey_of(
+                &mut tx,
+                user,
+                &confirmation.assertion.credential_id,
+            )
+            .await?;
+            let (rp_id, origin) = crate::agent_approval_routes::rp(&state);
+            dispatch::check_confirmation(
+                &mut tx,
+                &body,
+                user,
+                confirmation,
+                &passkey,
+                (&rp_id, &[origin.as_str()]),
+            )
+            .await
+            .map_err(map_err)?;
+            true
+        }
+    };
+    let tasks = dispatch::create_tasks(
+        &mut tx,
+        &state.crypto,
+        &authed.user.ctx,
+        &body,
+        None,
+        confirmed,
+    )
+    .await
+    .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(tasks)))
+}
+
+/// Whether a run needs the person's passkey (more than 25 devices, several
+/// clients, or past their sliding window), and if so the statement to sign.
+/// Send the run back to `POST /tasks` with `confirmation`.
+#[utoipa::path(post, path = "/api/v1/agents/tasks/confirm", operation_id = "confirm_agent_tasks", tag = "agents",
+    request_body = NewTasks,
+    responses((status = 200, body = Option<dispatch::ConfirmationChallenge>,
+        description = "The challenge, or null when the run needs no confirmation")))]
+pub async fn confirm_tasks(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<NewTasks>,
+) -> ApiResult<Json<Option<dispatch::ConfirmationChallenge>>> {
+    enabled(&state)?;
+    let user = authed.user.auth.user.id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let orgs: Vec<Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT org_id FROM agent_devices WHERE id = ANY($1)")
+            .bind(&body.device_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    for org in &orgs {
+        authed
+            .require_at(&state, permissions::AGENT_RUN, *org)
+            .await?;
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let challenge = match dispatch::needs_confirmation(&mut tx, &body, Some(user))
+        .await
+        .map_err(map_err)?
+    {
+        None => None,
+        Some(reason) => Some(
+            dispatch::begin_confirmation(&mut tx, &body, user, reason)
+                .await
+                .map_err(map_err)?,
+        ),
+    };
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(challenge))
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]

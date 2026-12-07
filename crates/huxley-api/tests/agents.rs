@@ -1268,3 +1268,212 @@ async fn tasks_run_only_approved_scripts_on_listed_devices() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the whole chain, then the guard
+async fn runs_on_several_clients_need_the_persons_passkey() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, digest};
+    use huxley_agent_proto::policy::Policy;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let unb64 = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .unwrap()
+    };
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let (acme, globex) = (
+        org(&pools, msp, "Acme").await,
+        org(&pools, msp, "Globex").await,
+    );
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+
+    // A provider script (so it may run on any client), approved, and a
+    // policy listing the dispatch key and the approver.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Inventory', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(msp).bind(format!("inv-{}", &script.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters) VALUES ($1, 1, $2, 'Get-ComputerInfo', '{\"type\":\"object\"}')")
+        .bind(script).bind(msp).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let (_, v1) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        None,
+    )
+    .await;
+    let bytes = unb64(v1["statementBytes"].as_str().unwrap());
+    let approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": draft.sign(&[&key]).unwrap() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // One device in each client.
+    let mut devices = Vec::new();
+    for (client, name) in [(acme, "acme-pc"), (globex, "globex-pc")] {
+        let (_, token) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/tokens",
+            &owner,
+            Some(json!({ "orgId": client, "name": name, "expiresInDays": 1, "maxUses": 1 })),
+        )
+        .await;
+        let device = enrol(&pools, token["secret"].as_str().unwrap(), name).await;
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/agents/devices/{device}/approve"),
+            &owner,
+            None,
+        )
+        .await;
+        devices.push(device);
+    }
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = ANY($1)")
+        .bind(&devices)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let run = json!({ "scriptId": script, "deviceIds": devices });
+
+    // Two clients: a passkey confirmation is required.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
+    assert!(
+        body["type"]
+            .as_str()
+            .unwrap()
+            .ends_with("passkey-confirmation-required")
+    );
+    // One device needs none.
+    let (status, none) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks/confirm",
+        &owner,
+        Some(json!({ "scriptId": script, "deviceIds": [devices[0]] })),
+    )
+    .await;
+    assert_eq!((status, none), (StatusCode::OK, Value::Null));
+
+    let (status, challenge) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks/confirm",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert!(challenge["reason"].as_str().unwrap().contains("2 clients"));
+    let statement = challenge["statement"].as_str().unwrap().to_owned();
+    let signed = passkey_assertion(
+        &owner_email,
+        &[json!(cred)],
+        &unb64(challenge["challenge"].as_str().unwrap()),
+    )
+    .await;
+    let confirmation = json!({ "statement": statement, "assertion": signed });
+
+    // The confirmation covers exactly this run: not a different one.
+    let mut other = run.clone();
+    other["parameters"] = json!({ "x": 1 });
+    other["confirmation"] = confirmation.clone();
+    let (status, body) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(other)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let mut confirmed = run.clone();
+    confirmed["confirmation"] = confirmation;
+    let (status, tasks) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(confirmed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    assert_eq!(tasks.as_array().unwrap().len(), 2);
+    // And once.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks",
+        &owner,
+        Some(confirmed),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("already used"), "{body}");
+}

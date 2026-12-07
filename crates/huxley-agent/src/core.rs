@@ -426,9 +426,11 @@ impl Core {
                 if let Err(e) = self.store.save(&state) {
                     return error(e.to_string());
                 }
-                drop(state);
+                // Logged before the state lock goes, so anyone who sees the
+                // new status finds it in the log too.
                 self.record("status.changed", json!({ "from": was, "to": status }))
                     .await;
+                drop(state);
                 Response::Ok
             }
             Request::RenewCsr => {

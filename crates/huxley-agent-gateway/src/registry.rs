@@ -64,6 +64,9 @@ pub enum RegistryError {
     NoCa,
     #[error("there is no root organization")]
     NoRoot,
+    /// The run is large enough to need the person's passkey (§6.10.5.4).
+    #[error("{0}")]
+    ConfirmationRequired(String),
     #[error(transparent)]
     Ca(#[from] CaError),
     #[error(transparent)]

@@ -219,11 +219,13 @@ impl Engine {
             },
             timeout_secs: number(input, "timeout_secs")?,
             expires_in_minutes: number(input, "expires_in_minutes")?,
+            confirmation: None,
         };
         let ctx = RequestContext::system(Via::Workflow);
-        let tasks = dispatch::create_tasks(&mut tx, &self.crypto, &ctx, &request, Some(link))
-            .await
-            .map_err(agent_error)?;
+        let tasks =
+            dispatch::create_tasks(&mut tx, &self.crypto, &ctx, &request, Some(link), false)
+                .await
+                .map_err(agent_error)?;
         tx.commit().await.map_err(internal)?;
         Ok(tasks)
     }

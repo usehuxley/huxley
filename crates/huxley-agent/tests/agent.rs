@@ -848,8 +848,10 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
                     parameters: serde_json::json!({}),
                     timeout_secs: None,
                     expires_in_minutes: None,
+                    confirmation: None,
                 },
                 None,
+                false,
             )
             .await
             .unwrap();

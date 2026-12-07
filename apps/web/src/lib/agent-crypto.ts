@@ -254,3 +254,19 @@ export async function approveStatement(target: ApprovalTarget) {
 		seed.fill(0);
 	}
 }
+
+/** A passkey's plain assertion over `challenge` (no PRF): any of the
+ *  person's passkeys for this site, with user verification. */
+export async function passkeyAssert(challenge: Bytes): Promise<Touch['assertion']> {
+	const credential = (await navigator.credentials.get({
+		publicKey: { challenge, rpId: location.hostname, userVerification: 'required' }
+	})) as PublicKeyCredential | null;
+	if (!credential) throw new Error('No passkey was used.');
+	const response = credential.response as AuthenticatorAssertionResponse;
+	return {
+		credentialId: b64url(new Uint8Array(credential.rawId)),
+		authenticatorData: b64url(new Uint8Array(response.authenticatorData)),
+		clientDataJson: b64url(new Uint8Array(response.clientDataJSON)),
+		signature: b64url(new Uint8Array(response.signature))
+	};
+}
