@@ -14,7 +14,7 @@ use huxley_agent_crypto::{SignatureSuite, SigningKey, sha384};
 use huxley_agent_proto::policy::{
     AdHoc, ApprovalRules, Approver, Ceilings, DispatchKey, Policy, Quorum, Suites,
 };
-use huxley_agent_proto::task::{Envelope, Limits, ScriptStatement, Task};
+use huxley_agent_proto::task::{AdHocStatement, Envelope, Limits, ScriptStatement, Task};
 use uuid::Uuid;
 
 const RP: &str = "huxley.example.com";
@@ -45,10 +45,17 @@ struct Setup {
     core: Core,
     dir: tempfile::TempDir,
     task: Task,
+    /// The same approval in another envelope (a new nonce and task ID).
+    again: Task,
 }
 
 #[allow(clippy::too_many_lines)] // builds the whole world a task lives in
 async fn setup(ceiling: &str) -> Setup {
+    setup_with(ceiling, false).await
+}
+
+#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
+async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
     let provider = Uuid::now_v7();
     let device_id = Uuid::now_v7();
     let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
@@ -87,9 +94,12 @@ async fn setup(ceiling: &str) -> Setup {
         },
         revoked_approvals: Vec::new(),
         ceilings: Ceilings::default(),
-        adhoc: AdHoc::default(),
+        adhoc: AdHoc {
+            enabled: adhoc,
+            ..AdHoc::default()
+        },
     };
-    let statement = serde_json::to_vec(&ScriptStatement {
+    let script = serde_json::to_vec(&ScriptStatement {
         kind: "script".into(),
         v: 1,
         provider_org_id: provider,
@@ -104,6 +114,25 @@ async fn setup(ceiling: &str) -> Setup {
         parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
     })
     .unwrap();
+    let statement = if adhoc {
+        serde_json::to_vec(&AdHocStatement {
+            kind: "adhoc".into(),
+            v: 1,
+            provider_org_id: provider,
+            org_id: provider,
+            run_id: Uuid::now_v7(),
+            language: "pwsh".into(),
+            run_as: "system".into(),
+            source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
+            parameters: serde_json::json!({}),
+            device_ids: vec![device_id],
+            issued_at: now - 5,
+            expires_at: now + 900,
+        })
+        .unwrap()
+    } else {
+        script
+    };
     let envelope = Envelope {
         v: 1,
         task_id: Uuid::now_v7(),
@@ -130,8 +159,18 @@ async fn setup(ceiling: &str) -> Setup {
             ml_dsa_87: Some(pq.sign(&statement).unwrap()),
         }],
         source: SOURCE.into(),
-        parameters_schema: SCHEMA.into(),
+        parameters_schema: if adhoc { String::new() } else { SCHEMA.into() },
         secrets: None,
+    };
+    let again = Task {
+        envelope: Envelope {
+            task_id: Uuid::now_v7(),
+            nonce: "nonce-another-0123456789".into(),
+            ..envelope
+        }
+        .sign(&dispatch)
+        .unwrap(),
+        ..task.clone()
     };
     let dir = tempfile::tempdir().unwrap();
     let config = config(dir.path(), ceiling, &root);
@@ -154,7 +193,12 @@ async fn setup(ceiling: &str) -> Setup {
         .await,
         Response::Ok
     ));
-    Setup { core, dir, task }
+    Setup {
+        core,
+        dir,
+        task,
+        again,
+    }
 }
 
 async fn send(core: &Core, task: &Task) -> Response {
@@ -197,4 +241,40 @@ async fn an_inventory_only_device_refuses_every_task() {
         panic!("an inventory-only device accepted a task");
     };
     assert!(reason.contains("ceiling"), "{reason}");
+}
+
+#[tokio::test]
+async fn an_adhoc_approval_runs_once_even_in_a_new_envelope() {
+    let s = setup_with("scripts+adhoc", true).await;
+    assert!(matches!(
+        send(&s.core, &s.task).await,
+        Response::TaskAccepted { .. }
+    ));
+    // The server can't run it again with a fresh envelope.
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.again).await else {
+        panic!("an ad-hoc approval ran twice");
+    };
+    assert!(reason.contains("replay"), "{reason}");
+    let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+    assert!(log.contains(r#""kind":"adhoc""#), "{log}");
+}
+
+#[tokio::test]
+async fn a_script_version_runs_again_in_a_new_envelope() {
+    let s = setup("scripts").await;
+    for task in [&s.task, &s.again] {
+        assert!(matches!(
+            send(&s.core, task).await,
+            Response::TaskAccepted { .. }
+        ));
+    }
+}
+
+#[tokio::test]
+async fn a_device_installed_for_scripts_only_refuses_adhoc_runs() {
+    let s = setup_with("scripts", true).await;
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.task).await else {
+        panic!("a scripts-only device ran an ad-hoc script");
+    };
+    assert!(reason.contains("ad-hoc"), "{reason}");
 }

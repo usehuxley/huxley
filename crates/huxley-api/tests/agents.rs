@@ -1255,6 +1255,7 @@ async fn tasks_run_only_approved_scripts_on_listed_devices() {
             device_id: device,
             org_id: client,
             scripts_allowed: true,
+            adhoc_allowed: false,
         },
         time::OffsetDateTime::now_utc().unix_timestamp(),
         |_| false,

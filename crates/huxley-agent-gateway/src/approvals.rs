@@ -70,7 +70,7 @@ impl Who {
             Self::User(id) | Self::Portal { account: id, .. } => id,
         }
     }
-    const fn user(self) -> Option<Uuid> {
+    pub(crate) const fn user(self) -> Option<Uuid> {
         match self {
             Self::User(id) => Some(id),
             Self::Portal { .. } => None,
@@ -82,7 +82,7 @@ impl Who {
             Self::Portal { account, .. } => Some(account),
         }
     }
-    const fn client(self) -> Option<Uuid> {
+    pub(crate) const fn client(self) -> Option<Uuid> {
         match self {
             Self::User(_) => None,
             Self::Portal { client, .. } => Some(client),
@@ -121,13 +121,13 @@ pub struct MyApprover {
 }
 
 #[derive(sqlx::FromRow)]
-struct ApproverRow {
-    id: Uuid,
+pub(crate) struct ApproverRow {
+    pub(crate) id: Uuid,
     org_id: Uuid,
     user_id: Option<Uuid>,
     client_org_id: Option<Uuid>,
     name: String,
-    key: sqlx::types::Json<ApproverKey>,
+    pub(crate) key: sqlx::types::Json<ApproverKey>,
     fingerprint: String,
     wrapped_seed: sqlx::types::Json<Wrapped>,
     created_at: OffsetDateTime,
@@ -220,7 +220,7 @@ pub async fn policy_approvers(
         .collect())
 }
 
-async fn live_approver(
+pub(crate) async fn live_approver(
     conn: &mut PgConnection,
     org_id: Uuid,
     who: Who,

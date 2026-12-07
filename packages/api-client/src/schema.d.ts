@@ -14027,6 +14027,11 @@ export interface components {
 		AgentTask: {
 			/** Format: date-time */
 			acceptedAt?: string | null;
+			/**
+			 * Format: uuid
+			 * @description …the ad-hoc run it's part of.
+			 */
+			adhocRunId?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			/** Format: uuid */
@@ -14048,8 +14053,12 @@ export interface components {
 			orgId: string;
 			outputTruncated: boolean;
 			reason?: string | null;
-			/** Format: uuid */
-			scriptId: string;
+			/**
+			 * Format: uuid
+			 * @description The script version it runs, or…
+			 */
+			scriptId?: string | null;
+			/** @description The script's name, or the ad-hoc run's title. */
 			scriptName: string;
 			/**
 			 * @description queued, delivered, accepted, rejected, running, succeeded, failed,
@@ -14060,7 +14069,7 @@ export interface components {
 			/** @description As the device reported it: untrusted text. */
 			stdout?: string | null;
 			/** Format: int32 */
-			version: number;
+			version?: number | null;
 		};
 		/** @description A provider's rollout settings. */
 		AgentUpdateSettings: {
@@ -21037,7 +21046,9 @@ export interface components {
 		};
 		/** @description A run on one of your devices. */
 		PortalAgentRun: {
-			/** @description Who approved this script version. */
+			/** @description An ad-hoc script, approved for this run only. */
+			adhoc: boolean;
+			/** @description Who approved this script version, or this ad-hoc run. */
 			approvers: string[];
 			/** Format: date-time */
 			createdAt: string;
@@ -21053,10 +21064,14 @@ export interface components {
 			/** @description The first lines of what it printed. */
 			outputSummary: string;
 			reason?: string | null;
+			/** @description The script's name, or the ad-hoc run's title. */
 			scriptName: string;
 			status: string;
-			/** Format: int32 */
-			version: number;
+			/**
+			 * Format: int32
+			 * @description The script version (none for an ad-hoc run).
+			 */
+			version?: number | null;
 		};
 		PortalAgents: {
 			/**

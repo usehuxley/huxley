@@ -1191,3 +1191,292 @@ async fn a_device_ignores_releases_for_other_platforms_and_older_versions() {
         assert!(matches!(answer, Response::Ok), "{why}: {answer:?}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // one ad-hoc run, from writing it to its output
+async fn an_adhoc_run_is_approved_with_a_passkey_and_runs() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, Check, digest};
+    use huxley_agent_crypto::webauthn::testing::{SoftPasskey, UP_UV};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    use huxley_agent_crypto::{SignatureSuite, SigningKey};
+    use huxley_agent_gateway::{adhoc, approvals, dispatch, policy};
+    const RP: &str = "huxley.example.com";
+    const ORIGIN: &str = "https://huxley.example.com";
+    const SOURCE: &str =
+        "import os, json\nprint('adhoc', json.load(open(os.environ['HUXLEY_PARAMETERS']))['who'])";
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let unb64 = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .unwrap()
+    };
+    let check = Check {
+        rp_id: RP,
+        origins: &[ORIGIN],
+        user_verification: true,
+        require_post_quantum: true,
+    };
+    let Some(pools) = pools().await else { return };
+    let root_org = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root_org,
+        huxley_orgs::OrgKind::Provider,
+        &huxley_db::testing::unique("Ad-hoc MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let approver_user = huxley_auth::create_user(
+        &mut tx,
+        &ctx,
+        &format!("{}@example.com", Uuid::now_v7().simple()),
+        "Approver",
+        "correct horse battery staple 1",
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+
+    // An approver, enrolled with a passkey and an ML-DSA-87 key.
+    let passkey = SoftPasskey::new();
+    let (pq, seed) = ApproverPqKey::generate().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let nonce = approvals::begin_enrolment(&mut tx, provider, approvals::Who::User(approver_user))
+        .await
+        .unwrap();
+    let statement = serde_json::to_vec(&serde_json::json!({
+        "kind": "approver-enrolment", "orgId": provider, "userId": approver_user,
+        "nonce": nonce, "mlDsa87": pq.public(),
+    }))
+    .unwrap();
+    let credential = passkey.credential();
+    approvals::finish_enrolment(
+        &mut tx,
+        &ctx,
+        approvals::Enrolment {
+            org_id: provider,
+            who: approvals::Who::User(approver_user),
+            name: "Approver",
+            passkey: credential.clone(),
+            approval: &Approval {
+                statement: b64(&statement),
+                assertion: passkey.assert(RP, ORIGIN, &digest(&statement), UP_UV),
+                ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+            },
+            wrapped_seed: wrap::wrap(
+                &[1; 32],
+                Purpose::ApproverKey,
+                &credential.credential_id,
+                &seed[..],
+            )
+            .unwrap(),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+
+    // Ad-hoc scripts on, and the root signs a policy that says so.
+    adhoc::set_rules(
+        &mut tx,
+        &ctx,
+        provider,
+        adhoc::PolicyRules {
+            adhoc_enabled: true,
+        },
+    )
+    .await
+    .unwrap();
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    policy::register_root(&mut tx, &ctx, provider, &root.public().to_text(), "offline")
+        .await
+        .unwrap();
+    dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
+        .await
+        .unwrap();
+    let draft = policy::draft(&mut tx, provider, RP, vec![ORIGIN.into()], None)
+        .await
+        .unwrap();
+    assert!(draft.adhoc.enabled, "the draft carries the rule");
+    policy::upload_policy(&mut tx, &ctx, provider, &draft.sign(&[&root]).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // A device installed to allow ad-hoc scripts, enrolled and approved.
+    let stop = CancellationToken::new();
+    let (address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, provider).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_full(
+        dir.path(),
+        &address,
+        &ca_pem,
+        &secret,
+        Some(&root.public()),
+        "scripts+adhoc",
+    );
+    let socket = config.socket.clone();
+    let core = Arc::new(
+        Core::open(config)
+            .unwrap()
+            .with_facts(test_device())
+            .with_inventory(test_inventory(Uuid::now_v7().to_string())),
+    );
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    let exec_listener = huxley_agent::transport::bind_exec(&core.exec_socket()).unwrap();
+    tokio::spawn(core::serve_exec(core.clone(), exec_listener, stop.clone()));
+    let work = tempfile::tempdir().unwrap();
+    tokio::spawn(huxley_agent::exec::run(
+        core.exec_socket(),
+        work.path().to_path_buf(),
+        stop.child_token(),
+    ));
+    tokio::spawn(net::run(
+        socket.clone(),
+        fast(Duration::ZERO),
+        stop.child_token(),
+    ));
+    let (device, _, _) =
+        wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &ctx, device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    wait_for("check-in with the scripts+adhoc ceiling", || async {
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        let ceiling: Option<String> =
+            sqlx::query_scalar("SELECT ceiling FROM agent_devices WHERE id = $1")
+                .bind(device)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        ceiling.filter(|c| c == "scripts+adhoc")
+    })
+    .await;
+
+    // Someone writes a run; it waits for approval.
+    let new_run = |title: &str| adhoc::NewAdHoc {
+        org_id: provider,
+        title: title.into(),
+        language: "python".into(),
+        source: SOURCE.into(),
+        parameters: serde_json::json!({ "who": "the approver" }),
+        device_ids: vec![device],
+        timeout_secs: None,
+        expires_in_minutes: None,
+    };
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let run = adhoc::create(&mut tx, &ctx, &new_run("Say who approved"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(run.status, "awaiting_approval");
+    let statement = unb64(&run.statement);
+    let parsed: huxley_agent_proto::task::AdHocStatement =
+        serde_json::from_slice(&statement).unwrap();
+    assert_eq!(parsed.device_ids, vec![device]);
+    assert_eq!(parsed.run_id, run.id);
+    assert_eq!(run.challenge, b64(&digest(&statement)));
+
+    // An approval of something else doesn't count.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let other = b"{\"kind\":\"adhoc\"}".to_vec();
+    let wrong = adhoc::approve(
+        &mut tx,
+        &crypto,
+        &ctx,
+        run.id,
+        approvals::Who::User(approver_user),
+        &Approval {
+            statement: b64(&other),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&other), UP_UV),
+            ml_dsa_87: Some(pq.sign(&other).unwrap()),
+        },
+        &check,
+    )
+    .await;
+    assert!(wrong.is_err());
+    tx.rollback().await.unwrap();
+
+    // The approver taps their passkey over exactly this run: that meets the
+    // quorum of one, so it's dispatched at once.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let approved = adhoc::approve(
+        &mut tx,
+        &crypto,
+        &ctx,
+        run.id,
+        approvals::Who::User(approver_user),
+        &Approval {
+            statement: run.statement.clone(),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&statement), UP_UV),
+            ml_dsa_87: Some(pq.sign(&statement).unwrap()),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(approved.run.status, "dispatched");
+    assert_eq!(approved.tasks.len(), 1);
+    let task = &approved.tasks[0];
+    assert_eq!(task.adhoc_run_id, Some(run.id));
+    assert_eq!(task.script_id, None);
+    assert_eq!(task.script_name, "Say who approved");
+
+    // The device runs it, with the approved parameters.
+    let task_id = task.id;
+    let (stdout, exit_code) = wait_for("the ad-hoc run succeeds", || async {
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        let row: (String, Option<String>, Option<i32>) =
+            sqlx::query_as("SELECT status, stdout, exit_code FROM agent_tasks WHERE id = $1")
+                .bind(task_id)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        (row.0 == "succeeded").then_some((row.1, row.2))
+    })
+    .await;
+    assert_eq!(exit_code, Some(0));
+    assert!(stdout.unwrap_or_default().contains("adhoc the approver"));
+
+    // A dispatched run can't be approved or cancelled again; a waiting one
+    // can be cancelled, and then not approved.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    assert!(adhoc::cancel(&mut tx, &ctx, run.id).await.is_err());
+    let second = adhoc::create(&mut tx, &ctx, &new_run("Never mind"))
+        .await
+        .unwrap();
+    let cancelled = adhoc::cancel(&mut tx, &ctx, second.id).await.unwrap();
+    assert_eq!(cancelled.status, "cancelled");
+    let second_bytes = unb64(&second.statement);
+    let late = adhoc::approve(
+        &mut tx,
+        &crypto,
+        &ctx,
+        second.id,
+        approvals::Who::User(approver_user),
+        &Approval {
+            statement: second.statement.clone(),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&second_bytes), UP_UV),
+            ml_dsa_87: Some(pq.sign(&second_bytes).unwrap()),
+        },
+        &check,
+    )
+    .await;
+    assert!(late.is_err(), "a cancelled run can't be approved");
+    tx.commit().await.unwrap();
+    stop.cancel();
+}

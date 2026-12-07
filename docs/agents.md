@@ -190,6 +190,21 @@ The core refuses the task unless all of these hold:
 
 Every verdict is written to the device's local audit log, with the reason when a task is refused, and reported back to Huxley.
 
+### Ad-hoc scripts: a passkey tap per run
+
+An ad-hoc script isn't a library script version. Its approval covers one run, a statement of kind `adhoc`, which names:
+- the source's hash and the exact parameter values (there's no schema);
+- the devices it may run on, at most 1,000, all in one organization;
+- the account to run as;
+- when it expires, at most 24 hours after it's issued.
+
+The same quorum and client co-approval apply as for script versions. The core accepts it only when all of these allow ad-hoc scripts:
+- the device's installed ceiling is `scripts+adhoc`;
+- the root-signed policy turns ad-hoc scripts on (they're off by default);
+- the client hasn't turned them off, or lowered its ceiling to `scripts`.
+
+It also checks that this device is listed, the parameters are exactly the approved ones, and the envelope doesn't outlive the approval. **An approval runs once per device.** The core remembers it until it expires, so the server can't run it again in a new envelope.
+
 ### Running a script on devices
 
 `POST /api/v1/agents/tasks` runs an approved script version on devices. It needs `agent:run` at each device's organization:

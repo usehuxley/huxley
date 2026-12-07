@@ -67,14 +67,26 @@ pub async fn report(
     device: &DeviceIdentity,
     r: &Report,
 ) -> RegistryResult<()> {
-    let current: Option<(String, Uuid, i32)> = sqlx::query_as(
-        "SELECT status, script_id, version FROM agent_tasks WHERE id = $1 AND device_id = $2 FOR UPDATE",
+    #[derive(sqlx::FromRow)]
+    struct Current {
+        status: String,
+        script_id: Option<Uuid>,
+        version: Option<i32>,
+        adhoc_run_id: Option<Uuid>,
+    }
+    let current: Option<Current> = sqlx::query_as(
+        "SELECT status, script_id, version, adhoc_run_id FROM agent_tasks WHERE id = $1 AND device_id = $2 FOR UPDATE",
     )
     .bind(r.task_id)
     .bind(device.id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (current, script_id, version) = current.ok_or(RegistryError::NotFound)?;
+    let Current {
+        status: current,
+        script_id,
+        version,
+        adhoc_run_id,
+    } = current.ok_or(RegistryError::NotFound)?;
     if !allowed(&current, &r.status) {
         return Err(RegistryError::Invalid(format!(
             "a {current} task can't become {}",
@@ -126,6 +138,7 @@ pub async fn report(
                 "deviceId": device.id,
                 "scriptId": script_id,
                 "version": version,
+                "adhocRunId": adhoc_run_id,
                 "status": r.status,
                 "exitCode": r.exit_code,
             }),
