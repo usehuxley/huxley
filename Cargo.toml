@@ -71,6 +71,7 @@ huxley-agent = { path = "crates/huxley-agent" }
 huxley-templates = { path = "crates/huxley-templates" }
 huxley-pack-cli = { path = "crates/huxley-pack-cli" }
 huxley-agent-release = { path = "crates/huxley-agent-release" }
+huxley-agent-tpm-win = { path = "crates/huxley-agent-tpm-win" }
 huxley-packs = { path = "crates/huxley-packs" }
 huxley-datasets = { path = "crates/huxley-datasets" }
 huxley-ai = { path = "crates/huxley-ai" }
