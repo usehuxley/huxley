@@ -164,6 +164,32 @@ Agents check the approvals again, offline, against the approvers in the policy a
 
 The API is under `/api/v1/agents/approvers` and `/api/v1/agents/approvals/scripts/{scriptId}/versions/{version}`.
 
+## Tasks: what a device checks before running anything
+
+A device runs a script only from a **task** that passes every check in its core. The core has no network access and trusts nothing the network process tells it. A task carries:
+
+- the **envelope**, signed by a dispatch key the policy lists. It names this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account to run as, the limits, and which approved statement it's for;
+- the approved **statement** and its **approvals**;
+- the script **source** and **parameter schema**;
+- optional **secrets**, sealed to the device's `x25519+ml-kem-1024` key.
+
+The core refuses the task unless all of these hold:
+
+1. A dispatch key in the current policy signed the envelope, and that key hasn't expired.
+2. The envelope is for this device and its organization.
+3. It's valid now, and its nonce hasn't been seen. Nonces are kept until the task expires.
+4. Both the installed ceiling and the policy's ceiling for this client allow scripts.
+5. The statement is the one the envelope names, for this provider. The script belongs to the provider or to this device's own client. It's approved to run as the envelope's account, and the source and schema hash to what was approved.
+6. Enough distinct approvers in the policy approved it, as the quorum requires. The rules that apply:
+   - an approval the policy revokes doesn't count;
+   - both halves are needed unless the policy says otherwise;
+   - an approval must come from an origin the policy lists;
+   - a script listed as CLI-only needs CLI approvals.
+7. The parameters fit the approved schema.
+8. The secrets are exactly the ones the envelope names, or there are none.
+
+Every verdict is written to the device's local audit log, with the reason when a task is refused. Running accepted tasks comes in the next slice.
+
 ## Inventory
 
 Once a device is active, it sends its inventory. The core collects it and the network process sends it. The agent checks every 15 minutes and sends only when something changed, or once a day regardless. The gateway parses it as hostile input: unknown fields are refused, every list and string is capped, and a device may send at most 12 an hour. Linux reports:

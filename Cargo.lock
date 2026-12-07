@@ -2493,8 +2493,10 @@ dependencies = [
 name = "huxley-agent-proto"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "huxley-agent-crypto",
  "hyper-util",
+ "jsonschema",
  "prost",
  "protox",
  "rustls",
@@ -2507,6 +2509,7 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tower",
+ "utoipa",
  "uuid",
 ]
 

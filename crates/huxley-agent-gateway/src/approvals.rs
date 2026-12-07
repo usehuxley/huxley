@@ -54,7 +54,6 @@ pub struct EnrolmentStatement {
 }
 
 pub const ENROLMENT_KIND: &str = "approver-enrolment";
-pub const SCRIPT_KIND: &str = "script";
 
 /// A live (or revoked) approver.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -382,29 +381,7 @@ pub async fn approver_owner(conn: &mut PgConnection, id: Uuid) -> RegistryResult
         .ok_or(RegistryError::NotFound)
 }
 
-/// What approving a script version means (§6.10.3.9): exactly this source,
-/// these parameters, this script. Agents check the source they're sent
-/// against `sourceSha384`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScriptStatement {
-    /// `script`.
-    pub kind: String,
-    pub v: u32,
-    /// The provider whose policy lists the approvers.
-    pub provider_org_id: Uuid,
-    /// The script's organization.
-    pub org_id: Uuid,
-    pub script_id: Uuid,
-    pub key: String,
-    pub name: String,
-    pub language: String,
-    pub version: i32,
-    /// base64url SHA-384 of the source's UTF-8 bytes.
-    pub source_sha384: String,
-    /// base64url SHA-384 of the parameter schema's JSON.
-    pub parameters_sha384: String,
-}
+pub use huxley_agent_proto::task::ScriptStatement;
 
 fn sha384_b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, bytes))
@@ -456,7 +433,7 @@ pub async fn script_version(
     } = row.ok_or(RegistryError::NotFound)?;
     let provider_org_id = crate::policy::provider_of(conn, org_id).await?;
     let statement = ScriptStatement {
-        kind: SCRIPT_KIND.into(),
+        kind: huxley_agent_proto::task::SCRIPT_KIND.into(),
         v: 1,
         provider_org_id,
         org_id,
@@ -465,6 +442,8 @@ pub async fn script_version(
         name,
         language,
         version,
+        // Low-privilege accounts come with a per-script setting later.
+        run_as: "system".into(),
         source_sha384: sha384_b64(source.as_bytes()),
         parameters_sha384: sha384_b64(
             &serde_json::to_vec(&parameters).map_err(|e| invalid(e.to_string()))?,

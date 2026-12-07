@@ -1,0 +1,357 @@
+//! Tasks (design §6.10.3.4): what a device is asked to run, and every check
+//! the core makes before running it.
+//!
+//! A [`Task`] carries:
+//!
+//! - the **envelope**, signed by a dispatch key the policy lists: this run,
+//!   on this device, now, with these parameters, as this account, within
+//!   these limits, for this approved statement;
+//! - the approved **statement** and its **approvals**: who approved exactly
+//!   this script source and parameter schema (§6.10.3.3);
+//! - the **source** and **parameter schema**, whose hashes the statement
+//!   names;
+//! - optional **secrets**, sealed to this device's KEM key.
+//!
+//! [`verify`] checks all of it against the root-signed policy. Nothing from
+//! the server is trusted beyond what the policy's keys signed.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent_crypto::approval::{self, Approval, Check};
+use huxley_agent_crypto::webauthn::CLI_ORIGIN;
+use huxley_agent_crypto::{Label, Sealed, SignatureSuite, Signed, sha384};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::policy::Policy;
+
+/// The largest task accepted (approvals carry ML-DSA-87 signatures).
+pub const MAX_TASK_BYTES: usize = 900 * 1024;
+/// The largest script source.
+pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
+/// The longest a task may be valid for.
+pub const MAX_VALIDITY_SECS: i64 = 7 * 24 * 3600;
+/// Clock skew tolerated on `not_before`.
+pub const SKEW_SECS: i64 = 300;
+
+/// Dispatch suites this build verifies.
+const DISPATCH_SUITES: &[SignatureSuite] = &[SignatureSuite::Ed25519MlDsa87];
+
+/// What approving a script version means (§6.10.3.9): exactly this source,
+/// these parameters, this script, run as this account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScriptStatement {
+    /// `script`.
+    pub kind: String,
+    pub v: u32,
+    /// The provider whose policy lists the approvers.
+    pub provider_org_id: Uuid,
+    /// The script's organization: the provider (any of its clients'
+    /// devices) or one client (only its devices).
+    pub org_id: Uuid,
+    pub script_id: Uuid,
+    pub key: String,
+    pub name: String,
+    /// `pwsh` or `python`.
+    pub language: String,
+    pub version: i32,
+    /// `system` (root or SYSTEM); low-privilege accounts come later.
+    pub run_as: String,
+    /// base64url SHA-384 of the source's UTF-8 bytes.
+    pub source_sha384: String,
+    /// base64url SHA-384 of the parameter schema's JSON bytes.
+    pub parameters_sha384: String,
+}
+
+pub const SCRIPT_KIND: &str = "script";
+
+/// Limits for one run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Limits {
+    pub timeout_secs: u32,
+    pub output_bytes: u32,
+}
+
+/// The dispatch-signed part of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Envelope {
+    pub v: u32,
+    pub task_id: Uuid,
+    /// Single use; the core keeps it until `expires_at`.
+    pub nonce: String,
+    pub org_id: Uuid,
+    pub device_id: Uuid,
+    /// base64url [`approval::digest`] of the statement's bytes.
+    pub statement: String,
+    /// The run's parameters: data, never substituted into the source.
+    pub parameters: serde_json::Value,
+    pub not_before: i64,
+    pub expires_at: i64,
+    pub run_as: String,
+    pub limits: Limits,
+    /// base64url SHA-384 of the sealed secrets' JSON, when there are any.
+    #[serde(default)]
+    pub secrets_sha384: Option<String>,
+}
+
+/// What the gateway hands a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Task {
+    pub envelope: Signed,
+    /// base64url of the statement's exact bytes.
+    pub statement: String,
+    pub approvals: Vec<Approval>,
+    pub source: String,
+    /// The parameter schema's exact JSON text.
+    pub parameters_schema: String,
+    #[serde(default)]
+    pub secrets: Option<Sealed>,
+}
+
+/// The device as the core knows it.
+#[derive(Debug, Clone, Copy)]
+pub struct Device {
+    pub device_id: Uuid,
+    pub org_id: Uuid,
+    /// The installed ceiling allows scripts (the config's, which Huxley
+    /// can't raise).
+    pub scripts_allowed: bool,
+}
+
+/// A task that passed every check.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    pub envelope: Envelope,
+    pub statement: ScriptStatement,
+    pub source: String,
+    pub secrets: Option<Sealed>,
+    /// The approvers whose approvals counted.
+    pub approvers: Vec<Uuid>,
+}
+
+/// Why a task was refused. Each is logged, and reported to the server.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Rejected {
+    #[error("the task is malformed: {0}")]
+    Malformed(String),
+    #[error("no dispatch key in the policy signed the envelope")]
+    Unsigned,
+    #[error("the task is for another device or organization")]
+    WrongDevice,
+    #[error("the task isn't valid now")]
+    NotNow,
+    #[error("the task was already received (replay)")]
+    Replay,
+    #[error("the ceiling doesn't allow scripts on this device")]
+    Ceiling,
+    #[error("the statement doesn't match the envelope or the script: {0}")]
+    Statement(String),
+    #[error("not enough valid approvals: {valid} of {required}")]
+    Approvals { valid: u32, required: u32 },
+    #[error("the parameters don't fit the approved schema: {0}")]
+    Parameters(String),
+    #[error("the secrets don't match the envelope")]
+    Secrets,
+}
+
+fn b64_sha384(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(sha384(&[bytes]))
+}
+
+/// The ID a policy revokes an approval by: base64url SHA-384 of the
+/// approval's JSON.
+pub fn approval_id(approval: &Approval) -> String {
+    b64_sha384(&serde_json::to_vec(approval).unwrap_or_default())
+}
+
+/// base64url SHA-384 of sealed secrets, as the envelope names them.
+pub fn secrets_digest(sealed: &Sealed) -> String {
+    b64_sha384(&serde_json::to_vec(sealed).unwrap_or_default())
+}
+
+/// Whether a ceiling name allows scripts.
+fn allows_scripts(ceiling: &str) -> bool {
+    matches!(ceiling, "scripts" | "scripts+adhoc")
+}
+
+impl Envelope {
+    /// Signs the envelope with a dispatch key (the server does this).
+    pub fn sign(&self, key: &huxley_agent_crypto::SigningKey) -> Result<Signed, Rejected> {
+        let bytes = serde_json::to_vec(self).map_err(|e| Rejected::Malformed(e.to_string()))?;
+        Signed::sign(Label::Envelope, &bytes, &[key])
+            .map_err(|e| Rejected::Malformed(e.to_string()))
+    }
+}
+
+/// The envelope's bytes, if one of the policy's live dispatch keys signed it.
+fn dispatch_signed(signed: &Signed, policy: &Policy, now: i64) -> Result<Vec<u8>, Rejected> {
+    policy
+        .dispatch_keys
+        .iter()
+        .filter(|k| k.not_after > now)
+        .find_map(|k| {
+            signed
+                .verify(Label::Envelope, &[&k.key], DISPATCH_SUITES)
+                .ok()
+        })
+        .ok_or(Rejected::Unsigned)
+}
+
+/// Checks a task against the policy, for this device, at `now`.
+/// `seen(nonce)` says whether the nonce was used already; the caller
+/// records it once the task is accepted.
+///
+/// # Errors
+/// The first check that fails.
+#[allow(clippy::too_many_lines)] // the checks of §6.10.3.4, in order
+pub fn verify(
+    task: &Task,
+    policy: &Policy,
+    device: &Device,
+    now: i64,
+    seen: impl Fn(&str) -> bool,
+) -> Result<Verified, Rejected> {
+    // 1. Signed by a dispatch key the policy lists, before parsing.
+    let bytes = dispatch_signed(&task.envelope, policy, now)?;
+    if bytes.len() > MAX_TASK_BYTES {
+        return Err(Rejected::Malformed("envelope too large".into()));
+    }
+    let envelope: Envelope =
+        serde_json::from_slice(&bytes).map_err(|e| Rejected::Malformed(e.to_string()))?;
+    if envelope.v != 1 {
+        return Err(Rejected::Malformed(format!(
+            "envelope version {}",
+            envelope.v
+        )));
+    }
+    // 2. This device.
+    if envelope.device_id != device.device_id || envelope.org_id != device.org_id {
+        return Err(Rejected::WrongDevice);
+    }
+    // 3. Now, and once.
+    if now + SKEW_SECS < envelope.not_before
+        || now >= envelope.expires_at
+        || envelope.expires_at - envelope.not_before > MAX_VALIDITY_SECS
+    {
+        return Err(Rejected::NotNow);
+    }
+    if envelope.nonce.len() < 16 || envelope.nonce.len() > 128 {
+        return Err(Rejected::Malformed("nonce".into()));
+    }
+    if seen(&envelope.nonce) {
+        return Err(Rejected::Replay);
+    }
+    // 4. The ceiling: the installed one, and the policy's for this client.
+    let policy_ceiling = policy
+        .ceilings
+        .per_client
+        .get(&device.org_id)
+        .unwrap_or(&policy.ceilings.default);
+    if !device.scripts_allowed || !allows_scripts(policy_ceiling) {
+        return Err(Rejected::Ceiling);
+    }
+    // 5. The statement: the one the envelope names, for this provider and
+    // this device's organization, for exactly this source and schema.
+    let statement_bytes = URL_SAFE_NO_PAD
+        .decode(&task.statement)
+        .map_err(|_| Rejected::Malformed("statement".into()))?;
+    if URL_SAFE_NO_PAD.encode(approval::digest(&statement_bytes)) != envelope.statement {
+        return Err(Rejected::Statement(
+            "the envelope names another statement".into(),
+        ));
+    }
+    let statement: ScriptStatement =
+        serde_json::from_slice(&statement_bytes).map_err(|e| Rejected::Statement(e.to_string()))?;
+    if statement.kind != SCRIPT_KIND || statement.v != 1 {
+        return Err(Rejected::Statement("not a script statement".into()));
+    }
+    if statement.provider_org_id != policy.org_id {
+        return Err(Rejected::Statement(
+            "approved under another provider".into(),
+        ));
+    }
+    if statement.org_id != policy.org_id && statement.org_id != device.org_id {
+        return Err(Rejected::Statement(
+            "the script belongs to another client".into(),
+        ));
+    }
+    if statement.run_as != envelope.run_as {
+        return Err(Rejected::Statement(
+            "approved to run as another account".into(),
+        ));
+    }
+    if task.source.len() > MAX_SOURCE_BYTES
+        || b64_sha384(task.source.as_bytes()) != statement.source_sha384
+    {
+        return Err(Rejected::Statement(
+            "the source isn't the approved source".into(),
+        ));
+    }
+    if b64_sha384(task.parameters_schema.as_bytes()) != statement.parameters_sha384 {
+        return Err(Rejected::Statement(
+            "the parameter schema isn't the approved one".into(),
+        ));
+    }
+    // 6. Approvals: distinct approvers the policy lists, not revoked, both
+    // halves when the policy says so, from the CLI when it must be.
+    let rules = &policy.approvals;
+    let origins: Vec<&str> = rules.origins.iter().map(String::as_str).collect();
+    let cli_only = rules.cli_only_scripts.contains(&statement.script_id);
+    let check = Check {
+        rp_id: &rules.rp_id,
+        origins: &origins,
+        user_verification: true,
+        require_post_quantum: rules.require_post_quantum,
+    };
+    let mut approvers: Vec<Uuid> = Vec::new();
+    for a in &task.approvals {
+        if a.statement != task.statement || policy.revoked_approvals.contains(&approval_id(a)) {
+            continue;
+        }
+        let Some(approver) = policy.approvers.iter().find(|p| {
+            p.client_org_id.is_none() && p.key.passkey.credential_id == a.assertion.credential_id
+        }) else {
+            continue;
+        };
+        let Ok(verified) = approval::verify(&approver.key, a, &check) else {
+            continue;
+        };
+        if cli_only && verified.origin != CLI_ORIGIN {
+            continue;
+        }
+        if !approvers.contains(&approver.id) {
+            approvers.push(approver.id);
+        }
+    }
+    let required = rules.quorum.default.max(1);
+    let valid = u32::try_from(approvers.len()).unwrap_or(u32::MAX);
+    if valid < required {
+        return Err(Rejected::Approvals { valid, required });
+    }
+    // 7. Parameters fit the approved schema.
+    let schema: serde_json::Value = serde_json::from_str(&task.parameters_schema)
+        .map_err(|e| Rejected::Parameters(e.to_string()))?;
+    let validator =
+        jsonschema::validator_for(&schema).map_err(|e| Rejected::Parameters(e.to_string()))?;
+    if let Some(first) = validator.iter_errors(&envelope.parameters).next() {
+        return Err(Rejected::Parameters(first.to_string()));
+    }
+    // 8. Secrets are the ones the envelope names, or there are none.
+    match (&task.secrets, &envelope.secrets_sha384) {
+        (None, None) => {}
+        (Some(s), Some(d)) if secrets_digest(s) == *d => {}
+        _ => return Err(Rejected::Secrets),
+    }
+    Ok(Verified {
+        statement,
+        source: task.source.clone(),
+        secrets: task.secrets.clone(),
+        approvers,
+        envelope,
+    })
+}

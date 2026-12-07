@@ -8,8 +8,15 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# OpenAPI schemas for the types the server's API shows.
+utoipa = ["dep:utoipa"]
+
 [dependencies]
+base64.workspace = true
 huxley-agent-crypto.workspace = true
+jsonschema.workspace = true
+utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 hyper-util.workspace = true
 prost.workspace = true
