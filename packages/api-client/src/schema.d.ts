@@ -2168,6 +2168,81 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/adhoc': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The newest ad-hoc runs the caller may see (`agent:run`). */
+		get: operations['list_agent_adhoc_runs'];
+		put?: never;
+		/**
+		 * Writes an ad-hoc run for one organization's devices. It waits for
+		 *     approvals, then is dispatched.
+		 */
+		post: operations['create_agent_adhoc_run'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/adhoc/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** An ad-hoc run, with its approvals and tasks. */
+		get: operations['get_agent_adhoc_run'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/adhoc/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Approves an ad-hoc run with the caller's approver key; dispatches it if
+		 *     that meets the quorum.
+		 */
+		post: operations['approve_agent_adhoc_run'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/adhoc/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Cancels an ad-hoc run still awaiting approval. */
+		post: operations['cancel_agent_adhoc_run'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/approvals/scripts/{script_id}/versions/{version}': {
 		parameters: {
 			query?: never;
@@ -2364,6 +2439,27 @@ export interface paths {
 		 *     newer version, this organization.
 		 */
 		post: operations['upload_agent_policy'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/policy-rules': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What the next policy draft proposes for a provider organization. */
+		get: operations['get_agent_policy_rules'];
+		/**
+		 * Changes what the next policy draft proposes. Devices follow only once
+		 *     the org root signs a policy that says so.
+		 */
+		put: operations['set_agent_policy_rules'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -13983,12 +14079,99 @@ export interface components {
 			/** Format: uuid */
 			workflowId: string;
 		};
+		/** @description One approval of an ad-hoc run. */
+		AgentAdHocApproval: {
+			/** Format: uuid */
+			approverId: string;
+			approverName: string;
+			/**
+			 * Format: uuid
+			 * @description Set when a client's own approver gave it (co-approval).
+			 */
+			clientOrgId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			postQuantum: boolean;
+			revoked: boolean;
+			/** Format: uuid */
+			userId?: string | null;
+		};
+		/**
+		 * @description What approving did: the run as it stands, and the tasks if this
+		 *     approval completed the quorum.
+		 */
+		AgentAdHocApproved: {
+			run: components['schemas']['AgentAdHocRun'];
+			tasks: components['schemas']['AgentTask'][];
+		};
+		/** @description An ad-hoc run, as people see it. */
+		AgentAdHocRun: {
+			/** @description base64url digest of it: the passkey's challenge. */
+			challenge: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			deviceIds: string[];
+			/** Format: date-time */
+			dispatchedAt?: string | null;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			language: string;
+			/** Format: uuid */
+			orgId: string;
+			parameters: Record<string, never>;
+			/** Format: uuid */
+			providerOrgId: string;
+			source: string;
+			/** @description base64url of the statement approvers sign. */
+			statement: string;
+			/** @description `awaiting_approval`, `dispatched`, `cancelled` or `expired`. */
+			status: string;
+			/** Format: int32 */
+			timeoutSecs: number;
+			title: string;
+		};
+		/** @description An ad-hoc run, its approvals, and what approving it takes. */
+		AgentAdHocRunState: {
+			approvals: components['schemas']['AgentAdHocApproval'][];
+			/** @description Whether the person who wrote it may approve it. */
+			authorMayApprove: boolean;
+			/**
+			 * Format: int32
+			 * @description And from the organization's own approvers (co-approval).
+			 */
+			clientRequired: number;
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			/**
+			 * Format: int32
+			 * @description Approvals the signed policy asks for from the provider's approvers.
+			 */
+			required: number;
+			rpId: string;
+			run: components['schemas']['AgentAdHocRun'];
+			/** @description The tasks it made, once dispatched. */
+			tasks: components['schemas']['AgentTask'][];
+		};
 		AgentOrg: {
 			/**
 			 * Format: uuid
 			 * @description A provider organization.
 			 */
 			orgId: string;
+		};
+		/**
+		 * @description What the next policy draft proposes, set by the provider's admins. The
+		 *     root signs every change; `huxley-root sign` marks risky ones.
+		 */
+		AgentPolicyRules: {
+			/** @description Ad-hoc scripts at all (off by default). */
+			adhocEnabled: boolean;
 		};
 		AgentPolicyState: {
 			/** @description The current signed policy, as uploaded. */
@@ -14557,6 +14740,9 @@ export interface components {
 			title: string;
 			/** @description The workflow's name, if the run is of a saved workflow. */
 			workflowName?: string | null;
+		};
+		ApproveAgentAdHocRequest: {
+			approval: Record<string, never>;
 		};
 		ApproveRequest: {
 			/**
@@ -20150,6 +20336,29 @@ export interface components {
 			orgId: string;
 			orgName: string;
 		};
+		/** @description An ad-hoc run to approve. */
+		NewAgentAdHocRun: {
+			deviceIds: string[];
+			/**
+			 * Format: int32
+			 * @description How long it may wait for approvals and for offline devices, at most
+			 *     24 hours (default 60 minutes).
+			 */
+			expiresInMinutes?: number | null;
+			/** @description `pwsh` or `python`. */
+			language: string;
+			/**
+			 * Format: uuid
+			 * @description The organization whose devices run it: one client, or the provider.
+			 */
+			orgId: string;
+			/** @description The values the script gets (approved as they are; no schema). */
+			parameters?: Record<string, never>;
+			source: string;
+			/** Format: int32 */
+			timeoutSecs?: number | null;
+			title: string;
+		};
 		/** @description What to run, where. */
 		NewAgentTasks: {
 			/**
@@ -24441,6 +24650,11 @@ export interface components {
 			 *     scripts on your devices (0 to 5; default 0).
 			 */
 			coApprovals?: number | null;
+		};
+		SetAgentPolicyRulesRequest: {
+			/** Format: uuid */
+			orgId: string;
+			rules: components['schemas']['AgentPolicyRules'];
 		};
 		SetAgentUpdates: {
 			/** Format: int32 */
@@ -30410,6 +30624,142 @@ export interface operations {
 			};
 		};
 	};
+	list_agent_adhoc_runs: {
+		parameters: {
+			query?: {
+				/** @description At most 200 (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentAdHocRun'][];
+				};
+			};
+		};
+	};
+	create_agent_adhoc_run: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentAdHocRun'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentAdHocRun'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_adhoc_run: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentAdHocRunState'];
+				};
+			};
+		};
+	};
+	approve_agent_adhoc_run: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApproveAgentAdHocRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentAdHocApproved'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	cancel_agent_adhoc_run: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentAdHocRun'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_agent_script_approvals: {
 		parameters: {
 			query?: never;
@@ -30775,6 +31125,51 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_policy_rules: {
+		parameters: {
+			query: {
+				/** @description A provider organization. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentPolicyRules'];
+				};
+			};
+		};
+	};
+	set_agent_policy_rules: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetAgentPolicyRulesRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentPolicyRules'];
 				};
 			};
 		};

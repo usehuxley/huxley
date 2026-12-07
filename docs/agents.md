@@ -205,6 +205,20 @@ The same quorum and client co-approval apply as for script versions. The core ac
 
 It also checks that this device is listed, the parameters are exactly the approved ones, and the envelope doesn't outlive the approval. **An approval runs once per device.** The core remembers it until it expires, so the server can't run it again in a new envelope.
 
+To use them:
+
+1. **Turn them on.** In **Settings → Huxley agent**, a provider admin (`agent:manage`) ticks *Allow ad-hoc scripts* under the provider's approvers (`PUT /api/v1/agents/policy-rules`). That changes only the next policy draft. The org root then signs it with `huxley-root sign`, which marks the change with `!`, and you upload it. Until then, Huxley refuses ad-hoc runs.
+2. **Install devices that allow them** with `ceiling = "scripts+adhoc"`. A client can still turn them off in the portal.
+3. **Write a run.** Under **Settings → Huxley agent → Ad-hoc scripts**, someone with `agent:run` chooses:
+   - the organization;
+   - a title, the language (PowerShell 7 or Python 3) and the script;
+   - the parameters, as a JSON object;
+   - its devices;
+   - a timeout, and how long it may wait for approval (at most 24 hours).
+
+   The API is `POST /api/v1/agents/adhoc`.
+4. **Approve it.** Approvers (`agent:approve`) see exactly what they sign (the script, the parameters and the devices) and approve it with a passkey tap (`POST /api/v1/agents/adhoc/{id}/approve`). When the approvals meet the policy's quorum, and the client's co-approval if it asks for one, the run is sent to the devices at once. The run's page then shows what each device reported. A run still waiting can be cancelled.
+
 ### Running a script on devices
 
 `POST /api/v1/agents/tasks` runs an approved script version on devices. It needs `agent:run` at each device's organization:

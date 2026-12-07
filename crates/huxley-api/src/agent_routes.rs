@@ -350,7 +350,11 @@ pub struct OrgParam {
 }
 
 /// Checks `agent:manage` at a provider organization.
-async fn provider_admin(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<()> {
+pub(crate) async fn provider_admin(
+    state: &AppState,
+    authed: &Authed,
+    org_id: Uuid,
+) -> ApiResult<()> {
     authed
         .require_at(state, permissions::AGENT_MANAGE, org_id)
         .await?;

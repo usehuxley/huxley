@@ -2011,3 +2011,301 @@ async fn a_client_can_require_its_own_approval_from_the_portal() {
     let (status, tasks) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(run)).await;
     assert_eq!(status, StatusCode::CREATED, "{tasks}");
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the ad-hoc flow through the API, in order
+async fn adhoc_runs_need_the_signed_policy_then_a_passkey_per_run() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, digest};
+    use huxley_agent_proto::policy::Policy;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let client = org(&pools, msp, "Client").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+    let tech_email = user(&pools, "technician", Some(client)).await;
+    let tech = huxley_testkit::sign_in(&app, &tech_email, PASSWORD).await;
+    let reader = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "read_only", Some(client)).await,
+        PASSWORD,
+    )
+    .await;
+    // The client's admin runs scripts there (`agent:run`).
+    let writer =
+        huxley_testkit::sign_in(&app, &user(&pools, "admin", Some(client)).await, PASSWORD).await;
+
+    // The rules are the provider admins' to change: a client's technician
+    // doesn't even see the provider.
+    let rules = |on: bool| json!({ "orgId": msp, "rules": { "adhocEnabled": on } });
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/v1/agents/policy-rules",
+        &tech,
+        Some(rules(true)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy-rules?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["adhocEnabled"], false, "off by default");
+
+    // An active device of the client, installed for ad-hoc scripts.
+    let (_, token) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": client, "name": "Client", "expiresInDays": 1, "maxUses": 1 })),
+    )
+    .await;
+    let device = enrol(&pools, token["secret"].as_str().unwrap(), "client-pc").await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/devices/{device}/approve"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts+adhoc' WHERE id = $1")
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // The owner approves; the root and a first policy, ad-hoc still off.
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let sign_and_upload = |expect_adhoc: bool| {
+        let (app, owner, key) = (&app, &owner, &key);
+        async move {
+            let (_, state) = call(
+                app,
+                "GET",
+                &format!("/api/v1/agents/policy?orgId={msp}"),
+                owner,
+                None,
+            )
+            .await;
+            let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+            assert_eq!(draft.adhoc.enabled, expect_adhoc);
+            let (status, body) = call(
+                app,
+                "POST",
+                "/api/v1/agents/policy",
+                owner,
+                Some(json!({ "orgId": msp, "signed": draft.sign(&[key]).unwrap() })),
+            )
+            .await;
+            assert!(status.is_success(), "{status}: {body}");
+        }
+    };
+    sign_and_upload(false).await;
+    let run = json!({
+        "orgId": client,
+        "title": "Restart the spooler",
+        "language": "pwsh",
+        "source": "Restart-Service Spooler",
+        "parameters": {},
+        "deviceIds": [device],
+    });
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("signed policy"),
+        "{body}"
+    );
+
+    // Turned on, and only once the root signs it does it take effect.
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/v1/agents/policy-rules",
+        &owner,
+        Some(rules(true)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &owner,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not signed yet");
+    sign_and_upload(true).await;
+
+    // Technicians and read-only people can't write runs (`agent:run`).
+    for who in [&reader, &tech] {
+        let (status, _) = call(&app, "POST", "/api/v1/agents/adhoc", who, Some(run.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &writer,
+        Some(run.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["status"], "awaiting_approval");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let (status, listed) = call(&app, "GET", "/api/v1/agents/adhoc", &writer, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id.as_str())
+    );
+
+    // The owner sees what approving takes, and approves with their passkey:
+    // it's dispatched at once (a quorum of one).
+    let (status, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/adhoc/{id}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{state}");
+    assert_eq!(state["required"], 1);
+    assert!(state["me"].is_object(), "the owner is an approver");
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(state["run"]["statement"].as_str().unwrap())
+        .unwrap();
+    let approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    // The technician can't approve.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{id}/approve"),
+        &tech,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, approved) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{id}/approve"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    assert_eq!(approved["run"]["status"], "dispatched");
+    assert_eq!(approved["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(approved["tasks"][0]["scriptName"], "Restart the spooler");
+    assert_eq!(approved["tasks"][0]["adhocRunId"], id.as_str());
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/adhoc/{id}"),
+        &writer,
+        None,
+    )
+    .await;
+    assert_eq!(state["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(state["approvals"].as_array().unwrap().len(), 1);
+
+    // A waiting run can be cancelled; a dispatched one can't.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{id}/cancel"),
+        &writer,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, second) = call(&app, "POST", "/api/v1/agents/adhoc", &owner, Some(run)).await;
+    let second = second["id"].as_str().unwrap();
+    let (status, cancelled) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{second}/cancel"),
+        &writer,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cancelled["status"], "cancelled");
+
+    // Everything is in the audit log.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE org_id = ANY($1) AND action LIKE 'agent.%' ORDER BY id",
+    )
+    .bind(vec![msp, client])
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    for action in [
+        "agent.policy_rules_changed",
+        "agent.adhoc_created",
+        "agent.adhoc_approved",
+        "agent.adhoc_dispatched",
+        "agent.adhoc_cancelled",
+    ] {
+        assert!(actions.iter().any(|a| a == action), "{action}");
+    }
+}

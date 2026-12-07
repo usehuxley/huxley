@@ -43,4 +43,22 @@ test.describe('Huxley agent settings', () => {
 		await expect(page.getByText(`Revoked the token ${name}.`)).toBeVisible();
 		await expect(row.getByText('Revoked', { exact: true })).toBeVisible();
 	});
+
+	test('ad-hoc runs start from their own page and need devices that allow them', async ({
+		page
+	}) => {
+		await signInPage(page, email, password);
+		await page.goto('/settings/agents');
+		await page.getByRole('link', { name: 'Ad-hoc scripts' }).click();
+		await expect(page.getByRole('heading', { name: 'Ad-hoc scripts', level: 2 })).toBeVisible();
+		// No organization, no devices; and no device here is installed with
+		// scripts+adhoc, so nothing can be asked for.
+		await expect(page.getByText('Choose an organization first.')).toBeVisible();
+		const org = page.getByLabel('Organization');
+		const first = await org.locator('option').nth(1).getAttribute('value');
+		await org.selectOption(first ?? '');
+		await expect(page.getByText(/are installed to allow ad-hoc scripts/)).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Ask for approval' })).toBeDisabled();
+		await expect(page.getByText('No ad-hoc runs yet')).toBeVisible();
+	});
 });
