@@ -2297,6 +2297,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/tasks/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Whether a run needs the person's passkey (more than 25 devices, several
+		 *     clients, or past their sliding window), and if so the statement to sign.
+		 *     Send the run back to `POST /tasks` with `confirmation`.
+		 */
+		post: operations['confirm_agent_tasks'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/tasks/{id}': {
 		parameters: {
 			query?: never;
@@ -16195,6 +16216,20 @@ export interface components {
 			/** @description From the emailed link. */
 			token: string;
 		};
+		/**
+		 * @description A confirmation challenge: the statement to sign, and its digest (the
+		 *     passkey's challenge).
+		 */
+		ConfirmationChallenge: {
+			/** @description base64url digest the passkey signs. */
+			challenge: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description Why the run needs it. */
+			reason: string;
+			/** @description base64url of the statement's bytes. */
+			statement: string;
+		};
 		/** @description An app connected to your account through OAuth. */
 		ConnectedAppView: {
 			/** Format: date-time */
@@ -19869,6 +19904,11 @@ export interface components {
 		};
 		/** @description What to run, where. */
 		NewAgentTasks: {
+			/**
+			 * @description The person's passkey over this run, when the run is large enough to
+			 *     need one (from `POST /api/v1/agents/tasks/confirm`).
+			 */
+			confirmation?: Record<string, never> | null;
 			deviceIds: string[];
 			/**
 			 * Format: int32
@@ -30275,6 +30315,30 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	confirm_agent_tasks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentTasks'];
+			};
+		};
+		responses: {
+			/** @description The challenge, or null when the run needs no confirmation */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConfirmationChallenge'] | null;
 				};
 			};
 		};

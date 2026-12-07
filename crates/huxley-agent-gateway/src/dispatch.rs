@@ -28,9 +28,17 @@ use crate::registry::{RegistryError, RegistryResult};
 const PURPOSE: &str = "agent_dispatch_key";
 /// How long a dispatch key is listed for.
 const KEY_LIFETIME: Duration = Duration::days(365);
-/// Runs on more devices than this, or on several clients, need a passkey
-/// confirmation (§6.10.5.4); until that lands they're refused.
+/// Runs on more devices than this, or on several clients, need the
+/// person's passkey (§6.10.5.4, the blast-radius guard).
 pub const MAX_DEVICES: usize = 25;
+/// No run, confirmed or not, goes to more devices than this.
+pub const HARD_MAX_DEVICES: usize = 1000;
+/// A person's sliding window: more devices than this in it needs a
+/// passkey too, so a large run can't be split into small ones.
+pub const WINDOW_DEVICES: i64 = 100;
+pub const WINDOW: Duration = Duration::minutes(15);
+/// How long a confirmation challenge is good for.
+const CONFIRMATION_LIFETIME: Duration = Duration::minutes(5);
 pub const DEFAULT_TIMEOUT_SECS: u32 = 300;
 pub const MAX_TIMEOUT_SECS: u32 = 3600;
 pub const DEFAULT_EXPIRY_MINUTES: u32 = 60;
@@ -213,6 +221,217 @@ pub struct NewTasks {
     /// How long a device that's offline may still pick it up.
     #[serde(default)]
     pub expires_in_minutes: Option<u32>,
+    /// The person's passkey over this run, when the run is large enough to
+    /// need one (from `POST /api/v1/agents/tasks/confirm`).
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub confirmation: Option<RunConfirmation>,
+}
+
+/// A passkey's assertion over a run's confirmation statement.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunConfirmation {
+    /// base64url of the statement's bytes.
+    pub statement: String,
+    pub assertion: huxley_agent_crypto::webauthn::Assertion,
+}
+
+/// A run, as a confirmation names it (device IDs sorted, nothing else).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfirmedRun {
+    pub script_id: Uuid,
+    pub version: Option<i32>,
+    pub device_ids: Vec<Uuid>,
+    pub parameters: serde_json::Value,
+    pub timeout_secs: Option<u32>,
+    pub expires_in_minutes: Option<u32>,
+}
+
+impl ConfirmedRun {
+    pub fn of(request: &NewTasks) -> Self {
+        let mut device_ids = request.device_ids.clone();
+        device_ids.sort_unstable();
+        device_ids.dedup();
+        Self {
+            script_id: request.script_id,
+            version: request.version,
+            device_ids,
+            parameters: request.parameters.clone(),
+            timeout_secs: request.timeout_secs,
+            expires_in_minutes: request.expires_in_minutes,
+        }
+    }
+}
+
+/// What a person's passkey signs to confirm a large run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfirmationStatement {
+    /// `run-confirmation`.
+    pub kind: String,
+    pub user_id: Uuid,
+    pub nonce: String,
+    pub expires_at: i64,
+    pub run: ConfirmedRun,
+}
+
+const CONFIRMATION_KIND: &str = "run-confirmation";
+
+/// A confirmation challenge: the statement to sign, and its digest (the
+/// passkey's challenge).
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmationChallenge {
+    /// base64url of the statement's bytes.
+    pub statement: String,
+    /// base64url digest the passkey signs.
+    pub challenge: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    /// Why the run needs it.
+    pub reason: String,
+}
+
+/// Why a run needs the person's passkey, if it does. `user` is the person
+/// starting it (None for workflows, which can't confirm).
+pub async fn needs_confirmation(
+    conn: &mut PgConnection,
+    request: &NewTasks,
+    user: Option<Uuid>,
+) -> RegistryResult<Option<String>> {
+    let run = ConfirmedRun::of(request);
+    if run.device_ids.len() > HARD_MAX_DEVICES {
+        return Err(invalid(format!(
+            "a run goes to at most {HARD_MAX_DEVICES} devices"
+        )));
+    }
+    if run.device_ids.len() > MAX_DEVICES {
+        return Ok(Some(format!(
+            "it targets {} devices (more than {MAX_DEVICES})",
+            run.device_ids.len()
+        )));
+    }
+    let clients: i64 =
+        sqlx::query_scalar("SELECT count(DISTINCT org_id) FROM agent_devices WHERE id = ANY($1)")
+            .bind(&run.device_ids)
+            .fetch_one(&mut *conn)
+            .await?;
+    if clients > 1 {
+        return Ok(Some(format!("it targets {clients} clients")));
+    }
+    if let Some(user) = user {
+        let recent: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM agent_tasks WHERE created_by = $1 AND created_at > $2",
+        )
+        .bind(user)
+        .bind(OffsetDateTime::now_utc() - WINDOW)
+        .fetch_one(&mut *conn)
+        .await?;
+        let total = recent + i64::try_from(run.device_ids.len()).unwrap_or(i64::MAX);
+        if total > WINDOW_DEVICES {
+            return Ok(Some(format!(
+                "you'd reach {total} devices in {} minutes (more than {WINDOW_DEVICES})",
+                WINDOW.whole_minutes()
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// A confirmation challenge for `user`'s run: a single-use statement naming
+/// exactly this run.
+pub async fn begin_confirmation(
+    conn: &mut PgConnection,
+    request: &NewTasks,
+    user: Uuid,
+    reason: String,
+) -> RegistryResult<ConfirmationChallenge> {
+    let provider: Uuid = sqlx::query_scalar("SELECT org_id FROM scripts WHERE id = $1")
+        .bind(request.script_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(RegistryError::NotFound)?;
+    let provider = crate::policy::provider_of(&mut *conn, provider).await?;
+    sqlx::query("DELETE FROM agent_run_confirmations WHERE expires_at < now() - interval '1 day'")
+        .execute(&mut *conn)
+        .await?;
+    let expires_at = OffsetDateTime::now_utc() + CONFIRMATION_LIFETIME;
+    let statement = ConfirmationStatement {
+        kind: CONFIRMATION_KIND.into(),
+        user_id: user,
+        nonce: random_nonce()?,
+        expires_at: expires_at.unix_timestamp(),
+        run: ConfirmedRun::of(request),
+    };
+    sqlx::query(
+        "INSERT INTO agent_run_confirmations (nonce, org_id, user_id, expires_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&statement.nonce)
+    .bind(provider)
+    .bind(user)
+    .bind(expires_at)
+    .execute(&mut *conn)
+    .await?;
+    let bytes = serde_json::to_vec(&statement).map_err(|e| invalid(e.to_string()))?;
+    Ok(ConfirmationChallenge {
+        challenge: URL_SAFE_NO_PAD.encode(approval::digest(&bytes)),
+        statement: URL_SAFE_NO_PAD.encode(bytes),
+        expires_at,
+        reason,
+    })
+}
+
+/// Checks `user`'s confirmation of exactly this run, made with `passkey`,
+/// and uses it up.
+pub async fn check_confirmation(
+    conn: &mut PgConnection,
+    request: &NewTasks,
+    user: Uuid,
+    confirmation: &RunConfirmation,
+    passkey: &huxley_agent_crypto::webauthn::PasskeyCredential,
+    expected_rp: (&str, &[&str]),
+) -> RegistryResult<()> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(&confirmation.statement)
+        .map_err(|_| invalid("the confirmation isn't base64url"))?;
+    let statement: ConfirmationStatement =
+        serde_json::from_slice(&bytes).map_err(|_| invalid("not a run confirmation"))?;
+    if statement.kind != CONFIRMATION_KIND
+        || statement.user_id != user
+        || statement.run != ConfirmedRun::of(request)
+    {
+        return Err(invalid(
+            "the confirmation is for another run; confirm this one",
+        ));
+    }
+    if statement.expires_at <= OffsetDateTime::now_utc().unix_timestamp() {
+        return Err(invalid("the confirmation expired; confirm again"));
+    }
+    huxley_agent_crypto::webauthn::verify_assertion(
+        passkey,
+        &confirmation.assertion,
+        &huxley_agent_crypto::webauthn::Expected {
+            rp_id: expected_rp.0,
+            challenge: &approval::digest(&bytes),
+            origins: expected_rp.1,
+            user_verification: true,
+        },
+    )
+    .map_err(|e| invalid(format!("the passkey confirmation doesn't verify: {e}")))?;
+    let consumed = sqlx::query(
+        "UPDATE agent_run_confirmations SET used_at = now() \
+          WHERE nonce = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > now()",
+    )
+    .bind(&statement.nonce)
+    .bind(user)
+    .execute(&mut *conn)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(invalid("that confirmation was already used; confirm again"));
+    }
+    Ok(())
 }
 
 /// The workflow step attempt that makes tasks (`core.agent.run_script`).
@@ -337,6 +556,7 @@ pub async fn create_tasks(
     ctx: &RequestContext,
     request: &NewTasks,
     link: Option<&StepLink>,
+    confirmed: bool,
 ) -> RegistryResult<Vec<TaskView>> {
     let mut device_ids = request.device_ids.clone();
     device_ids.sort_unstable();
@@ -381,13 +601,20 @@ pub async fn create_tasks(
     if devices.len() != device_ids.len() {
         return Err(RegistryError::NotFound);
     }
-    let mut clients: Vec<Uuid> = devices.iter().map(|d| d.org_id).collect();
-    clients.sort_unstable();
-    clients.dedup();
-    if devices.len() > MAX_DEVICES || clients.len() > 1 {
-        return Err(invalid(format!(
-            "runs on more than {MAX_DEVICES} devices or on several clients need a passkey confirmation, which isn't available yet: run on fewer devices, one client at a time"
-        )));
+    // The blast-radius guard: on the server, against mistakes and a
+    // compromised account (a compromised server is the devices' checks'
+    // job).
+    let user = if link.is_some() { None } else { ctx.actor.id() };
+    if let Some(reason) = needs_confirmation(&mut *conn, request, user).await?
+        && !confirmed
+    {
+        return Err(RegistryError::ConfirmationRequired(if link.is_some() {
+            format!(
+                "this run needs a person's passkey: {reason}; workflows can't confirm runs this large yet"
+            )
+        } else {
+            format!("confirm this run with your passkey: {reason}")
+        }));
     }
     for d in &devices {
         if d.provider_org_id != Some(provider) {

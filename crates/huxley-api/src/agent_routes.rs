@@ -43,6 +43,12 @@ pub(crate) fn map_err(e: RegistryError) -> ApiError {
     match e {
         RegistryError::NotFound => ApiError::not_found(),
         RegistryError::Invalid(message) => ApiError::validation().with_detail(message),
+        RegistryError::ConfirmationRequired(message) => ApiError::new(
+            StatusCode::PRECONDITION_REQUIRED,
+            "passkey-confirmation-required",
+            "Passkey confirmation required",
+        )
+        .with_detail(message),
         other => ApiError::internal(&other),
     }
 }

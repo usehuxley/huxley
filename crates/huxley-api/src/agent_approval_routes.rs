@@ -57,7 +57,7 @@ fn enabled(state: &AppState) -> ApiResult<()> {
 
 /// The relying party and origin approvals are checked against: this
 /// server's public URL, as passkeys were registered.
-fn rp(state: &AppState) -> (String, String) {
+pub(crate) fn rp(state: &AppState) -> (String, String) {
     let origin = state
         .auth
         .public_url()
@@ -170,7 +170,7 @@ pub struct FinishEnrolmentRequest {
 }
 
 /// The caller's passkey `credential_id` (base64url) in the agent's form.
-async fn passkey_of(
+pub(crate) async fn passkey_of(
     tx: &mut sqlx::PgConnection,
     user_id: Uuid,
     credential_id: &str,

@@ -4,8 +4,10 @@
 	 * fill in the parameters (checked against the approved schema, on the
 	 * server and again on each device), and see the recent runs.
 	 */
-	import { enhance } from '$app/forms';
-	import { Badge, Button, FormRenderer } from '@usehuxley/ui';
+	import { invalidateAll } from '$app/navigation';
+	import { Badge, Button, FormRenderer, toast } from '@usehuxley/ui';
+	import { fromB64url, passkeyAssert } from '#lib/agent-crypto.ts';
+	import { isCancelled, postJson } from '#lib/passkey.ts';
 	import type { components } from '@usehuxley/api-client';
 
 	type Task = components['schemas']['AgentTask'];
@@ -26,6 +28,54 @@
 	let values = $state<Record<string, unknown>>({});
 	let chosen = $state<string[]>([]);
 	let open = $state<string | null>(null);
+	let timeout = $state(300);
+	let busy = $state(false);
+	let message = $state('');
+
+	// Large runs (more than 25 devices, several clients, or past the
+	// person's sliding window) need their passkey over exactly this run.
+	async function run(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		message = '';
+		const base = window.location.pathname;
+		const request = { version, deviceIds: chosen, parameters: values, timeoutSecs: timeout };
+		try {
+			const check = await postJson<{ statement: string; challenge: string; reason: string } | null>(
+				`${base}/run/confirm`,
+				request
+			);
+			if (!check.ok) {
+				message = (check.data as unknown as { message?: string })?.message ?? 'Could not run it.';
+				return;
+			}
+			const confirmation = check.data
+				? {
+						statement: check.data.statement,
+						assertion: await passkeyAssert(fromB64url(check.data.challenge))
+					}
+				: undefined;
+			const done = await postJson<{ message?: string }[] & { message?: string }>(`${base}/run`, {
+				...request,
+				...(confirmation ? { confirmation } : {})
+			});
+			if (!done.ok) {
+				message = done.data.message ?? 'Could not run it.';
+				return;
+			}
+			toast.push({
+				title: `Queued on ${chosen.length} ${chosen.length === 1 ? 'device' : 'devices'}`,
+				description: 'Devices pick it up when they next check in.',
+				tone: 'success'
+			});
+			chosen = [];
+			await invalidateAll();
+		} catch (err) {
+			if (!isCancelled(err)) message = err instanceof Error ? err.message : 'Could not run it.';
+		} finally {
+			busy = false;
+		}
+	}
 	const TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
 		succeeded: 'success',
 		queued: 'neutral',
@@ -50,14 +100,12 @@
 			No active devices whose installed ceiling allows scripts.
 		</p>
 	{:else}
-		<form method="POST" action="?/runOnDevices" use:enhance class="flex flex-col gap-2">
-			<input type="hidden" name="version" value={version} />
-			<input type="hidden" name="parameters" value={JSON.stringify(values)} />
+		<form class="flex flex-col gap-2" onsubmit={run}>
 			<fieldset class="flex max-h-40 flex-col gap-1 overflow-y-auto text-[13px]">
 				<legend class="sr-only">Devices</legend>
 				{#each devices as d (d.id)}
 					<label class="flex items-center gap-2">
-						<input type="checkbox" name="deviceId" value={d.id} bind:group={chosen} />
+						<input type="checkbox" value={d.id} bind:group={chosen} />
 						<span class="text-fg">{d.hostname}</span>
 						<span class="text-fg-subtle">{d.os}</span>
 					</label>
@@ -67,24 +115,24 @@
 			<label class="flex items-center gap-2 text-[13px] text-fg-muted">
 				Timeout (seconds)
 				<input
-					name="timeoutSecs"
 					type="number"
 					min="1"
 					max="3600"
-					value="300"
+					bind:value={timeout}
 					class="w-24 rounded-control border border-border-strong bg-surface px-2 py-1 text-fg"
 				/>
 			</label>
 			<div>
-				<Button size="sm" type="submit" disabled={chosen.length === 0}>
+				<Button size="sm" type="submit" disabled={chosen.length === 0 || busy}>
 					Run on {chosen.length || ''}
 					{chosen.length === 1 ? 'device' : 'devices'}
 				</Button>
 			</div>
 			<p class="text-[12px] text-fg-subtle">
 				Each device checks the approvals, the policy and the parameters itself before it runs
-				anything. Up to 25 devices of one client per run.
+				anything. More than 25 devices, or several clients, asks for your passkey.
 			</p>
+			{#if message}<p class="text-[13px] text-danger" role="alert">{message}</p>{/if}
 		</form>
 	{/if}
 	{#if runs.length}
