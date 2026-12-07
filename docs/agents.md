@@ -282,13 +282,14 @@ Events for triggers:
 In the portal, under **Huxley agent**, a client's admins (`portal.agent:read`, and `portal.agent:manage` to change things) see:
 - their devices, with each one's ceiling, version and last check-in;
 - the CA fingerprints and the MSP's **signing root**: its custody (offline hardware keys or KMS) and fingerprint;
-- **every run on their devices:** script, version, who approved it, status, exit code, reason and the first lines of output, with a **CSV export** for audits.
+- **every run on their devices:** script, version (or *ad-hoc*), who approved it, status, exit code, reason and the first lines of output, with a **CSV export** for audits.
 
 They can **lower** what the agent may do on their devices, to inventory only or approved scripts only, and turn off one-off scripts. Huxley stops sending scripts as soon as the change is saved. The next draft policy lists it per client (`ceilings.per_client`, `adhoc.per_client`), and once the root holder signs it, the devices enforce it themselves. Clients can't raise anything past what's installed on a device.
 
 **Co-approval:** a client can require its own approvers' approvals as well as the MSP's, for scripts on its devices (0 to 5). Its approvers are portal contacts with `portal.agent:approve` (client approvers and admins):
 - **Enrolling** works as for staff: a passkey with PRF, and an ML-DSA-87 key made in the browser and wrapped under the PRF output.
 - **Approving:** they approve the MSP-approved scripts that may run on their devices (the provider's, or the client's own), in the portal, at the portal's relying party (`portal_public_url`).
+- **One-off scripts:** an ad-hoc run on their devices waits for their approval too. The portal shows the full script, its parameters and the device names, and each approval covers that one run.
 - **Enforcement:** Huxley refuses to send a script until the client's approvals are in. The draft policy lists the client's approvers (with their client), its quorum (`approvals.client_quorum`) and the portal's relying party (`approvals.client_rp`). Once signed, devices check the client's approvals themselves.
 - **No cross-counting:** a client approver never counts towards the MSP's quorum, and the reverse.
 

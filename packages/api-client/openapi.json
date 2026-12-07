@@ -83,6 +83,50 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/approvals/adhoc/{id}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves an ad-hoc run on your company's devices, for that one run.",
+				"operationId": "portal_approve_agent_adhoc",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalApproveScript"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalAdHocApproved"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/agents/approvals/scripts/{script_id}/versions/{version}": {
 			"post": {
 				"tags": ["portal"],
@@ -55065,10 +55109,95 @@
 				"type": "string",
 				"enum": ["invited", "active", "disabled"]
 			},
+			"PortalAdHocApproval": {
+				"type": "object",
+				"description": "An ad-hoc run on your company's devices, waiting for approval.",
+				"required": [
+					"id",
+					"title",
+					"language",
+					"source",
+					"parameters",
+					"hostnames",
+					"statementBytes",
+					"digest",
+					"mspApprovals",
+					"clientApprovals",
+					"approvedByMe",
+					"expiresAt"
+				],
+				"properties": {
+					"approvedByMe": {
+						"type": "boolean"
+					},
+					"clientApprovals": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"digest": {
+						"type": "string",
+						"description": "base64url digest: the passkey's challenge."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hostnames": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The devices it would run on."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"language": {
+						"type": "string"
+					},
+					"mspApprovals": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"parameters": {
+						"type": "object"
+					},
+					"source": {
+						"type": "string",
+						"description": "Exactly what would run."
+					},
+					"statementBytes": {
+						"type": "string",
+						"description": "base64url of the statement's exact bytes."
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"PortalAdHocApproved": {
+				"type": "object",
+				"description": "What approving an ad-hoc run did.",
+				"required": ["dispatched"],
+				"properties": {
+					"dispatched": {
+						"type": "boolean",
+						"description": "The approvals were enough: it was sent to the devices."
+					}
+				}
+			},
 			"PortalAgentApprovals": {
 				"type": "object",
-				"required": ["required", "rpId", "prfSalt", "scripts"],
+				"required": ["required", "rpId", "prfSalt", "scripts", "adhoc"],
 				"properties": {
+					"adhoc": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalAdHocApproval"
+						},
+						"description": "Ad-hoc runs on your devices waiting for approval: each is approved\nfor that one run."
+					},
 					"me": {
 						"oneOf": [
 							{

@@ -2010,6 +2010,97 @@ async fn a_client_can_require_its_own_approval_from_the_portal() {
     // Now it runs, and the device's own check passes with both approvals.
     let (status, tasks) = call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(run)).await;
     assert_eq!(status, StatusCode::CREATED, "{tasks}");
+
+    // An ad-hoc run on the client's device needs the client's approval too.
+    let (status, _) = call(
+        &app,
+        "PUT",
+        "/api/v1/agents/policy-rules",
+        &owner,
+        Some(json!({ "orgId": msp, "rules": { "adhocEnabled": true } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE agent_devices SET ceiling = 'scripts+adhoc' WHERE id = $1")
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(sign_policy().await.adhoc.enabled);
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &owner,
+        Some(json!({
+            "orgId": client, "title": "Clear the print queue", "language": "pwsh",
+            "source": "Get-PrintJob | Remove-PrintJob", "deviceIds": [device],
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let adhoc_bytes = unb64(created["statement"].as_str().unwrap());
+    let msp_adhoc = Approval {
+        statement: b64(&adhoc_bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&adhoc_bytes)).await,
+        ml_dsa_87: Some(pq.sign(&adhoc_bytes).unwrap()),
+    };
+    let (status, msp_done) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/adhoc/{id}/approve"),
+        &owner,
+        Some(json!({ "approval": msp_adhoc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{msp_done}");
+    assert_eq!(msp_done["run"]["status"], "awaiting_approval");
+    assert_eq!(
+        msp_done["tasks"],
+        json!([]),
+        "the client hasn't approved yet"
+    );
+
+    // The client's approver sees exactly what would run, and approves it:
+    // that completes it, and it's sent.
+    let (_, list) = call(&app, "GET", "/api/portal/v1/agents/approvals", &admin, None).await;
+    let waiting = &list["adhoc"][0];
+    assert_eq!(waiting["id"], id.as_str());
+    assert_eq!(waiting["source"], "Get-PrintJob | Remove-PrintJob");
+    assert_eq!(waiting["hostnames"], json!(["client-pc"]));
+    assert_eq!(waiting["mspApprovals"], 1);
+    let bytes = unb64(waiting["statementBytes"].as_str().unwrap());
+    assert_eq!(bytes, adhoc_bytes);
+    let client_adhoc = Approval {
+        statement: b64(&bytes),
+        assertion: device_assertion(&mut portal_device, "portal.example.com", &digest(&bytes))
+            .await,
+        ml_dsa_87: Some(contact_pq.sign(&bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/approvals/adhoc/{id}"),
+        &admin,
+        Some(json!({ "approval": client_adhoc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["dispatched"], true);
+    let (_, list) = call(&app, "GET", "/api/portal/v1/agents/approvals", &admin, None).await;
+    assert_eq!(list["adhoc"], json!([]), "no longer waiting");
+    // Its run history marks it as ad-hoc.
+    let (_, runs) = call(&app, "GET", "/api/portal/v1/agents/runs", &admin, None).await;
+    assert!(
+        runs.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["adhoc"] == true && r["scriptName"] == "Clear the print queue"),
+        "{runs}"
+    );
 }
 
 #[tokio::test]

@@ -85,6 +85,31 @@
 			busy = '';
 		}
 	}
+	// A one-off run: approved for that run only, on the devices it names.
+	async function approveAdhoc(run: { id: string; statementBytes: string; digest: string }) {
+		if (!data.approvals?.me) return;
+		busy = `adhoc:${run.id}`;
+		problem = '';
+		try {
+			const body = await approveStatement({
+				statementBytes: run.statementBytes,
+				digest: run.digest,
+				rpId: data.approvals.rpId,
+				prfSalt: data.approvals.prfSalt,
+				me: data.approvals.me
+			} as unknown as ApprovalTarget);
+			const done = await postJson<{ message?: string }>(
+				resolve('/(portal)/agent/approve-adhoc/[id]', { id: run.id }),
+				body
+			);
+			if (!done.ok) problem = done.data.message ?? 'Could not approve it.';
+			else await invalidateAll();
+		} catch (err) {
+			if (!isCancelled(err)) problem = err instanceof Error ? err.message : 'Could not approve it.';
+		} finally {
+			busy = '';
+		}
+	}
 	const RUN_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
 		succeeded: 'success',
 		running: 'warning',
@@ -285,6 +310,47 @@
 										: 'Approve'}
 								</Button>
 							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if data.approvals.me && data.approvals.adhoc.length}
+				<h3 class="mt-4 text-sm font-semibold text-fg">One-off scripts waiting for approval</h3>
+				<p class="text-xs text-fg-muted">
+					Each is approved for one run, on the devices listed, before it expires. Read the script
+					before you approve it.
+				</p>
+				<ul class="mt-2 flex flex-col divide-y divide-border text-sm" aria-label="One-off scripts">
+					{#each data.approvals.adhoc as run (run.id)}
+						<li class="flex flex-col gap-2 py-3">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="font-medium text-fg">{run.title}</span>
+								<span class="text-fg-muted">
+									{run.language === 'python' ? 'Python' : 'PowerShell'}
+								</span>
+								<span class="text-xs text-fg-subtle">
+									{run.clientApprovals} of yours, {run.mspApprovals} of your provider’s · until
+									{when(run.expiresAt)}
+								</span>
+							</div>
+							<p class="text-xs text-fg-muted">On {run.hostnames.join(', ')}</p>
+							<pre
+								class="max-h-64 overflow-auto rounded bg-surface-sunken p-2 font-mono text-xs"
+								aria-label="Script">{run.source}</pre>
+							{#if Object.keys(run.parameters ?? {}).length}
+								<pre
+									class="overflow-x-auto rounded bg-surface-sunken p-2 font-mono text-xs"
+									aria-label="Parameters">{JSON.stringify(run.parameters, null, 2)}</pre>
+							{/if}
+							<div>
+								{#if run.approvedByMe}
+									<Badge tone="success">Approved by you</Badge>
+								{:else}
+									<Button size="sm" disabled={busy !== ''} onclick={() => approveAdhoc(run)}>
+										{busy === `adhoc:${run.id}` ? 'Waiting for your passkey…' : 'Approve this run'}
+									</Button>
+								{/if}
+							</div>
 						</li>
 					{/each}
 				</ul>

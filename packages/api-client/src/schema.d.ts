@@ -41,6 +41,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/approvals/adhoc/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves an ad-hoc run on your company's devices, for that one run. */
+		post: operations['portal_approve_agent_adhoc'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/approvals/scripts/{script_id}/versions/{version}': {
 		parameters: {
 			query?: never;
@@ -21216,7 +21233,40 @@ export interface components {
 		};
 		/** @enum {string} */
 		PortalAccountStatus: 'invited' | 'active' | 'disabled';
+		/** @description An ad-hoc run on your company's devices, waiting for approval. */
+		PortalAdHocApproval: {
+			approvedByMe: boolean;
+			/** Format: int64 */
+			clientApprovals: number;
+			/** @description base64url digest: the passkey's challenge. */
+			digest: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description The devices it would run on. */
+			hostnames: string[];
+			/** Format: uuid */
+			id: string;
+			language: string;
+			/** Format: int64 */
+			mspApprovals: number;
+			parameters: Record<string, never>;
+			/** @description Exactly what would run. */
+			source: string;
+			/** @description base64url of the statement's exact bytes. */
+			statementBytes: string;
+			title: string;
+		};
+		/** @description What approving an ad-hoc run did. */
+		PortalAdHocApproved: {
+			/** @description The approvals were enough: it was sent to the devices. */
+			dispatched: boolean;
+		};
 		PortalAgentApprovals: {
+			/**
+			 * @description Ad-hoc runs on your devices waiting for approval: each is approved
+			 *     for that one run.
+			 */
+			adhoc: components['schemas']['PortalAdHocApproval'][];
 			me?: components['schemas']['MyApprover'] | null;
 			prfSalt: string;
 			/**
@@ -27000,6 +27050,31 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_approve_agent_adhoc: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalApproveScript'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAdHocApproved'];
 				};
 			};
 		};

@@ -38,6 +38,10 @@ pub fn routes() -> Router<AppState> {
             "/agents/approvals/scripts/{script_id}/versions/{version}",
             axum::routing::post(approve_script),
         )
+        .route(
+            "/agents/approvals/adhoc/{id}",
+            axum::routing::post(approve_adhoc),
+        )
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -457,6 +461,33 @@ pub struct PortalAgentApprovals {
     /// Your approver key, to approve with.
     pub me: Option<approvals::MyApprover>,
     pub scripts: Vec<PortalScriptApproval>,
+    /// Ad-hoc runs on your devices waiting for approval: each is approved
+    /// for that one run.
+    pub adhoc: Vec<PortalAdHocApproval>,
+}
+
+/// An ad-hoc run on your company's devices, waiting for approval.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAdHocApproval {
+    pub id: Uuid,
+    pub title: String,
+    pub language: String,
+    /// Exactly what would run.
+    pub source: String,
+    #[schema(value_type = Object)]
+    pub parameters: serde_json::Value,
+    /// The devices it would run on.
+    pub hostnames: Vec<String>,
+    /// base64url of the statement's exact bytes.
+    pub statement_bytes: String,
+    /// base64url digest: the passkey's challenge.
+    pub digest: String,
+    pub msp_approvals: i64,
+    pub client_approvals: i64,
+    pub approved_by_me: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
 }
 
 /// Script versions the MSP approved that may run on your devices, and
@@ -527,6 +558,7 @@ pub async fn approvals(
                 .is_some_and(|m| given.iter().any(|a| a.approver_id == m.id && !a.revoked)),
         });
     }
+    let adhoc = waiting_adhoc(&mut tx, client, me.as_ref()).await?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(PortalAgentApprovals {
         required,
@@ -534,7 +566,68 @@ pub async fn approvals(
         prf_salt: b64(&wrap::prf_salt(Purpose::ApproverKey)),
         me,
         scripts,
+        adhoc,
     }))
+}
+
+/// Ad-hoc runs on `client`'s devices still waiting for approval.
+async fn waiting_adhoc(
+    tx: &mut sqlx::PgConnection,
+    client: Uuid,
+    me: Option<&approvals::MyApprover>,
+) -> ApiResult<Vec<PortalAdHocApproval>> {
+    // Ad-hoc runs on this company's devices, still waiting.
+    let waiting: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM agent_adhoc_runs \
+          WHERE org_id = $1 AND status = 'awaiting_approval' AND expires_at > now() \
+          ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(client)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let mut adhoc = Vec::new();
+    for id in waiting {
+        let run = huxley_agent_gateway::adhoc::get(&mut *tx, id)
+            .await
+            .map_err(crate::agent_routes::map_err)?;
+        let given = huxley_agent_gateway::adhoc::approvals(&mut *tx, id)
+            .await
+            .map_err(crate::agent_routes::map_err)?;
+        let hostnames: Vec<String> = sqlx::query_scalar(
+            "SELECT hostname FROM agent_devices WHERE id = ANY($1) AND org_id = $2 ORDER BY hostname",
+        )
+        .bind(&run.device_ids)
+        .bind(client)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let live = given.iter().filter(|a| !a.revoked);
+        adhoc.push(PortalAdHocApproval {
+            msp_approvals: i64::try_from(
+                live.clone().filter(|a| a.client_org_id.is_none()).count(),
+            )
+            .unwrap_or(0),
+            client_approvals: i64::try_from(
+                live.clone()
+                    .filter(|a| a.client_org_id == Some(client))
+                    .count(),
+            )
+            .unwrap_or(0),
+            approved_by_me: me
+                .is_some_and(|m| given.iter().any(|a| a.approver_id == m.id && !a.revoked)),
+            id,
+            title: run.title,
+            language: run.language,
+            source: run.source,
+            parameters: run.parameters,
+            hostnames,
+            statement_bytes: run.statement,
+            digest: run.challenge,
+            expires_at: run.expires_at,
+        });
+    }
+    Ok(adhoc)
 }
 
 /// What the browser needs to enrol a company approver.
@@ -717,4 +810,54 @@ pub async fn approve_script(
     .map_err(crate::agent_routes::map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok((axum::http::StatusCode::CREATED, Json(view)))
+}
+
+/// What approving an ad-hoc run did.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAdHocApproved {
+    /// The approvals were enough: it was sent to the devices.
+    pub dispatched: bool,
+}
+
+/// Approves an ad-hoc run on your company's devices, for that one run.
+#[utoipa::path(post, path = "/api/portal/v1/agents/approvals/adhoc/{id}", operation_id = "portal_approve_agent_adhoc", tag = "portal",
+    params(("id" = Uuid, Path)),
+    request_body = PortalApproveScript,
+    responses((status = 201, body = PortalAdHocApproved)))]
+pub async fn approve_adhoc(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+    Json(body): Json<PortalApproveScript>,
+) -> ApiResult<(axum::http::StatusCode, Json<PortalAdHocApproved>)> {
+    let (who, _) = approver_of(&state, &authed).await?;
+    let (rp_id, origin) = portal_rp(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    // Only this company's runs (approve says not found otherwise).
+    let approved = huxley_agent_gateway::adhoc::approve(
+        &mut tx,
+        &state.crypto,
+        &authed.ctx,
+        id,
+        who,
+        &body.approval,
+        &Check {
+            rp_id: &rp_id,
+            origins: &[origin.as_str()],
+            user_verification: true,
+            require_post_quantum: true,
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(PortalAdHocApproved {
+            dispatched: !approved.tasks.is_empty(),
+        }),
+    ))
 }
