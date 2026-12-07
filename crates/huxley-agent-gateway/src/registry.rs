@@ -1051,11 +1051,18 @@ pub async fn heartbeat(
     ip: Option<IpAddr>,
 ) -> RegistryResult<()> {
     let hostname = short("hostname", &beat.hostname, 255)?;
+    let was_offline: Option<OffsetDateTime> =
+        sqlx::query_scalar("SELECT offline_since FROM agent_devices WHERE id = $1")
+            .bind(device.id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
     sqlx::query(
         "UPDATE agent_devices SET last_seen_at = now(), last_ip = $2::inet, \
                 agent_version = COALESCE($3, agent_version), ceiling = COALESCE($4, ceiling), \
                 suites = CASE WHEN cardinality($5::text[]) > 0 THEN $5 ELSE suites END, \
-                hostname = COALESCE($6, hostname), os_version = COALESCE($7, os_version) \
+                hostname = COALESCE($6, hostname), os_version = COALESCE($7, os_version), \
+                offline_since = NULL \
           WHERE id = $1",
     )
     .bind(device.id)
@@ -1065,9 +1072,55 @@ pub async fn heartbeat(
     .bind(suites(&beat.suites))
     .bind(hostname)
     .bind(short("os_version", &beat.os_version, 200)?)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if let Some(since) = was_offline {
+        announce(
+            &mut *conn,
+            device.org_id,
+            "agent.device_online",
+            "agent_device",
+            device.id,
+            json!({ "deviceId": device.id, "offlineSince": since.unix_timestamp() }),
+        )
+        .await?;
+    }
     Ok(())
+}
+
+/// How long an active device may go without checking in before it counts
+/// as offline (it checks in every minute).
+pub const OFFLINE_AFTER: Duration = Duration::minutes(10);
+
+/// Marks active devices that stopped checking in as offline, announcing
+/// `agent.device_offline` once for each. Run in system scope.
+pub async fn mark_offline(conn: &mut PgConnection) -> RegistryResult<usize> {
+    let rows: Vec<(Uuid, Uuid, String, Option<OffsetDateTime>)> = sqlx::query_as(
+        "UPDATE agent_devices SET offline_since = now() \
+          WHERE id IN (SELECT id FROM agent_devices \
+                        WHERE status = 'active' AND offline_since IS NULL AND last_seen_at < $1 \
+                        LIMIT 200 FOR UPDATE SKIP LOCKED) \
+          RETURNING id, org_id, hostname, last_seen_at",
+    )
+    .bind(OffsetDateTime::now_utc() - OFFLINE_AFTER)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (id, org_id, hostname, last_seen) in &rows {
+        announce(
+            &mut *conn,
+            *org_id,
+            "agent.device_offline",
+            "agent_device",
+            *id,
+            json!({
+                "deviceId": id,
+                "hostname": hostname,
+                "lastSeenAt": last_seen.map(OffsetDateTime::unix_timestamp),
+            }),
+        )
+        .await?;
+    }
+    Ok(rows.len())
 }
 
 /// Announces an `agent.*` event for workflow triggers (design §6.10.5.5),

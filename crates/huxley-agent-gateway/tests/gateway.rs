@@ -598,3 +598,93 @@ async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
     .unwrap();
     assert_eq!(left, 0);
 }
+
+#[tokio::test]
+async fn quiet_devices_are_announced_offline_once_and_online_again() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let secret = token(&pools, org, new_token(1, Some(1), None)).await;
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let enrolled = registry::enroll(
+        &mut tx,
+        &registry::EnrollInput {
+            token: secret,
+            csr_pem: csr,
+            kem_public: DeviceKemKey::generate()
+                .unwrap()
+                .public()
+                .unwrap()
+                .to_bytes(),
+            hostname: "quiet-pc".into(),
+            os: "linux".into(),
+            hardware: [("board".to_owned(), Uuid::now_v7().to_string())].into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let device = enrolled.device_id;
+    // Active (auto-approved), last seen 20 minutes ago.
+    sqlx::query(
+        "UPDATE agent_devices SET last_seen_at = now() - interval '20 minutes' WHERE id = $1",
+    )
+    .bind(device)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let events = |kind: &'static str| {
+        let pools = &pools;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM events_outbox WHERE event_type = $1 AND subject_id = $2",
+            )
+            .bind(kind)
+            .bind(device)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap()
+        }
+    };
+    for _ in 0..2 {
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        registry::mark_offline(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(events("agent.device_offline").await, 1, "announced once");
+
+    // It checks in (through the gateway's own role): back online.
+    let db = gateway_pool();
+    let mut tx = begin_scoped(&db, &OrgScope::Orgs(vec![org])).await.unwrap();
+    registry::heartbeat(
+        &mut tx,
+        &registry::DeviceIdentity {
+            id: device,
+            org_id: org,
+            provider_org_id: None,
+            identity_key_hash: Vec::new(),
+            cert_expires_at: None,
+        },
+        &registry::Heartbeat {
+            agent_version: "0.0.0".into(),
+            ceiling: "inventory".into(),
+            suites: Vec::new(),
+            hostname: "quiet-pc".into(),
+            os_version: String::new(),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(events("agent.device_online").await, 1);
+    let offline: Option<time::OffsetDateTime> =
+        sqlx::query_scalar("SELECT offline_since FROM agent_devices WHERE id = $1")
+            .bind(device)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert!(offline.is_none());
+}

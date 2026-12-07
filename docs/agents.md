@@ -238,6 +238,8 @@ Events for triggers:
 - `agent.inventory_changed`
 - `agent.task_finished`: succeeded, failed or `timed_out`, with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`
 - `agent.task_rejected`: the device refused the task
+- `agent.device_offline`: an active device hasn't checked in for 10 minutes. It's announced once, with `deviceId`, `hostname` and `lastSeenAt`.
+- `agent.device_online`: it checked in again, with `offlineSince`.
 
 ## Inventory
 

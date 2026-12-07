@@ -180,6 +180,18 @@ pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken)
                 }
             }
         }
+        let offline = async {
+            let mut tx = begin_scoped(&db, &OrgScope::System)
+                .await
+                .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+            let n = registry::mark_offline(&mut tx).await?;
+            tx.commit().await?;
+            Ok::<_, RegistryError>(n)
+        }
+        .await;
+        if let Err(e) = offline {
+            tracing::warn!(error = %e, "couldn't check for offline devices");
+        }
         loop {
             match forward_events(&db).await {
                 Ok(n) if i64::try_from(n).is_ok_and(|n| n == FORWARD_BATCH) => {}
