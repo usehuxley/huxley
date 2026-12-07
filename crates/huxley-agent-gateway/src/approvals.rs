@@ -591,6 +591,16 @@ pub async fn approve_script(
         },
     )
     .map_err(|e| invalid(format!("the approval doesn't verify: {e}")))?;
+    if who.client().is_none()
+        && rules
+            .as_ref()
+            .is_some_and(|r| r.cli_only_scripts.contains(&script_id))
+        && verified.origin != huxley_agent_crypto::webauthn::CLI_ORIGIN
+    {
+        return Err(invalid(
+            "the policy needs this script approved in the CLI: use `huxley agent approve script`",
+        ));
+    }
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
         "INSERT INTO agent_script_approvals \

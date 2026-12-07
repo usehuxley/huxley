@@ -365,7 +365,11 @@ pub fn verify(
                 return Err(Rejected::Replay);
             }
             let expires = s.expires_at;
-            (Statement::AdHoc(s), false, Some((key, expires)))
+            (
+                Statement::AdHoc(s),
+                policy.approvals.cli_only_adhoc,
+                Some((key, expires)),
+            )
         }
         _ => return Err(Rejected::Statement("an unknown kind of statement".into())),
     };

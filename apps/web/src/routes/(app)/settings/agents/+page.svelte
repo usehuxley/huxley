@@ -285,11 +285,35 @@
 							<input type="checkbox" name="adhocEnabled" checked={provider.rules.adhocEnabled} />
 							Allow ad-hoc scripts, approved with a passkey per run
 						</label>
+						<label class="flex items-center gap-2 text-fg">
+							<input type="checkbox" name="cliOnlyAdhoc" checked={provider.rules.cliOnlyAdhoc} />
+							Ad-hoc runs need approvals from the CLI (<code>huxley agent approve</code>)
+						</label>
+						{#if data.scripts.length}
+							<fieldset class="flex w-full flex-col gap-1">
+								<legend class="text-fg">Scripts that need approvals from the CLI</legend>
+								<div class="flex max-h-40 flex-col gap-1 overflow-y-auto">
+									{#each data.scripts as script (script.id)}
+										<label class="flex items-center gap-2 text-fg-muted">
+											<input
+												type="checkbox"
+												name="cliOnlyScripts"
+												value={script.id}
+												checked={(provider.rules.cliOnlyScripts ?? []).includes(script.id)}
+											/>
+											{script.name}
+											<span class="text-xs text-fg-subtle">{orgName(script.orgId)}</span>
+										</label>
+									{/each}
+								</div>
+							</fieldset>
+						{/if}
 						<Button type="submit" variant="secondary" size="sm">Save for the next policy</Button>
 						<p class="w-full text-xs text-fg-subtle">
-							This changes the draft only. Devices allow ad-hoc scripts once the org root signs a
-							policy that says so, and only where they're installed with the
-							<code>scripts+adhoc</code> ceiling and the client hasn't turned them off.
+							This changes the draft only. Devices follow once the org root signs a policy that says
+							so. Ad-hoc scripts also need devices installed with the <code>scripts+adhoc</code>
+							ceiling, where the client hasn't turned them off. CLI approvals are made with a security
+							key, at an origin a browser can't produce.
 						</p>
 					</form>
 				{/if}

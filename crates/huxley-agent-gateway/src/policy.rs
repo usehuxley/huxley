@@ -170,6 +170,11 @@ pub async fn draft(
             policy.ceilings.per_client = controls.ceilings;
             policy.adhoc.per_client = controls.adhoc;
             policy.adhoc.enabled = rules.adhoc_enabled;
+            policy
+                .approvals
+                .cli_only_scripts
+                .clone_from(&rules.cli_only_scripts);
+            policy.approvals.cli_only_adhoc = rules.cli_only_adhoc;
             policy.approvals.client_quorum = controls.client_quorum;
             policy.approvals.client_rp = client_rp;
             return Ok(policy);
@@ -189,7 +194,8 @@ pub async fn draft(
             origins,
             rp_id: rp_id.to_owned(),
             quorum: Quorum::default(),
-            cli_only_scripts: Vec::new(),
+            cli_only_scripts: rules.cli_only_scripts.clone(),
+            cli_only_adhoc: rules.cli_only_adhoc,
             client_quorum: controls.client_quorum,
             client_rp,
         },

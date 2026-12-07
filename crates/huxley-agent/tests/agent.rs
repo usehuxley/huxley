@@ -1290,6 +1290,7 @@ async fn an_adhoc_run_is_approved_with_a_passkey_and_runs() {
         provider,
         adhoc::PolicyRules {
             adhoc_enabled: true,
+            ..adhoc::PolicyRules::default()
         },
     )
     .await

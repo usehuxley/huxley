@@ -131,6 +131,9 @@ pub struct RunState {
     pub me: Option<MyApprover>,
     /// The tasks it made, once dispatched.
     pub tasks: Vec<huxley_agent_gateway::dispatch::TaskView>,
+    /// The signed policy needs ad-hoc runs approved in the CLI
+    /// (`huxley agent approve`), not the browser.
+    pub cli_only: bool,
 }
 
 /// An ad-hoc run, with its approvals and tasks.
@@ -194,8 +197,10 @@ pub async fn get_run(
         );
     }
     tx.commit().await.map_err(db_err)?;
+    let cli_only = rules.as_ref().is_some_and(|r| r.cli_only_adhoc);
     let quorum = rules.map(|r| r.quorum).unwrap_or_default();
     Ok(Json(RunState {
+        cli_only,
         run,
         approvals: list,
         required: quorum.default.max(1),

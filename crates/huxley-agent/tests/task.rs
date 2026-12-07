@@ -89,6 +89,7 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
             rp_id: RP.into(),
             quorum: Quorum::default(),
             cli_only_scripts: Vec::new(),
+            cli_only_adhoc: false,
             client_quorum: std::collections::BTreeMap::new(),
             client_rp: None,
         },

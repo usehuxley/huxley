@@ -267,6 +267,9 @@ pub fn diff(current: Option<&Policy>, draft: &Policy) -> Vec<String> {
     {
         warn(format!("script {s} no longer needs approval in the CLI"));
     }
+    if cur.approvals.cli_only_adhoc && !draft.approvals.cli_only_adhoc {
+        warn("ad-hoc runs no longer need approval in the CLI".into());
+    }
     for r in cur
         .revoked_approvals
         .iter()
@@ -496,6 +499,7 @@ mod tests {
                 rp_id: "huxley.example.com".into(),
                 quorum: Quorum::default(),
                 cli_only_scripts: Vec::new(),
+                cli_only_adhoc: false,
                 client_quorum: std::collections::BTreeMap::new(),
                 client_rp: None,
             },

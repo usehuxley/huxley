@@ -37977,7 +37977,8 @@
 					"authorMayApprove",
 					"rpId",
 					"prfSalt",
-					"tasks"
+					"tasks",
+					"cliOnly"
 				],
 				"properties": {
 					"approvals": {
@@ -37989,6 +37990,10 @@
 					"authorMayApprove": {
 						"type": "boolean",
 						"description": "Whether the person who wrote it may approve it."
+					},
+					"cliOnly": {
+						"type": "boolean",
+						"description": "The signed policy needs ad-hoc runs approved in the CLI\n(`huxley agent approve`), not the browser."
 					},
 					"clientRequired": {
 						"type": "integer",
@@ -38050,6 +38055,18 @@
 					"adhocEnabled": {
 						"type": "boolean",
 						"description": "Ad-hoc scripts at all (off by default)."
+					},
+					"cliOnlyAdhoc": {
+						"type": "boolean",
+						"description": "Ad-hoc runs' approvals must come from the CLI too."
+					},
+					"cliOnlyScripts": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Scripts whose approvals must come from `huxley agent approve`."
 					}
 				},
 				"additionalProperties": false
@@ -63410,7 +63427,8 @@
 					"required",
 					"authorMayApprove",
 					"rpId",
-					"prfSalt"
+					"prfSalt",
+					"cliOnly"
 				],
 				"properties": {
 					"approvals": {
@@ -63426,6 +63444,10 @@
 					"authorMayApprove": {
 						"type": "boolean",
 						"description": "Whether the version's author may approve it."
+					},
+					"cliOnly": {
+						"type": "boolean",
+						"description": "The signed policy needs this script approved in the CLI\n(`huxley agent approve`), not the browser."
 					},
 					"digest": {
 						"type": "string",

@@ -296,6 +296,9 @@ pub struct ScriptApprovalState {
     pub prf_salt: String,
     /// The caller's approver key at the provider, to approve with.
     pub me: Option<MyApprover>,
+    /// The signed policy needs this script approved in the CLI
+    /// (`huxley agent approve`), not the browser.
+    pub cli_only: bool,
 }
 
 async fn script_org(state: &AppState, script_id: Uuid) -> ApiResult<Uuid> {
@@ -344,8 +347,12 @@ pub async fn script_approvals(
     .await
     .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
+    let cli_only = rules
+        .as_ref()
+        .is_some_and(|r| r.cli_only_scripts.contains(&script_id));
     let quorum = rules.map(|r| r.quorum).unwrap_or_default();
     Ok(Json(ScriptApprovalState {
+        cli_only,
         statement_bytes: b64(&target.bytes),
         digest: b64(&approval::digest(&target.bytes)),
         statement: target.statement,

@@ -83,6 +83,13 @@
 					enrol as an approver
 				</a>.
 			</p>
+		{:else if approvals.cliOnly}
+			<p class="text-[13px] text-fg-muted">
+				The org root's policy needs this script approved in the CLI, with your security key:
+			</p>
+			<pre
+				class="font-mono text-[11.5px] break-all whitespace-pre-wrap text-fg">huxley agent approve script {scriptId} --version {approvals
+					.statement.version}</pre>
 		{:else if isAuthor && !approvals.authorMayApprove}
 			<p class="text-[13px] text-fg-muted">You wrote this version, so someone else approves it.</p>
 		{:else}

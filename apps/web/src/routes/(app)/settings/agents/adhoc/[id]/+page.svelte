@@ -152,6 +152,12 @@
 							enrol as an approver
 						</a>.
 					</p>
+				{:else if s.cliOnly}
+					<p class="text-fg-muted">
+						The org root's policy needs ad-hoc runs approved in the CLI, with your security key:
+					</p>
+					<pre
+						class="font-mono text-xs break-all whitespace-pre-wrap text-fg">huxley agent approve adhoc {run.id}</pre>
 				{:else if isAuthor && !s.authorMayApprove}
 					<p class="text-fg-muted">You wrote this run, so someone else approves it.</p>
 				{:else}

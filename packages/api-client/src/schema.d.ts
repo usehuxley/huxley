@@ -14159,6 +14159,11 @@ export interface components {
 			/** @description Whether the person who wrote it may approve it. */
 			authorMayApprove: boolean;
 			/**
+			 * @description The signed policy needs ad-hoc runs approved in the CLI
+			 *     (`huxley agent approve`), not the browser.
+			 */
+			cliOnly: boolean;
+			/**
 			 * Format: int32
 			 * @description And from the organization's own approvers (co-approval).
 			 */
@@ -14189,6 +14194,10 @@ export interface components {
 		AgentPolicyRules: {
 			/** @description Ad-hoc scripts at all (off by default). */
 			adhocEnabled: boolean;
+			/** @description Ad-hoc runs' approvals must come from the CLI too. */
+			cliOnlyAdhoc?: boolean;
+			/** @description Scripts whose approvals must come from `huxley agent approve`. */
+			cliOnlyScripts?: string[];
 		};
 		AgentPolicyState: {
 			/** @description The current signed policy, as uploaded. */
@@ -24492,6 +24501,11 @@ export interface components {
 			authorId?: string | null;
 			/** @description Whether the version's author may approve it. */
 			authorMayApprove: boolean;
+			/**
+			 * @description The signed policy needs this script approved in the CLI
+			 *     (`huxley agent approve`), not the browser.
+			 */
+			cliOnly: boolean;
 			/** @description base64url SHA-384 digest: the passkey's challenge. */
 			digest: string;
 			me?: components['schemas']['MyApprover'] | null;
