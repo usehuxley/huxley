@@ -133,6 +133,22 @@
 			? placed.nodes.find((n) => n.kind === 'step' && String(n.step.id) === focus)?.id
 			: undefined
 	);
+	// What to fit again when the canvas changes size: the same as on opening.
+	let fitBoxes = $derived(
+		placed.nodes
+			.filter((n) => (focusNode ? n.id === focusNode : ranNodes.some((r) => r.id === n.id)))
+			.map((n) => {
+				const big = n.kind === 'step' || n.kind === 'start' || n.kind === 'finish';
+				return {
+					x: n.x,
+					y: n.y,
+					width: big ? NODE_WIDTH : MARKER,
+					height: big ? NODE_HEIGHT : MARKER
+				};
+			})
+	);
+	let canvasWidth = $state(0);
+	let canvasHeight = $state(0);
 	let fitOptions: FitViewOptions = $derived(
 		focusNode
 			? { nodes: [{ id: focusNode }], maxZoom: 1, minZoom: 1 }
@@ -140,7 +156,14 @@
 	);
 </script>
 
-<div class="run-graph w-full" {style} role="group" aria-label="Where the run went">
+<div
+	class="run-graph w-full"
+	{style}
+	bind:clientWidth={canvasWidth}
+	bind:clientHeight={canvasHeight}
+	role="group"
+	aria-label="Where the run went"
+>
 	<SvelteFlow
 		bind:nodes
 		bind:edges
@@ -171,7 +194,12 @@
 				{#if graphSize.tall}<Minimize2 size={13} /> Smaller{:else}<Maximize2 size={13} /> Taller{/if}
 			</button>
 		</Panel>
-		<Refit size={graphSize.tall} options={fitOptions} />
+		<Refit
+			width={canvasWidth}
+			height={canvasHeight}
+			boxes={fitBoxes}
+			minZoom={focusNode ? 1 : 0.5}
+		/>
 	</SvelteFlow>
 </div>
 
