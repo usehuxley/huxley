@@ -97,6 +97,7 @@ pub mod rate_limit;
 pub mod recommend_routes;
 pub mod retention_routes;
 mod router;
+mod run_insight_routes;
 mod runner_routes;
 pub mod sales_order_routes;
 pub mod sales_routes;

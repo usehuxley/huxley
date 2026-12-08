@@ -31,6 +31,7 @@ mod expenses;
 pub mod git_sync;
 mod grc;
 mod http;
+pub mod insights;
 mod journal;
 mod kb;
 mod lookup;

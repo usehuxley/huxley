@@ -10136,6 +10136,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/runs/failures': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Failed runs of published workflow versions the caller can view, grouped
+		 *     by workflow, the step that failed and the message, latest first.
+		 */
+		get: operations['engine_run_failures'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/runs/stats': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Run counts, success rate, run times and what's running now, over runs
+		 *     of published workflow versions the caller can view.
+		 */
+		get: operations['engine_run_stats'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/runs/{id}': {
 		parameters: {
 			query?: never;
@@ -13951,6 +13991,24 @@ export interface components {
 		ActionStatus: 'open' | 'done' | 'cancelled';
 		ActionStatusInput: {
 			status: components['schemas']['ActionStatus'];
+		};
+		/** @description A run that hasn't finished. */
+		ActiveRun: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			startedAt?: string | null;
+			/** @description `queued` or `running`. */
+			status: string;
+			/** @description The step it's on: the latest one started that hasn't finished. */
+			stepId?: string | null;
+			/** @description `running` or `waiting` (for an approval, a wait, a callback…). */
+			stepStatus?: string | null;
+			/** Format: uuid */
+			workflowId?: string | null;
+			workflowName?: string | null;
 		};
 		Activity: {
 			/** Format: uuid */
@@ -17802,6 +17860,42 @@ export interface components {
 		};
 		/** @enum {string} */
 		EmailTransportKind: 'smtp' | 'graph';
+		/** @description The Engine dashboard. */
+		EngineStats: {
+			/** @description The latest runs that haven't finished (at most 10). */
+			active: components['schemas']['ActiveRun'][];
+			/** @description The period before, as long as this one, to compare with. */
+			previous: components['schemas']['Totals'];
+			/** Format: double */
+			previousSuccessRate?: number | null;
+			/** Format: int64 */
+			queued: number;
+			range: components['schemas']['Range'];
+			/**
+			 * Format: int64
+			 * @description Runs going now (of any age).
+			 */
+			running: number;
+			series: components['schemas']['Slot'][];
+			/** Format: date-time */
+			since: string;
+			/**
+			 * Format: int64
+			 * @description The length of one slot of `series`, in seconds.
+			 */
+			slotSeconds: number;
+			/** Format: double */
+			successRate?: number | null;
+			totals: components['schemas']['Totals'];
+			triggers: components['schemas']['TriggerCount'][];
+			/**
+			 * Format: int64
+			 * @description Runs paused on a step that waits (an approval, a timer, a callback).
+			 */
+			waiting: number;
+			/** @description Workflows that ran in the period, busiest first (at most 100). */
+			workflows: components['schemas']['WorkflowStats'][];
+		};
 		EnrollRequest: {
 			/** @description PEM certificate signing request for the runner's own key. */
 			csrPem: string;
@@ -18172,6 +18266,68 @@ export interface components {
 			 * @description A run of this workflow to evaluate against. Default: the latest.
 			 */
 			runId?: string | null;
+		};
+		/** @description One failed run in a group. */
+		FailedRun: {
+			/** Format: date-time */
+			at: string;
+			/**
+			 * Format: int64
+			 * @description From start to failure, in milliseconds.
+			 */
+			durationMs?: number | null;
+			/** Format: uuid */
+			id: string;
+		};
+		/** @description Failed runs of one workflow that failed at the same step, the same way. */
+		FailureGroup: {
+			/** @description A short code beside it, e.g. `http 429`. */
+			code?: string | null;
+			/** Format: int64 */
+			count: number;
+			/** Format: date-time */
+			firstAt: string;
+			/**
+			 * @description What usually causes and fixes this kind of failure, when it's
+			 *     recognisable.
+			 */
+			hint?: string | null;
+			/** @description Stable for the same workflow, step and kind of message. */
+			key: string;
+			/** @description The error's kind (`http`, `expression`, `timeout`, …). */
+			kind?: string | null;
+			/** Format: date-time */
+			lastAt: string;
+			/** @description The latest run's error message. */
+			message: string;
+			/** @description The latest failed runs, newest first (at most 25). */
+			runs: components['schemas']['FailedRun'][];
+			/** @description Failures per slot of the period (as `EngineStats::series`). */
+			series: number[];
+			/**
+			 * @description The step that failed; `None` when the run failed outside a step
+			 *     (a timeout, a bad input).
+			 */
+			stepId?: string | null;
+			stepType?: string | null;
+			/** Format: uuid */
+			workflowId: string;
+			workflowName: string;
+		};
+		/** @description Failed runs in the period, grouped. */
+		Failures: {
+			/**
+			 * Format: int64
+			 * @description Failed runs in the period (all of them, even past the ones grouped).
+			 */
+			failedRuns: number;
+			/** @description Most recent first. */
+			groups: components['schemas']['FailureGroup'][];
+			range: components['schemas']['Range'];
+			/** Format: date-time */
+			since: string;
+			/** Format: int64 */
+			slotSeconds: number;
 		};
 		FieldChange: {
 			after: string;
@@ -23086,6 +23242,11 @@ export interface components {
 			description?: string;
 			title: string;
 		};
+		/**
+		 * @description The period the numbers cover, ending now.
+		 * @enum {string}
+		 */
+		Range: '24h' | '7d' | '30d';
 		/** @description A fixed-window rate limit. */
 		RateLimit: {
 			/**
@@ -25217,6 +25378,22 @@ export interface components {
 			 */
 			source?: string | null;
 		};
+		/** @description One slot of the runs chart. */
+		Slot: {
+			/**
+			 * Format: int64
+			 * @description Still queued or running.
+			 */
+			active: number;
+			/** Format: date-time */
+			at: string;
+			/** Format: int64 */
+			cancelled: number;
+			/** Format: int64 */
+			failed: number;
+			/** Format: int64 */
+			succeeded: number;
+		};
 		SmtpFields: {
 			host: string;
 			/** Format: int32 */
@@ -26466,6 +26643,28 @@ export interface components {
 			/** @description What's to be paid back. */
 			reimbursable: string;
 		};
+		/** @description Run counts for a period. */
+		Totals: {
+			/** Format: int64 */
+			cancelled: number;
+			/** Format: int64 */
+			failed: number;
+			/**
+			 * Format: double
+			 * @description Median time from start to finish of the runs that finished
+			 *     (succeeded or failed), in milliseconds.
+			 */
+			medianMs?: number | null;
+			/**
+			 * Format: double
+			 * @description 95th percentile of the same.
+			 */
+			p95Ms?: number | null;
+			/** Format: int64 */
+			runs: number;
+			/** Format: int64 */
+			succeeded: number;
+		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
 		/** @enum {string} */
@@ -26574,6 +26773,13 @@ export interface components {
 			enabled: boolean;
 			/** @description `schedule`, `webhook`, `event`, `poll`, `form` or `mcp_tool`. */
 			type: string;
+		};
+		/** @description How many runs a kind of trigger started. */
+		TriggerCount: {
+			/** Format: int64 */
+			runs: number;
+			/** @description `manual`, `schedule`, `webhook`, `event`, `form`, … */
+			triggerType: string;
 		};
 		/** @description A trigger as the app shows it. */
 		TriggerView: {
@@ -27064,6 +27270,22 @@ export interface components {
 			 *     published).
 			 */
 			triggers: components['schemas']['TriggerBrief'][];
+		};
+		/** @description A workflow's runs in the period. */
+		WorkflowStats: {
+			/** Format: int64 */
+			failed: number;
+			/** Format: date-time */
+			lastRunAt: string;
+			/** Format: double */
+			medianMs?: number | null;
+			name: string;
+			/** Format: int64 */
+			runs: number;
+			/** Format: int64 */
+			succeeded: number;
+			/** Format: uuid */
+			workflowId: string;
 		};
 		/** @enum {string} */
 		WorkflowStatus: 'active' | 'archived';
@@ -46767,6 +46989,50 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['RunSummary'][];
+				};
+			};
+		};
+	};
+	engine_run_failures: {
+		parameters: {
+			query?: {
+				/** @description `24h`, `7d` (the default) or `30d`, ending now. */
+				range?: components['schemas']['Range'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Failures'];
+				};
+			};
+		};
+	};
+	engine_run_stats: {
+		parameters: {
+			query?: {
+				/** @description `24h`, `7d` (the default) or `30d`, ending now. */
+				range?: components['schemas']['Range'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineStats'];
 				};
 			};
 		};

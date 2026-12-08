@@ -2444,3 +2444,94 @@ async fn breaking_changes_are_flagged_with_the_callers_they_break() {
     let (_, impact) = s.get(&s.owner, &impact_uri).await;
     assert_eq!(impact["changes"], json!([]));
 }
+
+#[tokio::test]
+async fn engine_stats_and_failures_cover_published_runs_the_caller_can_view() {
+    let Some(s) = setup().await else { return };
+    let doc = document(
+        &key("flaky"),
+        &json!([
+            { "id": "greet", "type": "transform", "output": "Hi {{ inputs.name }}" },
+            { "id": "check", "type": "if", "condition": "{{ inputs.name == 'Ok' }}",
+              "then": [], "else": [
+                { "id": "boom", "type": "fail", "message": "quota {{ inputs.name }} exceeded" }
+              ] }
+        ]),
+    );
+    let (status, created) = s.create(doc).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let runs = format!("/api/v1/workflows/{id}/runs");
+    // A failing test run of the draft doesn't count.
+    let (_, test) = s
+        .post(
+            &s.owner,
+            &runs,
+            json!({ "inputs": { "name": "T" }, "test": true }),
+        )
+        .await;
+    finish(&s.pools, &s.app, &s.owner, test["id"].as_str().unwrap()).await;
+    s.post(
+        &s.owner,
+        &format!("/api/v1/workflows/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    let mut failed = Vec::new();
+    for name in ["Ok", "A1", "B22"] {
+        let (status, run) = s
+            .post(&s.owner, &runs, json!({ "inputs": { "name": name } }))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{run}");
+        let run_id = run["id"].as_str().unwrap().to_owned();
+        let done = finish(&s.pools, &s.app, &s.owner, &run_id).await;
+        if done["status"] == "failed" {
+            failed.push(run_id);
+        }
+    }
+    assert_eq!(failed.len(), 2);
+
+    let (status, numbers) = s.get(&s.owner, "/api/v1/runs/stats?range=24h").await;
+    assert_eq!(status, StatusCode::OK, "{numbers}");
+    assert_eq!(numbers["range"], "24h");
+    assert_eq!(numbers["series"].as_array().unwrap().len(), 24);
+    let mine = numbers["workflows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["workflowId"] == id.as_str())
+        .expect("the workflow is listed");
+    assert_eq!(mine["runs"], 3, "{mine}");
+    assert_eq!(mine["succeeded"], 1);
+    assert_eq!(mine["failed"], 2);
+    assert!(numbers["totals"]["runs"].as_i64().unwrap() >= 3);
+
+    let (status, failures) = s.get(&s.owner, "/api/v1/runs/failures?range=24h").await;
+    assert_eq!(status, StatusCode::OK, "{failures}");
+    let groups: Vec<&Value> = failures["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g["workflowId"] == id.as_str())
+        .collect();
+    assert_eq!(groups.len(), 1, "numbers don't split a group: {groups:?}");
+    let group = groups[0];
+    assert_eq!(group["stepId"], "boom");
+    assert_eq!(group["kind"], "fail");
+    assert_eq!(group["count"], 2);
+    assert_eq!(group["message"], "quota B22 exceeded", "the latest message");
+    assert_eq!(group["runs"][0]["id"], failed[1].as_str());
+
+    // Someone who can't view the workflow sees none of it.
+    let stranger = login(&s.app, &user(&s.pools, false).await.1).await;
+    let (status, theirs) = s.get(&stranger, "/api/v1/runs/stats").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(theirs["range"], "7d");
+    assert_eq!(theirs["totals"]["runs"], 0);
+    let (_, theirs) = s.get(&stranger, "/api/v1/runs/failures").await;
+    assert_eq!(theirs["groups"], json!([]));
+    assert_eq!(
+        s.get(&s.owner, "/api/v1/runs/stats?range=1y").await.0,
+        StatusCode::BAD_REQUEST
+    );
+}

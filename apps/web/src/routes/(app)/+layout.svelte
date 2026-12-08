@@ -251,6 +251,7 @@
 				icon: Workflow,
 				href: '/workflows',
 				paths: [
+					'/engine',
 					'/workflows',
 					'/runs',
 					'/forms',
@@ -265,6 +266,7 @@
 				menu: [
 					{
 						items: [
+							...item(can('workflow:read'), '/engine', 'Dashboard'),
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
 							...item(can('workflow:read'), '/runs', 'Runs'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),

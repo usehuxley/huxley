@@ -209,6 +209,10 @@ Organization variables are managed under **Engine → Variables** (pick an organ
 
 The run page shows each step as it starts and finishes, with its input, output or error and attempts. Inputs and outputs over 256 KB (configurable) are kept in object storage: the page shows their size and a download link, and `GET /api/v1/runs/{id}/steps/{key}/{attempt}/{input|output}` returns them; expressions see the full value as usual. A failed run can be **resumed** after fixing the cause: steps that succeeded aren't run again. Running runs can be **cancelled**: nothing new starts, and subworkflows they started stop too. All runs are under **Runs**.
 
+## The Engine dashboard
+
+**Engine → Dashboard** shows what the engine has been doing over the last 24 hours, 7 days or 30 days: how many runs, the success rate (succeeded out of succeeded and failed), failures, the median and 95th-percentile run time, each compared with the period before; what's running, queued or waiting now; runs over time; the top failures; each workflow's runs, success rate and median time; and what started the runs. It counts runs of published versions in the organizations where you have `workflow:read`. Test runs of drafts aren't counted. The numbers come from `GET /api/v1/runs/stats?range=24h|7d|30d`, and the failures, grouped by workflow, the step that failed and the message (numbers and ids ignored), from `GET /api/v1/runs/failures`.
+
 ## Running from a step
 
 On a run's page, **Run again from here** on a top-level step starts a **test run** of the current draft at that step. Every step before it keeps this run's results instead of running again, including loop iterations and secrets, which are re-encrypted for the new run. It also reuses this run's inputs. That's handy when iterating on a later step without re-running slow or side-effecting earlier ones. The API is `from: { runId, stepId }` on `POST /api/v1/workflows/{id}/runs` with `test: true`. Give `inputs` to change them.

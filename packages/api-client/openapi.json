@@ -27085,6 +27085,64 @@
 				}
 			}
 		},
+		"/api/v1/runs/failures": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "Failed runs of published workflow versions the caller can view, grouped\nby workflow, the step that failed and the message, latest first.",
+				"operationId": "engine_run_failures",
+				"parameters": [
+					{
+						"name": "range",
+						"in": "query",
+						"description": "`24h`, `7d` (the default) or `30d`, ending now.",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/Range"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Failures"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/runs/stats": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "Run counts, success rate, run times and what's running now, over runs\nof published workflow versions the caller can view.",
+				"operationId": "engine_run_stats",
+				"parameters": [
+					{
+						"name": "range",
+						"in": "query",
+						"description": "`24h`, `7d` (the default) or `30d`, ending now.",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/Range"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineStats"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/runs/{id}": {
 			"get": {
 				"tags": ["workflows"],
@@ -37445,6 +37503,44 @@
 				},
 				"additionalProperties": false
 			},
+			"ActiveRun": {
+				"type": "object",
+				"description": "A run that hasn't finished.",
+				"required": ["id", "status", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"startedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"type": "string",
+						"description": "`queued` or `running`."
+					},
+					"stepId": {
+						"type": ["string", "null"],
+						"description": "The step it's on: the latest one started that hasn't finished."
+					},
+					"stepStatus": {
+						"type": ["string", "null"],
+						"description": "`running` or `waiting` (for an approval, a wait, a callback…)."
+					},
+					"workflowId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"workflowName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"Activity": {
 				"type": "object",
 				"required": ["id", "kind", "details", "at"],
@@ -47032,6 +47128,93 @@
 				"type": "string",
 				"enum": ["smtp", "graph"]
 			},
+			"EngineStats": {
+				"type": "object",
+				"description": "The Engine dashboard.",
+				"required": [
+					"range",
+					"since",
+					"slotSeconds",
+					"totals",
+					"previous",
+					"running",
+					"queued",
+					"waiting",
+					"series",
+					"workflows",
+					"triggers",
+					"active"
+				],
+				"properties": {
+					"active": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ActiveRun"
+						},
+						"description": "The latest runs that haven't finished (at most 10)."
+					},
+					"previous": {
+						"$ref": "#/components/schemas/Totals",
+						"description": "The period before, as long as this one, to compare with."
+					},
+					"previousSuccessRate": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"queued": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"range": {
+						"$ref": "#/components/schemas/Range"
+					},
+					"running": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Runs going now (of any age)."
+					},
+					"series": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Slot"
+						}
+					},
+					"since": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"slotSeconds": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The length of one slot of `series`, in seconds."
+					},
+					"successRate": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"totals": {
+						"$ref": "#/components/schemas/Totals"
+					},
+					"triggers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/TriggerCount"
+						}
+					},
+					"waiting": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Runs paused on a step that waits (an approval, a timer, a callback)."
+					},
+					"workflows": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkflowStats"
+						},
+						"description": "Workflows that ran in the period, busiest first (at most 100)."
+					}
+				}
+			},
 			"EnrollRequest": {
 				"type": "object",
 				"required": ["token", "csrPem"],
@@ -47975,6 +48158,134 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"FailedRun": {
+				"type": "object",
+				"description": "One failed run in a group.",
+				"required": ["id", "at"],
+				"properties": {
+					"at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"durationMs": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "From start to failure, in milliseconds."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"FailureGroup": {
+				"type": "object",
+				"description": "Failed runs of one workflow that failed at the same step, the same way.",
+				"required": [
+					"key",
+					"workflowId",
+					"workflowName",
+					"message",
+					"count",
+					"firstAt",
+					"lastAt",
+					"series",
+					"runs"
+				],
+				"properties": {
+					"code": {
+						"type": ["string", "null"],
+						"description": "A short code beside it, e.g. `http 429`."
+					},
+					"count": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"firstAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hint": {
+						"type": ["string", "null"],
+						"description": "What usually causes and fixes this kind of failure, when it's\nrecognisable."
+					},
+					"key": {
+						"type": "string",
+						"description": "Stable for the same workflow, step and kind of message."
+					},
+					"kind": {
+						"type": ["string", "null"],
+						"description": "The error's kind (`http`, `expression`, `timeout`, …)."
+					},
+					"lastAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"message": {
+						"type": "string",
+						"description": "The latest run's error message."
+					},
+					"runs": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FailedRun"
+						},
+						"description": "The latest failed runs, newest first (at most 25)."
+					},
+					"series": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"format": "int64"
+						},
+						"description": "Failures per slot of the period (as `EngineStats::series`)."
+					},
+					"stepId": {
+						"type": ["string", "null"],
+						"description": "The step that failed; `None` when the run failed outside a step\n(a timeout, a bad input)."
+					},
+					"stepType": {
+						"type": ["string", "null"]
+					},
+					"workflowId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"workflowName": {
+						"type": "string"
+					}
+				}
+			},
+			"Failures": {
+				"type": "object",
+				"description": "Failed runs in the period, grouped.",
+				"required": ["range", "since", "slotSeconds", "failedRuns", "groups"],
+				"properties": {
+					"failedRuns": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Failed runs in the period (all of them, even past the ones grouped)."
+					},
+					"groups": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/FailureGroup"
+						},
+						"description": "Most recent first."
+					},
+					"range": {
+						"$ref": "#/components/schemas/Range"
+					},
+					"since": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"slotSeconds": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
 			},
 			"FieldChange": {
 				"type": "object",
@@ -59780,6 +60091,11 @@
 				},
 				"additionalProperties": false
 			},
+			"Range": {
+				"type": "string",
+				"description": "The period the numbers cover, ending now.",
+				"enum": ["24h", "7d", "30d"]
+			},
 			"RateLimit": {
 				"type": "object",
 				"description": "A fixed-window rate limit.",
@@ -65105,6 +65421,34 @@
 					}
 				}
 			},
+			"Slot": {
+				"type": "object",
+				"description": "One slot of the runs chart.",
+				"required": ["at", "succeeded", "failed", "cancelled", "active"],
+				"properties": {
+					"active": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Still queued or running."
+					},
+					"at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"cancelled": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"succeeded": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"SmtpFields": {
 				"type": "object",
 				"required": ["host", "port", "security"],
@@ -68029,6 +68373,39 @@
 					}
 				}
 			},
+			"Totals": {
+				"type": "object",
+				"description": "Run counts for a period.",
+				"required": ["runs", "succeeded", "failed", "cancelled"],
+				"properties": {
+					"cancelled": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"medianMs": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Median time from start to finish of the runs that finished\n(succeeded or failed), in milliseconds."
+					},
+					"p95Ms": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "95th percentile of the same."
+					},
+					"runs": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"succeeded": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"Tracking": {
 				"type": "string",
 				"enum": ["none", "serial", "lot"]
@@ -68260,6 +68637,21 @@
 					"type": {
 						"type": "string",
 						"description": "`schedule`, `webhook`, `event`, `poll`, `form` or `mcp_tool`."
+					}
+				}
+			},
+			"TriggerCount": {
+				"type": "object",
+				"description": "How many runs a kind of trigger started.",
+				"required": ["triggerType", "runs"],
+				"properties": {
+					"runs": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"triggerType": {
+						"type": "string",
+						"description": "`manual`, `schedule`, `webhook`, `event`, `form`, …"
 					}
 				}
 			},
@@ -69479,6 +69871,40 @@
 					}
 				],
 				"description": "A workflow as the list shows it."
+			},
+			"WorkflowStats": {
+				"type": "object",
+				"description": "A workflow's runs in the period.",
+				"required": ["workflowId", "name", "runs", "succeeded", "failed", "lastRunAt"],
+				"properties": {
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"lastRunAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"medianMs": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					},
+					"runs": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"succeeded": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"workflowId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"WorkflowStatus": {
 				"type": "string",
