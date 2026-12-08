@@ -62570,7 +62570,7 @@
 					},
 					"stepId": {
 						"type": ["string", "null"],
-						"description": "The step that failed (the first, if several did); `None` when the\nrun failed outside a step."
+						"description": "The step that failed (the innermost, when it failed its `if` or\nloop too); `None` when the run failed outside a step."
 					},
 					"stepKey": {
 						"type": ["string", "null"]

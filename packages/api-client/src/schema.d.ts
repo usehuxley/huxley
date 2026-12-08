@@ -24205,8 +24205,8 @@ export interface components {
 			kind?: string | null;
 			message: string;
 			/**
-			 * @description The step that failed (the first, if several did); `None` when the
-			 *     run failed outside a step.
+			 * @description The step that failed (the innermost, when it failed its `if` or
+			 *     loop too); `None` when the run failed outside a step.
 			 */
 			stepId?: string | null;
 			stepKey?: string | null;
