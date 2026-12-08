@@ -42,6 +42,28 @@ impl SigningKey for CoreKey {
 
 impl Signer for CoreSigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rustls::Error> {
+        // rustls signs synchronously, mid-handshake, on a runtime worker:
+        // tell the runtime this thread is about to wait for the core, so
+        // the tasks queued on it move to other workers. Without that, a
+        // core served in the same runtime (the tests) can be queued behind
+        // this very wait and only answer when the read times out (10 s).
+        let multi_thread = tokio::runtime::Handle::try_current()
+            .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+        if multi_thread {
+            tokio::task::block_in_place(|| self.sign_now(message))
+        } else {
+            self.sign_now(message)
+        }
+    }
+
+    fn scheme(&self) -> SignatureScheme {
+        SignatureScheme::ECDSA_NISTP256_SHA256
+    }
+}
+
+impl CoreSigner {
+    /// Asks the core to sign, over a blocking connection.
+    fn sign_now(&self, message: &[u8]) -> Result<Vec<u8>, rustls::Error> {
         let fail = |e: String| rustls::Error::General(format!("the core didn't sign: {e}"));
         let mut stream =
             crate::transport::connect_blocking(&self.socket).map_err(|e| fail(e.to_string()))?;
@@ -55,10 +77,6 @@ impl Signer for CoreSigner {
             Response::Error { message } => Err(fail(message)),
             other => Err(fail(format!("unexpected answer {other:?}"))),
         }
-    }
-
-    fn scheme(&self) -> SignatureScheme {
-        SignatureScheme::ECDSA_NISTP256_SHA256
     }
 }
 
