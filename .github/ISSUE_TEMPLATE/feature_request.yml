@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest something new for Huxley, or a change to something that exists.
+labels: [enhancement, needs-triage]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Huxley is this about?
+      options:
+        - Not sure
+        - Service Desk
+        - Client Portal
+        - CRM & Contracts
+        - Sales & Inventory
+        - Billing & Accounting
+        - Expenses & Workforce
+        - Advisory & GRC
+        - Assets & CMDB
+        - Engine & Automation
+        - Integrations & Packs
+        - Endpoint Agent
+        - AI
+        - Auth & Security
+        - Reporting & Analytics
+        - Platform & Infrastructure
+        - Web UI
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: How you picture it working. Rough is fine.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or alternatives
+      description: What you do today instead, or other approaches you considered.
