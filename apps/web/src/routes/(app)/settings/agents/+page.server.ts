@@ -94,20 +94,6 @@ export const actions: Actions = {
 		}
 		return { message: `Revoked the token ${data.name}.` };
 	},
-	approve: async (event) => {
-		const id = formString(await event.request.formData(), 'id');
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/agents/devices/{id}/approve', { params: { path: { id } } });
-		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not approve it.') });
-		}
-		return {
-			message: `Approved ${data.hostname}. It gets its certificate when it next checks in.`
-		};
-	},
 	setRules: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');
@@ -141,22 +127,5 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
 		}
 		return { message: `Revoked the approver key ${data.name}.` };
-	},
-	revoke: async (event) => {
-		const form = await event.request.formData();
-		const id = formString(form, 'id');
-		const reason = formString(form, 'reason').trim();
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/agents/devices/{id}/revoke', {
-			params: { path: { id } },
-			body: { reason: reason === '' ? null : reason }
-		});
-		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not revoke it.') });
-		}
-		return { message: `Revoked ${data.hostname}.` };
 	}
 };
