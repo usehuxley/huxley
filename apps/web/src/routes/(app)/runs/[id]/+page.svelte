@@ -163,7 +163,7 @@
 					</Button>
 				{/if}
 			</header>
-			<div class="h-[420px] border-t border-border">
+			<div class="border-t border-border">
 				<RunGraph
 					document={data.insight.document}
 					steps={run.steps}
@@ -171,6 +171,7 @@
 					{focus}
 					selected={picked ?? focus}
 					onselect={pick}
+					height={420}
 				/>
 			</div>
 		</section>
