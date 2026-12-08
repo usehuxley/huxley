@@ -10210,6 +10210,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/runs/{id}/explain': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asks the organization's AI provider why a failed run failed, from its
+		 *     steps, the failed step's definition, input and error. Nothing is saved.
+		 */
+		post: operations['explain_run'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/runs/{id}/insight': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The workflow document a run ran and, if it failed, where and why. */
+		get: operations['get_run_insight'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/runs/{id}/resume': {
 		parameters: {
 			query?: never;
@@ -18233,6 +18270,17 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
+		/** @description What an explanation of a failed run says. */
+		Explanation: {
+			/** @description The most likely cause. */
+			cause: string;
+			/** @description `high`, `medium` or `low`: how sure the explanation is. */
+			confidence: string;
+			/** @description What to do about it, most useful first. */
+			fixes: string[];
+			/** @description What happened, in a sentence or two. */
+			summary: string;
+		};
 		/**
 		 * @description What to put in an exported pack: the manifest's identity, and the ids
 		 *     of the organization's items to include.
@@ -24146,10 +24194,38 @@ export interface components {
 			orgName: string;
 			reason: string;
 		};
+		/** @description An AI's reading of why a run failed. */
+		RunExplanation: components['schemas']['Explanation'] & {
+			model: string;
+		};
+		/** @description Where and why a run failed. */
+		RunFailure: {
+			code?: string | null;
+			hint?: string | null;
+			kind?: string | null;
+			message: string;
+			/**
+			 * @description The step that failed (the innermost, when it failed its `if` or
+			 *     loop too); `None` when the run failed outside a step.
+			 */
+			stepId?: string | null;
+			stepKey?: string | null;
+			stepType?: string | null;
+		};
 		RunFrom: {
 			/** Format: uuid */
 			runId: string;
 			stepId: string;
+		};
+		/**
+		 * @description What the Runs page shows about one run beside its steps: the workflow
+		 *     document it ran (to draw it), and where and why it failed.
+		 */
+		RunInsight: {
+			document: {
+				[key: string]: unknown;
+			};
+			failure?: components['schemas']['RunFailure'] | null;
 		};
 		/** @enum {string} */
 		RunStatus: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
@@ -47083,6 +47159,73 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['CancelRunResponse'];
+				};
+			};
+		};
+	};
+	explain_run: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RunExplanation'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The run didn't fail, or no AI provider is set up */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_run_insight: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RunInsight'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

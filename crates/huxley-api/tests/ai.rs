@@ -247,3 +247,104 @@ async fn an_organizations_ai_provider_is_set_tested_and_inherited() {
     let (_, gone) = s.call(&s.owner, "GET", &uri, None).await;
     assert_eq!(gone["effective"], Value::Null);
 }
+
+#[tokio::test]
+async fn a_failed_run_is_explained_from_its_failed_step() {
+    let Some(s) = setup().await else { return };
+    // The mock answers with an explanation and keeps the prompt it got.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = seen.clone();
+    let mock = axum::Router::new().route(
+        "/v1/messages",
+        axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+            let kept = kept.clone();
+            async move {
+                *kept.lock().unwrap() = body.to_string();
+                let answer = json!({
+                    "summary": "The fail step stopped the run.",
+                    "cause": "The name wasn't Ok.",
+                    "fixes": ["Send Ok."],
+                    "confidence": "high"
+                });
+                axum::Json(json!({ "model": body["model"], "stop_reason": "end_turn",
+                    "content": [{ "type": "text", "text": answer.to_string() }],
+                    "usage": { "input_tokens": 90, "output_tokens": 20 } }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+
+    let document = json!({
+        "apiVersion": "usehuxley.io/v1",
+        "kind": "Workflow",
+        "metadata": { "key": unique("explain").replace(' ', "-").to_lowercase(), "name": "Explained" },
+        "spec": { "steps": [
+            { "id": "greet", "type": "transform", "output": "Hi {{ inputs.name }}" },
+            { "id": "boom", "type": "fail", "message": "quota {{ inputs.name }} exceeded" }
+        ] }
+    });
+    let (status, created) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/workflows",
+            Some(json!({ "orgId": s.org, "document": document })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap();
+    s.call(
+        &s.owner,
+        "POST",
+        &format!("/api/v1/workflows/{id}/publish"),
+        Some(json!({})),
+    )
+    .await;
+    let (_, run) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/workflows/{id}/runs"),
+            Some(json!({ "inputs": { "name": "Zed" } })),
+        )
+        .await;
+    let run = run["id"].as_str().unwrap().to_owned();
+    let engine = huxley_engine::Engine::new(s.pools.app.clone(), crypto(&s.pools));
+    for _ in 0..100 {
+        engine.drain("ai-test", 50).await.unwrap();
+        let (_, detail) = s
+            .call(&s.owner, "GET", &format!("/api/v1/runs/{run}"), None)
+            .await;
+        if detail["status"] == "failed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let explain = format!("/api/v1/runs/{run}/explain");
+
+    // No provider yet: it says so.
+    let (status, problem) = s.call(&s.owner, "POST", &explain, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+
+    let provider = json!({ "kind": "anthropic", "baseUrl": url, "apiKey": "sk-ant-api-test" });
+    let (status, set) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/provider",
+            Some(json!({ "orgId": s.org, "provider": provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let (status, explained) = s.call(&s.owner, "POST", &explain, None).await;
+    assert_eq!(status, StatusCode::OK, "{explained}");
+    assert_eq!(explained["summary"], "The fail step stopped the run.");
+    assert_eq!(explained["fixes"], json!(["Send Ok."]));
+    assert_eq!(explained["model"], "claude-opus-5-5");
+    let prompt = seen.lock().unwrap().clone();
+    assert!(prompt.contains("quota Zed exceeded"), "the error: {prompt}");
+    assert!(prompt.contains("boom (fail)"), "the failed step: {prompt}");
+    assert!(prompt.contains("<data-"), "fenced as data");
+}

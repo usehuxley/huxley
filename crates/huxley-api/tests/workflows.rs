@@ -2446,6 +2446,7 @@ async fn breaking_changes_are_flagged_with_the_callers_they_break() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn engine_stats_and_failures_cover_published_runs_the_caller_can_view() {
     let Some(s) = setup().await else { return };
     let doc = document(
@@ -2522,8 +2523,46 @@ async fn engine_stats_and_failures_cover_published_runs_the_caller_can_view() {
     assert_eq!(group["message"], "quota B22 exceeded", "the latest message");
     assert_eq!(group["runs"][0]["id"], failed[1].as_str());
 
+    // A failed run's insight: what it ran and where it broke.
+    let (status, insight) = s
+        .get(&s.owner, &format!("/api/v1/runs/{}/insight", failed[1]))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{insight}");
+    assert_eq!(insight["document"]["spec"]["steps"][0]["id"], "greet");
+    assert_eq!(insight["failure"]["stepId"], "boom");
+    assert_eq!(insight["failure"]["message"], "quota B22 exceeded");
+    let (_, listed) = s
+        .get(
+            &s.owner,
+            &format!("/api/v1/runs?workflowId={id}&status=succeeded"),
+        )
+        .await;
+    let succeeded = listed[0]["id"].as_str().unwrap().to_owned();
+    let (_, insight) = s
+        .get(&s.owner, &format!("/api/v1/runs/{succeeded}/insight"))
+        .await;
+    assert_eq!(insight["failure"], Value::Null);
+    let (status, _) = s
+        .post(
+            &s.owner,
+            &format!("/api/v1/runs/{succeeded}/explain"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "only failed runs are explained"
+    );
+
     // Someone who can't view the workflow sees none of it.
     let stranger = login(&s.app, &user(&s.pools, false).await.1).await;
+    assert_eq!(
+        s.get(&stranger, &format!("/api/v1/runs/{}/insight", failed[1]))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
     let (status, theirs) = s.get(&stranger, "/api/v1/runs/stats").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(theirs["range"], "7d");

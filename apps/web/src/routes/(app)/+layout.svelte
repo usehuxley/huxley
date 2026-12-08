@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Editors fill the page under the top bar, edge to edge.
 	const FLUSH_ROUTES = [
+		'/(app)/runs',
 		'/(app)/workflows/[id]',
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',

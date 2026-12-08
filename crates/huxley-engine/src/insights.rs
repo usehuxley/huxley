@@ -9,6 +9,7 @@
 //! for the period are read.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -16,6 +17,9 @@ use sqlx::PgConnection;
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use crate::runs::RunDetail;
+use crate::{RunStatus, StepStatus};
 
 /// The period the numbers cover, ending now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, ToSchema)]
@@ -450,8 +454,9 @@ pub async fn failures(
     .bind(until)
     .fetch_one(&mut *conn)
     .await?;
-    // The step that failed: the first to (a run fails at its first failure
-    // nothing caught; parallel lanes may add more).
+    // The step that failed: not a container (a step inside an `if`, a loop
+    // or a `parallel` fails it too), and the last to start (a failure a
+    // `try` caught started before the one that ended the run).
     let rows: Vec<FailedRow> = sqlx::query_as(
         "SELECT r.id, r.workflow_id, w.name AS workflow_name, r.error, r.created_at, \
                 r.started_at, r.finished_at, f.step_id, f.step_type, f.error AS step_error \
@@ -459,7 +464,8 @@ pub async fn failures(
            LEFT JOIN LATERAL ( \
                 SELECT step_id, step_type, error FROM step_runs \
                  WHERE run_id = r.id AND status = 'failed' AND NOT superseded \
-                 ORDER BY finished_at NULLS LAST, started_at LIMIT 1) f ON true \
+                 ORDER BY step_type IN ('if', 'switch', 'foreach', 'parallel', 'try'), \
+                          started_at DESC LIMIT 1) f ON true \
           WHERE r.org_id = ANY($1) AND r.workflow_version IS NOT NULL \
             AND r.id >= huxley_uuid7_floor($2) AND r.id < huxley_uuid7_floor($3) \
             AND r.status = 'failed' \
@@ -670,6 +676,233 @@ pub fn hint(error: &Described) -> Option<&'static str> {
     )
 }
 
+/// Where and why a run failed.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFailure {
+    /// The step that failed (the innermost, when it failed its `if` or
+    /// loop too); `None` when the run failed outside a step.
+    pub step_id: Option<String>,
+    pub step_key: Option<String>,
+    pub step_type: Option<String>,
+    pub kind: Option<String>,
+    pub message: String,
+    pub code: Option<String>,
+    pub hint: Option<String>,
+}
+
+/// Steps that hold others, and fail when one inside them does.
+const CONTAINERS: [&str; 5] = ["if", "switch", "foreach", "parallel", "try"];
+
+/// The step a run failed at (see `failures`).
+fn failed_step(run: &RunDetail) -> Option<&crate::runs::StepRunView> {
+    run.steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Failed)
+        .max_by_key(|s| (!CONTAINERS.contains(&s.step_type.as_str()), s.started_at))
+}
+
+/// Where and why `run` failed; `None` unless it failed.
+pub fn run_failure(run: &RunDetail) -> Option<RunFailure> {
+    if run.summary.status != RunStatus::Failed {
+        return None;
+    }
+    let step = failed_step(run);
+    let described = describe(
+        step.and_then(|s| s.error.as_ref())
+            .or(run.summary.error.as_ref()),
+    );
+    Some(RunFailure {
+        step_id: step.map(|s| s.step_id.clone()),
+        step_key: step.map(|s| s.step_key.clone()),
+        step_type: step.map(|s| s.step_type.clone()),
+        hint: hint(&described).map(str::to_owned),
+        code: described.code(),
+        kind: described.kind,
+        message: described.message,
+    })
+}
+
+/// The step with id `id` in a workflow document, wherever it's nested.
+pub fn find_step<'a>(document: &'a Json, id: &str) -> Option<&'a Json> {
+    match document {
+        Json::Object(map) => {
+            if map.get("id").and_then(Json::as_str) == Some(id) && map.contains_key("type") {
+                return Some(document);
+            }
+            map.values().find_map(|v| find_step(v, id))
+        }
+        Json::Array(items) => items.iter().find_map(|v| find_step(v, id)),
+        _ => None,
+    }
+}
+
+/// JSON, cut to about `max` characters.
+fn clipped(value: &Json, max: usize) -> String {
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}\n… (cut, {} characters in all)",
+        &text[..end],
+        text.len()
+    )
+}
+
+/// What an explanation of a failed run says.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Explanation {
+    /// What happened, in a sentence or two.
+    pub summary: String,
+    /// The most likely cause.
+    pub cause: String,
+    /// What to do about it, most useful first.
+    pub fixes: Vec<String>,
+    /// `high`, `medium` or `low`: how sure the explanation is.
+    pub confidence: String,
+}
+
+/// The AI request that explains why `run` (of `workflow_name`, running
+/// `document`) failed; `None` unless it failed. Everything from the run is
+/// fenced off as data: step inputs and errors come from outside.
+pub fn explain_request(
+    workflow_name: &str,
+    run: &RunDetail,
+    document: &Json,
+    similar: Option<i64>,
+) -> Option<huxley_ai::Request> {
+    run_failure(run)?;
+    let step = failed_step(run);
+    let mut facts = format!("Workflow: {workflow_name}\n");
+    let path: Vec<String> = run
+        .steps
+        .iter()
+        .map(|s| {
+            let status = serde_json::to_value(s.status).unwrap_or_default();
+            format!(
+                "- {} ({}): {}",
+                s.step_key,
+                s.step_type,
+                status.as_str().unwrap_or("?")
+            )
+        })
+        .collect();
+    let _ = write!(
+        facts,
+        "Steps, in the order they started:\n{}\n",
+        path.join("\n")
+    );
+    if let Some(step) = step {
+        let _ = write!(
+            facts,
+            "\nThe step that failed: {} ({}), attempt {}.\n",
+            step.step_key, step.step_type, step.attempt
+        );
+        if let Some(definition) = find_step(document, &step.step_id) {
+            let _ = write!(
+                facts,
+                "Its definition in the workflow:\n{}\n",
+                clipped(definition, 4000)
+            );
+        }
+        if let Some(input) = &step.input {
+            let _ = write!(
+                facts,
+                "Its input (secrets redacted):\n{}\n",
+                clipped(input, 4000)
+            );
+        }
+        if let Some(error) = &step.error {
+            let _ = write!(facts, "Its error:\n{}\n", clipped(error, 2000));
+        }
+    }
+    if let Some(error) = &run.summary.error {
+        let _ = write!(facts, "\nThe run's error:\n{}\n", clipped(error, 2000));
+    }
+    if let Some(n) = similar.filter(|n| *n > 1) {
+        let _ = write!(
+            facts,
+            "\nThe same step failed the same way in {n} runs of this workflow recently.\n"
+        );
+    }
+    let (fenced, note) = crate::fence(&facts);
+    let system = crate::with_note(
+        Some(
+            "You help an IT team find out why a run of one of their Huxley workflows failed. \
+             Huxley workflows are YAML documents of steps (HTTP requests, integration actions, \
+             scripts, transforms with {{ expressions }}, if/switch/foreach, approvals). \
+             From the facts given, say what happened, the most likely cause, and what to do \
+             about it: concrete changes to the step, its inputs, the integration's connection, \
+             or the service it calls. Mention a step's retry or timeout settings only when they \
+             would help. Be brief and specific, name the step and fields involved, and say so \
+             when the facts don't show the cause."
+                .to_owned(),
+        ),
+        &note,
+    );
+    Some(huxley_ai::Request {
+        system: Some(system),
+        prompt: format!("Why did this run fail?\n\n{fenced}"),
+        schema: Some(serde_json::json!({
+            "type": "object",
+            "properties": {
+                "summary": { "type": "string" },
+                "cause": { "type": "string" },
+                "fixes": { "type": "array", "items": { "type": "string" } },
+                "confidence": { "type": "string", "enum": ["high", "medium", "low"] }
+            },
+            "required": ["summary", "cause", "fixes", "confidence"],
+            "additionalProperties": false
+        })),
+        max_tokens: 1500,
+        attachment: None,
+    })
+}
+
+/// How many failed runs of `workflow_id` in the last 7 days failed at the
+/// same step with the same message as `failure`.
+pub async fn similar_failures(
+    conn: &mut PgConnection,
+    workflow_id: Uuid,
+    failure: &RunFailure,
+    now: OffsetDateTime,
+) -> sqlx::Result<i64> {
+    let rows: Vec<FailedRow> = sqlx::query_as(
+        "SELECT r.id, r.workflow_id, '' AS workflow_name, r.error, r.created_at, \
+                r.started_at, r.finished_at, f.step_id, f.step_type, f.error AS step_error \
+           FROM runs r \
+           LEFT JOIN LATERAL ( \
+                SELECT step_id, step_type, error FROM step_runs \
+                 WHERE run_id = r.id AND status = 'failed' AND NOT superseded \
+                 ORDER BY step_type IN ('if', 'switch', 'foreach', 'parallel', 'try'), \
+                          started_at DESC LIMIT 1) f ON true \
+          WHERE r.workflow_id = $1 AND r.status = 'failed' \
+            AND r.id >= huxley_uuid7_floor($2) \
+          ORDER BY r.id DESC LIMIT 500",
+    )
+    .bind(workflow_id)
+    .bind(now - Duration::days(7))
+    .fetch_all(conn)
+    .await?;
+    let wanted = normalize(&failure.message);
+    Ok(rows
+        .iter()
+        .filter(|r| {
+            r.step_id == failure.step_id
+                && normalize(&describe(r.step_error.as_ref().or(r.error.as_ref())).message)
+                    == wanted
+        })
+        .count()
+        .try_into()
+        .unwrap_or(i64::MAX))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -719,6 +952,26 @@ mod tests {
         ));
         assert_eq!(hint(&odd), None);
         assert_eq!(describe(None).message, "The run failed without saying why.");
+    }
+
+    #[test]
+    fn steps_are_found_wherever_they_nest() {
+        let doc = json!({ "spec": { "steps": [
+            { "id": "a", "type": "transform" },
+            { "id": "check", "type": "if", "then": [], "else": [
+                { "id": "boom", "type": "fail", "message": "no" }
+            ] }
+        ] } });
+        assert_eq!(find_step(&doc, "boom").unwrap()["message"], "no");
+        assert!(find_step(&doc, "nope").is_none());
+    }
+
+    #[test]
+    fn long_values_are_cut_for_the_prompt() {
+        let big = json!({ "text": "x".repeat(10_000) });
+        let cut = clipped(&big, 100);
+        assert!(cut.len() < 200, "{cut}");
+        assert!(cut.contains("characters in all"));
     }
 
     fn row(id: u128, step: &str, message: &str, at: OffsetDateTime) -> FailedRow {
