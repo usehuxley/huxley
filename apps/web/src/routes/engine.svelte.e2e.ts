@@ -173,4 +173,29 @@ test.describe('engine dashboard', () => {
 		await expect(details.getByRole('heading', { level: 2 })).toContainText('Failed');
 		await expect(details).toContainText('quota D4 exceeded');
 	});
+
+	test('a run page draws the run, and a step there opens below', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const name = `Drawn ${stamp}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const id = await flakyWorkflow(api, name);
+		const run = await runTo(api, id, 'E5', 'failed');
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page.goto(`/runs/${run}`);
+		const graph = page.getByRole('region', { name: 'Run graph' });
+		await expect(graph.getByRole('heading', { name: 'Where it broke' })).toBeVisible();
+		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeVisible();
+		await expect(graph.getByRole('button', { name: 'Explain with AI' })).toBeVisible();
+
+		await graph.getByRole('button', { name: 'Step greet: succeeded' }).dispatchEvent('click');
+		const steps = page.getByRole('list', { name: 'Steps' });
+		await expect(steps.locator('details[open]')).toHaveCount(1);
+		await expect(steps.locator('details[open] summary')).toContainText('greet');
+	});
 });
