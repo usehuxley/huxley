@@ -2574,3 +2574,37 @@ async fn engine_stats_and_failures_cover_published_runs_the_caller_can_view() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn runs_are_searched_by_workflow_name() {
+    let Some(s) = setup().await else { return };
+    let unique_name = format!("Searchable_{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let mut doc = greeter(&key("search"));
+    doc["metadata"]["name"] = json!(unique_name);
+    let (_, created) = s.create(doc).await;
+    let id = created["id"].as_str().unwrap().to_owned();
+    s.post(
+        &s.owner,
+        &format!("/api/v1/workflows/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    let (_, run) = s
+        .post(
+            &s.owner,
+            &format!("/api/v1/workflows/{id}/runs"),
+            json!({ "inputs": { "name": "Q" } }),
+        )
+        .await;
+
+    // Any case, part of the name; `_` is a character, not a wildcard.
+    let part = unique_name.to_lowercase()[..14].to_owned();
+    let (status, found) = s.get(&s.owner, &format!("/api/v1/runs?q={part}")).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found[0]["id"], run["id"]);
+    let (_, none) = s
+        .get(&s.owner, "/api/v1/runs?q=Searchable%25nothing-like-it")
+        .await;
+    assert_eq!(none, json!([]));
+}

@@ -152,14 +152,50 @@ test.describe('engine dashboard', () => {
 			/no AI provider|AI provider/
 		);
 
+		// Searching by workflow name narrows the groups to this workflow's.
+		await page.getByRole('searchbox', { name: 'Search by workflow name' }).fill(name);
+		await expect(page).toHaveURL(/q=Broken/);
+		await expect(page.getByRole('list', { name: 'Failures' }).getByRole('link')).toHaveCount(1);
+
 		// All runs: the failed run shows the same.
 		await page
 			.getByRole('navigation', { name: 'View' })
 			.getByRole('link', { name: 'All runs' })
 			.click();
+		// The search carries over and finds this workflow's runs only.
+		await expect(page.getByRole('list', { name: 'Runs' }).getByRole('link')).toHaveCount(2);
+		await expect(page.getByRole('list', { name: 'Runs' })).toContainText(name);
+		// The list scrolls inside its panel: the page is never taller than the window.
+		const height = await page.evaluate(() => document.documentElement.scrollHeight);
+		expect(height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
 		await page.goto(`/runs?run=${latest}`);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText(name);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText('Failed');
 		await expect(details).toContainText('quota D4 exceeded');
+	});
+
+	test('a run page draws the run, and a step there opens below', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const name = `Drawn ${stamp}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const id = await flakyWorkflow(api, name);
+		const run = await runTo(api, id, 'E5', 'failed');
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page.goto(`/runs/${run}`);
+		const graph = page.getByRole('region', { name: 'Run graph' });
+		await expect(graph.getByRole('heading', { name: 'Where it broke' })).toBeVisible();
+		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeVisible();
+		await expect(graph.getByRole('button', { name: 'Explain with AI' })).toBeVisible();
+
+		await graph.getByRole('button', { name: 'Step greet: succeeded' }).dispatchEvent('click');
+		const steps = page.getByRole('list', { name: 'Steps' });
+		await expect(steps.locator('details[open]')).toHaveCount(1);
+		await expect(steps.locator('details[open] summary')).toContainText('greet');
 	});
 });

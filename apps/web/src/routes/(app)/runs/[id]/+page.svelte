@@ -1,10 +1,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft } from '@lucide/svelte';
+	import { ArrowLeft, Lightbulb, Sparkles } from '@lucide/svelte';
 	import { Button, Card, tray } from '@usehuxley/ui';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
 	import ScriptTask from '#lib/workflows/ScriptTask.svelte';
+	import ExplainPanel from '#lib/runs/ExplainPanel.svelte';
+	import RunGraph from '#lib/runs/RunGraph.svelte';
+	import { explanations } from '#lib/runs/explain.svelte.ts';
+	import { failedStepId } from '#lib/runs/graph.ts';
 	import type { PageProps } from './$types';
 
 	type Run = PageProps['data']['run'];
@@ -42,10 +48,38 @@
 		source.addEventListener('run', (e) => {
 			const next = JSON.parse((e as MessageEvent<string>).data) as Run;
 			live = { base, run: next };
-			if (!isActive(next)) source.close();
+			if (!isActive(next)) {
+				source.close();
+				// Finished: load where and why it failed, if it did.
+				void invalidateAll();
+			}
 		});
 		return () => source.close();
 	});
+
+	// The graph: opens on the step that failed (or the one running), and
+	// selecting a step opens it in the list below.
+	let failure = $derived(data.insight?.failure ?? null);
+	let focus = $derived(
+		failure?.stepId ??
+			failedStepId(run.steps) ??
+			run.steps.findLast((s) => s.status === 'running' || s.status === 'waiting')?.stepId ??
+			null
+	);
+	let picked = $state<string | null>(null);
+	let opened = $state<string | null>(null);
+	async function pick(stepId: string) {
+		picked = stepId;
+		const step =
+			run.steps.find((s) => s.stepId === stepId && s.status === 'failed') ??
+			run.steps.findLast((s) => s.stepId === stepId);
+		if (!step) return;
+		opened = step.stepKey;
+		await tick();
+		document
+			.getElementById(`step-${step.stepKey}`)
+			?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+	}
 
 	function json(value: unknown): string {
 		return JSON.stringify(value, null, 2);
@@ -114,6 +148,43 @@
 		<p class="text-sm text-fg-muted" role="status">{form.message}</p>
 	{/if}
 
+	{#if data.insight?.document}
+		<section
+			class="overflow-hidden rounded-card border border-border bg-surface"
+			aria-label="Run graph"
+		>
+			<header class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+				<h2 class="text-base font-semibold text-fg">
+					{run.status === 'failed' ? 'Where it broke' : active ? 'Where it is' : 'Where it went'}
+				</h2>
+				{#if run.status === 'failed'}
+					<Button size="sm" variant="primary" onclick={() => explanations.show(run.id)}>
+						<Sparkles size={15} /> Explain with AI
+					</Button>
+				{/if}
+			</header>
+			<div class="h-[420px] border-t border-border">
+				<RunGraph
+					document={data.insight.document}
+					steps={run.steps}
+					runStatus={run.status}
+					{focus}
+					selected={picked ?? focus}
+					onselect={pick}
+				/>
+			</div>
+		</section>
+	{/if}
+	{#if failure?.hint}
+		<p
+			class="flex items-start gap-2.5 rounded-card border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-fg"
+		>
+			<Lightbulb size={17} class="mt-0.5 shrink-0 text-warning" />
+			{failure.hint}
+		</p>
+	{/if}
+	<ExplainPanel runId={run.id} />
+
 	{#if run.error}
 		<Card title="Error">
 			<p class="text-sm text-danger">
@@ -129,8 +200,8 @@
 		{:else}
 			<ol class="flex flex-col divide-y divide-border" aria-label="Steps">
 				{#each run.steps as step (step.stepKey)}
-					<li class="py-2 first:pt-0 last:pb-0">
-						<details>
+					<li class="scroll-mt-24 py-2 first:pt-0 last:pb-0" id="step-{step.stepKey}">
+						<details open={opened === step.stepKey}>
 							<summary class="flex cursor-pointer items-center justify-between gap-4">
 								<span class="min-w-0">
 									<span class="font-mono text-sm text-fg">{step.stepKey}</span>

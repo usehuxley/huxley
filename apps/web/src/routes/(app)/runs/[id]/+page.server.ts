@@ -6,7 +6,11 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const run = await client.GET('/api/v1/runs/{id}', { params: { path: { id: event.params.id } } });
+	const path = { params: { path: { id: event.params.id } } };
+	const [run, insight] = await Promise.all([
+		client.GET('/api/v1/runs/{id}', path),
+		client.GET('/api/v1/runs/{id}/insight', path)
+	]);
 	if (run.response.status === 404) error(404, 'Run not found.');
 	if (!run.data) error(503, 'Could not load the run.');
 	const workflow = run.data.workflowId
@@ -24,7 +28,9 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		run: run.data,
 		workflow: workflow?.data ? { id: workflow.data.id, name: workflow.data.name } : null,
-		topLevel
+		topLevel,
+		// The workflow as it ran, to draw the run on, and where it failed.
+		insight: insight.data ?? null
 	};
 };
 
