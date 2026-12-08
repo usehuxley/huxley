@@ -186,6 +186,8 @@ test.describe('engine dashboard', () => {
 		const run = await runTo(api, id, 'E5', 'failed');
 		await api.dispose();
 
+		// A tall window: Taller then grows the canvas a lot, as on a desktop.
+		await page.setViewportSize({ width: 1440, height: 1300 });
 		await signInPage(page, ownerEmail, ownerPassword);
 		await page.goto(`/runs/${run}`);
 		const graph = page.getByRole('region', { name: 'Run graph' });
@@ -197,14 +199,21 @@ test.describe('engine dashboard', () => {
 		const canvas = graph.getByRole('group', { name: 'Where the run went' });
 		const height = async () => (await canvas.boundingBox())!.height;
 		expect(await height()).toBe(420);
+		// Each size fits the view again for itself: Taller changes it, and
+		// Smaller brings back the view it opened with.
+		const view = () => canvas.locator('.svelte-flow__viewport').getAttribute('style');
+		const opened = await view();
 		await graph.getByRole('button', { name: 'Taller' }).click();
 		await expect(graph.getByRole('button', { name: 'Smaller' })).toHaveAttribute(
 			'aria-pressed',
 			'true'
 		);
 		expect(await height()).toBeGreaterThan(420);
+		await expect.poll(view).not.toBe(opened);
 		await graph.getByRole('button', { name: 'Smaller' }).click();
 		await expect.poll(height).toBe(420);
+		await expect.poll(view).toBe(opened);
+		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeInViewport();
 
 		await graph.getByRole('button', { name: 'Step greet: succeeded' }).dispatchEvent('click');
 		const steps = page.getByRole('list', { name: 'Steps' });
