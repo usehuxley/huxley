@@ -4,11 +4,22 @@
 	 * the path the run took in green up to the step that failed (red). Opens
 	 * on the failed step; selecting a step reports it.
 	 */
-	import { Background, Controls, SvelteFlow, type Edge, type Node } from '@xyflow/svelte';
+	import {
+		Background,
+		Controls,
+		Panel,
+		SvelteFlow,
+		type Edge,
+		type FitViewOptions,
+		type Node
+	} from '@xyflow/svelte';
+	import { Maximize2, Minimize2 } from '@lucide/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import MarkerNode from '#lib/workflows/editor/MarkerNode.svelte';
 	import { MARKER, NODE_HEIGHT, NODE_WIDTH, layout } from '#lib/workflows/editor/layout.ts';
+	import Refit from './Refit.svelte';
 	import RunEdge from './RunEdge.svelte';
+	import { graphSize } from './graph-size.svelte.ts';
 	import RunStepNode from './RunStepNode.svelte';
 	import { edgeStates, stepStates } from './graph.ts';
 
@@ -18,7 +29,8 @@
 		runStatus,
 		focus,
 		selected,
-		onselect
+		onselect,
+		height = 380
 	}: {
 		document: Record<string, unknown>;
 		steps: { stepId: string; status: string }[];
@@ -27,7 +39,13 @@
 		focus?: string | null;
 		selected?: string | null;
 		onselect: (stepId: string) => void;
+		/** The canvas's height in pixels, at the normal (smaller) size. */
+		height?: number;
 	} = $props();
+	/** Taller: most of the window, and never shorter than the normal size. */
+	let style = $derived(
+		graphSize.tall ? `height: max(${height}px, calc(100dvh - 12rem))` : `height: ${height}px`
+	);
 
 	const nodeTypes = { step: RunStepNode, marker: MarkerNode };
 	const edgeTypes = { run: RunEdge };
@@ -115,18 +133,21 @@
 			? placed.nodes.find((n) => n.kind === 'step' && String(n.step.id) === focus)?.id
 			: undefined
 	);
+	let fitOptions: FitViewOptions = $derived(
+		focusNode
+			? { nodes: [{ id: focusNode }], maxZoom: 1, minZoom: 1 }
+			: { nodes: ranNodes, maxZoom: 1, minZoom: 0.5, padding: 0.1 }
+	);
 </script>
 
-<div class="run-graph h-full w-full" role="group" aria-label="Where the run went">
+<div class="run-graph w-full" {style} role="group" aria-label="Where the run went">
 	<SvelteFlow
 		bind:nodes
 		bind:edges
 		{nodeTypes}
 		{edgeTypes}
 		fitView
-		fitViewOptions={focusNode
-			? { nodes: [{ id: focusNode }], maxZoom: 1, minZoom: 1 }
-			: { nodes: ranNodes, maxZoom: 1, minZoom: 0.5, padding: 0.1 }}
+		fitViewOptions={fitOptions}
 		minZoom={0.2}
 		maxZoom={1.5}
 		nodesDraggable={false}
@@ -140,6 +161,17 @@
 	>
 		<Background gap={20} />
 		<Controls showLock={false} />
+		<Panel position="top-right">
+			<button
+				type="button"
+				class="flex items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-fg-muted shadow-sm hover:text-fg"
+				aria-pressed={graphSize.tall}
+				onclick={() => (graphSize.tall = !graphSize.tall)}
+			>
+				{#if graphSize.tall}<Minimize2 size={13} /> Smaller{:else}<Maximize2 size={13} /> Taller{/if}
+			</button>
+		</Panel>
+		<Refit size={graphSize.tall} options={fitOptions} />
 	</SvelteFlow>
 </div>
 

@@ -193,6 +193,19 @@ test.describe('engine dashboard', () => {
 		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeVisible();
 		await expect(graph.getByRole('button', { name: 'Explain with AI' })).toBeVisible();
 
+		// The canvas starts at its normal size, can be made taller, and back.
+		const canvas = graph.getByRole('group', { name: 'Where the run went' });
+		const height = async () => (await canvas.boundingBox())!.height;
+		expect(await height()).toBe(420);
+		await graph.getByRole('button', { name: 'Taller' }).click();
+		await expect(graph.getByRole('button', { name: 'Smaller' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		expect(await height()).toBeGreaterThan(420);
+		await graph.getByRole('button', { name: 'Smaller' }).click();
+		await expect.poll(height).toBe(420);
+
 		await graph.getByRole('button', { name: 'Step greet: succeeded' }).dispatchEvent('click');
 		const steps = page.getByRole('list', { name: 'Steps' });
 		await expect(steps.locator('details[open]')).toHaveCount(1);

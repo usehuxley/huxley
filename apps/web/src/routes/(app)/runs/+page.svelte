@@ -492,7 +492,7 @@
 					</p>
 				{/if}
 			</header>
-			<div class="h-[380px] border-y border-border">
+			<div class="border-y border-border">
 				{#if sel.insight.document}
 					{#key sel.run.id}
 						<RunGraph
