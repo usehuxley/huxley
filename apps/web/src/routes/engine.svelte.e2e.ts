@@ -2,7 +2,8 @@ import { expect, request, test, type APIRequestContext } from '@playwright/test'
 import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: a workflow that fails on some inputs shows on the Engine
-// dashboard: in the workflows table and among the top failures.
+// dashboard (in the workflows table and among the top failures) and on the
+// Runs page, where its failures are grouped and drawn on the workflow.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -99,5 +100,66 @@ test.describe('engine dashboard', () => {
 		await page.getByRole('link', { name: 'Last 24h' }).click();
 		await expect(page).toHaveURL(/range=24h/);
 		await expect(failures.getByRole('link').filter({ hasText: name })).toBeVisible();
+	});
+
+	test('failures are grouped, drawn where they broke and can be explained', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const name = `Broken ${stamp}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const id = await flakyWorkflow(api, name);
+		await runTo(api, id, 'C3', 'failed');
+		const latest = await runTo(api, id, 'D4', 'failed');
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page
+			.getByRole('navigation', { name: 'Spaces' })
+			.getByRole('link', { name: 'Engine', exact: true })
+			.click();
+		await page.getByRole('link', { name: 'Runs', exact: true }).click();
+		await page
+			.getByRole('navigation', { name: 'View' })
+			.getByRole('link', { name: /Failures/ })
+			.click();
+		await page
+			.getByRole('list', { name: 'Failures' })
+			.getByRole('link')
+			.filter({ hasText: name })
+			.click();
+
+		const details = page.getByRole('region', { name: 'Run details' });
+		await expect(details.getByRole('heading', { level: 2 })).toContainText(name);
+		await expect(details.getByRole('heading', { level: 2 })).toContainText('boom');
+		await expect(details).toContainText('quota D4 exceeded');
+		await expect(details).toContainText('2 failures');
+		const graph = details.getByRole('group', { name: 'Where the run went' });
+		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeVisible();
+		await expect(graph.getByRole('button', { name: 'Step greet: succeeded' })).toBeAttached();
+		await expect(details.getByLabel('Step details')).toContainText('boom');
+		await graph.getByRole('button', { name: 'Step greet: succeeded' }).dispatchEvent('click');
+		await expect(details.getByLabel('Step details')).toContainText('greet');
+		await expect(details.getByRole('list', { name: 'Failed runs' }).getByRole('link')).toHaveCount(
+			2
+		);
+
+		// Explaining needs an AI provider; without one it says so.
+		await details.getByRole('button', { name: 'Explain with AI' }).click();
+		await expect(details.getByRole('region', { name: 'AI explanation' })).toContainText(
+			/no AI provider|AI provider/
+		);
+
+		// All runs: the failed run shows the same.
+		await page
+			.getByRole('navigation', { name: 'View' })
+			.getByRole('link', { name: 'All runs' })
+			.click();
+		await page.goto(`/runs?run=${latest}`);
+		await expect(details.getByRole('heading', { level: 2 })).toContainText(name);
+		await expect(details.getByRole('heading', { level: 2 })).toContainText('Failed');
+		await expect(details).toContainText('quota D4 exceeded');
 	});
 });

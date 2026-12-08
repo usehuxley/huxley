@@ -60,6 +60,11 @@ pub fn run_routes() -> Router<AppState> {
         .route("/failures", get(crate::run_insight_routes::run_failures))
         .route("/{id}", get(get_run))
         .route("/{id}/stream", get(stream_run))
+        .route("/{id}/insight", get(crate::run_insight_routes::run_insight))
+        .route(
+            "/{id}/explain",
+            post(crate::run_insight_routes::explain_run),
+        )
         .route("/{id}/cancel", post(cancel_run))
         .route("/{id}/resume", post(resume_run))
         .route("/{id}/steps/{key}/{attempt}/{field}", get(step_payload))
@@ -928,7 +933,7 @@ pub async fn list_runs(
     ))
 }
 
-async fn load_run(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<RunDetail> {
+pub(crate) async fn load_run(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<RunDetail> {
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;

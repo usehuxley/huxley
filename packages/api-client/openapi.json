@@ -27210,6 +27210,92 @@
 				}
 			}
 		},
+		"/api/v1/runs/{id}/explain": {
+			"post": {
+				"tags": ["workflows"],
+				"summary": "Asks the organization's AI provider why a failed run failed, from its\nsteps, the failed step's definition, input and error. Nothing is saved.",
+				"operationId": "explain_run",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RunExplanation"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The run didn't fail, or no AI provider is set up",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/runs/{id}/insight": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "The workflow document a run ran and, if it failed, where and why.",
+				"operationId": "get_run_insight",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RunInsight"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/runs/{id}/resume": {
 			"post": {
 				"tags": ["workflows"],
@@ -48071,6 +48157,32 @@
 					}
 				}
 			},
+			"Explanation": {
+				"type": "object",
+				"description": "What an explanation of a failed run says.",
+				"required": ["summary", "cause", "fixes", "confidence"],
+				"properties": {
+					"cause": {
+						"type": "string",
+						"description": "The most likely cause."
+					},
+					"confidence": {
+						"type": "string",
+						"description": "`high`, `medium` or `low`: how sure the explanation is."
+					},
+					"fixes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "What to do about it, most useful first."
+					},
+					"summary": {
+						"type": "string",
+						"description": "What happened, in a sentence or two."
+					}
+				}
+			},
 			"ExportRequest": {
 				"type": "object",
 				"description": "What to put in an exported pack: the manifest's identity, and the ids\nof the organization's items to include.",
@@ -62422,6 +62534,52 @@
 					}
 				}
 			},
+			"RunExplanation": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/Explanation"
+					},
+					{
+						"type": "object",
+						"required": ["model"],
+						"properties": {
+							"model": {
+								"type": "string"
+							}
+						}
+					}
+				],
+				"description": "An AI's reading of why a run failed."
+			},
+			"RunFailure": {
+				"type": "object",
+				"description": "Where and why a run failed.",
+				"required": ["message"],
+				"properties": {
+					"code": {
+						"type": ["string", "null"]
+					},
+					"hint": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"type": ["string", "null"]
+					},
+					"message": {
+						"type": "string"
+					},
+					"stepId": {
+						"type": ["string", "null"],
+						"description": "The step that failed (the first, if several did); `None` when the\nrun failed outside a step."
+					},
+					"stepKey": {
+						"type": ["string", "null"]
+					},
+					"stepType": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"RunFrom": {
 				"type": "object",
 				"required": ["runId", "stepId"],
@@ -62435,6 +62593,30 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RunInsight": {
+				"type": "object",
+				"description": "What the Runs page shows about one run beside its steps: the workflow\ndocument it ran (to draw it), and where and why it failed.",
+				"required": ["document"],
+				"properties": {
+					"document": {
+						"type": "object",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"failure": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RunFailure"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
 			},
 			"RunStatus": {
 				"type": "string",

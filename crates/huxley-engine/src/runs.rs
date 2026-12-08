@@ -149,6 +149,21 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<RunDe
     }))
 }
 
+/// The workflow document a run ran: its version's, or (a test run) the
+/// draft it was given. `None` if the run isn't in the caller's scope.
+pub async fn document(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<Option<Json>> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(r.document, v.document) FROM runs r \
+           LEFT JOIN workflow_versions v \
+                  ON v.workflow_id = r.workflow_id AND v.version = r.workflow_version \
+          WHERE r.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map(Option::flatten)
+}
+
 /// Which half of a step attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
