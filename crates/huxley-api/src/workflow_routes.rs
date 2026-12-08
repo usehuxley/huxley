@@ -56,6 +56,8 @@ pub fn job_routes() -> Router<AppState> {
 pub fn run_routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_runs))
+        .route("/stats", get(crate::run_insight_routes::run_stats))
+        .route("/failures", get(crate::run_insight_routes::run_failures))
         .route("/{id}", get(get_run))
         .route("/{id}/stream", get(stream_run))
         .route("/{id}/cancel", post(cancel_run))
