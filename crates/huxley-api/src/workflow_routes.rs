@@ -895,6 +895,8 @@ pub async fn start_run(
 #[into_params(parameter_in = Query)]
 pub struct RunQuery {
     pub workflow_id: Option<Uuid>,
+    /// Only runs of workflows whose name contains this (any case).
+    pub q: Option<String>,
     pub status: Option<RunStatus>,
     /// Runs older than this run id (for paging).
     pub before: Option<Uuid>,
@@ -913,8 +915,24 @@ pub async fn list_runs(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
+    let search = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let workflow_ids = match search {
+        Some(q) => {
+            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workflows WHERE name ILIKE $1")
+                .bind(crate::search_routes::pattern(q))
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            if ids.is_empty() {
+                return Ok(Json(Vec::new()));
+            }
+            Some(ids)
+        }
+        None => None,
+    };
     let filter = RunFilter {
         workflow_id: query.workflow_id,
+        workflow_ids,
         status: query.status,
         before: query.before,
         limit: query.limit.unwrap_or(50),

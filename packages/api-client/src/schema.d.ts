@@ -47047,6 +47047,8 @@ export interface operations {
 		parameters: {
 			query?: {
 				workflowId?: string;
+				/** @description Only runs of workflows whose name contains this (any case). */
+				q?: string;
 				status?: components['schemas']['RunStatus'];
 				/** @description Runs older than this run id (for paging). */
 				before?: string;

@@ -5,6 +5,8 @@ import type { PageServerLoad } from './$types';
 
 const STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 type Status = (typeof STATUSES)[number];
+/** Runs per page of the All runs list. */
+const PAGE = 50;
 
 /**
  * Two views: every run (filtered by status, paged), or failed runs grouped
@@ -19,11 +21,14 @@ export const load: PageServerLoad = async (event) => {
 	const raw = params.get('status') ?? '';
 	const status = (STATUSES as readonly string[]).includes(raw) ? (raw as Status) : undefined;
 	const before = params.get('before') ?? undefined;
+	const q = params.get('q')?.trim() ?? '';
 
 	const [failures, runs, workflows] = await Promise.all([
 		client.GET('/api/v1/runs/failures', { params: { query: { range } } }),
 		view === 'all'
-			? client.GET('/api/v1/runs', { params: { query: { status, before, limit: 50 } } })
+			? client.GET('/api/v1/runs', {
+					params: { query: { status, before, q: q || undefined, limit: PAGE } }
+				})
 			: null,
 		view === 'all' ? client.GET('/api/v1/workflows') : null
 	]);
@@ -32,7 +37,11 @@ export const load: PageServerLoad = async (event) => {
 		(workflows?.data ?? []).map((w) => [w.id, w.name])
 	);
 
-	const groups = failures.data.groups;
+	// The failures view searches its groups by workflow name.
+	const needle = q.toLowerCase();
+	const groups = needle
+		? failures.data.groups.filter((g) => g.workflowName.toLowerCase().includes(needle))
+		: failures.data.groups;
 	const group =
 		view === 'failures' ? (groups.find((g) => g.key === params.get('group')) ?? groups[0]) : null;
 	const picked = params.get('run');
@@ -60,8 +69,11 @@ export const load: PageServerLoad = async (event) => {
 		view,
 		range,
 		status: status ?? '',
-		failures: failures.data,
+		failures: { ...failures.data, groups },
 		group: group ?? null,
+		q,
+		before: before ?? '',
+		pageSize: PAGE,
 		runs: runs?.data ?? [],
 		workflowNames,
 		selected

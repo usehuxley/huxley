@@ -71,7 +71,7 @@ async fn scoped<T>(
 }
 
 /// `%…%` for ILIKE, with its wildcards escaped.
-fn pattern(q: &str) -> String {
+pub(crate) fn pattern(q: &str) -> String {
     format!(
         "%{}%",
         q.replace('\\', "\\\\")
