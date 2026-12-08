@@ -152,11 +152,22 @@ test.describe('engine dashboard', () => {
 			/no AI provider|AI provider/
 		);
 
+		// Searching by workflow name narrows the groups to this workflow's.
+		await page.getByRole('searchbox', { name: 'Search by workflow name' }).fill(name);
+		await expect(page).toHaveURL(/q=Broken/);
+		await expect(page.getByRole('list', { name: 'Failures' }).getByRole('link')).toHaveCount(1);
+
 		// All runs: the failed run shows the same.
 		await page
 			.getByRole('navigation', { name: 'View' })
 			.getByRole('link', { name: 'All runs' })
 			.click();
+		// The search carries over and finds this workflow's runs only.
+		await expect(page.getByRole('list', { name: 'Runs' }).getByRole('link')).toHaveCount(2);
+		await expect(page.getByRole('list', { name: 'Runs' })).toContainText(name);
+		// The list scrolls inside its panel: the page is never taller than the window.
+		const height = await page.evaluate(() => document.documentElement.scrollHeight);
+		expect(height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
 		await page.goto(`/runs?run=${latest}`);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText(name);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText('Failed');

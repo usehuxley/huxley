@@ -78,6 +78,8 @@ pub struct RunDetail {
 #[derive(Debug, Clone, Default)]
 pub struct RunFilter {
     pub workflow_id: Option<Uuid>,
+    /// Only runs of these workflows (e.g. those whose name matched a search).
+    pub workflow_ids: Option<Vec<Uuid>>,
     pub status: Option<RunStatus>,
     /// Runs older than this one (keyset pagination; ids are time-ordered).
     pub before: Option<Uuid>,
@@ -96,6 +98,11 @@ pub async fn list(conn: &mut PgConnection, filter: &RunFilter) -> sqlx::Result<V
         sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT {SUMMARY} FROM runs WHERE true"));
     if let Some(workflow) = filter.workflow_id {
         q.push(" AND workflow_id = ").push_bind(workflow);
+    }
+    if let Some(workflows) = &filter.workflow_ids {
+        q.push(" AND workflow_id = ANY(")
+            .push_bind(workflows.clone())
+            .push(")");
     }
     if let Some(status) = filter.status {
         q.push(" AND status = ").push_bind(status);

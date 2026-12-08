@@ -27041,6 +27041,15 @@
 						}
 					},
 					{
+						"name": "q",
+						"in": "query",
+						"description": "Only runs of workflows whose name contains this (any case).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
 						"name": "status",
 						"in": "query",
 						"required": false,
