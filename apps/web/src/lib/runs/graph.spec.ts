@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { layout } from '#lib/workflows/editor/layout.ts';
-import { edgeStates, stepStates } from './graph.ts';
+import { edgeStates, failedStepId, stepStates } from './graph.ts';
 
 const doc = {
 	spec: {
@@ -60,5 +60,18 @@ describe('run graph', () => {
 		const main = [...edges].filter(([id]) => !id.startsWith('on_error'));
 		expect(main.length).toBe(2);
 		expect(main.every(([, s]) => s === 'taken')).toBe(true);
+	});
+
+	it('picks the failed step inside a container, not the container', () => {
+		expect(
+			failedStepId([
+				{ stepId: 'greet', stepType: 'transform', status: 'succeeded', startedAt: '1' },
+				{ stepId: 'check', stepType: 'if', status: 'failed', startedAt: '2' },
+				{ stepId: 'boom', stepType: 'fail', status: 'failed', startedAt: '2' }
+			])
+		).toBe('boom');
+		expect(
+			failedStepId([{ stepId: 'a', stepType: 'transform', status: 'succeeded', startedAt: '1' }])
+		).toBeNull();
 	});
 });

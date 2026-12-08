@@ -12,6 +12,7 @@
 		Globe,
 		KeyRound,
 		Lightbulb,
+		Search,
 		LoaderCircle,
 		Sparkles,
 		Timer,
@@ -52,12 +53,13 @@
 		return q ? `${base}?${q}` : base;
 	}
 	function allHref(params: { status?: string; run?: string; before?: string }): string {
-		return href({ status: params.status, before: params.before, run: params.run });
+		return href({ status: params.status, q: data.q, before: params.before, run: params.run });
 	}
 	function failuresHref(params: { range?: string; group?: string; run?: string }): string {
 		return href({
 			view: 'failures',
 			range: params.range ?? data.range,
+			q: data.q,
 			group: params.group,
 			run: params.run
 		});
@@ -116,6 +118,14 @@
 		return typeof value === 'object' && value !== null && '$spilled' in value;
 	}
 	let lastRun = $derived(data.runs.at(-1));
+
+	// Searching as you type: the form is sent once typing pauses.
+	let searchForm = $state<HTMLFormElement>();
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	function searchSoon() {
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => searchForm?.requestSubmit(), 300);
+	}
 </script>
 
 <svelte:head>
@@ -123,7 +133,7 @@
 </svelte:head>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are resolve() plus a query string -->
-<div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+<div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none lg:flex-row">
 	<aside
 		class="flex max-h-[55vh] shrink-0 flex-col border-b border-border bg-surface lg:max-h-none lg:w-[400px] lg:border-r lg:border-b-0"
 		aria-label="Run list"
@@ -194,11 +204,47 @@
 				{/each}
 			{/if}
 		</div>
+		<form
+			method="GET"
+			action={base}
+			class="border-b border-border px-5 py-2.5"
+			role="search"
+			data-sveltekit-keepfocus
+			data-sveltekit-replacestate
+			bind:this={searchForm}
+		>
+			{#if data.view === 'failures'}
+				<input type="hidden" name="view" value="failures" />
+				<input type="hidden" name="range" value={data.range} />
+			{:else if data.status}
+				<input type="hidden" name="status" value={data.status} />
+			{/if}
+			<label class="relative block">
+				<span class="sr-only">Search by workflow name</span>
+				<Search
+					size={15}
+					class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-subtle"
+				/>
+				<input
+					type="search"
+					name="q"
+					value={data.q}
+					placeholder="Search by workflow name"
+					autocomplete="off"
+					class="h-8 w-full rounded-control border border-border bg-surface-sunken pr-2 pl-8 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+					oninput={searchSoon}
+				/>
+			</label>
+		</form>
 
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			{#if data.view === 'failures'}
 				{#if data.failures.groups.length === 0}
-					<p class="px-5 py-6 text-sm text-fg-muted">No failures {rangeLabel}.</p>
+					<p class="px-5 py-6 text-sm text-fg-muted">
+						{data.q
+							? `No failures of a workflow matching “${data.q}” ${rangeLabel}.`
+							: `No failures ${rangeLabel}.`}
+					</p>
 				{:else}
 					<ul class="flex flex-col gap-1 p-2" aria-label="Failures">
 						{#each data.failures.groups as g (g.key)}
@@ -242,7 +288,9 @@
 					</ul>
 				{/if}
 			{:else if data.runs.length === 0}
-				<p class="px-5 py-6 text-sm text-fg-muted">No runs.</p>
+				<p class="px-5 py-6 text-sm text-fg-muted">
+					{data.q ? `No runs of a workflow matching “${data.q}”.` : 'No runs.'}
+				</p>
 			{:else}
 				<ul class="flex flex-col gap-0.5 p-2" aria-label="Runs">
 					{#each data.runs as run (run.id)}
@@ -286,16 +334,31 @@
 						</li>
 					{/each}
 				</ul>
-				{#if data.runs.length === 50 && lastRun}
-					<a
-						href={allHref({ status: data.status, before: lastRun.id })}
-						class="mx-5 mb-4 inline-block text-sm font-semibold text-accent hover:underline"
-					>
-						Older runs
-					</a>
-				{/if}
 			{/if}
 		</div>
+		{#if data.view === 'all' && (data.before || (data.runs.length === data.pageSize && lastRun))}
+			<nav
+				class="flex items-center justify-between gap-3 border-t border-border px-5 py-2.5 text-sm"
+				aria-label="Pages"
+			>
+				{#if data.before}
+					<a
+						href={allHref({ status: data.status })}
+						class="font-semibold text-accent hover:underline"
+					>
+						← Newest
+					</a>
+				{:else}<span></span>{/if}
+				{#if data.runs.length === data.pageSize && lastRun}
+					<a
+						href={allHref({ status: data.status, before: lastRun.id })}
+						class="font-semibold text-accent hover:underline"
+					>
+						Older runs →
+					</a>
+				{/if}
+			</nav>
+		{/if}
 	</aside>
 
 	<section class="min-w-0 flex-1 overflow-y-auto bg-bg px-4 py-6 md:px-8" aria-label="Run details">

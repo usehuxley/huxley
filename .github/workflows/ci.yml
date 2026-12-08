@@ -227,16 +227,19 @@ jobs:
       # `check` runs svelte-kit sync, which generates the route types lint relies on.
       - run: pnpm check
       - run: pnpm lint
-      # The browser download sometimes stalls forever on runners; cap each
-      # attempt and retry rather than burning the job's 6h default.
+      # The browser, kept between runs for the same Playwright version.
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter @usehuxley/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Without apt unless a library is missing (scripts/install-playwright.sh):
+      # Ubuntu's mirror is sometimes slow enough to time the step out.
       - name: Install Playwright browser
-        timeout-minutes: 12
-        run: |
-          for attempt in 1 2 3; do
-            timeout 240 pnpm --filter @usehuxley/web exec playwright install --with-deps chromium && exit 0
-            echo "playwright install attempt $attempt failed or stalled; retrying"
-          done
-          exit 1
+        timeout-minutes: 15
+        run: scripts/install-playwright.sh
       - run: pnpm test
       # The production images ship build/ with no node_modules: every
       # server module must load without them (a package left out of the
@@ -364,16 +367,19 @@ jobs:
           for i in $(seq 60); do ./target/debug/huxley healthcheck --addr 127.0.0.1:8080 && exit 0; sleep 1; done
           cat api.log; exit 1
       - run: pnpm install --frozen-lockfile
-      # The browser download sometimes stalls forever on runners; cap each
-      # attempt and retry rather than burning the job's 6h default.
+      # The browser, kept between runs for the same Playwright version.
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter @usehuxley/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Without apt unless a library is missing (scripts/install-playwright.sh):
+      # Ubuntu's mirror is sometimes slow enough to time the step out.
       - name: Install Playwright browser
-        timeout-minutes: 12
-        run: |
-          for attempt in 1 2 3; do
-            timeout 240 pnpm --filter @usehuxley/web exec playwright install --with-deps chromium && exit 0
-            echo "playwright install attempt $attempt failed or stalled; retrying"
-          done
-          exit 1
+        timeout-minutes: 15
+        run: scripts/install-playwright.sh
       # First-run setup, before anything else signs in (ADR-119).
       - name: Setup wizard
         run: pnpm --filter @usehuxley/web exec playwright test src/routes/setup.svelte.e2e.ts
