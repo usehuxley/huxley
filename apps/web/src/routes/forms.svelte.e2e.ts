@@ -79,7 +79,7 @@ test.describe('forms', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Laptops ${suffix}`);
-		await page.getByLabel('Key').fill(`laptops-${suffix}`);
+		await page.getByLabel('Key', { exact: true }).fill(`laptops-${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1

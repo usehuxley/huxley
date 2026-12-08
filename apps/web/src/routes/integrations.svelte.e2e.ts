@@ -83,7 +83,7 @@ test.describe('integrations', () => {
 		await openNewWorkflow(page);
 		const key = `devices-flow-${Date.now().toString(36)}`;
 		await page.getByLabel('Name').fill(`Devices ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Devices ${key}`);
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
