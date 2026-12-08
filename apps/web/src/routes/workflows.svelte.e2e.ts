@@ -63,7 +63,7 @@ test.describe('workflows', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Triggers ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Triggers ${key}`);
 
@@ -145,7 +145,7 @@ test.describe('workflows', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Long ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long ${key}`);
 		await page.getByRole('tab', { name: 'YAML' }).click();
@@ -175,7 +175,7 @@ test.describe('workflows', () => {
 		const key = `greeter-${Date.now().toString(36)}`;
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Greeter ${key}`);
 		await expect(page.getByText('Not published', { exact: true })).toBeVisible();
@@ -228,7 +228,7 @@ test.describe('workflows', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Details ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Details ${key}`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
@@ -442,7 +442,7 @@ spec:
 		await openNewWorkflow(page);
 		const key = `vars-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		await page
@@ -465,7 +465,7 @@ spec:
 		await openNewWorkflow(page);
 		const key = `resume-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		await page
@@ -505,7 +505,7 @@ spec:
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Script step ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Script step ${key}`);
 
@@ -526,7 +526,7 @@ spec:
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Visual ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Visual ${key}`);
 
@@ -629,7 +629,7 @@ spec:
 		await openNewWorkflow(page);
 		const key = `runas-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Greeter ${key}`);
 
@@ -649,7 +649,7 @@ spec:
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Approve ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
@@ -738,7 +738,7 @@ spec:
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Preview ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Preview ${key}`);
 
@@ -777,7 +777,7 @@ spec:
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Rerun ${key}`);
-		await page.getByLabel('Key').fill(key);
+		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
