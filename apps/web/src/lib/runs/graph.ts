@@ -81,3 +81,23 @@ export function edgeStates(
 	}
 	return out;
 }
+
+/** Steps that hold others, and fail when one inside them does. */
+const CONTAINERS = ['if', 'switch', 'foreach', 'parallel', 'try'];
+
+/**
+ * The step a run failed at: one that failed and isn't a container of the
+ * one that did, the last of those to start (as the server picks it).
+ */
+export function failedStepId(
+	steps: { stepId: string; stepType: string; status: string; startedAt: string }[]
+): string | null {
+	const failed = steps
+		.filter((s) => s.status === 'failed')
+		.sort(
+			(a, b) =>
+				Number(!CONTAINERS.includes(a.stepType)) - Number(!CONTAINERS.includes(b.stepType)) ||
+				a.startedAt.localeCompare(b.startedAt)
+		);
+	return failed.at(-1)?.stepId ?? null;
+}
