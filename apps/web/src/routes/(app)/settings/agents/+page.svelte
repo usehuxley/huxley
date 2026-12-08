@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
-	import { MonitorSmartphone } from '@lucide/svelte';
+	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
 	import EnrolApprover from '#lib/agents/EnrolApprover.svelte';
 	import type { PageProps } from './$types';
 
@@ -11,12 +10,6 @@
 	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
 	const orgName = (id: string) =>
 		data.orgs.find((o) => o.id === id)?.name ?? 'another organization';
-	const STATUS_TONE = {
-		pending: 'warning',
-		active: 'success',
-		quarantined: 'danger',
-		revoked: 'neutral'
-	} as const;
 	const CEILINGS = [
 		{ value: 'inventory', label: 'Inventory only: no code can run on the device' },
 		{ value: 'scripts', label: 'Approved scripts' },
@@ -55,7 +48,7 @@
 		<h2 class="text-xl font-semibold text-fg">Huxley agent</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			Devices with the agent connect to the agent gateway with their own certificate. New devices
-			wait here for approval, unless their token approves them.
+			wait for approval under Engine → Agents, unless their token approves them.
 		</p>
 		{#if data.enabled && (data.user.grantedPermissions.includes('agent:run') || data.user.grantedPermissions.includes('agent:approve'))}
 			<p class="mt-2 text-sm">
@@ -82,62 +75,17 @@
 		{/if}
 
 		<Card title="Devices">
-			{#if data.devices.length === 0}
-				<EmptyState title="No devices yet" description="Create an enrolment token below.">
-					{#snippet icon()}<MonitorSmartphone size={20} />{/snippet}
-				</EmptyState>
-			{:else}
-				{#if needsAction.length}
-					<p class="mb-3 text-sm text-fg">
-						{needsAction.length} waiting for a decision.
-					</p>
-				{/if}
-				<ul class="flex flex-col divide-y divide-border" aria-label="Devices">
-					{#each data.devices as device (device.id)}
-						<li class="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-							<div class="min-w-0 text-sm">
-								<p class="font-medium text-fg">
-									{device.hostname}
-									<Badge tone={STATUS_TONE[device.status]}>{device.status}</Badge>
-								</p>
-								<p class="text-xs text-fg-muted">
-									{orgName(device.orgId)} · {device.os}{#if device.osVersion}&nbsp;{device.osVersion}{/if}
-									· last seen {when(device.lastSeenAt)}
-									{#if device.agentVersion}· agent {device.agentVersion}{/if}
-									{#if device.ceiling}· ceiling {device.ceiling}{/if}
-								</p>
-								{#if device.assetId}
-									<p class="text-xs">
-										<a
-											class="text-accent underline"
-											href={resolve('/(app)/assets/[id]', { id: device.assetId })}
-										>
-											Asset and inventory
-										</a>
-									</p>
-								{/if}
-								{#if device.statusReason}
-									<p class="text-xs text-fg-muted">{device.statusReason}</p>
-								{/if}
-							</div>
-							{#if device.status !== 'revoked'}
-								<div class="flex items-center gap-2">
-									{#if device.status !== 'active'}
-										<form method="POST" action="?/approve" use:enhance>
-											<input type="hidden" name="id" value={device.id} />
-											<Button type="submit" size="sm">Approve</Button>
-										</form>
-									{/if}
-									<form method="POST" action="?/revoke" use:enhance>
-										<input type="hidden" name="id" value={device.id} />
-										<Button type="submit" variant="danger" size="sm">Revoke</Button>
-									</form>
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<p class="text-sm text-fg-muted">
+				{data.devices.length}
+				{data.devices.length === 1 ? 'device' : 'devices'} enrolled{#if needsAction.length}, <strong
+						class="text-fg"
+					>
+						{needsAction.length} waiting for a decision
+					</strong>{/if}.
+				<a class="font-semibold text-accent hover:underline" href={resolve('/(app)/agents')}>
+					See them under Engine → Agents
+				</a>
+			</p>
 		</Card>
 
 		<Card

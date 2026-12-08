@@ -67,7 +67,7 @@ The gateway refuses to start with the server's own database login. If the agent 
 
 ## Enrolment
 
-Everything below is in **Settings → Huxley agent**. Seeing it needs `agent:read` at the organization (technicians and read-only users have it). Creating tokens and approving or revoking devices needs `agent:manage` (owners and admins).
+Tokens are in **Settings → Huxley agent**. Devices are in **Engine → Agents**: a list you can search and filter by status, OS and organization, and a page for each device with its inventory, recent tasks and certificate details. Approving and revoking devices happens there too. Seeing either needs `agent:read` at the organization (technicians and read-only users have it). Creating tokens and approving or revoking devices needs `agent:manage` (owners and admins).
 
 1. An admin creates an **enrolment token** for a client organization. A token has an expiry, a use limit, and optionally auto-approval for its first N devices whose hostname matches a pattern such as `ACME-*`.
 2. The agent sends a certificate request for its identity key (hardware-backed where possible), its post-quantum KEM public key and some device facts.
@@ -467,7 +467,7 @@ The server turns each inventory into a CMDB asset, as another source called `hux
 - A device that matches nothing becomes a new **Server** or **Workstation** asset. A machine with a desktop session is a workstation.
 - The name, hostname, serial number, manufacturer and model are filled in, plus whichever of the type's own fields apply: operating system, processor, memory, virtual machine and IP address.
 
-Settings → Huxley agent links each device to its asset. The full latest inventory is at `GET /api/v1/agents/devices/{id}/inventory`, which needs `agent:read`. Collecting it only reads files: nothing runs on the device on the server's behalf.
+A device's page under Engine → Agents shows its latest inventory and links to its asset. The full latest inventory is at `GET /api/v1/agents/devices/{id}/inventory`, which needs `agent:read`. Collecting it only reads files: nothing runs on the device on the server's behalf.
 
 ## Running the agent (Linux)
 
