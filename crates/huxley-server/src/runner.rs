@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 /// Renew when the certificate has less than this left.
-const RENEW_BEFORE: Duration = Duration::from_secs(2 * 24 * 3600);
+const RENEW_BEFORE: Duration = Duration::from_hours(48);
 const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often an idle worker asks for work.
 const POLL: Duration = Duration::from_secs(2);

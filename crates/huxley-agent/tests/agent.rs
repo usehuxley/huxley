@@ -333,7 +333,7 @@ async fn enrol_approve_check_in_renew_revoke() {
     let renew_stop = stop.child_token();
     tokio::spawn(net::run(
         socket.clone(),
-        fast(Duration::from_secs(30 * 24 * 3600)),
+        fast(Duration::from_hours(720)),
         renew_stop.clone(),
     ));
     wait_for("a renewed certificate", || async {
