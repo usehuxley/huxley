@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Card, CodeEditor } from '@usehuxley/ui';
+	import { Button, Card, CodeEditor, toast } from '@usehuxley/ui';
+	import { Copy, Search } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -12,6 +13,26 @@
 				: 'SELECT 1')
 	);
 	let result = $derived(form && 'result' in form ? form.result : undefined);
+	const table = (id: string) => `ds_${id.replaceAll('-', '')}`;
+
+	// The tables, searchable by any of their names or columns.
+	let find = $state('');
+	let tables = $derived.by(() => {
+		const q = find.trim().toLowerCase();
+		return data.datasets.filter(
+			(d) =>
+				!q ||
+				[table(d.id), d.name, d.key, d.orgName, ...d.columns].join(' ').toLowerCase().includes(q)
+		);
+	});
+	async function copy(name: string) {
+		try {
+			await navigator.clipboard.writeText(name);
+			toast.push({ title: `Copied ${name}`, tone: 'success' });
+		} catch {
+			toast.push({ title: name });
+		}
+	}
 	const cell = (v: unknown): string => {
 		if (v === null || v === undefined) return '';
 		if (typeof v === 'string') return v;
@@ -33,21 +54,6 @@
 			seconds and 1,000 rows. Every query is audited.
 		</p>
 	</header>
-	<Card title="Tables">
-		<ul class="flex flex-col gap-1 text-sm" aria-label="Dataset tables">
-			{#each data.datasets as dataset (dataset.id)}
-				<li>
-					<code class="font-mono text-xs">ds_{dataset.id.replaceAll('-', '')}</code>
-					<span class="text-fg-muted">{dataset.name} ({dataset.key})</span>
-				</li>
-			{:else}
-				<li class="text-fg-muted">No datasets yet.</li>
-			{/each}
-		</ul>
-		<p class="mt-2 text-xs text-fg-muted">
-			Each table has the dataset's columns plus <code>_org_id</code> and <code>_synced_at</code>.
-		</p>
-	</Card>
 	<Card title="Query">
 		<form
 			method="POST"
@@ -62,11 +68,12 @@
 				name="query"
 				label="SQL query"
 				language="sql"
-				lines={8}
+				lines={30}
+				minLines={16}
 				value={query}
 				words={[
 					...data.datasets.map((d) => ({
-						label: `ds_${d.id.replaceAll('-', '')}`,
+						label: table(d.id),
 						detail: d.name,
 						type: 'type' as const
 					})),
@@ -107,4 +114,76 @@
 			</div>
 		</Card>
 	{/if}
+	<Card
+		title="Tables"
+		description="Each table has its dataset's columns plus _org_id and _synced_at."
+	>
+		{#snippet actions()}
+			<label
+				class="inline-flex h-[30px] w-64 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
+			>
+				<Search size={15} aria-hidden="true" />
+				<input
+					class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
+					placeholder="Find a table or column"
+					aria-label="Find a table"
+					autocomplete="off"
+					bind:value={find}
+				/>
+			</label>
+		{/snippet}
+		{#if !data.datasets.length}
+			<p class="text-sm text-fg-muted">No datasets yet.</p>
+		{:else}
+			<div class="-mx-5 -my-4 overflow-x-auto">
+				<table class="w-full min-w-[760px] border-collapse text-sm" aria-label="Dataset tables">
+					<thead>
+						<tr>
+							{#each ['Table', 'Dataset', 'Organization', 'Columns'] as h (h)}
+								<th
+									class="border-b border-border px-5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
+								>
+									{h}
+								</th>
+							{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each tables as d (d.id)}
+							<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
+								<td class="px-5 py-2 whitespace-nowrap">
+									<span class="inline-flex items-center gap-1.5">
+										<code class="font-mono text-xs text-fg">{table(d.id)}</code>
+										<button
+											type="button"
+											class="grid size-6 place-items-center rounded-control text-fg-subtle hover:bg-surface hover:text-fg"
+											aria-label="Copy {table(d.id)}"
+											title="Copy the table name"
+											onclick={() => copy(table(d.id))}
+										>
+											<Copy size={13} />
+										</button>
+									</span>
+								</td>
+								<td class="px-5 py-2">
+									<span class="font-semibold text-fg">{d.name}</span>
+									<span class="ml-1 font-mono text-xs text-fg-subtle">{d.key}</span>
+								</td>
+								<td class="px-5 py-2 whitespace-nowrap text-fg-muted">{d.orgName}</td>
+								<td class="max-w-md px-5 py-2 font-mono text-xs text-fg-muted">
+									{d.columns.join(', ')}
+								</td>
+							</tr>
+						{:else}
+							<tr>
+								<td colspan="4" class="px-5 py-6 text-center text-fg-subtle">
+									No tables match “{find}”.
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</Card>
 </div>
