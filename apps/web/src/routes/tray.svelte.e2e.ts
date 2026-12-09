@@ -69,4 +69,38 @@ test.describe('the tab bar', () => {
 		await tab('Delta').getByRole('button', { name: 'Close tab' }).click();
 		await expect(titles()).toHaveCount(0);
 	});
+
+	test('closing the tab shown leaves its page for the next tab', async ({ browser }) => {
+		const page = await signIn(browser);
+		await page.evaluate(() => {
+			const tabs = [
+				['Runs', '/runs'],
+				['Forms', '/forms'],
+				['Scripts', '/scripts']
+			].map(([title, href]) => ({ key: `other:${title}`, kind: 'other', href, title }));
+			localStorage.setItem('hx-tray', JSON.stringify(tabs));
+		});
+		await page.goto('/forms');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const bar = page.getByRole('tablist', { name: 'Open work' });
+		const tab = (name: string) =>
+			bar.locator('[role=presentation]').filter({ has: page.getByRole('tab', { name }) });
+		await expect(bar.getByRole('tab', { name: 'Forms' })).toHaveAttribute('aria-selected', 'true');
+
+		// The next tab opens.
+		await tab('Forms').getByRole('button', { name: 'Close tab' }).click();
+		await expect(page).toHaveURL(/\/scripts$/);
+		await expect(bar.getByRole('tab', { name: 'Scripts' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		// The last one: the one before it opens.
+		await tab('Scripts').getByRole('button', { name: 'Close tab' }).click();
+		await expect(page).toHaveURL(/\/runs$/);
+		// A tab that isn't shown closes without leaving the page.
+		await page.goto('/workflows');
+		await tab('Runs').getByRole('button', { name: 'Close tab' }).click();
+		await expect(bar.getByRole('tab')).toHaveCount(0);
+		await expect(page).toHaveURL(/\/workflows$/);
+	});
 });
