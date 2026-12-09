@@ -51,8 +51,8 @@ mod tests {
     fn parses_compound_durations() {
         assert_eq!(parse("500ms"), Some(Duration::from_millis(500)));
         assert_eq!(parse("30s"), Some(Duration::from_secs(30)));
-        assert_eq!(parse("1h30m"), Some(Duration::from_secs(5400)));
-        assert_eq!(parse(" 2d "), Some(Duration::from_secs(172_800)));
+        assert_eq!(parse("1h30m"), Some(Duration::from_mins(90)));
+        assert_eq!(parse(" 2d "), Some(Duration::from_hours(48)));
         assert_eq!(parse("1m30s250ms"), Some(Duration::from_millis(90_250)));
     }
 
