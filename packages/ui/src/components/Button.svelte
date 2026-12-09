@@ -31,7 +31,7 @@
 		primary: 'bg-accent text-accent-fg hover:bg-accent-hover border-transparent',
 		secondary: 'bg-surface text-fg border-border-strong hover:bg-surface-sunken',
 		ghost: 'bg-transparent text-fg border-transparent hover:bg-surface-sunken',
-		danger: 'bg-danger text-white border-transparent hover:opacity-90'
+		danger: 'bg-danger text-danger-fg border-transparent hover:opacity-90'
 	};
 	const sizes: Record<ButtonSize, string> = {
 		sm: 'h-8 px-3 text-sm gap-1.5',

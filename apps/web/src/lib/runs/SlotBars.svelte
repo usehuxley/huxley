@@ -147,21 +147,24 @@
 			{/each}
 		</div>
 	{/if}
-	<table class="sr-only">
-		<caption>{label}</caption>
-		<thead>
-			<tr>
-				<th scope="col">From</th>
-				{#each series as s (s.key)}<th scope="col">{s.label}</th>{/each}
-			</tr>
-		</thead>
-		<tbody>
-			{#each slots as slot (slot.at)}
+	<!-- sr-only on a wrapper: a <caption> renders outside its table's box, so it would escape a clipped table. -->
+	<div class="sr-only">
+		<table>
+			<caption>{label}</caption>
+			<thead>
 				<tr>
-					<th scope="row">{slotLabel(slot.at, slotSeconds)}</th>
-					{#each series as s (s.key)}<td>{slot.values[s.key] ?? 0}</td>{/each}
+					<th scope="col">From</th>
+					{#each series as s (s.key)}<th scope="col">{s.label}</th>{/each}
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each slots as slot (slot.at)}
+					<tr>
+						<th scope="row">{slotLabel(slot.at, slotSeconds)}</th>
+						{#each series as s (s.key)}<td>{slot.values[s.key] ?? 0}</td>{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </div>

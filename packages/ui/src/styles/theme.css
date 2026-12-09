@@ -34,6 +34,7 @@
 	--hx-accent-fg: #ffffff;
 	--hx-accent-soft: #e2effe;
 	--hx-danger: #c22d22;
+	--hx-danger-fg: #ffffff;
 	--hx-danger-soft: #fdebe9;
 	--hx-warning: #9a6200;
 	--hx-warning-soft: #fcf2dc;
@@ -86,6 +87,7 @@
 		--hx-accent-fg: #04182c;
 		--hx-accent-soft: #13253a;
 		--hx-danger: #ff7a6e;
+		--hx-danger-fg: #2a0805;
 		--hx-danger-soft: #3a1a17;
 		--hx-warning: #f2a73b;
 		--hx-warning-soft: #33270f;
@@ -129,6 +131,7 @@
 	--hx-accent-fg: #04182c;
 	--hx-accent-soft: #13253a;
 	--hx-danger: #ff7a6e;
+	--hx-danger-fg: #2a0805;
 	--hx-danger-soft: #3a1a17;
 	--hx-warning: #f2a73b;
 	--hx-warning-soft: #33270f;
@@ -168,6 +171,7 @@
 	--color-accent-fg: var(--hx-accent-fg);
 	--color-accent-soft: var(--hx-accent-soft);
 	--color-danger: var(--hx-danger);
+	--color-danger-fg: var(--hx-danger-fg);
 	--color-danger-soft: var(--hx-danger-soft);
 	--color-warning: var(--hx-warning);
 	--color-warning-soft: var(--hx-warning-soft);

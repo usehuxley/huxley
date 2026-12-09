@@ -425,7 +425,7 @@
 		<Bell size={19} />
 		{#if unread > 0}
 			<span
-				class="absolute top-1 right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 font-semibold text-white"
+				class="absolute top-1 right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 font-semibold text-danger-fg"
 				data-testid={onRail ? 'unread-count' : 'unread-count-top'}
 			>
 				{unread > 99 ? '99+' : unread}

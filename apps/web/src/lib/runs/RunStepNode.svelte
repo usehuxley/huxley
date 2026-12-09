@@ -73,7 +73,7 @@
 	</span>
 	{#if data.state === 'failed' && data.cause}
 		<span
-			class="absolute -top-2.5 -right-2.5 flex size-5 items-center justify-center rounded-full bg-danger text-white shadow"
+			class="absolute -top-2.5 -right-2.5 flex size-5 items-center justify-center rounded-full bg-danger text-danger-fg shadow"
 			aria-hidden="true"
 		>
 			<X size={12} strokeWidth={3} />
