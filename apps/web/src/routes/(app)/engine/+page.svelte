@@ -245,7 +245,7 @@
 								</span>
 								<span class="flex flex-col items-end gap-1">
 									<span
-										class="rounded-full bg-danger px-1.5 text-[11px] font-bold text-white tabular-nums"
+										class="rounded-full bg-danger px-1.5 text-[11px] font-bold text-danger-fg tabular-nums"
 									>
 										{g.count}×
 									</span>

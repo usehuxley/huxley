@@ -245,7 +245,7 @@
 				<span>{space.label}</span>
 				{#if space.badge}
 					<span
-						class="absolute top-1 right-2 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-danger px-1 text-[10.5px] font-bold text-white"
+						class="absolute top-1 right-2 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-danger px-1 text-[10.5px] font-bold text-danger-fg"
 						aria-label="{space.badge} need attention"
 					>
 						{space.badge > 99 ? '99+' : space.badge}

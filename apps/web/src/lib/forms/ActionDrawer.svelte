@@ -209,7 +209,7 @@
 											: step.status === 'running'
 												? 'animate-spin border-accent border-t-transparent'
 												: step.status === 'failed'
-													? 'border-danger bg-danger text-white'
+													? 'border-danger bg-danger text-danger-fg'
 													: 'border-border-strong'}"
 										aria-hidden="true"
 									>
