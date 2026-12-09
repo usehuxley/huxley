@@ -102,8 +102,10 @@ jobs:
                 : labels.includes("enhancement") ? "feature" : "chore";
 
               const body = (issue.body ?? "").slice(0, 90000);
+              // No "@login": Shortcut would turn it into a mention of a member
+              // with the same mention name.
               const description = [
-                `**GitHub:** [${owner}/${repo}#${issue.number}](${issue.html_url}), opened by @${issue.user.login} (GitHub)`,
+                `**GitHub:** [${owner}/${repo}#${issue.number}](${issue.html_url}), opened by [${issue.user.login}](${issue.user.html_url}) on GitHub`,
                 "",
                 "---",
                 "",
