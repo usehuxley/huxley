@@ -37,6 +37,7 @@
 	import type { Insert } from '#lib/workflows/editor/layout.ts';
 	import VisualEditor from '#lib/workflows/editor/VisualEditor.svelte';
 	import StandingApprovals from '#lib/agents/StandingApprovals.svelte';
+	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -109,6 +110,34 @@
 	let visualDirty = $state(false);
 	let visualDocument = $state<Record<string, unknown>>();
 	let unsaved = $derived(edited || visualDirty);
+	// Leaving the page keeps the edits (YAML or visual); they're back when it
+	// opens again. `restoredDoc` seeds the visual editor; Discard redraws it.
+	let restoredDoc = $state<Record<string, unknown>>();
+	let discards = $state(0);
+	const kept = keepUnsaved<{ yaml?: string; document?: Record<string, unknown> }>({
+		key: () => `workflow:${workflow.id}`,
+		revision: () => workflow.revision,
+		unsaved: () => unsaved,
+		value: () => (edited ? { yaml } : { document: visualDocument }),
+		restore: (v) => {
+			if (typeof v.yaml === 'string') {
+				mode = 'yaml';
+				yaml = v.yaml;
+				edited = true;
+			} else if (v.document) {
+				mode = 'visual';
+				restoredDoc = v.document;
+			}
+		}
+	});
+	function discard() {
+		edited = false;
+		yaml = data.yaml;
+		restoredDoc = undefined;
+		visualDirty = false;
+		discards += 1;
+		kept.discard();
+	}
 	let selected = $state<Path | null>(null);
 	let picking = $state<Insert | null>(null);
 	let saveForm = $state<HTMLFormElement>();
@@ -129,6 +158,7 @@
 			if (result.type === 'success') {
 				edited = false;
 				visualDirty = false;
+				restoredDoc = undefined;
 				// The dialog that asked is done.
 				if (action.search.includes('/publish')) publishOpen = false;
 				if (action.search.includes('/runAs')) runAsOpen = false;
@@ -285,6 +315,7 @@
 					<span class="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-warning">
 						<span class="size-1.5 rounded-full bg-warning"></span> Unsaved changes
 					</span>
+					<Button size="sm" variant="ghost" onclick={discard}>Discard</Button>
 				{/if}
 				<Button
 					size="sm"
@@ -394,20 +425,23 @@
 		>
 			<input type="hidden" name="revision" value={workflow.revision} />
 			<input type="hidden" name="document" value={JSON.stringify(visualDocument ?? {})} />
-			<VisualEditor
-				preview={canWrite ? previewExpression : undefined}
-				check={canWrite ? checkDocument : undefined}
-				draft={workflow.draft}
-				diagnostics={workflow.diagnostics}
-				readonly={!editable}
-				bind:dirty={visualDirty}
-				bind:document={visualDocument}
-				bind:selected
-				bind:picking
-				actions={data.actions}
-				modules={data.user.activeModules}
-				{overview}
-			/>
+			{#key discards}
+				<VisualEditor
+					initial={restoredDoc}
+					preview={canWrite ? previewExpression : undefined}
+					check={canWrite ? checkDocument : undefined}
+					draft={workflow.draft}
+					diagnostics={workflow.diagnostics}
+					readonly={!editable}
+					bind:dirty={visualDirty}
+					bind:document={visualDocument}
+					bind:selected
+					bind:picking
+					actions={data.actions}
+					modules={data.user.activeModules}
+					{overview}
+				/>
+			{/key}
 		</form>
 	{:else}
 		<div

@@ -13,6 +13,7 @@
 	import ScriptApprovals from '#lib/agents/ScriptApprovals.svelte';
 	import RunOnDevices from '#lib/agents/RunOnDevices.svelte';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
+	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -42,6 +43,22 @@
 			failed && typeof form.parametersText === 'string' ? form.parametersText : savedParameters;
 	});
 	let unsaved = $derived(source !== script.draft.source || parametersText !== savedParameters);
+	// Leaving the page keeps the edits; they're back when it opens again.
+	const kept = keepUnsaved({
+		key: () => `script:${script.id}`,
+		revision: () => script.revision,
+		unsaved: () => unsaved,
+		value: () => ({ source, parametersText }),
+		restore: (v) => {
+			source = v.source;
+			parametersText = v.parametersText;
+		}
+	});
+	function discard() {
+		source = script.draft.source;
+		parametersText = savedParameters;
+		kept.discard();
+	}
 	const tryParse = (text: string): unknown => {
 		try {
 			return JSON.parse(text);
@@ -159,6 +176,7 @@
 				draftChanged={script.draftChanged}
 				{unsaved}
 				{canEdit}
+				ondiscard={discard}
 				draftForm="draft-form"
 				what="Script steps run version {(script.currentVersion ?? 0) + 1} from then on."
 				blocked={previewSchema === undefined ? 'Fix the parameters first' : undefined}
