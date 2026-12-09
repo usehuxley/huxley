@@ -29,8 +29,10 @@
 		Workbench,
 		type Command,
 		type Space,
-		type SpaceMenuItem
+		type SpaceMenuItem,
+		tray
 	} from '@usehuxley/ui';
+	import { hasUnsaved, writeUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import { settingsMenu } from '#lib/permissions.ts';
 	import type { LayoutProps } from './$types';
 
@@ -408,7 +410,25 @@
 		});
 		return () => source.close();
 	});
+
+	// Unsaved editor edits live for this browser tab only (sessionStorage):
+	// tabs marked from an earlier visit have nothing kept any more.
+	onMount(() => {
+		tray.restore();
+		for (const item of tray.items) {
+			if (item.unsaved && !hasUnsaved(item.key)) tray.update(item.key, { unsaved: false });
+		}
+	});
+	// Closing or reloading the browser tab with unsaved edits asks first.
+	function beforeUnload(event: BeforeUnloadEvent) {
+		if (tray.items.some((i) => i.unsaved)) event.preventDefault();
+	}
+	function discard(keys: string[]) {
+		for (const key of keys) writeUnsaved(key, 0, undefined);
+	}
 </script>
+
+<svelte:window onbeforeunload={beforeUnload} />
 
 {#snippet bell(onRail: boolean)}
 	<a
@@ -455,6 +475,7 @@
 	onSearch={() => (paletteOpen = true)}
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- tabs hold paths the pages resolved
 	onNavigate={(href: string) => goto(href)}
+	onDiscard={discard}
 	flush={FLUSH_ROUTES.includes(page.route.id ?? '')}
 >
 	{#snippet railEnd()}

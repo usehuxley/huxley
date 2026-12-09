@@ -26,6 +26,11 @@
 		 * tab when the one shown is closed. Without it, the browser loads it.
 		 */
 		onNavigate?: (href: string) => void;
+		/**
+		 * Throws away the unsaved edits of tabs being closed (once the person
+		 * has agreed to): their keys.
+		 */
+		onDiscard?: (keys: string[]) => void;
 		/** Right side of the top bar. */
 		topbar?: Snippet;
 		/** Bottom of the rail, e.g. settings and the user. */
@@ -43,6 +48,7 @@
 		currentSearch = '',
 		onSearch,
 		onNavigate = (href: string) => window.location.assign(href),
+		onDiscard,
 		topbar,
 		railEnd,
 		flush = false,
@@ -130,16 +136,31 @@
 	 * tab beside it (the next, else the one before), or with none left, the
 	 * section's list (e.g. Workflows) or home.
 	 */
+	/** Whether closing these tabs may go ahead: asks when any has unsaved edits. */
+	function mayClose(items: TrayItem[]): boolean {
+		const unsaved = items.filter((i) => i.unsaved);
+		if (!unsaved.length) return true;
+		const what =
+			unsaved.length === 1
+				? `${unsaved[0].title} has changes that aren't saved.`
+				: `${unsaved.length} tabs have changes that aren't saved.`;
+		if (!confirm(`${what} Close and throw them away?`)) return false;
+		onDiscard?.(unsaved.map((i) => i.key));
+		return true;
+	}
+
 	function close(event: MouseEvent, key: string) {
 		event.preventDefault();
 		event.stopPropagation();
 		const at = tray.items.findIndex((i) => i.key === key);
+		if (at >= 0 && !mayClose([tray.items[at]])) return;
 		const shown = at >= 0 && trayActive(tray.items[at]);
 		tray.close(key);
 		if (shown) onNavigate((tray.items[at] ?? tray.items[at - 1])?.href ?? activeItem ?? '/');
 	}
 
 	function closeAll() {
+		if (!mayClose(tray.items.filter((i) => !i.pinned))) return;
 		const shown = tray.items.some((i) => !i.pinned && trayActive(i));
 		tray.closeAll();
 		if (shown) onNavigate(activeItem ?? '/');
@@ -388,7 +409,17 @@
 								</span>
 							{/if}
 							<span class="flex min-w-0 flex-col leading-tight">
-								<span class="truncate text-[13px] font-semibold">{item.title}</span>
+								<span class="flex items-center gap-1.5">
+									<span class="truncate text-[13px] font-semibold">{item.title}</span>
+									{#if item.unsaved}
+										<span
+											class="size-1.5 flex-none rounded-full bg-warning"
+											title="Unsaved changes"
+											role="img"
+											aria-label="Unsaved changes"
+										></span>
+									{/if}
+								</span>
 								<span class="truncate text-[11.5px] text-fg-subtle">
 									{item.clock ? clockText(item) : (item.subtitle ?? '')}
 								</span>
