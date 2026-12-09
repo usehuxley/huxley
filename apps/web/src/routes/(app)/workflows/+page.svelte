@@ -138,6 +138,11 @@
 		{ label: 'Runs, 7 days', align: 'right' }
 	]}
 	muted={(w: Item) => w.status === 'archived'}
+	archiving={{
+		can: data.user.grantedPermissions.includes('workflow:publish'),
+		archived: (w: Item) => w.status === 'archived',
+		consequence: 'It stops running, and its webhooks stop answering.'
+	}}
 	emptyDescription="Workflows automate tasks: on a schedule, from a webhook or an event, or when someone starts them."
 >
 	{#snippet summary(scope: Item[])}

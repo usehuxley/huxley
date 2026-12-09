@@ -79,6 +79,11 @@
 	}}
 	columns={[{ label: 'Language' }, { label: 'Version' }, { label: 'Updated' }]}
 	muted={(s: Item) => s.archived}
+	archiving={{
+		can: canManage,
+		archived: (s: Item) => s.archived,
+		consequence: 'Workflows can no longer use it.'
+	}}
 	emptyDescription="PowerShell, Python and JavaScript scripts that workflows run in sandboxed runners. Every change is kept as a version."
 >
 	{#snippet summary(scope: Item[])}

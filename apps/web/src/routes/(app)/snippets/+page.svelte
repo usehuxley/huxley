@@ -72,6 +72,11 @@
 	}}
 	columns={[{ label: 'Key' }, { label: 'Format' }, { label: 'Version' }, { label: 'Updated' }]}
 	muted={(s: Item) => s.archived}
+	archiving={{
+		can: canManage,
+		archived: (s: Item) => s.archived,
+		consequence: 'Workflows can no longer use it.'
+	}}
 	emptyDescription={canManage
 		? 'Reusable text for workflows: JSON, HTML, Markdown and AI prompts. Every change is kept as a version.'
 		: 'None have been added yet.'}

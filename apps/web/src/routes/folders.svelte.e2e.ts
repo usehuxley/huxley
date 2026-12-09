@@ -20,6 +20,7 @@ const kinds = [
 	{
 		page: '/forms',
 		plural: 'forms',
+		archive: true,
 		detail: (id: string) => `/forms/${id}/edit`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/forms',
@@ -29,6 +30,7 @@ const kinds = [
 	{
 		page: '/scripts',
 		plural: 'scripts',
+		archive: true,
 		detail: (id: string) => `/scripts/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/scripts',
@@ -47,6 +49,7 @@ const kinds = [
 	{
 		page: '/snippets',
 		plural: 'snippets',
+		archive: true,
 		detail: (id: string) => `/snippets/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/snippets',
@@ -56,6 +59,7 @@ const kinds = [
 	{
 		page: '/datasets',
 		plural: 'datasets',
+		archive: false,
 		detail: (id: string) => `/datasets/${id}`,
 		create: (orgId: string, key: string, name: string): [string, object] => [
 			'/api/v1/datasets',
@@ -126,14 +130,41 @@ test.describe('folders', () => {
 			await expect(
 				page.getByText(`1 match across Team ${stamp} and its subfolders.`)
 			).toBeVisible();
-			// Taking it off empties the filter.
-			await row.hover();
+			// Taking it off empties the filter. "+ Tag" shows without hovering.
 			await row.getByRole('button', { name: '+ Tag' }).click();
 			await drawer.getByLabel(tagName).uncheck();
 			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
 			await drawer.getByRole('button', { name: 'Done' }).click();
 			await expect(page.getByText(`No ${kind.plural} match these filters.`)).toBeVisible();
 			await page.getByRole('button', { name: 'Clear filters' }).click();
+
+			// The row's ⋮ menu moves it, and archives and restores it.
+			const actions = row.getByRole('button', { name: `Actions for ${name}` });
+			const menu = page.getByRole('menu', { name: `Actions for ${name}` });
+			await actions.click();
+			await expect(menu.getByRole('menuitem', { name: 'Open in new tab' })).toHaveAttribute(
+				'target',
+				'_blank'
+			);
+			await menu.getByRole('menuitem', { name: 'Move to…' }).click();
+			const moveTo = page.getByRole('dialog', { name: 'Move to folder' });
+			await expect(moveTo).toContainText(name);
+			await moveTo.getByRole('button', { name: 'Cancel' }).click();
+			if (kind.archive) {
+				await actions.click();
+				page.once('dialog', (d) => void d.accept());
+				await menu.getByRole('menuitem', { name: 'Archive…' }).click();
+				await expect(page.getByText('Archived.', { exact: true })).toBeVisible();
+				await expect(row).toContainText('Archived');
+				await actions.click();
+				await menu.getByRole('menuitem', { name: 'Restore' }).click();
+				await expect(page.getByText('Restored.', { exact: true })).toBeVisible();
+				await expect(row).not.toContainText('Archived');
+			} else {
+				await actions.click();
+				await expect(menu.getByRole('menuitem', { name: 'Archive…' })).toHaveCount(0);
+				await page.keyboard.press('Escape');
+			}
 
 			// A subfolder, then deleting the folder moves things back up.
 			await page.getByRole('button', { name: 'New folder' }).click();

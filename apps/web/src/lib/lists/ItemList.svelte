@@ -3,12 +3,15 @@
 	with folders as rows above the items, a breadcrumb back up, search and
 	filters, a Folders / Flat list toggle, and (for people who may change
 	them) selecting items to move or tag together, "+ Tag" on each row, and
-	dragging items onto a folder row or the breadcrumb to file them.
+	dragging items onto a folder row or the breadcrumb to file them. Each
+	row ends in a ⋮ menu: open it (here or in a new tab), copy its link,
+	move, tag, and archive or restore it where the page allows.
 
 	The folder shown is in the address (`?folder=`); searching or filtering
 	lists every match below it, with where each one is. The page gives its
 	own columns (`columns` and `cells`), filters, summary line and buttons.
-	Its actions come from `folderActions` (#lib/server/folders.ts).
+	Its actions come from `folderActions` (#lib/server/folders.ts), and
+	`archiveActions` (#lib/server/archive.ts) when it passes `archiving`.
 -->
 <script lang="ts" module>
 	/** A column after the name: its heading, and how it's aligned. */
@@ -18,6 +21,7 @@
 <script lang="ts" generics="T extends FolderItem">
 	import type { Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { DropdownMenu } from 'bits-ui';
 	import { applyAction, deserialize } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -33,12 +37,19 @@
 		toast
 	} from '@usehuxley/ui';
 	import {
+		Archive,
+		ArchiveRestore,
 		ChevronRight,
+		EllipsisVertical,
+		ExternalLink,
 		Folder as FolderIcon,
+		FolderInput,
 		FolderPlus,
+		Link,
 		Lock,
 		Pencil,
 		Search,
+		SquareArrowOutUpRight,
 		Tag as TagIcon,
 		Trash2
 	} from '@lucide/svelte';
@@ -78,6 +89,12 @@
 		badges?: Snippet<[T]>;
 		/** Shown dimmed, e.g. archived. */
 		muted?: (item: T) => boolean;
+		/**
+		 * Archive and Restore in each row's menu, through the page's `archive`
+		 * and `restore` actions: whether the person may, whether an item is
+		 * archived, and what archiving one does (for the confirmation).
+		 */
+		archiving?: { can: boolean; archived: (item: T) => boolean; consequence: string };
 		/** The line under the title, for the items in the folder and below it. */
 		summary: Snippet<[T[]]>;
 		/** Buttons by the title, e.g. "New workflow". */
@@ -107,6 +124,7 @@
 		cells,
 		badges,
 		muted = () => false,
+		archiving,
 		summary,
 		actions,
 		bulk,
@@ -445,6 +463,27 @@
 		if (await act('deleteFolder', [['id', current.id]])) open(parent);
 	}
 
+	// The row menu.
+	const MENU_ITEM =
+		'flex cursor-default items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] outline-none data-highlighted:bg-surface-sunken';
+	async function copyLink(item: T) {
+		try {
+			await navigator.clipboard.writeText(new URL(href(item), page.url.origin).href);
+			toast.push({ title: 'Link copied.', tone: 'success' });
+		} catch {
+			toast.push({ title: 'Could not copy the link.', tone: 'danger' });
+		}
+	}
+	async function archive(item: T) {
+		if (!archiving) return;
+		if (archiving.archived(item)) {
+			await act('restore', [['itemId', item.id]]);
+			return;
+		}
+		if (!confirm(`Archive ${item.name}? ${archiving.consequence}`)) return;
+		await act('archive', [['itemId', item.id]]);
+	}
+
 	function rowClick(e: MouseEvent, item: T) {
 		const target = e.target as HTMLElement;
 		if (target.closest('a, button, input, label')) return;
@@ -462,6 +501,71 @@
 			onclick={() => (tagFilter = [tag.id])}
 		/>
 	{/each}
+{/snippet}
+
+{#snippet rowMenu(item: T)}
+	{@const canArchive = archiving?.can && !item.system}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger
+			class="grid size-8 place-items-center rounded-control text-fg-subtle hover:bg-surface hover:text-fg data-[state=open]:bg-surface data-[state=open]:text-fg"
+			aria-label="Actions for {item.name}"
+		>
+			<EllipsisVertical size={16} />
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Portal>
+			<DropdownMenu.Content
+				align="end"
+				sideOffset={4}
+				class="z-50 flex min-w-48 flex-col rounded-card border border-border-strong bg-surface-raised p-1.5 shadow-overlay outline-none"
+				aria-label="Actions for {item.name}"
+			>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg">
+					{#snippet child({ props })}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href() is resolved by the page -->
+						<a {...props} href={href(item)}>
+							<SquareArrowOutUpRight size={15} class="text-fg-subtle" /> Open
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg">
+					{#snippet child({ props })}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href() is resolved by the page -->
+						<a {...props} href={href(item)} target="_blank" rel="noopener">
+							<ExternalLink size={15} class="text-fg-subtle" /> Open in new tab
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => copyLink(item)}>
+					<Link size={15} class="text-fg-subtle" /> Copy link
+				</DropdownMenu.Item>
+				{#if canWrite && (!item.system || tagging)}
+					<DropdownMenu.Separator class="my-1 h-px bg-border" />
+					{#if !item.system}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startMove([item.id])}>
+							<FolderInput size={15} class="text-fg-subtle" /> Move to…
+						</DropdownMenu.Item>
+					{/if}
+					{#if tagging}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startTags([item.id])}>
+							<TagIcon size={15} class="text-fg-subtle" /> Tags…
+						</DropdownMenu.Item>
+					{/if}
+				{/if}
+				{#if canArchive && archiving}
+					<DropdownMenu.Separator class="my-1 h-px bg-border" />
+					{#if archiving.archived(item)}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => archive(item)}>
+							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
+						</DropdownMenu.Item>
+					{:else}
+						<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => archive(item)}>
+							<Archive size={15} /> Archive…
+						</DropdownMenu.Item>
+					{/if}
+				{/if}
+			</DropdownMenu.Content>
+		</DropdownMenu.Portal>
+	</DropdownMenu.Root>
 {/snippet}
 
 <div class="flex flex-col">
@@ -636,13 +740,16 @@
 								{c.label}
 							</th>
 						{/each}
+						<th class="w-10 border-b border-border px-1.5 py-2">
+							<span class="sr-only">Actions</span>
+						</th>
 					</tr>
 				</thead>
 				<tbody>
 					{#if creating}
 						<tr class="border-b border-border">
 							<td></td>
-							<td colspan={columns.length + 1} class="h-[46px] px-2.5">
+							<td colspan={columns.length + 2} class="h-[46px] px-2.5">
 								<form
 									class="flex flex-wrap items-center gap-2.5"
 									onsubmit={(e) => {
@@ -693,7 +800,7 @@
 							ondrop={(e) => drop(e, f)}
 						>
 							<td></td>
-							<td colspan={columns.length + 1} class="h-[46px] px-2.5">
+							<td colspan={columns.length + 2} class="h-[46px] px-2.5">
 								<button
 									type="button"
 									class="flex w-full items-center gap-2.5 text-left"
@@ -764,7 +871,7 @@
 									{#if canWrite && tagging}
 										<button
 											type="button"
-											class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle opacity-0 group-hover:opacity-100 hover:border-accent hover:text-accent focus-visible:opacity-100"
+											class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
 											onclick={() => startTags([item.id])}
 										>
 											+ Tag
@@ -773,12 +880,13 @@
 								</div>
 							</td>
 							{@render cells(item)}
+							<td class="w-10 px-1.5 text-right">{@render rowMenu(item)}</td>
 						</tr>
 					{/each}
 					{#if !subfolders.length && !shown.length && !creating}
 						<tr>
 							<td
-								colspan={columns.length + 2}
+								colspan={columns.length + 3}
 								class="h-[120px] px-4 text-center whitespace-normal text-fg-subtle"
 							>
 								{anyFilter
