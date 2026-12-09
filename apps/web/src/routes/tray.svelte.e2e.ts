@@ -103,4 +103,72 @@ test.describe('the tab bar', () => {
 		await expect(bar.getByRole('tab')).toHaveCount(0);
 		await expect(page).toHaveURL(/\/workflows$/);
 	});
+
+	test('the mouse wheel scrolls the tabs sideways', async ({ browser }) => {
+		const page = await signIn(browser);
+		await page.setViewportSize({ width: 1000, height: 800 });
+		await page.evaluate(() => {
+			const tabs = Array.from({ length: 12 }, (_, i) => ({
+				key: `other:Tab ${i + 1}`,
+				kind: 'other',
+				href: `/workflows?tab=${i + 1}`,
+				title: `A long tab title number ${i + 1}`
+			}));
+			localStorage.setItem('hx-tray', JSON.stringify(tabs));
+		});
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const bar = page.getByRole('tablist', { name: 'Open work' });
+		const scrolled = () => bar.evaluate((el) => el.scrollLeft);
+		expect(await scrolled()).toBe(0);
+		await bar.hover();
+		await page.mouse.wheel(0, 400);
+		await expect.poll(scrolled).toBeGreaterThan(0);
+	});
+
+	test('keyboard shortcuts open tabs, spaces and menu items', async ({ browser }) => {
+		const page = await signIn(browser);
+		await page.evaluate(() => {
+			const tabs = [
+				['Runs', '/runs'],
+				['Forms', '/forms']
+			].map(([title, href]) => ({ key: `other:${title}`, kind: 'other', href, title }));
+			localStorage.setItem('hx-tray', JSON.stringify(tabs));
+		});
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
+		// Alt+number opens that tab; Alt+[ and Alt+] step through them.
+		await page.keyboard.press('Alt+Digit2');
+		await expect(page).toHaveURL(/\/forms$/);
+		await page.keyboard.press('Alt+BracketLeft');
+		await expect(page).toHaveURL(/\/runs$/);
+		await page.keyboard.press('Alt+BracketRight');
+		await expect(page).toHaveURL(/\/forms$/);
+		await page.keyboard.press('Alt+Digit9');
+		await expect(page).toHaveURL(/\/forms$/);
+
+		// Alt+Shift+number opens a space in the rail; Alt+↓ the next menu item.
+		await page.keyboard.press('Alt+Shift+Digit1');
+		await expect(page).toHaveURL(/\/$/);
+		const rail = page.getByRole('navigation', { name: 'Spaces' }).getByRole('link');
+		const engine = rail.filter({ hasText: 'Engine' });
+		const shortcut = await engine.getAttribute('aria-keyshortcuts');
+		await page.keyboard.press(shortcut!.replaceAll(/(\d)$/g, 'Digit$1'));
+		await expect(page).toHaveURL(/\/engine$/);
+		await page.keyboard.press('Alt+ArrowDown');
+		await expect(page).toHaveURL(/\/workflows$/);
+
+		// Not while typing in a field.
+		await page.getByLabel('Search workflows').focus();
+		await page.keyboard.press('Alt+Digit1');
+		await expect(page).toHaveURL(/\/workflows$/);
+
+		// ? lists them.
+		await page.getByLabel('Search workflows').blur();
+		await page.keyboard.press('Shift+Slash');
+		await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText(
+			'Open the last tab'
+		);
+	});
 });

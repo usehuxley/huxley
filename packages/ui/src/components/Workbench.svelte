@@ -6,6 +6,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { ListX, Menu, Pin, Search, X } from '@lucide/svelte';
 	import defaultMark from '../assets/huxley-mark.png';
+	import Dialog from './Dialog.svelte';
 	import { clockTone, clockUsed, tray, type TrayItem } from '../tray.svelte';
 	import type { Space } from '../workbench';
 
@@ -185,6 +186,110 @@
 		dropAt = null;
 	}
 
+	// ---------- the tab bar scrolls with the wheel ----------
+	let trayEl = $state<HTMLElement>();
+	$effect(() => {
+		const el = trayEl;
+		if (!el) return;
+		// Not passive: a vertical wheel turns into scrolling sideways.
+		const wheel = (event: WheelEvent) => {
+			if (el.scrollWidth <= el.clientWidth) return;
+			const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? 0 : event.deltaY;
+			if (!delta) return;
+			event.preventDefault();
+			el.scrollLeft += delta;
+		};
+		el.addEventListener('wheel', wheel, { passive: false });
+		return () => el.removeEventListener('wheel', wheel);
+	});
+	// The shown tab stays in view.
+	$effect(() => {
+		void currentPath;
+		void tray.items.length;
+		tick().then(() =>
+			trayEl
+				?.querySelector<HTMLElement>('[aria-selected="true"]')
+				?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+		);
+	});
+
+	// ---------- keyboard shortcuts ----------
+	let shortcutsOpen = $state(false);
+	let railSpaces = $derived(spaces.filter((s) => s.railButton !== false));
+	let menuItems = $derived((activeSpace?.menu ?? []).flatMap((g) => g.items));
+
+	/** Where typing goes, so shortcuts leave it alone. */
+	function typing(target: EventTarget | null): boolean {
+		const el = target as HTMLElement | null;
+		return (
+			!!el &&
+			(el.isContentEditable ||
+				el.tagName === 'INPUT' ||
+				el.tagName === 'TEXTAREA' ||
+				el.tagName === 'SELECT')
+		);
+	}
+
+	function openTab(index: number) {
+		const item = tray.items[index];
+		if (item) onNavigate(item.href);
+	}
+
+	function onKey(event: KeyboardEvent) {
+		if (event.defaultPrevented || event.ctrlKey || event.metaKey || typing(event.target)) return;
+		if (!event.altKey) {
+			if (event.key === '?') {
+				event.preventDefault();
+				shortcutsOpen = true;
+			}
+			return;
+		}
+		// Digits by position (event.code): Alt+digit types symbols on macOS.
+		const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
+		const current = tray.items.findIndex(trayActive);
+		if (digit && event.shiftKey) {
+			// Alt+Shift+1…: the spaces in the rail.
+			const space = railSpaces[Number(digit) - 1];
+			if (!space) return;
+			event.preventDefault();
+			onNavigate(space.href);
+		} else if (digit) {
+			// Alt+1…8: that tab; Alt+9: the last, as browsers do.
+			event.preventDefault();
+			openTab(digit === '9' ? tray.items.length - 1 : Number(digit) - 1);
+		} else if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
+			// Alt+[ and Alt+]: the tab before or after the one shown.
+			if (!tray.items.length) return;
+			event.preventDefault();
+			const step = event.code === 'BracketLeft' ? -1 : 1;
+			const from = current < 0 ? (step > 0 ? -1 : 0) : current;
+			openTab((from + step + tray.items.length) % tray.items.length);
+		} else if (!event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+			// Alt+↑ and Alt+↓: the space's menu, item by item.
+			if (!menuItems.length) return;
+			event.preventDefault();
+			const at = menuItems.findIndex((i) => i.href === activeItem);
+			const step = event.key === 'ArrowUp' ? -1 : 1;
+			const next = at < 0 ? 0 : (at + step + menuItems.length) % menuItems.length;
+			onNavigate(menuItems[next].href);
+		}
+	}
+
+	/** What each shortcut does, for the list `?` opens. */
+	let shortcuts = $derived([
+		{ keys: ['Alt', '1…8'], does: 'Open that tab' },
+		{ keys: ['Alt', '9'], does: 'Open the last tab' },
+		{ keys: ['Alt', '['], does: 'Previous tab' },
+		{ keys: ['Alt', ']'], does: 'Next tab' },
+		{ keys: ['Alt', 'Shift', '←/→'], does: 'Move the focused tab' },
+		...railSpaces
+			.slice(0, 9)
+			.map((s, i) => ({ keys: ['Alt', 'Shift', String(i + 1)], does: `Go to ${s.label}` })),
+		{ keys: ['Alt', '↑/↓'], does: 'Previous or next item in the menu' },
+		...(onSearch ? [{ keys: ['Ctrl/⌘', 'K'], does: 'Search or jump' }] : []),
+		{ keys: ['?'], does: 'Show these shortcuts' }
+	]);
+
 	/** Alt+Shift+←/→ moves the focused tab, for keyboards. */
 	async function moveByKey(event: KeyboardEvent, key: string, index: number) {
 		if (!event.altKey || !event.shiftKey) return;
@@ -252,11 +357,13 @@
 		>
 			<img src={mark ?? defaultMark} alt="" class="size-10 object-contain" />
 		</a>
-		{#each spaces.filter((s) => s.railButton !== false) as space (space.id)}
+		{#each railSpaces as space, si (space.id)}
 			{@const on = space.id === activeSpace?.id}
 			<a
 				href={space.href}
 				aria-current={on ? 'page' : undefined}
+				aria-keyshortcuts={si < 9 ? `Alt+Shift+${si + 1}` : undefined}
+				title={si < 9 ? `${space.label} (Alt+Shift+${si + 1})` : space.label}
 				class="relative flex flex-1 flex-col items-center gap-1 rounded-lg px-1 pt-2 pb-1.5 text-[11.5px] font-semibold md:w-[62px] md:flex-none {on
 					? 'bg-rail-raised text-rail-fg-active'
 					: 'text-rail-fg hover:bg-rail-raised hover:text-rail-fg-active'}"
@@ -322,6 +429,7 @@
 
 			<!-- The work tray: everything open, as tabs. -->
 			<div
+				bind:this={trayEl}
 				class="tray flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-2.5 [scrollbar-width:none]"
 				role="tablist"
 				aria-label="Open work"
@@ -362,7 +470,9 @@
 							data-tray-key={item.key}
 							aria-selected={on}
 							draggable="false"
-							aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+							aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight{i < 8
+								? ` Alt+${i + 1}`
+								: ''}"
 							title={item.clock ? `${item.title} · ${clockText(item)}` : item.title}
 							onkeydown={(e) => moveByKey(e, item.key, i)}
 						>
@@ -467,6 +577,26 @@
 		{@render spaceMenu()}
 	</aside>
 {/if}
+
+<svelte:window onkeydown={onKey} />
+
+<Dialog bind:open={shortcutsOpen} title="Keyboard shortcuts">
+	<dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2 text-sm">
+		{#each shortcuts as s (s.does)}
+			<dt class="flex gap-1">
+				{#each s.keys as k (k)}
+					<kbd
+						class="rounded border border-border-strong bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-fg"
+					>
+						{k}
+					</kbd>
+				{/each}
+			</dt>
+			<dd class="text-fg-muted">{s.does}</dd>
+		{/each}
+	</dl>
+	<p class="mt-4 text-xs text-fg-subtle">They don't apply while you're typing in a field.</p>
+</Dialog>
 
 <style>
 	.ring {
