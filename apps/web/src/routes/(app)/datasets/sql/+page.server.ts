@@ -9,8 +9,23 @@ export const load: PageServerLoad = async (event) => {
 	if (!user.grantedPermissions.includes('platform:datasets:sql')) {
 		error(403, 'The SQL console is for instance administrators.');
 	}
-	const { data } = await api(event).GET('/api/v1/datasets');
-	return { datasets: (data ?? []).map((d) => ({ id: d.id, key: d.key, name: d.name })) };
+	const client = api(event);
+	const [datasets, orgs] = await Promise.all([
+		client.GET('/api/v1/datasets'),
+		client.GET('/api/v1/orgs')
+	]);
+	const orgName = new Map((orgs.data ?? []).map((o) => [o.id, o.name]));
+	return {
+		datasets: (datasets.data ?? [])
+			.map((d) => ({
+				id: d.id,
+				key: d.key,
+				name: d.name,
+				orgName: orgName.get(d.orgId) ?? '',
+				columns: d.columns.map((c) => c.name)
+			}))
+			.sort((a, b) => a.name.localeCompare(b.name))
+	};
 };
 
 export const actions: Actions = {

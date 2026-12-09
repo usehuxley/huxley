@@ -20,6 +20,8 @@
 		placeholder?: string;
 		/** Height in lines before it scrolls. */
 		lines?: number;
+		/** Height in lines it starts at, even when shorter (default: a few). */
+		minLines?: number;
 		words?: CodeCompletion[];
 		jinja?: JinjaScope;
 		lint?: (text: string) => CodeDiagnostic[] | Promise<CodeDiagnostic[]>;
@@ -50,6 +52,7 @@
 		readonly = false,
 		placeholder,
 		lines = 16,
+		minLines,
 		words,
 		jinja,
 		lint,
@@ -139,7 +142,7 @@
 
 <div
 	class="code-editor {className}"
-	style="--lines: {lines}"
+	style="--lines: {lines}{minLines ? `; --min-height: calc(${minLines} * 1.55em + 1rem)` : ''}"
 	{id}
 	data-language={language}
 	data-compact={compact ? '' : undefined}
@@ -170,7 +173,7 @@
 	   being out of view and hides its tooltips.) */
 	.code-editor :global(.cm-scroller) {
 		max-height: calc(var(--lines) * 1.55em + 1rem);
-		min-height: 4.5em;
+		min-height: var(--min-height, 4.5em);
 		overflow: auto;
 	}
 	.code-editor[data-compact] :global(.cm-scroller) {
