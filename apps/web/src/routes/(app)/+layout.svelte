@@ -453,6 +453,8 @@
 	currentPath={page.url.pathname}
 	currentSearch={page.url.search}
 	onSearch={() => (paletteOpen = true)}
+	// eslint-disable-next-line svelte/no-navigation-without-resolve -- tabs hold paths the pages resolved
+	onNavigate={(href: string) => goto(href)}
 	flush={FLUSH_ROUTES.includes(page.route.id ?? '')}
 >
 	{#snippet railEnd()}

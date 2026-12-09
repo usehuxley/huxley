@@ -21,6 +21,11 @@
 		currentSearch?: string;
 		/** Opens the command palette. */
 		onSearch?: () => void;
+		/**
+		 * Goes to a page (the app's client-side navigation), e.g. the next
+		 * tab when the one shown is closed. Without it, the browser loads it.
+		 */
+		onNavigate?: (href: string) => void;
 		/** Right side of the top bar. */
 		topbar?: Snippet;
 		/** Bottom of the rail, e.g. settings and the user. */
@@ -37,6 +42,7 @@
 		currentPath,
 		currentSearch = '',
 		onSearch,
+		onNavigate = (href: string) => window.location.assign(href),
 		topbar,
 		railEnd,
 		flush = false,
@@ -119,10 +125,24 @@
 		return left < 0 ? `SLA breached ${text} ago` : `SLA ${text} left`;
 	}
 
+	/**
+	 * Closing the tab that's shown leaves its page, like a browser: for the
+	 * tab beside it (the next, else the one before), or with none left, the
+	 * section's list (e.g. Workflows) or home.
+	 */
 	function close(event: MouseEvent, key: string) {
 		event.preventDefault();
 		event.stopPropagation();
+		const at = tray.items.findIndex((i) => i.key === key);
+		const shown = at >= 0 && trayActive(tray.items[at]);
 		tray.close(key);
+		if (shown) onNavigate((tray.items[at] ?? tray.items[at - 1])?.href ?? activeItem ?? '/');
+	}
+
+	function closeAll() {
+		const shown = tray.items.some((i) => !i.pinned && trayActive(i));
+		tray.closeAll();
+		if (shown) onNavigate(activeItem ?? '/');
 	}
 
 	function togglePin(event: MouseEvent, item: TrayItem) {
@@ -409,7 +429,7 @@
 					title={tray.items.length > unpinned
 						? 'Close all tabs (pinned tabs stay open)'
 						: 'Close all tabs'}
-					onclick={() => tray.closeAll()}
+					onclick={closeAll}
 				>
 					<ListX size={17} />
 				</button>
