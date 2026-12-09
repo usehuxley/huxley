@@ -112,4 +112,42 @@ test.describe('unsaved edits', () => {
 		await expect(unsaved).toHaveCount(0);
 		await expect(page.getByText('Your unsaved changes are back.')).toHaveCount(0);
 	});
+
+	test('closing a tab with unsaved edits asks first', async ({ browser }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const ids = await make(stamp);
+		const page = await signIn(browser);
+		const bar = page.getByRole('tablist', { name: 'Open work' });
+		const tab = (href: string) =>
+			bar.locator('[role=presentation]').filter({ has: page.locator(`a[href="${href}"]`) });
+		const workflowTab = tab(`/workflows/${ids.workflow}`);
+
+		await page.goto(`/workflows/${ids.workflow}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('textbox', { name: 'Workflow YAML' }).click();
+		await page.keyboard.press('ControlOrMeta+End');
+		await page.keyboard.type(`\n# kept ${stamp}`);
+		// Its tab is marked, and stays marked from another page.
+		await expect(workflowTab.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
+		await page.goto(`/snippets/${ids.snippet}`);
+		await expect(workflowTab.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
+
+		// Closing it asks: saying no keeps it open, with its edits.
+		page.once('dialog', (d) => {
+			expect(d.message()).toContain(`Keep ${stamp} has changes that aren't saved.`);
+			void d.dismiss();
+		});
+		await workflowTab.getByRole('button', { name: 'Close tab' }).click();
+		await expect(workflowTab).toHaveCount(1);
+
+		// Saying yes closes it and throws the edits away.
+		page.once('dialog', (d) => void d.accept());
+		await workflowTab.getByRole('button', { name: 'Close tab' }).click();
+		await expect(workflowTab).toHaveCount(0);
+		await page.goto(`/workflows/${ids.workflow}`);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Keep ${stamp}`);
+		await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
+		await expect(page.getByText('Your unsaved changes are back.')).toHaveCount(0);
+	});
 });

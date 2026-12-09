@@ -22,6 +22,8 @@ export type TrayItem = {
 	color?: string | null;
 	/** Kept open by "close all", and listed first. */
 	pinned?: boolean;
+	/** Has edits that aren't saved yet: marked, and closing it asks first. */
+	unsaved?: boolean;
 };
 
 import { untrack } from 'svelte';

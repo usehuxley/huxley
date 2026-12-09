@@ -4,11 +4,12 @@
 // hasn't changed since they were made (its revision); saving clears them.
 
 import { untrack } from 'svelte';
-import { toast } from '@usehuxley/ui';
+import { toast, tray } from '@usehuxley/ui';
 
 type Kept<T> = { revision: number; value: T };
 
-const storageKey = (key: string) => `hx-unsaved:${key}`;
+const PREFIX = 'hx-unsaved:';
+const storageKey = (key: string) => `${PREFIX}${key}`;
 
 /** The edits kept for `key`, if any. */
 export function readUnsaved<T>(key: string): Kept<T> | undefined {
@@ -30,6 +31,9 @@ export function writeUnsaved<T>(key: string, revision: number, value: T | undefi
 		// Storage is full or unavailable: not kept.
 	}
 }
+
+/** Whether edits are kept for `key`. */
+export const hasUnsaved = (key: string) => readUnsaved(key) !== undefined;
 
 /**
  * Keeps an editor's unsaved edits while it's open, and puts them back when
@@ -79,6 +83,8 @@ export function keepUnsaved<T>(editor: {
 		const unsaved = editor.unsaved();
 		const revision = editor.revision();
 		writeUnsaved(key, revision, unsaved ? $state.snapshot(editor.value()) : undefined);
+		// Its tab shows it (the editor opens its tab, under the same key).
+		tray.update(key, { unsaved });
 	});
 
 	return {
