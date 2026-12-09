@@ -288,7 +288,7 @@ pub async fn turn(
 /// No bytes for this long ends a streamed turn.
 const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(120);
 /// The longest a streamed turn may take in all.
-const STREAM_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+const STREAM_LIMIT: std::time::Duration = std::time::Duration::from_mins(15);
 
 /// Like [`turn`], but streamed: `on_text` gets the text as the model writes
 /// it. The turn is the same as [`turn`] gives.
