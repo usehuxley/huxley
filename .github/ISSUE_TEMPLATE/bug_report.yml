@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Huxley doesn't work the way it should.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. **Security problems go through
+        [private vulnerability reporting](https://github.com/usehuxley/huxley/security/advisories/new), not a public issue.**
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Huxley is affected?
+      options:
+        - Not sure
+        - Service Desk
+        - Client Portal
+        - CRM & Contracts
+        - Sales & Inventory
+        - Billing & Accounting
+        - Expenses & Workforce
+        - Advisory & GRC
+        - Assets & CMDB
+        - Engine & Automation
+        - Integrations & Packs
+        - Endpoint Agent
+        - AI
+        - Auth & Security
+        - Reporting & Analytics
+        - Platform & Infrastructure
+        - Web UI
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+  - type: input
+    id: version
+    attributes:
+      label: Huxley version or commit
+      placeholder: e.g. main @ 1a2b3c4
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: How Huxley is deployed (Docker, Podman, Kubernetes, package), OS, browser.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines. Remove secrets and customer data first.
+      render: text

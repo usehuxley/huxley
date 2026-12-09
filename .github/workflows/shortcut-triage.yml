@@ -1,0 +1,138 @@
+# Files GitHub issues labeled `needs-triage` as stories in Shortcut.
+#
+# The story lands in the Backlog state (triage) with the `github-issue`
+# and `repo:<repository>` labels, its Product Area set when the issue form
+# picked one (or the caller passed one), and the issue linked under External Links. The issue then gets
+# a comment linking the story, and its `needs-triage` label is swapped for
+# `in-shortcut`. Re-adding `needs-triage` never files a second story: the
+# Shortcut lookup by issue URL finds the first one.
+#
+# This repository runs it directly. usehuxley/huxley-packs and
+# usehuxley/website call it as a reusable workflow, passing their own
+# product area. Every repository needs the SHORTCUT_API_TOKEN secret.
+name: Shortcut triage
+
+on:
+  issues:
+    types: [opened, labeled]
+  workflow_call:
+    inputs:
+      product-area:
+        description: Product Area to set when the issue form doesn't pick one.
+        type: string
+        default: ""
+    secrets:
+      SHORTCUT_API_TOKEN:
+        required: true
+
+permissions:
+  issues: write
+
+concurrency:
+  # opened + labeled both fire for a templated issue; run them one at a time
+  # so the second sees the first's story.
+  group: shortcut-triage-${{ github.repository }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  file-story:
+    name: File Shortcut story
+    if: contains(github.event.issue.labels.*.name, 'needs-triage')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SHORTCUT_API_TOKEN: ${{ secrets.SHORTCUT_API_TOKEN }}
+          # IDs in the Huxley Shortcut workspace. Override with repository
+          # or organization variables if they ever change.
+          TRIAGE_STATE_ID: ${{ vars.SHORTCUT_TRIAGE_STATE_ID || '500000006' }}
+          TEAM_ID: ${{ vars.SHORTCUT_TEAM_ID || '6b187f99-e118-476a-8b66-bc3d1a5701c3' }}
+          DEFAULT_PRODUCT_AREA: ${{ inputs.product-area }}
+        with:
+          script: |
+            const API = "https://api.app.shortcut.com/api/v3";
+            const token = process.env.SHORTCUT_API_TOKEN;
+            if (!token) {
+              core.setFailed("The SHORTCUT_API_TOKEN secret isn't set for this repository.");
+              return;
+            }
+            async function shortcut(method, path, body) {
+              const res = await fetch(API + path, {
+                method,
+                headers: { "Content-Type": "application/json", "Shortcut-Token": token },
+                body: body === undefined ? undefined : JSON.stringify(body),
+              });
+              const text = await res.text();
+              if (!res.ok) throw new Error(`Shortcut ${method} ${path}: ${res.status} ${text}`);
+              return text ? JSON.parse(text) : null;
+            }
+
+            const issue = context.payload.issue;
+            const { owner, repo } = context.repo;
+            const labels = issue.labels.map((l) => l.name);
+
+            // Already filed? (A re-run, or needs-triage added again.)
+            const found = await shortcut(
+              "GET",
+              `/external-link/stories?external_link=${encodeURIComponent(issue.html_url)}`,
+            );
+            let story = found.find((s) => !s.archived) ?? found[0];
+
+            if (story) {
+              core.info(`Already tracked as sc-${story.id}`);
+            } else {
+              const fields = await shortcut("GET", "/custom-fields");
+              const pick = (fieldName, valueName) => {
+                // Unknown names are skipped rather than failing the run.
+                const field = fields.find((f) => f.enabled && f.name === fieldName);
+                const value = field?.values.find((v) => v.enabled && v.value === valueName);
+                return value ? { field_id: field.id, value_id: value.id } : null;
+              };
+
+              // Issue forms render a dropdown as "### Area\n\n<choice>".
+              const formArea = (issue.body ?? "").match(/^###\s+Area\s*\n+\s*(.+?)\s*$/m)?.[1];
+              const area = formArea && formArea !== "_No response_" && formArea !== "Not sure"
+                ? formArea
+                : process.env.DEFAULT_PRODUCT_AREA;
+
+              const custom_fields = [area ? pick("Product Area", area) : null].filter(Boolean);
+
+              const story_type = labels.includes("bug")
+                ? "bug"
+                : labels.includes("enhancement") ? "feature" : "chore";
+
+              const body = (issue.body ?? "").slice(0, 90000);
+              const description = [
+                `**GitHub:** [${owner}/${repo}#${issue.number}](${issue.html_url}), opened by @${issue.user.login} (GitHub)`,
+                "",
+                "---",
+                "",
+                body || "_No description._",
+              ].join("\n");
+
+              story = await shortcut("POST", "/stories", {
+                name: issue.title.slice(0, 512),
+                description,
+                story_type,
+                workflow_state_id: Number(process.env.TRIAGE_STATE_ID),
+                group_id: process.env.TEAM_ID,
+                labels: [{ name: "github-issue" }, { name: `repo:${repo}` }],
+                custom_fields,
+                external_links: [issue.html_url],
+              });
+              core.info(`Filed sc-${story.id}`);
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `Thanks! This is now in triage as [sc-${story.id}](${story.app_url}).`,
+              });
+            }
+
+            await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: ["in-shortcut"] });
+            try {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: "needs-triage" });
+            } catch (e) {
+              if (e.status !== 404) throw e; // already removed by the other run
+            }
