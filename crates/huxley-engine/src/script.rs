@@ -21,7 +21,7 @@ use crate::walk::error;
 use crate::{Engine, EngineResult, queue};
 
 /// How long a script may take (queueing included) without a `timeout`.
-pub const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+pub const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(15);
 /// Logs kept per task.
 pub const MAX_LOG_BYTES: usize = 64 * 1024;
 const PURPOSE: &str = "script_task_inputs";
