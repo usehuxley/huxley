@@ -18,6 +18,22 @@ Search only finds what you're allowed to see: tickets, clients, contacts and wor
 
 To find tickets by what they're about rather than their words, use [Tickets → By meaning](servicedesk.md#search-by-meaning).
 
+## Keyboard shortcuts
+
+Press `?` anywhere (outside a text field) for the list. None of them apply while you're typing in a field.
+
+| Keys | Does |
+|---|---|
+| `Alt+1` … `Alt+8` | Open that tab in the tab bar |
+| `Alt+9` | Open the last tab |
+| `Alt+[` / `Alt+]` | The previous / next tab |
+| `Alt+Shift+←` / `Alt+Shift+→` | Move the focused tab |
+| `Alt+Shift+1` … | Go to that space in the rail (Home, Business, Engine, …) |
+| `Alt+↑` / `Alt+↓` | The previous / next item in the space's menu |
+| `Ctrl+K` / `⌘K` | Search or jump |
+
+On a Mac, `Alt` is `⌥ Option`. When more tabs are open than fit, the mouse wheel scrolls the tab bar sideways.
+
 ## API
 
 `GET /api/v1/search?q=…` returns the same results, as `{ kind, id, title, subtitle }` objects.
