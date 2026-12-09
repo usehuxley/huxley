@@ -278,7 +278,7 @@ async fn maintain_partitions(engine: Engine, shutdown: CancellationToken) {
         }
         tokio::select! {
             () = shutdown.cancelled() => return,
-            () = tokio::time::sleep(Duration::from_secs(12 * 3600)) => {}
+            () = tokio::time::sleep(Duration::from_hours(12)) => {}
         }
     }
 }

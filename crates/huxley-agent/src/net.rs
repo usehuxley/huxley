@@ -51,13 +51,13 @@ impl Default for Timing {
         Self {
             poll: Duration::from_secs(30),
             heartbeat: Duration::from_secs(60),
-            renew_before: Duration::from_secs(2 * 24 * 3600),
+            renew_before: Duration::from_hours(48),
             backoff_min: Duration::from_secs(5),
             backoff_max: Duration::from_secs(300),
-            inventory_check: Duration::from_secs(15 * 60),
-            inventory_resend: Duration::from_secs(24 * 3600),
-            policy_check: Duration::from_secs(5 * 60),
-            update_check: Duration::from_secs(6 * 3600),
+            inventory_check: Duration::from_mins(15),
+            inventory_resend: Duration::from_hours(24),
+            policy_check: Duration::from_mins(5),
+            update_check: Duration::from_hours(6),
         }
     }
 }

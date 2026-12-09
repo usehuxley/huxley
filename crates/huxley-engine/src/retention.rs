@@ -224,7 +224,7 @@ pub async fn run_sweeper(engine: Engine, shutdown: CancellationToken) {
             Ok(swept) => tracing::info!(?swept, "retention sweep"),
             Err(e) => tracing::error!(error = %e, "retention sweep failed"),
         }
-        wait = Duration::from_secs(86_400);
+        wait = Duration::from_hours(24);
     }
 }
 
