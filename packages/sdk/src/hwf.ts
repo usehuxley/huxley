@@ -115,6 +115,37 @@ export type Step =
 	  }
 	| {
 			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'graphql.request';
+			with: GraphqlRequest;
+	  }
+	| {
+			/**
 			 * `<integration key>/<action key>`, e.g. `tickets-api/createTicket`.
 			 */
 			action: string;
@@ -3090,6 +3121,39 @@ export interface HttpRequest {
 		[k: string]: unknown;
 	};
 	url: string;
+}
+/**
+ * A GraphQL request (`graphql.request`): sent to `url` as a JSON POST.
+ * Output: `{ data, errors, extensions, status, headers }`; `errors` in
+ * the response fail the step unless `allow_errors`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GraphqlRequest".
+ */
+export interface GraphqlRequest {
+	/**
+	 * Treat a response with `errors` as success (the output keeps them).
+	 */
+	allow_errors?: boolean;
+	headers?: {
+		[k: string]: string;
+	};
+	/**
+	 * Which operation to run, when `query` has several.
+	 */
+	operation_name?: string | null;
+	/**
+	 * The query or mutation, in GraphQL.
+	 */
+	query: string;
+	/**
+	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`.
+	 */
+	url: string;
+	/**
+	 * Its variables: an object (values may be expressions).
+	 */
+	variables?: unknown;
 }
 /**
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
