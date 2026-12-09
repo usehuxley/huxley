@@ -1,8 +1,18 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, CodeEditor, Dialog, Drawer, Field, Input, Select } from '@usehuxley/ui';
-	import { Building2, FileCode, Plus, Search, Workflow, Zap } from '@lucide/svelte';
+	import {
+		Button,
+		CodeEditor,
+		Dialog,
+		Drawer,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		type FilterOption
+	} from '@usehuxley/ui';
+	import { Building2, CircleDot, FileCode, Plus, Search, Workflow, Zap } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -94,23 +104,45 @@
 		data.fromRegistries.filter((p) => !p.integrations.every((k) => installedKeys.has(k)))
 	);
 
-	let tab = $state<'installed' | 'attention' | 'catalog'>('installed');
+	// Search and the status filter.
 	let query = $state('');
+	let statusFilter: string[] = $state([]);
 	let needing = $derived(data.integrations.filter(attention));
+	const STATUS: [string, string, (i: Item) => boolean][] = [
+		['attention', 'Needs attention', attention],
+		['ok', 'Healthy', (i) => health(i) === 'ok'],
+		['error', 'Failing', (i) => health(i) === 'error'],
+		['needs_auth', 'Needs sign-in', (i) => health(i) === 'needs_auth'],
+		['none', 'Not connected', (i) => ['unconnected', 'idle'].includes(health(i))]
+	];
+	let statusOptions: FilterOption[] = $derived(
+		STATUS.map(([value, label, test]) => ({
+			value,
+			label,
+			count: data.integrations.filter(test).length
+		}))
+	);
+	let filtering = $derived(query.trim() !== '' || statusFilter.length > 0);
 	const q = () => query.trim().toLowerCase();
 	let shown = $derived(
-		(tab === 'attention' ? needing : data.integrations).filter(
+		data.integrations.filter(
 			(i) =>
-				!q() ||
-				`${i.name} ${i.key} ${i.description ?? ''} ${authText(i)}`.toLowerCase().includes(q())
+				(!q() ||
+					`${i.name} ${i.key} ${i.description ?? ''} ${authText(i)}`.toLowerCase().includes(q())) &&
+				(!statusFilter.length || STATUS.some(([v, , test]) => statusFilter.includes(v) && test(i)))
 		)
 	);
-	let shownCatalog = $derived(
-		catalog.filter(
+
+	// Adding one: the catalog, in a dialog.
+	let adding = $state(false);
+	let catalogQuery = $state('');
+	let shownCatalog = $derived.by(() => {
+		const cq = catalogQuery.trim().toLowerCase();
+		return catalog.filter(
 			(p) =>
-				!q() || `${p.name} ${p.key} ${p.description} ${p.registryName}`.toLowerCase().includes(q())
-		)
-	);
+				!cq || `${p.name} ${p.key} ${p.description} ${p.registryName}`.toLowerCase().includes(cq)
+		);
+	});
 
 	// The drawer.
 	let open = $state(false);
@@ -194,14 +226,14 @@
 		</div>
 		{#if canManage}
 			<div class="ml-auto">
-				<Button variant="primary" onclick={() => (tab = 'catalog')}>
+				<Button variant="primary" onclick={() => (adding = true)}>
 					<Plus size={15} /> Add integration
 				</Button>
 			</div>
 		{/if}
 	</div>
 
-	{#if needing.length && tab !== 'attention'}
+	{#if needing.length && !statusFilter.includes('attention')}
 		<div
 			class="mb-3 flex items-center gap-2.5 rounded-card bg-warning-soft px-3.5 py-2.5 text-[13.5px] font-semibold text-warning"
 			role="alert"
@@ -213,34 +245,15 @@
 					.map((i) => i.name)
 					.join(', ')}. Workflows that use {needing.length === 1 ? 'it' : 'them'} may fail.
 			</span>
-			<button type="button" class="ml-auto hover:underline" onclick={() => (tab = 'attention')}>
+			<button
+				type="button"
+				class="ml-auto hover:underline"
+				onclick={() => (statusFilter = ['attention'])}
+			>
 				Show
 			</button>
 		</div>
 	{/if}
-
-	<div class="mb-3 flex gap-0.5 overflow-x-auto border-b border-border" role="tablist">
-		{#each [['installed', 'Installed', data.integrations.length], ...(needing.length ? [['attention', 'Needs attention', needing.length]] : []), ...(canManage ? [['catalog', 'Catalog', catalog.length]] : [])] as [t, label, n] (t)}
-			<button
-				type="button"
-				role="tab"
-				aria-selected={tab === t}
-				class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-semibold whitespace-nowrap {tab ===
-				t
-					? 'border-fg text-fg'
-					: 'border-transparent text-fg-subtle hover:text-fg'}"
-				onclick={() => (tab = t as typeof tab)}
-			>
-				{label}<span
-					class="font-mono text-xs font-medium {t === 'attention'
-						? 'text-danger'
-						: 'text-fg-subtle'}"
-				>
-					{n}
-				</span>
-			</button>
-		{/each}
-	</div>
 
 	<div class="mb-2.5 flex flex-wrap items-center gap-2">
 		<label
@@ -249,90 +262,37 @@
 			<Search size={15} aria-hidden="true" />
 			<input
 				class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
-				placeholder={tab === 'catalog' ? 'Search the catalog' : 'Search integrations'}
+				placeholder="Search integrations"
 				aria-label="Search integrations"
 				autocomplete="off"
 				bind:value={query}
 			/>
 		</label>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			options={statusOptions}
+			bind:selected={statusFilter}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={() => {
+					query = '';
+					statusFilter = [];
+				}}
+			>
+				Clear filters
+			</button>
+		{/if}
 	</div>
 
-	{#if tab === 'catalog'}
-		<div class="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
-			{#each shownCatalog as pack (`${pack.registry}:${pack.key}`)}
-				<div class="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-4">
-					<div class="flex items-center gap-3">
-						{@render logo({ name: pack.name, key: pack.key })}
-						<div class="min-w-0">
-							<b class="font-bold">{pack.name}</b>
-							<div class="text-xs text-fg-subtle">{pack.registryName} · v{pack.version}</div>
-						</div>
-					</div>
-					<p class="flex-1 text-[13.5px] text-fg-muted">{pack.description}</p>
-					<div class="flex items-center gap-2">
-						<span class="text-xs text-fg-subtle">
-							{pack.integrations.length}
-							{pack.integrations.length === 1 ? 'integration' : 'integrations'}
-						</span>
-						<!-- Posts to the Packs page, which shows the review before installing. -->
-						<form
-							method="POST"
-							action="/settings/packs?org={orgId}&/reviewRegistry"
-							class="ml-auto"
-						>
-							<input type="hidden" name="orgId" value={orgId} />
-							<input type="hidden" name="registry" value={pack.registry} />
-							<input type="hidden" name="key" value={pack.key} />
-							<input type="hidden" name="version" value={pack.version} />
-							<Button type="submit" size="sm" aria-label="Review {pack.name}">Review</Button>
-						</form>
-					</div>
-				</div>
-			{/each}
-			<div
-				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
-			>
-				<div class="flex items-center gap-3">
-					<span
-						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
-					>
-						<FileCode size={18} />
-					</span>
-					<div>
-						<b class="font-bold">Import an API</b>
-						<div class="text-xs text-fg-subtle">Build your own</div>
-					</div>
-				</div>
-				<p class="flex-1 text-[13.5px] text-fg-muted">
-					Any REST API with an OpenAPI 3 or Swagger 2 spec: each operation becomes a step.
-				</p>
-				<div class="flex">
-					<Button size="sm" class="ml-auto" onclick={() => (importOpen = true)}>Import</Button>
-				</div>
-			</div>
-		</div>
-		{#if !data.registriesConfigured}
-			<p class="mt-3 text-[13px] text-fg-subtle">
-				No pack registry is configured, so the catalog only has your own APIs. Upload an
-				integration's <code>.hxpack</code> under
-				<a href={resolve('/(app)/settings/packs')} class="text-accent hover:underline">Packs</a>, or
-				have an administrator add a registry such as
-				<a
-					href="https://docs.usehuxley.io/packs#registries"
-					class="text-accent hover:underline"
-					rel="external"
-				>
-					packs.usehuxley.io
-				</a>.
-			</p>
-		{/if}
-	{:else if !shown.length}
+	{#if !shown.length}
 		<div class="rounded-card border border-border bg-surface p-10 text-center text-fg-subtle">
-			{query
-				? 'Nothing matches.'
-				: data.integrations.length
-					? 'Nothing in this view.'
-					: 'No integrations yet. Add one from the catalog.'}
+			{filtering
+				? 'No integrations match these filters.'
+				: 'No integrations yet. Add one from the catalog.'}
 		</div>
 	{:else}
 		<div class="overflow-x-auto rounded-card border border-border bg-surface">
@@ -507,6 +467,107 @@
 		{/if}
 	{/snippet}
 </Drawer>
+
+<Dialog
+	bind:open={adding}
+	size="wide"
+	title="Add integration"
+	description="Integration packs from your registries, or import any API with an OpenAPI spec."
+>
+	<div class="flex flex-col gap-3">
+		{#if catalog.length}
+			<label
+				class="inline-flex h-[30px] w-64 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
+			>
+				<Search size={15} aria-hidden="true" />
+				<input
+					class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
+					placeholder="Search the catalog"
+					aria-label="Search the catalog"
+					autocomplete="off"
+					bind:value={catalogQuery}
+				/>
+			</label>
+		{/if}
+		<div class="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+			{#each shownCatalog as pack (`${pack.registry}:${pack.key}`)}
+				<div class="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-4">
+					<div class="flex items-center gap-3">
+						{@render logo({ name: pack.name, key: pack.key })}
+						<div class="min-w-0">
+							<b class="font-bold">{pack.name}</b>
+							<div class="text-xs text-fg-subtle">{pack.registryName} · v{pack.version}</div>
+						</div>
+					</div>
+					<p class="flex-1 text-[13.5px] text-fg-muted">{pack.description}</p>
+					<div class="flex items-center gap-2">
+						<span class="text-xs text-fg-subtle">
+							{pack.integrations.length}
+							{pack.integrations.length === 1 ? 'integration' : 'integrations'}
+						</span>
+						<!-- Posts to the Packs page, which shows the review before installing. -->
+						<form
+							method="POST"
+							action="/settings/packs?org={orgId}&/reviewRegistry"
+							class="ml-auto"
+						>
+							<input type="hidden" name="orgId" value={orgId} />
+							<input type="hidden" name="registry" value={pack.registry} />
+							<input type="hidden" name="key" value={pack.key} />
+							<input type="hidden" name="version" value={pack.version} />
+							<Button type="submit" size="sm" aria-label="Review {pack.name}">Review</Button>
+						</form>
+					</div>
+				</div>
+			{/each}
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<FileCode size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Import an API</b>
+						<div class="text-xs text-fg-subtle">Build your own</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Any REST API with an OpenAPI 3 or Swagger 2 spec: each operation becomes a step.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						onclick={() => {
+							adding = false;
+							importOpen = true;
+						}}
+					>
+						Import
+					</Button>
+				</div>
+			</div>
+		</div>
+		{#if !data.registriesConfigured}
+			<p class="text-[13px] text-fg-subtle">
+				No pack registry is configured, so the catalog only has your own APIs. Upload an
+				integration's <code>.hxpack</code> under
+				<a href={resolve('/(app)/settings/packs')} class="text-accent hover:underline">Packs</a>, or
+				have an administrator add a registry such as
+				<a
+					href="https://docs.usehuxley.io/packs#registries"
+					class="text-accent hover:underline"
+					rel="external"
+				>
+					packs.usehuxley.io
+				</a>.
+			</p>
+		{/if}
+	</div>
+</Dialog>
 
 <Dialog
 	bind:open={importOpen}

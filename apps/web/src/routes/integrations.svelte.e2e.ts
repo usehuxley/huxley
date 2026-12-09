@@ -103,6 +103,16 @@ test.describe('integrations', () => {
 		await expect(row).toContainText('2 steps');
 		await expect(row).toContainText('1 workflow');
 		await expect(row).toContainText('Bearer token');
+		// The status filter keeps it under Healthy and hides it under Failing.
+		const status = page.getByRole('button', { name: 'Status', exact: true });
+		await status.click();
+		await page.getByRole('checkbox', { name: /^Failing/ }).check();
+		await expect(row).toHaveCount(0);
+		await page.getByRole('checkbox', { name: /^Failing/ }).uncheck();
+		await page.getByRole('checkbox', { name: /^Healthy/ }).check();
+		await page.keyboard.press('Escape');
+		await expect(row).toBeVisible();
+		await page.getByRole('button', { name: 'Clear filters' }).click();
 		await row.click();
 		const drawer = page.getByRole('dialog', { name: title });
 		await expect(drawer).toContainText('Lab devices');
@@ -136,7 +146,8 @@ test.describe('integrations', () => {
 		const page = await signIn(browser);
 		await page.goto('/integrations');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('tab', { name: /^Catalog/ }).click();
+		await page.getByRole('button', { name: 'Add integration' }).click();
+		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
 		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
 		// The review is the Packs page's.
 		await expect(page).toHaveURL(/\/settings\/packs/);
@@ -180,7 +191,8 @@ test.describe('integrations', () => {
 			'Microsoft Graph'
 		);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('tab', { name: /^Catalog/ }).click();
+		await page.getByRole('button', { name: 'Add integration' }).click();
+		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Review Microsoft Graph' })).toHaveCount(0);
 	});
 });

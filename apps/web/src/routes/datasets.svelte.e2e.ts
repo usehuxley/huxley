@@ -33,6 +33,22 @@ test.describe('datasets', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 		await expect(page.getByText('No rows')).toBeVisible();
 
+		// On the list, the page's filters find it: made here, updated today.
+		await openFromMenu(page, 'Datasets');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const listed = page.getByRole('table', { name: 'Datasets' }).getByRole('link', { name });
+		await page.getByRole('button', { name: 'Source', exact: true }).click();
+		await page.getByRole('checkbox', { name: /^Built-in/ }).check();
+		await page.keyboard.press('Escape');
+		await expect(listed).toHaveCount(0);
+		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Updated', exact: true }).click();
+		await page.getByRole('checkbox', { name: /^Last 24 hours/ }).check();
+		await page.keyboard.press('Escape');
+		await expect(listed).toBeVisible();
+		await listed.click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+
 		await page
 			.getByLabel('Rows (a JSON object or list)')
 			.fill('[{"upn":"ada@x.test","seats":2},{"upn":"bob@x.test","seats":5}]');

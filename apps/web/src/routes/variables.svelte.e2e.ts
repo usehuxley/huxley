@@ -71,7 +71,9 @@ test.describe('engine variables', () => {
 		const row = table.getByRole('row').filter({ hasText: key });
 
 		// Read by a workflow but set nowhere: flagged.
-		await page.getByRole('tab', { name: /^Not set/ }).click();
+		await page.getByRole('button', { name: 'Where', exact: true }).click();
+		await page.getByRole('checkbox', { name: /^Not set/ }).check();
+		await page.keyboard.press('Escape');
 		await expect(row).toContainText('Not set');
 		await expect(row).toContainText('1 workflow');
 
@@ -84,7 +86,7 @@ test.describe('engine variables', () => {
 		await add.getByLabel('Description').fill('Where new tenants go');
 		await add.getByRole('button', { name: 'Add variable' }).click();
 		await expect(page.getByText(`Saved ${key}.`)).toBeVisible();
-		await page.getByRole('tab', { name: /^All/ }).click();
+		await page.getByRole('button', { name: 'Clear filters' }).click();
 		await expect(row).toContainText('eu-west');
 		await expect(row).toContainText('Where new tenants go');
 		await expect(row).toContainText('Set here');
