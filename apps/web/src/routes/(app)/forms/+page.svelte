@@ -99,6 +99,11 @@
 		...(canManage ? [{ label: '', align: 'right' as const }] : [])
 	]}
 	muted={(f: Item) => f.archived}
+	archiving={{
+		can: canManage,
+		archived: (f: Item) => f.archived,
+		consequence: 'It can no longer be filled in.'
+	}}
 	emptyDescription="Forms collect what a workflow needs: fill one in to start the workflows that listen for it."
 >
 	{#snippet summary(scope: Item[])}

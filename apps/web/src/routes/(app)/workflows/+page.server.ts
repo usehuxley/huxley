@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { archiveActions } from '#lib/server/archive.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName, starter } from '#lib/workflows/yaml.ts';
@@ -41,5 +42,6 @@ export const actions: Actions = {
 		redirect(303, `/workflows/${data.id}`);
 	},
 
-	...folderActions('workflow', 'workflows')
+	...folderActions('workflow', 'workflows'),
+	...archiveActions('workflows')
 };
