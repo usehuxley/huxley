@@ -803,4 +803,36 @@ spec:
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"result": "first Ada!"');
 	});
+
+	test('a GraphQL step is added in the visual editor', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `gql-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`GraphQL ${key}`);
+		await page.getByLabel('Key', { exact: true }).fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`GraphQL ${key}`);
+		await page.getByRole('button', { name: 'Add a step after greet' }).click();
+		await page.getByRole('menuitem', { name: /^GraphQL request/ }).click();
+		const settings = page.getByLabel('Step settings');
+		await expect(settings).toContainText('Query or change data through a GraphQL API.');
+		const replace = async (name: string, text: string) => {
+			const field = settings.getByRole('textbox', { name });
+			await field.click();
+			await page.keyboard.press('ControlOrMeta+a');
+			await page.keyboard.press('Delete');
+			await page.keyboard.type(text);
+			await field.blur();
+		};
+		await replace('Endpoint URL', 'https://api.example.com/graphql');
+		await replace('Query', '{ viewer { login } }');
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText('type: graphql.request');
+		await expect(yaml).toContainText('url: https://api.example.com/graphql');
+		await expect(yaml).toContainText('viewer { login }');
+	});
 });

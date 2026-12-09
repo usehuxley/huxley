@@ -334,6 +334,9 @@ pub enum Step {
     /// Make an HTTP request.
     #[serde(rename = "http.request")]
     HttpRequest(HttpRequestStep),
+    /// Send a GraphQL query or mutation.
+    #[serde(rename = "graphql.request")]
+    GraphqlRequest(GraphqlRequestStep),
     /// Call an action of an imported integration through a connection.
     #[serde(rename = "integration.action")]
     IntegrationAction(IntegrationActionStep),
@@ -638,6 +641,11 @@ step!(SetVarStep {
 step!(HttpRequestStep {
     #[serde(rename = "with")]
     pub request: HttpRequest,
+});
+
+step!(GraphqlRequestStep {
+    #[serde(rename = "with")]
+    pub request: GraphqlRequest,
 });
 
 step!(IfStep {
@@ -1186,6 +1194,7 @@ impl Step {
             Transform,
             SetVar,
             HttpRequest,
+            GraphqlRequest,
             IntegrationAction,
             If,
             Switch,
@@ -1281,6 +1290,7 @@ impl Step {
             Self::Transform(_) => "transform",
             Self::SetVar(_) => "set_var",
             Self::HttpRequest(_) => "http.request",
+            Self::GraphqlRequest(_) => "graphql.request",
             Self::IntegrationAction(_) => "integration.action",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
@@ -1494,6 +1504,29 @@ pub struct HttpRequest {
     /// Treat 4xx/5xx responses as success (they fail the step by default).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_error_status: bool,
+}
+
+/// A GraphQL request (`graphql.request`): sent to `url` as a JSON POST.
+/// Output: `{ data, errors, extensions, status, headers }`; `errors` in
+/// the response fail the step unless `allow_errors`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GraphqlRequest {
+    /// The GraphQL endpoint, e.g. `https://api.github.com/graphql`.
+    pub url: String,
+    /// The query or mutation, in GraphQL.
+    pub query: String,
+    /// Its variables: an object (values may be expressions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variables: Option<Value>,
+    /// Which operation to run, when `query` has several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_name: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    /// Treat a response with `errors` as success (the output keeps them).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_errors: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

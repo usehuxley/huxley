@@ -583,6 +583,45 @@
       ],
       "type": "object"
     },
+    "GraphqlRequest": {
+      "additionalProperties": false,
+      "description": "A GraphQL request (`graphql.request`): sent to `url` as a JSON POST.\nOutput: `{ data, errors, extensions, status, headers }`; `errors` in\nthe response fail the step unless `allow_errors`.",
+      "properties": {
+        "allow_errors": {
+          "description": "Treat a response with `errors` as success (the output keeps them).",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "operation_name": {
+          "description": "Which operation to run, when `query` has several.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "The query or mutation, in GraphQL.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`.",
+          "type": "string"
+        },
+        "variables": {
+          "description": "Its variables: an object (values may be expressions)."
+        }
+      },
+      "required": [
+        "url",
+        "query"
+      ],
+      "type": "object"
+    },
     "GrcExpiringEvidence": {
       "additionalProperties": false,
       "description": "Compliance evidence about to expire (`core.grc.expiring_evidence`), in\nthe run's organization and below: current evidence whose valid-until\ndate is within `days` (default 14). Each piece raises\n`evidence.expiring` once. Output: `{ evidence: [...] }`.",
@@ -1342,6 +1381,73 @@
             },
             "with": {
               "$ref": "#/$defs/HttpRequest"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Send a GraphQL query or mutation.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "graphql.request",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GraphqlRequest"
             }
           },
           "required": [

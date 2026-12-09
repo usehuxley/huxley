@@ -399,6 +399,7 @@
 						label={field.label}
 						value={text(value)}
 						{names}
+						lines={field.lines}
 						readonly={editor.readonly}
 						onchange={(v) => set(field.path, v)}
 						preview={editor.preview}

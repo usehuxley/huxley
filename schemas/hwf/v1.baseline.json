@@ -21,6 +21,72 @@
       "description": "Business review cadence (`core.advisory.reviews_due`), in the run's\norganization and below: for each client whose service tier's cadence\nsays a review is due within its lead time, and that has none being\nprepared, the next review is created (assigned to the vCIO, assembled)\nand `review.due` raised; and each action item past its due date raises\n`action_item.overdue` once. Output: `{ reminders: [...] }`, each with a\n`kind` (`review_due`, `action_item_overdue`) and a `recipient`.",
       "type": "object"
     },
+    "AgentGetEvidence": {
+      "additionalProperties": false,
+      "description": "An organization's Huxley agent posture and what ran on its devices\n(`core.agent.get_evidence`), for GRC control tests and audits: the\nsigning root, the signed policy's rules, the organization's controls,\napprovers, devices, and runs by script with who approved them, over the\nlast `days` (default 30, at most 366). `org_id`: the run's organization\nor one below it (default: the run's). Output: the evidence.",
+      "properties": {
+        "days": true,
+        "org_id": true
+      },
+      "type": "object"
+    },
+    "AgentGetInventory": {
+      "additionalProperties": false,
+      "description": "A Huxley agent device's latest inventory (`core.agent.get_inventory`):\nhardware, OS, disks, network, software. Output: the inventory.",
+      "properties": {
+        "device_id": true
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    },
+    "AgentGetTask": {
+      "additionalProperties": false,
+      "description": "A Huxley agent task (`core.agent.get_task`) in the run's organization or\nbelow: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,\nreason, ... }`.",
+      "properties": {
+        "task_id": true
+      },
+      "required": [
+        "task_id"
+      ],
+      "type": "object"
+    },
+    "AgentListDevices": {
+      "additionalProperties": false,
+      "description": "Huxley agent devices (`core.agent.list_devices`) in the run's\norganization and below, optionally only those with a `status` (e.g.\n`active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.",
+      "properties": {
+        "os": true,
+        "status": true
+      },
+      "type": "object"
+    },
+    "AgentRunScript": {
+      "additionalProperties": false,
+      "description": "Runs an approved library script on Huxley agent devices\n(`core.agent.run_script`, design §6.10.5.5): the script's published\nversion (or `version`), which needs enough approvals in the org root's\npolicy, on `devices` (a list of device IDs, at most 25 of one client),\nwith `parameters` checked against the approved schema. Each device\nchecks everything again before it runs anything. With `wait` (the\ndefault) the step waits for every device to finish, up to the step's\n`timeout` (default the task timeout plus how long an offline device may\nstill pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,\nexitCode, stdout, stderr, reason }], allSucceeded }`.",
+      "properties": {
+        "devices": true,
+        "expires_in_minutes": {
+          "description": "How long an offline device may still pick the task up (default 60)."
+        },
+        "parameters": true,
+        "script": {
+          "description": "The library script's key."
+        },
+        "timeout_secs": {
+          "description": "Seconds each device lets the script run (default 300)."
+        },
+        "version": true,
+        "wait": {
+          "description": "Wait for every device to finish (default true)."
+        }
+      },
+      "required": [
+        "script",
+        "devices"
+      ],
+      "type": "object"
+    },
     "AiClassify": {
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
@@ -517,6 +583,45 @@
       ],
       "type": "object"
     },
+    "GraphqlRequest": {
+      "additionalProperties": false,
+      "description": "A GraphQL request (`graphql.request`): sent to `url` as a JSON POST.\nOutput: `{ data, errors, extensions, status, headers }`; `errors` in\nthe response fail the step unless `allow_errors`.",
+      "properties": {
+        "allow_errors": {
+          "description": "Treat a response with `errors` as success (the output keeps them).",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "operation_name": {
+          "description": "Which operation to run, when `query` has several.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "The query or mutation, in GraphQL.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`.",
+          "type": "string"
+        },
+        "variables": {
+          "description": "Its variables: an object (values may be expressions)."
+        }
+      },
+      "required": [
+        "url",
+        "query"
+      ],
+      "type": "object"
+    },
     "GrcExpiringEvidence": {
       "additionalProperties": false,
       "description": "Compliance evidence about to expire (`core.grc.expiring_evidence`), in\nthe run's organization and below: current evidence whose valid-until\ndate is within `days` (default 14). Each piece raises\n`evidence.expiring` once. Output: `{ evidence: [...] }`.",
@@ -761,6 +866,7 @@
           "type": "string"
         },
         "tags": {
+          "description": "The workflow's shared tags, by name, as Git sync and `huxley\nworkflows pull` write them. Pushing the file sets the workflow's tags\nto these (new names become tags for callers who may manage tags);\nthey aren't kept in its versions.",
           "items": {
             "type": "string"
           },
@@ -1275,6 +1381,73 @@
             },
             "with": {
               "$ref": "#/$defs/HttpRequest"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Send a GraphQL query or mutation.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "graphql.request",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GraphqlRequest"
             }
           },
           "required": [
@@ -6368,6 +6541,341 @@
         },
         {
           "additionalProperties": false,
+          "description": "Run an approved script on Huxley agent devices.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.run_script",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentRunScript"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Huxley agent task: its status and output.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.get_task",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentGetTask"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Huxley agent devices in the run's organization and below.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.list_devices",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentListDevices",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Huxley agent device's latest inventory.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.get_inventory",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentGetInventory"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An organization's Huxley agent posture and runs, as evidence.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.get_evidence",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentGetEvidence",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Email a public note to the ticket's requester (the `servicedesk`\nmodule).",
           "properties": {
             "continue_on_error": {
@@ -6903,6 +7411,10 @@
                 "null"
               ]
             },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "id": {
               "type": [
                 "string",
@@ -6950,6 +7462,10 @@
                 }
               ]
             },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "id": {
               "type": [
                 "string",
@@ -6981,6 +7497,10 @@
           "additionalProperties": false,
           "description": "A domain event, such as `ticket.created`.",
           "properties": {
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "event": {
               "description": "e.g. `ticket.created`.",
               "type": "string"
@@ -7023,6 +7543,10 @@
                 "string",
                 "null"
               ]
+            },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
             },
             "id": {
               "type": [
@@ -7072,6 +7596,10 @@
           "additionalProperties": false,
           "description": "A form submission.",
           "properties": {
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
             "form": {
               "description": "The form's key.",
               "type": "string"
@@ -7103,6 +7631,10 @@
                 "string",
                 "null"
               ]
+            },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
             },
             "id": {
               "type": [

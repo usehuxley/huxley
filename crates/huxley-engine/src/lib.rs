@@ -29,6 +29,7 @@ mod egress;
 mod email;
 mod expenses;
 pub mod git_sync;
+mod graphql;
 mod grc;
 mod http;
 pub mod insights;
