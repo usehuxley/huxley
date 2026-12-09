@@ -23,20 +23,28 @@
 	const needsDecision = (d: Device) => d.status === 'pending' || d.status === 'quarantined';
 	let waiting = $derived(data.devices.filter(needsDecision));
 
-	let tab = $state<'all' | 'waiting'>('all');
 	let query = $state('');
 	let statusFilter: string[] = $state([]);
 	let osFilter: string[] = $state([]);
 	let orgFilter: string[] = $state([]);
 
 	const count = (f: (d: Device) => boolean) => data.devices.filter(f).length;
-	let statusOptions: FilterOption[] = $derived(
-		Object.entries(DEVICE_STATUS).map(([value, s]) => ({
+	/** "Needs a decision" (pending or quarantined), then each status. */
+	const DECISION = 'decision';
+	let statusOptions: FilterOption[] = $derived([
+		...(waiting.length
+			? [{ value: DECISION, label: 'Needs a decision', count: waiting.length }]
+			: []),
+		...Object.entries(DEVICE_STATUS).map(([value, s]) => ({
 			value,
 			label: s.label,
 			count: count((d) => d.status === value)
 		}))
-	);
+	]);
+	const statusMatches = (d: Device) =>
+		!statusFilter.length ||
+		statusFilter.includes(d.status) ||
+		(statusFilter.includes(DECISION) && needsDecision(d));
 	let osOptions: FilterOption[] = $derived(
 		[...new Set(data.devices.map((d) => d.os))].sort().map((os) => ({
 			value: os,
@@ -59,9 +67,9 @@
 
 	let shown = $derived.by(() => {
 		const q = query.trim().toLowerCase();
-		return (tab === 'waiting' ? waiting : data.devices).filter(
+		return data.devices.filter(
 			(d) =>
-				(!statusFilter.length || statusFilter.includes(d.status)) &&
+				statusMatches(d) &&
 				(!osFilter.length || osFilter.includes(d.os)) &&
 				(!orgFilter.length || orgFilter.includes(d.orgId)) &&
 				(!q ||
@@ -110,7 +118,7 @@
 			</p>
 		</div>
 	{:else}
-		{#if waiting.length && tab !== 'waiting'}
+		{#if waiting.length && !statusFilter.includes(DECISION)}
 			<div
 				class="mb-3 flex items-center gap-2.5 rounded-card bg-warning-soft px-3.5 py-2.5 text-[13.5px] font-semibold text-warning"
 				role="alert"
@@ -120,34 +128,15 @@
 					{waiting.length}
 					{waiting.length === 1 ? 'device is' : 'devices are'} waiting for a decision.
 				</span>
-				<button type="button" class="ml-auto hover:underline" onclick={() => (tab = 'waiting')}>
+				<button
+					type="button"
+					class="ml-auto hover:underline"
+					onclick={() => (statusFilter = [DECISION])}
+				>
 					Show
 				</button>
 			</div>
 		{/if}
-
-		<div class="mb-3 flex gap-0.5 overflow-x-auto border-b border-border" role="tablist">
-			{#each [['all', 'All devices', data.devices.length], ...(waiting.length ? [['waiting', 'Needs a decision', waiting.length]] : [])] as [t, label, n] (t)}
-				<button
-					type="button"
-					role="tab"
-					aria-selected={tab === t}
-					class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-semibold whitespace-nowrap {tab ===
-					t
-						? 'border-fg text-fg'
-						: 'border-transparent text-fg-subtle hover:text-fg'}"
-					onclick={() => (tab = t as typeof tab)}
-				>
-					{label}<span
-						class="font-mono text-xs font-medium {t === 'waiting'
-							? 'text-warning'
-							: 'text-fg-subtle'}"
-					>
-						{n}
-					</span>
-				</button>
-			{/each}
-		</div>
 
 		<div class="mb-2.5 flex flex-wrap items-center gap-2">
 			<label
@@ -180,7 +169,7 @@
 			{#if filtering}
 				<button
 					type="button"
-					class="text-[13px] text-fg-subtle hover:text-fg hover:underline"
+					class="text-[13px] font-semibold text-accent hover:underline"
 					onclick={() => {
 						query = '';
 						statusFilter = [];
@@ -188,7 +177,7 @@
 						orgFilter = [];
 					}}
 				>
-					Clear
+					Clear filters
 				</button>
 			{/if}
 		</div>
