@@ -221,6 +221,7 @@ impl Engine {
             Step::AgentGetInventory(_) => self.agent_get_inventory(org_id, input).await.into(),
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
             Step::HttpRequest(_) => crate::http::request(&self.egress, input).await.into(),
+            Step::GraphqlRequest(_) => crate::graphql::request(&self.egress, input).await.into(),
             Step::IntegrationAction(_) => match self.call_action(run_id, org_id, input).await {
                 Ok(Ok(output)) => Executed::Done(output),
                 // Over the rate limit: wait for the next window (not a retry).

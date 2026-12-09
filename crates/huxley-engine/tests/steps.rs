@@ -1,5 +1,5 @@
-//! `http.request` and `core.notify` against a mock HTTP server and a real
-//! PostgreSQL.
+//! `http.request`, `graphql.request` and `core.notify` against a mock HTTP
+//! server and a real PostgreSQL.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -49,6 +49,23 @@ async fn missing() -> impl IntoResponse {
     )
 }
 
+/// A tiny GraphQL server: `me` answers, `secret` is an error.
+async fn graphql(headers: HeaderMap, AxumJson(request): AxumJson<Json>) -> AxumJson<Json> {
+    let query = request["query"].as_str().unwrap_or_default();
+    if query.contains("secret") {
+        return AxumJson(json!({
+            "data": { "secret": null },
+            "errors": [{ "message": "Not allowed", "path": ["secret"] }],
+        }));
+    }
+    AxumJson(json!({
+        "data": {
+            "me": { "login": request["variables"]["login"], "op": request["operationName"] },
+            "accept": headers.get("accept").and_then(|v| v.to_str().ok()),
+        }
+    }))
+}
+
 async fn slow() -> &'static str {
     tokio::time::sleep(Duration::from_secs(3)).await;
     "late"
@@ -69,6 +86,7 @@ async fn mock_server() -> (u16, Arc<Mock>) {
         .route("/form", post(form))
         .route("/flaky", get(flaky))
         .route("/missing", get(missing))
+        .route("/graphql", post(graphql))
         .route("/slow", get(slow))
         .route("/big", get(big))
         .route("/redirect", get(to_metadata))
@@ -238,6 +256,64 @@ async fn requests_and_responses() {
             "form": "got Ada",
         })
     );
+}
+
+#[tokio::test]
+async fn graphql_requests() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    let (port, _) = mock_server().await;
+    let (_, status, outputs, error) = h
+        .run(&format!(
+            r#"  steps:
+    - id: me
+      type: graphql.request
+      with:
+        url: http://localhost:{port}/graphql
+        query: "query Me($login: String!) {{ me(login: $login) {{ login }} }}"
+        variables: {{ login: "{{{{ 'ad' ~ 'a' }}}}" }}
+        operation_name: Me
+    - id: partial
+      type: graphql.request
+      with:
+        url: http://localhost:{port}/graphql
+        query: "{{ secret }}"
+        allow_errors: true
+  outputs:
+    login: "{{{{ steps.me.output.data.me.login }}}}"
+    op: "{{{{ steps.me.output.data.me.op }}}}"
+    accept: "{{{{ steps.me.output.data.accept }}}}"
+    error: "{{{{ steps.partial.output.errors[0].message }}}}"
+"#
+        ))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs = outputs.unwrap();
+    assert_eq!(outputs["login"], "ada");
+    assert_eq!(outputs["op"], "Me");
+    assert!(
+        outputs["accept"]
+            .as_str()
+            .unwrap()
+            .starts_with("application/graphql-response+json")
+    );
+    assert_eq!(outputs["error"], "Not allowed");
+
+    // Errors fail the step unless allowed.
+    let (_, status, _, error) = h
+        .run(&format!(
+            r#"  steps:
+    - id: secret
+      type: graphql.request
+      with: {{ url: "http://localhost:{port}/graphql", query: "{{ secret }}" }}
+"#
+        ))
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    let error = error.unwrap();
+    assert_eq!(error["kind"], "graphql");
+    assert_eq!(error["errors"][0]["path"][0], "secret");
 }
 
 #[tokio::test]

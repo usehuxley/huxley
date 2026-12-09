@@ -44,11 +44,13 @@ import {
 	MonitorCog,
 	MonitorSmartphone,
 	ListTree,
-	ShieldCheck
+	ShieldCheck,
+	Waypoints
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
 	'http.request': Globe,
+	'graphql.request': Waypoints,
 	'integration.action': Plug,
 	'core.email': Mail,
 	'core.notify': Bell,

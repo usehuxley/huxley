@@ -13,6 +13,8 @@ export interface FieldSpec {
 	kind: FieldKind;
 	hint?: string;
 	options?: { value: string; label: string }[];
+	/** For an expression: how tall its editor grows, in lines. */
+	lines?: number;
 }
 
 export interface StepSpec {
@@ -59,6 +61,26 @@ export const STEPS: StepSpec[] = [
 				]
 			},
 			{ path: 'with.allow_error_status', label: 'Treat 4xx/5xx as success', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'graphql.request',
+		label: 'GraphQL request',
+		description: 'Query or change data through a GraphQL API.',
+		group: 'Actions',
+		template: { with: { url: 'https://', query: 'query {\n  \n}' } },
+		fields: [
+			{ path: 'with.url', label: 'Endpoint URL', kind: 'expression' },
+			{ path: 'with.query', label: 'Query', kind: 'expression', lines: 10 },
+			{
+				path: 'with.variables',
+				label: 'Variables',
+				kind: 'json',
+				hint: 'An object; values may be expressions'
+			},
+			{ path: 'with.operation_name', label: 'Operation name', kind: 'text' },
+			{ path: 'with.headers', label: 'Headers', kind: 'json', hint: 'An object' },
+			{ path: 'with.allow_errors', label: 'Keep going when it returns errors', kind: 'boolean' }
 		]
 	},
 	{
@@ -1615,6 +1637,8 @@ export function summary(step: Step): string {
 	switch (step.type) {
 		case 'http.request':
 			return `${text(getField(step, 'with.method') ?? 'GET')} ${text(getField(step, 'with.url'))}`;
+		case 'graphql.request':
+			return text(getField(step, 'with.url'));
 		case 'core.notify':
 			return `${text(getField(step, 'with.to'))}: ${text(getField(step, 'with.title'))}`;
 		case 'subworkflow':

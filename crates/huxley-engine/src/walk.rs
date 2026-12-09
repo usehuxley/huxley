@@ -382,6 +382,7 @@ impl<'a> Walker<'a> {
             Step::SetVar(_) | Step::Return(_) | Step::Fail(_) => self.instant(step, frame),
             Step::Wait(s) => self.wait(step, s, frame),
             Step::HttpRequest(_)
+            | Step::GraphqlRequest(_)
             | Step::Email(_)
             | Step::Notify(_)
             | Step::DatasetQuery(_)
@@ -880,6 +881,7 @@ fn collect_strings<'v>(value: &'v Json, out: &mut Vec<&'v str>) {
 fn with_block(step: &Step) -> Json {
     let value = match step {
         Step::HttpRequest(s) => serde_json::to_value(&s.request),
+        Step::GraphqlRequest(s) => serde_json::to_value(&s.request),
         Step::Email(s) => serde_json::to_value(&s.email),
         Step::Notify(s) => serde_json::to_value(&s.notification),
         Step::DatasetQuery(s) => serde_json::to_value(&s.query),
