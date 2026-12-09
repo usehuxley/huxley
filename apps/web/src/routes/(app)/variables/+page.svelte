@@ -2,17 +2,28 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Button, Drawer, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Button,
+		Drawer,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		toast,
+		type FilterOption
+	} from '@usehuxley/ui';
 	import {
 		ArrowDown,
 		Braces,
 		ChevronRight,
+		CircleDot,
 		Copy,
 		Hash,
 		KeyRound,
 		Lock,
 		Plus,
 		Search,
+		Shapes,
 		ToggleLeft,
 		Type,
 		Workflow,
@@ -77,22 +88,42 @@
 
 	// The list.
 	let all = $derived(rows(data.overview));
-	let tab: Tab = $state('all');
 	let query = $state('');
 	let mode = $state<'list' | 'compare'>('list');
 	let top = $derived(!data.org.parentId || !byId.has(data.org.parentId));
-	let tabs = $derived(
+	// The filters: where the value comes from, and the kind.
+	let whereFilter: string[] = $state([]);
+	let kindFilter: string[] = $state([]);
+	let whereOptions: FilterOption[] = $derived(
 		(
 			[
-				['all', 'All'],
 				['here', 'Set here'],
 				['inherited', 'Inherited'],
 				['overridden', 'Overridden'],
-				['missing', 'Not set'],
-				['secrets', 'Secrets']
+				['missing', 'Not set']
 			] as [Tab, string][]
-		).filter(([t]) => t !== 'inherited' || !top)
+		)
+			.filter(([t]) => t !== 'inherited' || !top)
+			.map(([value, label]) => ({
+				value,
+				label,
+				count: all.filter((r) => inTab(r, value)).length
+			}))
 	);
+	let kindOptions: FilterOption[] = $derived(
+		(Object.entries(KIND_LABEL) as [Kind, string][]).map(([value, label]) => ({
+			value,
+			label,
+			icon: KIND_ICON[value],
+			count: all.filter((r) => r.kind === value).length
+		}))
+	);
+	let filtering = $derived(query.trim() !== '' || whereFilter.length > 0 || kindFilter.length > 0);
+	function clearFilters() {
+		query = '';
+		whereFilter = [];
+		kindFilter = [];
+	}
 	const found = (r: Row) => {
 		const q = query.trim().toLowerCase();
 		return (
@@ -102,7 +133,14 @@
 				.includes(q)
 		);
 	};
-	let shown = $derived(all.filter((r) => inTab(r, tab) && found(r)));
+	let shown = $derived(
+		all.filter(
+			(r) =>
+				found(r) &&
+				(!whereFilter.length || whereFilter.some((t) => inTab(r, t as Tab))) &&
+				(!kindFilter.length || (!!r.kind && kindFilter.includes(r.kind)))
+		)
+	);
 	let missingCount = $derived(all.filter(missing).length);
 	const COMPARE_MAX = 12;
 	// The organization first, then those below that set their own value for
@@ -357,7 +395,7 @@
 		{/if}
 	</p>
 
-	{#if missingCount && tab !== 'missing'}
+	{#if missingCount && !(whereFilter.length === 1 && whereFilter[0] === 'missing')}
 		<div
 			class="mb-3 flex items-center gap-2.5 rounded-card bg-warning-soft px-3.5 py-2.5 text-[13.5px] font-semibold text-warning"
 			role="alert"
@@ -370,30 +408,18 @@
 					: 'aren’t'} set for {data.org.name}. Runs that need {missingCount === 1 ? 'it' : 'them'}
 				will fail.
 			</span>
-			<button type="button" class="ml-auto hover:underline" onclick={() => (tab = 'missing')}>
+			<button
+				type="button"
+				class="ml-auto hover:underline"
+				onclick={() => {
+					clearFilters();
+					whereFilter = ['missing'];
+				}}
+			>
 				Show
 			</button>
 		</div>
 	{/if}
-
-	<div class="mb-3 flex gap-0.5 overflow-x-auto border-b border-border" role="tablist">
-		{#each tabs as [t, label] (t)}
-			<button
-				type="button"
-				role="tab"
-				aria-selected={tab === t}
-				class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-semibold whitespace-nowrap {tab ===
-				t
-					? 'border-fg text-fg'
-					: 'border-transparent text-fg-subtle hover:text-fg'}"
-				onclick={() => (tab = t)}
-			>
-				{label}<span class="font-mono text-xs font-medium text-fg-subtle">
-					{all.filter((r) => inTab(r, t)).length}
-				</span>
-			</button>
-		{/each}
-	</div>
 
 	<div class="mb-2.5 flex flex-wrap items-center gap-2">
 		<label
@@ -408,6 +434,17 @@
 				bind:value={query}
 			/>
 		</label>
+		<FilterMenu label="Where" icon={CircleDot} options={whereOptions} bind:selected={whereFilter} />
+		<FilterMenu label="Type" icon={Shapes} options={kindOptions} bind:selected={kindFilter} />
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear filters
+			</button>
+		{/if}
 		{#if below.length}
 			<div
 				class="ml-auto inline-flex overflow-hidden rounded-control border border-border-strong"
@@ -432,11 +469,7 @@
 
 	{#if !shown.length}
 		<div class="rounded-card border border-border bg-surface p-10 text-center text-fg-subtle">
-			{query
-				? `Nothing matches “${query}”.`
-				: all.length
-					? 'Nothing in this view.'
-					: 'No variables yet.'}
+			{filtering ? 'No variables match these filters.' : 'No variables yet.'}
 		</div>
 	{:else if mode === 'compare' && below.length}
 		<div class="mb-2.5 flex flex-wrap gap-4 text-[12.5px]">

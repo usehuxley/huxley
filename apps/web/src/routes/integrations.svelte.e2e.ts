@@ -103,6 +103,16 @@ test.describe('integrations', () => {
 		await expect(row).toContainText('2 steps');
 		await expect(row).toContainText('1 workflow');
 		await expect(row).toContainText('Bearer token');
+		// The status filter keeps it under Healthy and hides it under Failing.
+		const status = page.getByRole('button', { name: 'Status', exact: true });
+		await status.click();
+		await page.getByRole('checkbox', { name: /^Failing/ }).check();
+		await expect(row).toHaveCount(0);
+		await page.getByRole('checkbox', { name: /^Failing/ }).uncheck();
+		await page.getByRole('checkbox', { name: /^Healthy/ }).check();
+		await page.keyboard.press('Escape');
+		await expect(row).toBeVisible();
+		await page.getByRole('button', { name: 'Clear filters' }).click();
 		await row.click();
 		const drawer = page.getByRole('dialog', { name: title });
 		await expect(drawer).toContainText('Lab devices');

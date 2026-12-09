@@ -1,8 +1,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Dialog, Field, Input, Select } from '@usehuxley/ui';
-	import { Database, Plus } from '@lucide/svelte';
+	import {
+		Button,
+		Dialog,
+		Field,
+		FilterMenu,
+		Input,
+		Select,
+		type FilterOption
+	} from '@usehuxley/ui';
+	import { Building2, Clock, Database, Package, Plus } from '@lucide/svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -25,6 +33,37 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
+
+	// Filters of this page (tags and search are the list's own).
+	let orgFilter: string[] = $state([]);
+	let sourceFilter: string[] = $state([]);
+	let updatedFilter: string[] = $state([]);
+	const count = (test: (d: Item) => boolean) => data.datasets.filter(test).length;
+	let orgFilterOptions: FilterOption[] = $derived(
+		data.orgs
+			.map((o) => ({ value: o.id, label: o.name, count: count((d) => d.orgId === o.id) }))
+			.filter((o) => o.count > 0)
+	);
+	const SOURCE: [string, string, (d: Item) => boolean][] = [
+		['custom', 'Made here', (d) => !d.system],
+		['builtin', 'Built-in', (d) => d.system]
+	];
+	const DAY = 86_400_000;
+	const age = (d: Item) => Date.now() - new Date(d.updatedAt).getTime();
+	const UPDATED: [string, string, (d: Item) => boolean][] = [
+		['24h', 'Last 24 hours', (d) => age(d) < DAY],
+		['7d', 'Last 7 days', (d) => age(d) < 7 * DAY],
+		['30d', 'Last 30 days', (d) => age(d) < 30 * DAY],
+		['older', 'Over 30 days ago', (d) => age(d) >= 30 * DAY]
+	];
+	const options = (list: [string, string, (d: Item) => boolean][]): FilterOption[] =>
+		list.map(([value, label, test]) => ({ value, label, count: count(test) }));
+	const passes = (list: [string, string, (d: Item) => boolean][], chosen: string[], d: Item) =>
+		!chosen.length || list.some(([v, , test]) => chosen.includes(v) && test(d));
+	function matches(d: Item): boolean {
+		if (orgFilter.length && !orgFilter.includes(d.orgId)) return false;
+		return passes(SOURCE, sourceFilter, d) && passes(UPDATED, updatedFilter, d);
+	}
 </script>
 
 <svelte:head>
@@ -43,6 +82,13 @@
 	searchText={(d: Item) =>
 		`${d.key} ${d.description ?? ''} ${d.columns.map((c) => c.name).join(' ')}`}
 	columns={[{ label: 'Key' }, { label: 'Columns' }, { label: 'Updated' }]}
+	{matches}
+	filtering={orgFilter.length + sourceFilter.length + updatedFilter.length > 0}
+	onClearFilters={() => {
+		orgFilter = [];
+		sourceFilter = [];
+		updatedFilter = [];
+	}}
 	emptyDescription="Typed tables of data kept in Huxley, synced from integrations or written by workflows, for workflows and forms to use."
 >
 	{#snippet summary(scope: Item[])}
@@ -53,6 +99,29 @@
 			<a href={resolve('/(app)/datasets/sql')} class="text-accent hover:underline">
 				SQL console
 			</a>{/if}
+	{/snippet}
+
+	{#snippet filters()}
+		{#if orgFilterOptions.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				options={orgFilterOptions}
+				bind:selected={orgFilter}
+			/>
+		{/if}
+		<FilterMenu
+			label="Source"
+			icon={Package}
+			options={options(SOURCE)}
+			bind:selected={sourceFilter}
+		/>
+		<FilterMenu
+			label="Updated"
+			icon={Clock}
+			options={options(UPDATED)}
+			bind:selected={updatedFilter}
+		/>
 	{/snippet}
 
 	{#snippet actions()}
