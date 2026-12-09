@@ -16,7 +16,8 @@
 		draftForm,
 		what,
 		blocked,
-		badges = true
+		badges = true,
+		ondiscard
 	}: {
 		/** The published version (none: never published). */
 		currentVersion: number | null | undefined;
@@ -33,6 +34,8 @@
 		blocked?: string;
 		/** Shows what's published here (off when the page shows it by the title). */
 		badges?: boolean;
+		/** Throws the unsaved edits away (back to the saved draft). */
+		ondiscard?: () => void;
 	} = $props();
 
 	let open = $state(false);
@@ -57,6 +60,9 @@
 			<span class="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-warning">
 				<span class="size-1.5 rounded-full bg-warning"></span> Unsaved changes
 			</span>
+			{#if ondiscard}
+				<Button size="sm" variant="ghost" onclick={ondiscard}>Discard</Button>
+			{/if}
 		{/if}
 		<Button
 			type="submit"

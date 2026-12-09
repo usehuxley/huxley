@@ -11,6 +11,7 @@
 	import { fromPack } from '#lib/packs/origin.ts';
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { FORMATS, FORMAT_OPTIONS } from '#lib/snippets/formats.ts';
+	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -34,6 +35,18 @@
 		form && 'content' in form && typeof form.content === 'string' ? form.content : snippet.draft
 	);
 	let unsaved = $derived(content !== snippet.draft);
+	// Leaving the page keeps the edits; they're back when it opens again.
+	const kept = keepUnsaved({
+		key: () => `snippet:${snippet.id}`,
+		revision: () => snippet.revision,
+		unsaved: () => unsaved,
+		value: () => content,
+		restore: (v) => (content = v)
+	});
+	function discard() {
+		content = snippet.draft;
+		kept.discard();
+	}
 	let format = $derived(FORMATS[snippet.format]);
 	let usage = $derived(`{{ snippet('${snippet.key}') }}`);
 	let rendered = $derived(`{{ snippet('${snippet.key}', render=true) }}`);
@@ -118,6 +131,7 @@
 				draftChanged={snippet.draftChanged}
 				{unsaved}
 				{canEdit}
+				ondiscard={discard}
 				draftForm="draft-form"
 				what="Workflows read version {(snippet.currentVersion ?? 0) +
 					1} from then on; a run keeps the version it first read."

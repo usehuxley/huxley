@@ -13,6 +13,7 @@
 
 	let {
 		draft,
+		initial,
 		diagnostics,
 		readonly = false,
 		dirty = $bindable(false),
@@ -26,6 +27,8 @@
 		overview
 	}: {
 		draft: Record<string, unknown>;
+		/** Edits to start from instead of the draft (unsaved ones kept from before). */
+		initial?: Record<string, unknown>;
 		actions?: ActionChoice[];
 		/** Active feature modules (their steps are offered). */
 		modules?: string[];
@@ -47,8 +50,8 @@
 	// The working copy; replaced whenever the saved draft changes.
 	let doc = $state<Record<string, unknown>>({});
 	$effect(() => {
-		doc = structuredClone<Record<string, unknown>>($state.snapshot(draft));
-		dirty = false;
+		doc = structuredClone<Record<string, unknown>>($state.snapshot(initial ?? draft));
+		dirty = !!initial;
 	});
 	$effect(() => {
 		document = doc;

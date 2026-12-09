@@ -32,6 +32,7 @@
 	import ItemTags from '#lib/tags/ItemTags.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import FormDesigner from '#lib/forms/designer/FormDesigner.svelte';
+	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import {
 		builderFieldsOf,
 		definitionOf,
@@ -103,6 +104,27 @@
 					canonical(schema) !== canonical(item.draftSchema) ||
 					canonical(ui) !== canonical(item.draftUi)
 	);
+	// Leaving the page keeps the edits; they're back when it opens again.
+	const kept = keepUnsaved({
+		key: () => `form:${item.id}`,
+		revision: () => item.revision,
+		unsaved: () => unsaved,
+		value: () => ({ mode, fields, schemaText, uiText }),
+		restore: (v) => {
+			mode = v.mode;
+			fields = v.fields;
+			schemaText = v.schemaText;
+			uiText = v.uiText;
+		}
+	});
+	function discard() {
+		fields = builderFieldsOf(item.draftSchema, item.draftUi);
+		schemaText = JSON.stringify(item.draftSchema, null, 2);
+		uiText = JSON.stringify(item.draftUi, null, 2);
+		selected = null;
+		picking = null;
+		kept.discard();
+	}
 	let blocked = $derived(
 		mode === 'designer' && problems.size > 0
 			? 'Fix the fields first'
@@ -309,6 +331,7 @@
 				draftChanged={item.draftChanged}
 				{unsaved}
 				{canEdit}
+				ondiscard={discard}
 				draftForm="fields-form"
 				badges={false}
 				what="It's filled in as version {(item.currentVersion ?? 0) +
