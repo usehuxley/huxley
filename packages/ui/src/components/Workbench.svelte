@@ -38,6 +38,8 @@
 		railEnd?: Snippet;
 		/** The page fills the space under the top bar, edge to edge (e.g. an editor). */
 		flush?: boolean;
+		/** The keyboard shortcuts list is open (`?`, or e.g. a menu item). */
+		shortcutsOpen?: boolean;
 		children: Snippet;
 	};
 
@@ -53,6 +55,7 @@
 		topbar,
 		railEnd,
 		flush = false,
+		shortcutsOpen = $bindable(false),
 		children
 	}: Props = $props();
 
@@ -235,7 +238,6 @@
 	});
 
 	// ---------- keyboard shortcuts ----------
-	let shortcutsOpen = $state(false);
 	let railSpaces = $derived(spaces.filter((s) => s.railButton !== false));
 	let menuItems = $derived((activeSpace?.menu ?? []).flatMap((g) => g.items));
 
@@ -308,6 +310,7 @@
 			.map((s, i) => ({ keys: ['Alt', 'Shift', String(i + 1)], does: `Go to ${s.label}` })),
 		{ keys: ['Alt', '↑/↓'], does: 'Previous or next item in the menu' },
 		...(onSearch ? [{ keys: ['Ctrl/⌘', 'K'], does: 'Search or jump' }] : []),
+		{ keys: ['Ctrl/⌘', 'S'], does: 'Save the draft, in an editor' },
 		{ keys: ['?'], does: 'Show these shortcuts' }
 	]);
 

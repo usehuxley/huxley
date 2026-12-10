@@ -18,6 +18,7 @@
 		CircleUserRound,
 		House,
 		Inbox,
+		Keyboard,
 		Settings,
 		ShieldCheck,
 		TrendingUp,
@@ -334,6 +335,7 @@
 	];
 
 	let paletteOpen = $state(false);
+	let shortcutsOpen = $state(false);
 	let paletteQuery = $state('');
 	let found: Command[] = $state([]);
 	let searching = $state(false);
@@ -463,6 +465,16 @@
 			>
 				<CircleUserRound size={15} /> Profile and security
 			</a>
+			<button
+				type="button"
+				onclick={() => {
+					close();
+					shortcutsOpen = true;
+				}}
+				class="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left font-medium text-fg hover:bg-surface-sunken"
+			>
+				<Keyboard size={15} /> Keyboard shortcuts
+			</button>
 		{/snippet}
 	</UserMenu>
 {/snippet}
@@ -477,6 +489,7 @@
 	onNavigate={(href: string) => goto(href)}
 	onDiscard={discard}
 	flush={FLUSH_ROUTES.includes(page.route.id ?? '')}
+	bind:shortcutsOpen
 >
 	{#snippet railEnd()}
 		{@render bell(true)}

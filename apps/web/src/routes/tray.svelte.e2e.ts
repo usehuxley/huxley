@@ -167,8 +167,17 @@ test.describe('the tab bar', () => {
 		// ? lists them.
 		await page.getByLabel('Search workflows').blur();
 		await page.keyboard.press('Shift+Slash');
-		await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText(
-			'Open the last tab'
-		);
+		const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+		await expect(sheet).toContainText('Open the last tab');
+		await page.keyboard.press('Escape');
+		await expect(sheet).toBeHidden();
+
+		// So does the account menu.
+		await page
+			.getByRole('button', { name: /^Your account/ })
+			.first()
+			.click();
+		await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+		await expect(sheet).toContainText('Save the draft, in an editor');
 	});
 });
