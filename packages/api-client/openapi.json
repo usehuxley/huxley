@@ -24345,6 +24345,52 @@
 				}
 			}
 		},
+		"/api/v1/platform/updates": {
+			"get": {
+				"tags": ["system"],
+				"summary": "The running version and what the last check found.",
+				"operationId": "get_updates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UpdateStatus"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/updates/check": {
+			"post": {
+				"tags": ["system"],
+				"summary": "Checks for a new release now. A failed lookup isn't an error here: it's\nin `lastError`.",
+				"operationId": "check_updates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UpdateStatus"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Update checks are off (`updates.check = false`)",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/portal-accounts/{id}": {
 			"patch": {
 				"tags": ["portal"],
@@ -69141,6 +69187,48 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"UpdateStatus": {
+				"type": "object",
+				"description": "What the last check found.",
+				"required": ["enabled", "current", "newer"],
+				"properties": {
+					"checkedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it last checked, successfully or not."
+					},
+					"current": {
+						"type": "string",
+						"description": "The running version."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether checks are on (`updates.check`)."
+					},
+					"lastError": {
+						"type": ["string", "null"],
+						"description": "Why the last check failed; empty after one that worked."
+					},
+					"latest": {
+						"type": ["string", "null"],
+						"description": "The latest release's version, if the last successful check found one."
+					},
+					"newer": {
+						"type": "boolean",
+						"description": "Whether `latest` is newer than `current`."
+					},
+					"publishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"releaseName": {
+						"type": ["string", "null"]
+					},
+					"releaseUrl": {
+						"type": ["string", "null"]
+					}
+				}
 			},
 			"UpdateUserRequest": {
 				"type": "object",

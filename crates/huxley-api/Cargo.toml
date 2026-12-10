@@ -61,6 +61,7 @@ huxley-expr.workspace = true
 serde-saphyr.workspace = true
 thiserror.workspace = true
 huxley-triggers.workspace = true
+huxley-updates.workspace = true
 huxley-variables.workspace = true
 huxley-hwf.workspace = true
 huxley-engine.workspace = true

@@ -69,6 +69,7 @@ Change them any time under **Settings → Modules**.
 | `HUXLEY_OTLP_ENDPOINT` | Where to send traces, metrics and logs (see [Observability](observability.md)) |
 | `HUXLEY_CLIENT_IP_HEADER` | Behind a CDN: the header with the client's address (see [Behind a CDN](operations.md#behind-a-cdn)) |
 | `HUXLEY_SCAN_PROVIDER`, `HUXLEY_SCAN_WHILE_PENDING`, `HUXLEY_METADEFENDER_URL`, `HUXLEY_METADEFENDER_API_KEY` | Malware scanning of uploads (see [Malware scanning](attachment-scanning.md)) |
+| `HUXLEY_UPDATE_CHECK` | `false` stops the daily check for a new release (see [Updates](operations.md#updates)) |
 | `HUXLEY_PACK_REGISTRIES`, `HUXLEY_PACK_TRUSTED_KEYS` | Pack registries to browse, and publisher keys to trust (see [Packs](packs.md#from-a-registry)) |
 
 These map onto the server's own settings. Anything else in [Configuration](configuration.md) can be set by adding it to the `huxley` service's `environment` in a `docker-compose.override.yml`.
