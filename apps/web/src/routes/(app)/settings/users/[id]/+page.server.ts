@@ -35,6 +35,19 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	rename: async (event) => {
+		const form = await event.request.formData();
+		const displayName = formString(form, 'displayName').trim();
+		if (!displayName) return fail(400, { message: 'Enter a name.' });
+		const { error: problem } = await api(event).PATCH('/api/v1/users/{id}', {
+			params: { path: { id: event.params.id } },
+			body: { displayName }
+		});
+		if (problem)
+			return fail(400, { message: problemMessage(problem, 'Could not rename the user.') });
+		return { message: 'Name saved.' };
+	},
+
 	status: async (event) => {
 		const form = await event.request.formData();
 		const status = formString(form, 'status') === 'disabled' ? 'disabled' : 'active';
