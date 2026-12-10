@@ -9,7 +9,7 @@
 	import VersionsDrawer from '#lib/library/VersionsDrawer.svelte';
 	import { crumbsOf, toastMessages } from '#lib/library/editor.svelte.ts';
 	import { fromPack } from '#lib/packs/origin.ts';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { FORMATS, FORMAT_OPTIONS } from '#lib/snippets/formats.ts';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import type { PageProps } from './$types';
@@ -113,16 +113,14 @@
 				<Badge tone="warning">Draft not published</Badge>
 			{/if}
 		{/snippet}
-		{#snippet tags()}
-			<ItemTags
+		{#snippet actions()}
+			<TagsButton
 				tags={data.tagging.tags}
 				allTags={data.tagging.allTags}
 				canEdit={canManage}
 				canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-				class=""
+				noun="snippet"
 			/>
-		{/snippet}
-		{#snippet actions()}
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
 				<History size={15} /> Versions
 			</Button>

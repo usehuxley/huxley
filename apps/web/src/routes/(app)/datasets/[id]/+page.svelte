@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -58,22 +58,27 @@
 </svelte:head>
 
 <div class="flex flex-col gap-6">
-	<header>
-		<a href={resolve('/(app)/datasets')} class="text-sm text-fg-muted hover:underline">Datasets</a>
-		<h1 class="text-2xl font-semibold text-fg">{data.dataset.name}</h1>
-		<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-			<span class="font-mono text-xs">{data.dataset.key}</span>
-			{#each columns as column (column.name)}
-				<Badge tone={data.dataset.primaryKey.includes(column.name) ? 'accent' : 'neutral'}>
-					{column.name}: {column.type}
-				</Badge>
-			{/each}
-		</p>
-		<ItemTags
+	<header class="flex flex-wrap items-start justify-between gap-3">
+		<div>
+			<a href={resolve('/(app)/datasets')} class="text-sm text-fg-muted hover:underline">
+				Datasets
+			</a>
+			<h1 class="text-2xl font-semibold text-fg">{data.dataset.name}</h1>
+			<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+				<span class="font-mono text-xs">{data.dataset.key}</span>
+				{#each columns as column (column.name)}
+					<Badge tone={data.dataset.primaryKey.includes(column.name) ? 'accent' : 'neutral'}>
+						{column.name}: {column.type}
+					</Badge>
+				{/each}
+			</p>
+		</div>
+		<TagsButton
 			tags={data.tagging.tags}
 			allTags={data.tagging.allTags}
 			canEdit={data.user.grantedPermissions.includes('dataset:manage')}
 			canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+			noun="dataset"
 		/>
 	</header>
 	{#if form && 'message' in form && form.message}

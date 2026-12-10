@@ -29,7 +29,7 @@
 		tray
 	} from '@usehuxley/ui';
 	import DraftBar from '#lib/library/DraftBar.svelte';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import FormDesigner from '#lib/forms/designer/FormDesigner.svelte';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
@@ -287,13 +287,6 @@
 						{problems.size} field{problems.size === 1 ? '' : 's'} to fix
 					</Badge>
 				{/if}
-				<ItemTags
-					tags={data.tagging.tags}
-					allTags={data.tagging.allTags}
-					canEdit={canManage}
-					canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-					class=""
-				/>
 			</div>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
@@ -323,6 +316,13 @@
 			<Button variant="secondary" size="sm" onclick={() => (submissionsOpen = true)}>
 				<ClipboardList size={15} /> Submissions
 			</Button>
+			<TagsButton
+				tags={data.tagging.tags}
+				allTags={data.tagging.allTags}
+				canEdit={canManage}
+				canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+				noun="form"
+			/>
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
 				<History size={15} /> Versions
 			</Button>
