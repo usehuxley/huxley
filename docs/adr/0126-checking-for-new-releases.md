@@ -1,6 +1,6 @@
-# ADR-125: Checking for new releases
+# ADR-126: Checking for new releases
 
-- **Status:** Accepted (owner's decision)
+- **Status:** Accepted
 - **Date:** 2026-12-10
 
 ## Context

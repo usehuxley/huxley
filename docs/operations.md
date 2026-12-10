@@ -77,7 +77,7 @@ The **audit log** isn't swept. It's a hash chain (`huxley admin verify-audit` ch
 
 ## Updates
 
-Huxley checks for a new release a minute after the scheduler starts, then daily (ADR-125). It asks `updates.url`, GitHub's latest-release endpoint for `usehuxley/huxley` by default. The request sends only a User-Agent with the running version (`huxley/1.1.0`): no instance ID, address or usage.
+Huxley checks for a new release a minute after the scheduler starts, then daily (ADR-126). It asks `updates.url`, GitHub's latest-release endpoint for `usehuxley/huxley` by default. The request sends only a User-Agent with the running version (`huxley/1.1.0`): no instance ID, address or usage.
 
 **Settings → Updates** (`platform:email:manage`) shows the running version, the latest release with its release notes, when it last checked and the last error. **Check now** checks straight away.
 

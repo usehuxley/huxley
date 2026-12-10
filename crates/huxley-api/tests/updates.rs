@@ -1,4 +1,4 @@
-//! `/api/v1/platform/updates` (ADR-125): what the last check found, and a
+//! `/api/v1/platform/updates` (ADR-126): what the last check found, and a
 //! check now against a release endpoint served from this test. Against a
 //! PostgreSQL of its own (the `update_check` row is instance-wide).
 

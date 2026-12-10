@@ -56,7 +56,7 @@ pub struct Config {
     /// Uploaded files: malware scanning (ADR-094).
     #[serde(default)]
     pub uploads: UploadsConfig,
-    /// Checking for new releases (ADR-125). On by default.
+    /// Checking for new releases (ADR-126). On by default.
     #[serde(default)]
     pub updates: huxley_updates::UpdatesConfig,
     /// Apply migrations at startup. Convenient for single-node installs; larger

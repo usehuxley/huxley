@@ -1,5 +1,5 @@
 //! `/api/v1/platform/updates`: whether a newer Huxley release is out
-//! (ADR-125), and a check now. Needs `platform:email:manage`
+//! (ADR-126), and a check now. Needs `platform:email:manage`
 //! (instance-wide), like the other instance settings owners look after.
 
 use axum::extract::State;

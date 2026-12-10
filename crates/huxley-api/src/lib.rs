@@ -225,7 +225,7 @@ pub struct AppState {
     /// The Huxley agent, when `agents.enabled`; its routes answer 404
     /// otherwise.
     pub agents: Option<Arc<agent_routes::AgentsApi>>,
-    /// Checks for new releases (`updates`, ADR-125). Off until the server
+    /// Checks for new releases (`updates`, ADR-126). Off until the server
     /// sets it from its configuration.
     pub updates: Arc<huxley_updates::Checker>,
 }

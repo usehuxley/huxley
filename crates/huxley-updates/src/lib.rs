@@ -1,4 +1,4 @@
-//! Checking for new Huxley releases (ADR-125).
+//! Checking for new Huxley releases (ADR-126).
 //!
 //! The scheduler asks `updates.url` (GitHub's latest-release endpoint by
 //! default) a minute after it starts and then daily; an administrator can

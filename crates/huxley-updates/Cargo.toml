@@ -1,6 +1,6 @@
 [package]
 name = "huxley-updates"
-description = "Checks for new Huxley releases and tells instance owners (ADR-125)"
+description = "Checks for new Huxley releases and tells instance owners (ADR-126)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
