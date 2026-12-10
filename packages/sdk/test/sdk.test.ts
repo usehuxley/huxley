@@ -90,6 +90,16 @@ describe('builders', () => {
 		expect(wf.spec.outputs).toEqual({ line: '{{ steps.say.output }}' });
 		expect(Object.keys(wf)).toEqual(['apiVersion', 'kind', 'metadata', 'spec']);
 		expect('on_error' in wf.spec).toBe(false);
+		expect('finally' in wf.spec).toBe(false);
+		const handled = workflow({
+			key: 'h',
+			name: 'H',
+			steps: [step('a', 'transform', { output: 1 })],
+			onSuccess: [step('b', 'transform', { output: 2 })],
+			onCancel: [step('c', 'transform', { output: 3 })],
+			finally: [step('d', 'transform', { output: 4 })]
+		});
+		expect(Object.keys(handled.spec)).toEqual(['steps', 'on_success', 'on_cancel', 'finally']);
 	});
 
 	it('make forms', () => {

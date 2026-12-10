@@ -64,11 +64,46 @@ pub struct Spec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outputs: Option<BTreeMap<String, Value>>,
     /// Steps run when the run fails and nothing caught the error. `error` is
-    /// in scope.
+    /// in scope. Shown as "On failure".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_error: Vec<Step>,
+    /// Steps run after the run's steps succeed and its outputs are worked
+    /// out. `outputs` is in scope. If one fails, the run fails (`on_error`
+    /// doesn't run). `return` isn't allowed here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_success: Vec<Step>,
+    /// Steps run when a started run is cancelled, after its steps in flight
+    /// are cancelled. The run ends cancelled whatever they do; cancelling
+    /// again stops them. `return` isn't allowed here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_cancel: Vec<Step>,
+    /// Steps run last, however the run ended (after `on_success`,
+    /// `on_error` or `on_cancel`). `outcome` (`succeeded`, `failed` or
+    /// `cancelled`), `outputs` and `error` are in scope. If one fails, a run
+    /// that would have succeeded fails. Shown as "Always". `return` isn't
+    /// allowed here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finally: Vec<Step>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
+}
+
+impl Spec {
+    /// The workflow-level handler blocks, by key, in the order they can run.
+    pub fn handlers(&self) -> [(&'static str, &[Step]); 4] {
+        [
+            ("on_error", &self.on_error),
+            ("on_success", &self.on_success),
+            ("on_cancel", &self.on_cancel),
+            ("finally", &self.finally),
+        ]
+    }
+
+    /// `steps` and every handler block, by key.
+    pub fn blocks(&self) -> [(&'static str, &[Step]); 5] {
+        let [a, b, c, d] = self.handlers();
+        [("steps", &self.steps), a, b, c, d]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]

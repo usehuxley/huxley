@@ -58,8 +58,9 @@ pub fn action_uses(workflow: &Workflow) -> Vec<ActionUse> {
             });
         }
     }
-    visit("spec.steps", &workflow.spec.steps, &mut out);
-    visit("spec.on_error", &workflow.spec.on_error, &mut out);
+    for (key, steps) in workflow.spec.blocks() {
+        visit(&format!("spec.{key}"), steps, &mut out);
+    }
     out
 }
 

@@ -1139,11 +1139,32 @@
     "Spec": {
       "additionalProperties": false,
       "properties": {
+        "finally": {
+          "description": "Steps run last, however the run ended (after `on_success`,\n`on_error` or `on_cancel`). `outcome` (`succeeded`, `failed` or\n`cancelled`), `outputs` and `error` are in scope. If one fails, a run\nthat would have succeeded fails. Shown as \"Always\". `return` isn't\nallowed here.",
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
         "inputs": {
           "description": "A JSON Schema (type `object`) for the run's inputs. It also drives the\ngenerated form for manual runs."
         },
+        "on_cancel": {
+          "description": "Steps run when a started run is cancelled, after its steps in flight\nare cancelled. The run ends cancelled whatever they do; cancelling\nagain stops them. `return` isn't allowed here.",
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
         "on_error": {
-          "description": "Steps run when the run fails and nothing caught the error. `error` is\nin scope.",
+          "description": "Steps run when the run fails and nothing caught the error. `error` is\nin scope. Shown as \"On failure\".",
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
+        "on_success": {
+          "description": "Steps run after the run's steps succeed and its outputs are worked\nout. `outputs` is in scope. If one fails, the run fails (`on_error`\ndoesn't run). `return` isn't allowed here.",
           "items": {
             "$ref": "#/$defs/Step"
           },

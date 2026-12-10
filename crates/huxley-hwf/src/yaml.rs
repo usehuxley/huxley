@@ -14,7 +14,15 @@ pub const SCHEMA_COMMENT: &str =
 const TOP: &[&str] = &["apiVersion", "kind", "metadata", "spec", "ui"];
 const METADATA: &[&str] = &["key", "name", "description", "tags"];
 const SPEC: &[&str] = &[
-    "inputs", "triggers", "steps", "outputs", "on_error", "settings",
+    "inputs",
+    "triggers",
+    "steps",
+    "outputs",
+    "on_error",
+    "on_success",
+    "on_cancel",
+    "finally",
+    "settings",
 ];
 const STEP_FIRST: &[&str] = &["id", "type", "name", "description", "if"];
 const STEP_LAST: &[&str] = &[
@@ -159,7 +167,7 @@ fn order_document(document: &Json) -> Node {
     ordered(map, TOP, &[], &|key, v| match (key, v) {
         ("metadata", Json::Object(m)) => ordered(m, METADATA, &[], &|_, v| plain(v)),
         ("spec", Json::Object(spec)) => ordered(spec, SPEC, &[], &|key, v| match key {
-            "steps" | "on_error" => steps(v),
+            "steps" | "on_error" | "on_success" | "on_cancel" | "finally" => steps(v),
             "triggers" => match v {
                 Json::Array(items) => Node::Seq(
                     items

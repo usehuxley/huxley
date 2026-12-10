@@ -638,12 +638,15 @@ async fn failed_runs_resume_from_the_failed_step() {
     loop: "{{ steps.loop.output }}"
   on_error:
     - { id: report, type: transform, output: reported }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }}" }
 "#,
             json!({}),
         )
         .await;
     let failed = h.finish(id).await;
     assert_eq!(failed.status, RunStatus::Failed, "{failed:?}");
+    assert_eq!(h.output_of(id, "last").await, Some(json!("failed")));
     let first_output: Json =
         sqlx::query_scalar("SELECT output FROM step_runs WHERE run_id = $1 AND step_key = 'first'")
             .bind(id)
@@ -676,6 +679,8 @@ async fn failed_runs_resume_from_the_failed_step() {
     // Steps that had succeeded weren't run again.
     assert_eq!(outputs["first"], first_output);
     assert_eq!(outputs["loop"], json!([10, 20, 30]));
+    // finally ran again, for the new outcome.
+    assert_eq!(h.output_of(id, "last").await, Some(json!("succeeded")));
     // The failed attempt is kept, superseded; the retry is attempt 2.
     let attempts: Vec<(i32, String, bool)> = sqlx::query_as(
         "SELECT attempt, status::text, superseded FROM step_runs \
@@ -885,4 +890,218 @@ async fn subworkflows_act_as_their_parent() {
             .await
             .unwrap();
     assert_eq!(child, Some(actor));
+}
+
+impl Harness {
+    async fn output_of(&self, id: Uuid, key: &str) -> Option<Json> {
+        self.steps(id)
+            .await
+            .into_iter()
+            .find(|s| s.0 == key)
+            .and_then(|s| s.2)
+    }
+
+    async fn cancel(&self, id: Uuid) -> bool {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let cancelled = self.engine.cancel_run(&mut tx, id).await.unwrap();
+        tx.commit().await.unwrap();
+        cancelled
+    }
+
+    /// Processes jobs until step `key` is waiting.
+    async fn until_waiting(&self, id: Uuid, key: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.status_of(id, key).await != "waiting" {
+            self.engine.drain("test-worker", 5).await.unwrap();
+            assert!(Instant::now() < deadline, "{key} never waited");
+        }
+    }
+}
+
+const HANDLERS: &str = r#"  on_error:
+    - { id: report, type: transform, output: "failed: {{ error.message }}" }
+  on_success:
+    - { id: celebrate, type: transform, output: "got {{ outputs.x }}" }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }} {{ outputs.x if outputs }} {{ error.kind if error }}" }
+"#;
+
+#[tokio::test]
+async fn on_success_and_finally_run_after_success() {
+    let Some(h) = harness().await else { return };
+    let id = h
+        .start(
+            &format!(
+                "  steps:\n    - {{ id: main, type: transform, output: 7 }}\n  outputs: {{ x: \"{{{{ steps.main.output }}}}\" }}\n{HANDLERS}"
+            ),
+            json!({}),
+        )
+        .await;
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(run.outputs.unwrap(), json!({ "x": 7 }));
+    assert_eq!(h.output_of(id, "celebrate").await, Some(json!("got 7")));
+    assert_eq!(h.output_of(id, "last").await, Some(json!("succeeded 7 ")));
+    assert_eq!(h.status_of(id, "report").await, "missing");
+}
+
+#[tokio::test]
+async fn a_failing_on_success_fails_the_run_without_on_error() {
+    let Some(h) = harness().await else { return };
+    let id = h
+        .start(
+            r#"  steps:
+    - { id: main, type: transform, output: 1 }
+  on_error:
+    - { id: report, type: transform, output: reported }
+  on_success:
+    - { id: boom, type: fail, message: nope }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }} {{ error.message if error }}" }
+"#,
+            json!({}),
+        )
+        .await;
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert_eq!(run.error.unwrap()["message"], "nope");
+    assert_eq!(h.status_of(id, "report").await, "missing");
+    assert_eq!(h.output_of(id, "last").await, Some(json!("failed nope")));
+}
+
+#[tokio::test]
+async fn finally_fails_a_success_but_never_hides_a_failure() {
+    let Some(h) = harness().await else { return };
+    let succeeded = h
+        .start(
+            r"  steps:
+    - { id: main, type: transform, output: 1 }
+  finally:
+    - { id: tidy, type: fail, message: tidy failed }
+",
+            json!({}),
+        )
+        .await;
+    let run = h.finish(succeeded).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert_eq!(run.error.unwrap()["message"], "tidy failed");
+
+    let failed = h
+        .start(
+            &format!("  steps:\n    - {{ id: main, type: fail, message: first }}\n{HANDLERS}"),
+            json!({}),
+        )
+        .await;
+    let run = h.finish(failed).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert_eq!(run.error.unwrap()["message"], "first");
+    assert_eq!(
+        h.output_of(failed, "report").await,
+        Some(json!("failed: first"))
+    );
+    assert_eq!(h.status_of(failed, "celebrate").await, "missing");
+    assert_eq!(
+        h.output_of(failed, "last").await,
+        Some(json!("failed  fail"))
+    );
+
+    let both = h
+        .start(
+            r"  steps:
+    - { id: main, type: fail, message: first }
+  finally:
+    - { id: tidy, type: fail, message: tidy failed }
+",
+            json!({}),
+        )
+        .await;
+    let run = h.finish(both).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert_eq!(run.error.unwrap()["message"], "first");
+}
+
+#[tokio::test]
+async fn cancelling_runs_on_cancel_then_finally() {
+    let Some(h) = harness().await else { return };
+    let id = h
+        .start(
+            r#"  steps:
+    - { id: nap, type: wait, duration: 1h }
+    - { id: after, type: transform, output: no }
+  on_cancel:
+    - { id: pause, type: wait, duration: 100ms }
+    - { id: undo, type: transform, output: undone }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }}" }
+"#,
+            json!({}),
+        )
+        .await;
+    h.until_waiting(id, "nap").await;
+    assert!(h.cancel(id).await);
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Cancelled, "{run:?}");
+    assert!(run.error.is_none(), "{run:?}");
+    assert_eq!(h.status_of(id, "nap").await, "cancelled");
+    assert_eq!(h.status_of(id, "after").await, "missing");
+    assert_eq!(h.status_of(id, "pause").await, "succeeded");
+    assert_eq!(h.output_of(id, "undo").await, Some(json!("undone")));
+    assert_eq!(h.output_of(id, "last").await, Some(json!("cancelled")));
+    assert_eq!(h.jobs(id).await, 0);
+}
+
+#[tokio::test]
+async fn cancelling_again_stops_on_cancel() {
+    let Some(h) = harness().await else { return };
+    let id = h
+        .start(
+            r"  steps:
+    - { id: nap, type: wait, duration: 1h }
+  on_cancel:
+    - { id: hold, type: wait, duration: 1h }
+  finally:
+    - { id: last, type: transform, output: never }
+",
+            json!({}),
+        )
+        .await;
+    h.until_waiting(id, "nap").await;
+    assert!(h.cancel(id).await);
+    h.until_waiting(id, "hold").await;
+    assert_eq!(h.status_of(id, "nap").await, "cancelled");
+    assert_eq!(h.run(id).await.status, RunStatus::Running);
+    assert!(h.cancel(id).await, "still running its cancel handler");
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Cancelled, "{run:?}");
+    assert_eq!(h.status_of(id, "hold").await, "cancelled");
+    assert_eq!(h.status_of(id, "last").await, "missing");
+    assert_eq!(h.jobs(id).await, 0);
+}
+
+#[tokio::test]
+async fn a_failing_cancel_handler_still_ends_cancelled() {
+    let Some(h) = harness().await else { return };
+    let id = h
+        .start(
+            r#"  steps:
+    - { id: nap, type: wait, duration: 1h }
+  on_cancel:
+    - { id: undo, type: fail, message: could not undo }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }}: {{ error.message }}" }
+"#,
+            json!({}),
+        )
+        .await;
+    h.until_waiting(id, "nap").await;
+    assert!(h.cancel(id).await);
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Cancelled, "{run:?}");
+    assert_eq!(run.error.unwrap()["message"], "could not undo");
+    assert_eq!(
+        h.output_of(id, "last").await,
+        Some(json!("cancelled: could not undo"))
+    );
 }

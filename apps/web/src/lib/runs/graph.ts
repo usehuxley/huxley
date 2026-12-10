@@ -2,7 +2,7 @@
  * A run drawn on its workflow: which steps ran and how they ended, and
  * which edges the run went along, for the read-only canvas of the Runs page.
  */
-import type { Layout } from '#lib/workflows/editor/layout.ts';
+import { HANDLERS, type Layout } from '#lib/workflows/editor/layout.ts';
 
 export type StepState = 'succeeded' | 'failed' | 'running' | 'waiting' | 'cancelled' | 'skipped';
 export type EdgeState = 'taken' | 'failed' | 'none';
@@ -51,9 +51,10 @@ export function edgeStates(
 		return states.get(step) === 'succeeded';
 	};
 
-	// The "on failure" steps start from their own marker, when they ran.
+	// A completion handler's steps start from its own marker, when they ran.
+	const handlers = new Set<string>(HANDLERS.map((h) => h.key));
 	for (const e of placed.edges) {
-		if (e.source === 'on_error' && reached(e.target)) reachedMarkers.add('on_error');
+		if (handlers.has(e.source) && reached(e.target)) reachedMarkers.add(e.source);
 	}
 	// Markers are reached through edges, which may come in any order:
 	// repeat until nothing changes.

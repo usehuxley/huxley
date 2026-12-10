@@ -4,7 +4,17 @@ export const TRIGGERS_KEY = 'spec.triggers';
 export const OUTPUTS_KEY = 'spec.outputs';
 
 /** Blocks that hold steps directly (a `[n]` after one of these is a step). */
-const BLOCKS = new Set(['steps', 'then', 'else', 'default', 'catch', 'finally', 'on_error']);
+const BLOCKS = new Set([
+	'steps',
+	'then',
+	'else',
+	'default',
+	'catch',
+	'finally',
+	'on_error',
+	'on_success',
+	'on_cancel'
+]);
 
 /**
  * The step a diagnostic belongs to: its path up to the last step index.

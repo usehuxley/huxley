@@ -1,8 +1,17 @@
 <script lang="ts">
 	import { Handle, Position } from '@xyflow/svelte';
-	import { Flag, Play, Repeat, TriangleAlert } from '@lucide/svelte';
+	import {
+		ArrowDownToLine,
+		Ban,
+		CircleCheck,
+		Flag,
+		Play,
+		Repeat,
+		TriangleAlert,
+		X
+	} from '@lucide/svelte';
 	import { Badge } from '@usehuxley/ui';
-	import type { Direction } from './layout.ts';
+	import type { Direction, HandlerKey } from './layout.ts';
 	import type { EditorContext } from './context.ts';
 	import { OUTPUTS_PATH } from './outputs.ts';
 	import { OUTPUTS_KEY, TRIGGERS_KEY } from './problems.ts';
@@ -16,7 +25,10 @@
 			kind: 'start' | 'finish' | 'end' | 'join' | 'empty';
 			title?: string;
 			detail?: string;
-			failure?: boolean;
+			/** A completion handler's start. */
+			handler?: HandlerKey;
+			/** Given while the handler can come off the canvas (it's empty). */
+			onremove?: () => void;
 			direction?: Direction;
 			/** Given on the workflow's start (selecting it edits the triggers)
 			 * and its finish (the outputs). */
@@ -33,11 +45,20 @@
 
 {#snippet start()}
 	<span
-		class="flex size-9 shrink-0 items-center justify-center rounded-full {data.failure
+		class="flex size-9 shrink-0 items-center justify-center rounded-full {data.handler ===
+		'on_error'
 			? 'bg-danger/10 text-danger'
-			: 'bg-accent text-white'}"
+			: data.handler === 'on_success'
+				? 'bg-success-soft text-success'
+				: data.handler
+					? 'border border-border bg-surface text-fg-muted'
+					: 'bg-accent text-white'}"
 	>
-		{#if data.failure}<TriangleAlert size={18} />{:else}<Play size={16} />{/if}
+		{#if data.handler === 'on_error'}<TriangleAlert size={18} />
+		{:else if data.handler === 'on_success'}<CircleCheck size={18} />
+		{:else if data.handler === 'on_cancel'}<Ban size={16} />
+		{:else if data.handler === 'finally'}<ArrowDownToLine size={16} />
+		{:else}<Play size={16} />{/if}
 	</span>
 	<span class="min-w-0 flex-1">
 		<span class="block text-sm font-semibold text-fg">{data.title}</span>
@@ -109,6 +130,18 @@
 			class="flex h-[76px] w-[248px] items-center gap-3 rounded-full border border-border bg-surface-sunken px-4"
 		>
 			{@render start()}
+			{#if data.onremove}
+				{@const remove = data.onremove}
+				<button
+					type="button"
+					class="nodrag -mr-1 grid size-7 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-surface hover:text-fg"
+					aria-label="Remove {data.title}"
+					title="Remove"
+					onclick={remove}
+				>
+					<X size={14} />
+				</button>
+			{/if}
 		</div>
 	{/if}
 	<Handle

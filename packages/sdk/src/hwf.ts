@@ -3056,15 +3056,35 @@ export interface Metadata {
  */
 export interface Spec {
 	/**
+	 * Steps run last, however the run ended (after `on_success`,
+	 * `on_error` or `on_cancel`). `outcome` (`succeeded`, `failed` or
+	 * `cancelled`), `outputs` and `error` are in scope. If one fails, a run
+	 * that would have succeeded fails. Shown as "Always". `return` isn't
+	 * allowed here.
+	 */
+	finally?: Step[];
+	/**
 	 * A JSON Schema (type `object`) for the run's inputs. It also drives the
 	 * generated form for manual runs.
 	 */
 	inputs?: unknown;
 	/**
+	 * Steps run when a started run is cancelled, after its steps in flight
+	 * are cancelled. The run ends cancelled whatever they do; cancelling
+	 * again stops them. `return` isn't allowed here.
+	 */
+	on_cancel?: Step[];
+	/**
 	 * Steps run when the run fails and nothing caught the error. `error` is
-	 * in scope.
+	 * in scope. Shown as "On failure".
 	 */
 	on_error?: Step[];
+	/**
+	 * Steps run after the run's steps succeed and its outputs are worked
+	 * out. `outputs` is in scope. If one fails, the run fails (`on_error`
+	 * doesn't run). `return` isn't allowed here.
+	 */
+	on_success?: Step[];
 	/**
 	 * The run's outputs, usually expressions over step outputs.
 	 */
