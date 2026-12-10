@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -151,9 +152,7 @@
 
 <Dialog bind:open={creating} title="New dataset">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
-		<Field label="Name" for="name">
-			<Input id="name" name="name" required maxlength={200} />
-		</Field>
+		<NameKeyFields />
 		{#if data.orgs.length > 1}
 			<Field label="Organization" for="orgId">
 				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />

@@ -1,15 +1,8 @@
 <script lang="ts">
+	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import {
-		Button,
-		Dialog,
-		Field,
-		FilterMenu,
-		Input,
-		Select,
-		type FilterOption
-	} from '@usehuxley/ui';
+	import { Button, Dialog, Field, FilterMenu, Select, type FilterOption } from '@usehuxley/ui';
 	import { CircleDot, ClipboardList, LayoutGrid, Plus } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionCell from '#lib/lists/VersionCell.svelte';
@@ -182,9 +175,7 @@
 	description="Add its fields next, then the workflows that run when it's filled in."
 >
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
-		<Field label="Name" for="name">
-			<Input id="name" name="name" required maxlength={200} />
-		</Field>
+		<NameKeyFields />
 		{#if data.orgs.length > 1}
 			<Field label="Organization" for="orgId">
 				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
