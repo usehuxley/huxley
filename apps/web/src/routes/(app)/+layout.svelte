@@ -457,7 +457,7 @@
 {/snippet}
 {#snippet account(side: 'right' | 'bottom')}
 	<UserMenu name={data.user.displayName} email={data.user.email} {side}>
-		{#snippet items(close)}
+		{#snippet items(close: () => void)}
 			<a
 				href={resolve('/(app)/profile')}
 				onclick={close}
