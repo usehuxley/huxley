@@ -83,6 +83,8 @@
 	tagging={data.tagging}
 	canWrite={canManage}
 	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	projects={data.projects}
+	canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
 	href={(f: Item) => resolve('/(app)/forms/[id]', { id: f.id })}
 	searchText={(f: Item) =>
 		`${f.key} ${f.description ?? ''} ${f.portalCategory ?? ''} ${f.actionFor ?? ''}`}

@@ -94,6 +94,8 @@ pub struct ScriptSummary {
     pub archived: bool,
     /// Its folder (none: unfiled).
     pub folder_id: Option<Uuid>,
+    /// Its engine project (none: in no project).
+    pub project_id: Option<Uuid>,
     /// Installed from a built-in pack: it stays in its System folder.
     pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -219,7 +221,7 @@ const SUMMARY: &str = "id, org_id, key, name, description, language, current_ver
        WHERE v.script_id = scripts.id AND v.version = scripts.current_version \
          AND v.source = scripts.draft_source AND v.parameters = scripts.draft_parameters)) \
        AS draft_changed, \
-     archived, folder_id, system, updated_at";
+     archived, folder_id, project_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,

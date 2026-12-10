@@ -93,7 +93,7 @@ fn detail(kind: &str, config: &Json, trigger_id: &str) -> String {
 pub async fn list(conn: &mut PgConnection) -> WorkflowResult<Vec<WorkflowListItem>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT w.id, w.org_id, w.key, w.name, w.description, w.status, w.current_version, \
-                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.system, \
+                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.project_id, w.system, \
                 w.created_at, w.updated_at, \
                 r.id AS last_run_id, r.status::text AS last_run_status, \
                 coalesce(r.finished_at, r.started_at, r.created_at) AS last_run_at, \

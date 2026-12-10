@@ -79,6 +79,8 @@ pub struct WorkflowSummary {
     pub run_as_name: Option<String>,
     /// The folder it's in (none: unfiled).
     pub folder_id: Option<Uuid>,
+    /// Its engine project (none: in no project).
+    pub project_id: Option<Uuid>,
     /// Installed from a built-in pack: it stays in the System folder.
     pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -185,7 +187,7 @@ fn detail(expr: &huxley_expr::Engine, summary: WorkflowSummary, draft: Json) -> 
 pub async fn list(conn: &mut PgConnection) -> WorkflowResult<Vec<WorkflowSummary>> {
     Ok(sqlx::query_as(
         "SELECT w.id, w.org_id, w.key, w.name, w.description, w.status, w.current_version, \
-                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.system, w.created_at, w.updated_at \
+                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.project_id, w.system, w.created_at, w.updated_at \
            FROM workflows w LEFT JOIN users u ON u.id = w.run_as \
           ORDER BY lower(w.name), w.id",
     )
@@ -196,7 +198,7 @@ pub async fn list(conn: &mut PgConnection) -> WorkflowResult<Vec<WorkflowSummary
 pub async fn summary(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<WorkflowSummary> {
     sqlx::query_as(
         "SELECT w.id, w.org_id, w.key, w.name, w.description, w.status, w.current_version, \
-                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.system, w.created_at, w.updated_at \
+                w.revision, w.run_as, u.display_name AS run_as_name, w.folder_id, w.project_id, w.system, w.created_at, w.updated_at \
            FROM workflows w LEFT JOIN users u ON u.id = w.run_as WHERE w.id = $1",
     )
     .bind(id)
