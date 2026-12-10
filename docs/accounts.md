@@ -22,7 +22,7 @@ Organizations carry your own details too: **custom fields** (typed, optionally r
 
 Signing in with a password always needs a passkey too (ADR-124): a fingerprint, face, device PIN or security key. There's no way to turn this off.
 
-- **The first sign-in** with a password goes straight to the profile, to add a passkey. Nothing else works until one is added, the first-run setup included. The first passkey comes with ten single-use **recovery codes**, for signing in if a device is lost.
+- **The first sign-in** with a password goes straight to the profile, to add a passkey. Nothing else works until one is added. On a new instance the first owner adds theirs as the first step of the setup wizard instead. The first passkey comes with ten single-use **recovery codes**, for signing in if a device is lost.
 - **After that**, Huxley asks for the passkey after the password. A passkey also signs in on its own, without the password.
 - **Add a second passkey** (another device, or a security key) from the profile. The last one can't be removed while you sign in with a password.
 - Authenticator apps (six-digit codes) are only for [portal](portal.md) accounts.

@@ -7,8 +7,8 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { SESSION_COOKIE } from '#lib/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/** The wizard's steps, in order (ADR-119; email: ADR-121). */
-const STEPS = ['account', 'company', 'email', 'modules', 'packs', 'registry'] as const;
+/** The wizard's steps, in order (ADR-119; email: ADR-121; passkey: ADR-124). */
+const STEPS = ['passkey', 'account', 'company', 'email', 'modules', 'packs', 'registry'] as const;
 type Step = (typeof STEPS)[number];
 
 function isStep(value: string | null): value is Step {
@@ -36,9 +36,20 @@ export const load: PageServerLoad = async (event) => {
 		redirect(303, '/login?next=/setup');
 	}
 	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
-	// The first owner adds a passkey before anything else (ADR-124).
-	if (me.data.mfaSetupRequired) redirect(303, '/profile');
-	if (!me.data.setupRequired) redirect(303, '/');
+	if (!me.data.setupRequired) {
+		redirect(303, me.data.mfaSetupRequired ? '/profile' : '/');
+	}
+	// The first owner adds a passkey before anything else (ADR-124): the API
+	// refuses the other steps' calls until they have one.
+	if (me.data.mfaSetupRequired) {
+		const methods = await client.GET('/api/v1/auth/methods');
+		return {
+			step: 'passkey' as const,
+			steps: STEPS,
+			user: me.data,
+			passkeysEnabled: methods.data?.passkeys ?? false
+		};
+	}
 	const [setupRes, emailRes] = await Promise.all([
 		client.GET('/api/v1/setup'),
 		client.GET('/api/v1/platform/email')
@@ -51,7 +62,7 @@ export const load: PageServerLoad = async (event) => {
 	let step: Step | 'finish' = !accountDone
 		? 'account'
 		: asked === 'finish' || isStep(asked)
-			? asked === 'account'
+			? asked === 'account' || asked === 'passkey'
 				? 'company'
 				: asked
 			: 'company';
