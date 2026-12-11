@@ -32,6 +32,9 @@ describe('visual editor helpers', () => {
 		);
 		expect(ownerOf('spec.steps[3].then[0].retry.on[1]')).toBe('spec.steps[3].then[0]');
 		expect(ownerOf('spec.on_error[0].with.title')).toBe('spec.on_error[0]');
+		expect(ownerOf('spec.on_success[1].output')).toBe('spec.on_success[1]');
+		expect(ownerOf('spec.on_cancel[0].id')).toBe('spec.on_cancel[0]');
+		expect(ownerOf('spec.finally[0].then[0].output')).toBe('spec.finally[0].then[0]');
 		expect(ownerOf('metadata.key')).toBeUndefined();
 		expect(ownerOf('spec.triggers[0].cron')).toBe('spec.triggers');
 	});

@@ -16,19 +16,25 @@ test.describe('first-run setup', () => {
 	);
 
 	test('the first owner sets up the instance', async ({ page }) => {
-		// A passkey comes first (ADR-124): the password alone only reaches the
-		// profile, to add one.
+		// A passkey comes first (ADR-124), as the wizard's first step: the
+		// password alone reaches nothing else.
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill(given!);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await expect(page).toHaveURL(/\/profile$/);
-		await expect(page.getByTestId('mfa-required')).toBeVisible();
-		await page.goto('/setup');
-		await expect(page).toHaveURL(/\/profile$/);
+		await expect(page).toHaveURL(/\/setup$/);
+		await expect(page.getByRole('heading', { name: 'Add a passkey' })).toBeVisible();
+		await expect(page.getByLabel('Passkey name')).toHaveValue('Passkey');
+		await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+		for (const path of ['/profile', '/tickets', '/setup?step=company']) {
+			await page.goto(path);
+			await expect(page).toHaveURL(/\/setup/);
+			await expect(page.getByRole('heading', { name: 'Add a passkey' })).toBeVisible();
+		}
 
-		// The owner's passkeys, known to the rest of the suite, then the
-		// wizard.
+		// The owner's passkeys, known to the rest of the suite (adding one in
+		// the browser is covered by passkeys.svelte.e2e.ts), then the wizard
+		// carries on.
 		await page.context().clearCookies();
 		await signInPage(page, email, given);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up Huxley');

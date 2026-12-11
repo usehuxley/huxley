@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { onMount } from 'svelte';
 	import { Badge, Button, Field, HuxleyMark, Input } from '@usehuxley/ui';
+	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';
 	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
 	import type { EmailFormResult } from '#lib/email/form.ts';
 	import type { PageProps } from './$types';
@@ -9,6 +11,7 @@
 	let busy = $state(false);
 
 	const LABELS: Record<string, string> = {
+		passkey: 'Passkey',
 		account: 'Your account',
 		company: 'Company',
 		email: 'Email',
@@ -45,6 +48,48 @@
 		return (data.modules ?? [])
 			.filter((m) => picked.includes(m.key) && m.requires.includes(key))
 			.map((m) => m.name);
+	}
+
+	// The passkey step: the same ceremony as the profile's "Add a passkey".
+	let passkeySupported = $state(true);
+	let passkeyName = $state('Passkey');
+	let passkeyPassword = $state('');
+	let passkeyError = $state<string | null>(null);
+	/** Recovery codes issued with the passkey, shown once before moving on. */
+	let recoveryCodes = $state<string[] | null>(null);
+	onMount(() => {
+		passkeySupported = passkeysSupported();
+	});
+
+	async function addPasskey(event: SubmitEvent) {
+		event.preventDefault();
+		busy = true;
+		passkeyError = null;
+		try {
+			const start = await postJson<{ ceremony: string; options: never; message?: string }>(
+				'/profile/passkeys/options',
+				{ password: passkeyPassword }
+			);
+			if (!start.ok) {
+				passkeyError = start.data.message ?? 'Could not start adding a passkey.';
+				return;
+			}
+			const credential = await createPasskey(start.data.options);
+			const finish = await postJson<{ recoveryCodes?: string[] | null; message?: string }>(
+				'/profile/passkeys',
+				{ ceremony: start.data.ceremony, name: passkeyName, credential }
+			);
+			if (!finish.ok) {
+				passkeyError = finish.data.message ?? 'Could not add the passkey.';
+				return;
+			}
+			passkeyPassword = '';
+			recoveryCodes = finish.data.recoveryCodes ?? [];
+		} catch (error) {
+			if (!isCancelled(error)) passkeyError = "Your browser couldn't create a passkey.";
+		} finally {
+			busy = false;
+		}
 	}
 
 	const trustLabel: Record<string, string> = {
@@ -93,7 +138,75 @@
 				</div>
 			{/if}
 
-			{#if data.step === 'account'}
+			{#if data.step === 'passkey'}
+				<h2 class="text-lg font-semibold text-fg">Add a passkey</h2>
+				{#if recoveryCodes}
+					<p class="mt-1 mb-4 text-sm text-fg-muted">
+						Your passkey is ready: Huxley asks for it every time you sign in with your password.
+					</p>
+					{#if recoveryCodes.length}
+						<div
+							class="mb-4 rounded-control border border-warning/40 bg-warning-soft p-4"
+							data-testid="recovery-codes"
+						>
+							<p class="text-sm font-medium text-fg">Save your recovery codes</p>
+							<p class="mt-1 text-sm text-fg-muted">
+								Each one signs you in once if you lose your passkey. They're shown only now: store
+								them in your password manager.
+							</p>
+							<ul class="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 font-mono text-sm text-fg">
+								{#each recoveryCodes as code (code)}<li>{code}</li>{/each}
+							</ul>
+						</div>
+					{/if}
+					<div class="flex justify-end">
+						<Button href="?step=account">Continue</Button>
+					</div>
+				{:else}
+					<p class="mt-1 mb-4 text-sm text-fg-muted">
+						Signing in to Huxley with a password always needs a passkey too: your fingerprint, face,
+						device PIN or a security key. Add one to continue.
+					</p>
+					{#if 'passkeysEnabled' in data && !data.passkeysEnabled}
+						<p role="alert" class="text-sm text-danger">
+							Passkeys aren't available: this server's public URL isn't set.
+						</p>
+					{:else if !passkeySupported}
+						<p role="alert" class="text-sm text-danger">
+							This browser doesn't support passkeys. Continue setup in a current version of Chrome,
+							Edge, Firefox or Safari.
+						</p>
+					{:else}
+						<form class="flex flex-col gap-4" onsubmit={addPasskey}>
+							<Field label="Passkey name" for="passkeyName" required>
+								<Input
+									id="passkeyName"
+									name="name"
+									bind:value={passkeyName}
+									maxlength={100}
+									required
+								/>
+							</Field>
+							<Field label="Password you were given" for="passkeyPassword" required>
+								<Input
+									id="passkeyPassword"
+									name="password"
+									type="password"
+									autocomplete="current-password"
+									bind:value={passkeyPassword}
+									required
+								/>
+							</Field>
+							{#if passkeyError}<p role="alert" class="text-sm text-danger">{passkeyError}</p>{/if}
+							<div class="flex justify-end">
+								<Button type="submit" disabled={busy}>
+									{busy ? 'Waiting for your device…' : 'Add a passkey'}
+								</Button>
+							</div>
+						</form>
+					{/if}
+				{/if}
+			{:else if data.step === 'account'}
 				<h2 class="text-lg font-semibold text-fg">Your account</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					You're signed in as {data.user.email}. Tell us your name, and replace the password you

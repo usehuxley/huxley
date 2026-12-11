@@ -1,7 +1,7 @@
 <!--
 	A library editor's top bar, like the workflow editor's: the breadcrumb
 	(section, then folders), the name with a pencil to rename it, the key and
-	pills (`badges`), the tags; then the page's buttons (`actions`) and a …
+	pills (`badges`); then the page's buttons (`actions`) and a …
 	menu (`menu`, whose items get `close` to shut it).
 -->
 <script lang="ts">
@@ -18,7 +18,6 @@
 		renameLabel,
 		onrename,
 		badges,
-		tags,
 		actions,
 		menu
 	}: {
@@ -34,7 +33,6 @@
 		/** Opens the rename dialog; none: no pencil. */
 		onrename?: () => void;
 		badges?: Snippet;
-		tags?: Snippet;
 		actions: Snippet;
 		menu?: Snippet<[() => void]>;
 	} = $props();
@@ -77,7 +75,6 @@
 				{itemKey}
 			</code>
 			{@render badges?.()}
-			{@render tags?.()}
 		</div>
 	</div>
 	<div class="flex flex-wrap items-center gap-2">

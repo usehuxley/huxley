@@ -1,16 +1,9 @@
 <script lang="ts">
+	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import {
-		Button,
-		Dialog,
-		Field,
-		FilterMenu,
-		Input,
-		Select,
-		type FilterOption
-	} from '@usehuxley/ui';
+	import { Button, Dialog, Field, FilterMenu, Select, type FilterOption } from '@usehuxley/ui';
 	import {
 		Bot,
 		CircleDot,
@@ -254,12 +247,7 @@
 	description="Starts as a draft with one step to show the shape."
 >
 	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>
-		<Field label="Name" for="name">
-			<Input id="name" name="name" required maxlength={200} />
-		</Field>
-		<Field label="Key" for="key" hint="Optional; made from the name">
-			<Input id="key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
-		</Field>
+		<NameKeyFields />
 		{#if data.orgs.length > 1}
 			<Field label="Organization" for="orgId">
 				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />

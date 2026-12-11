@@ -7,7 +7,17 @@ export const MAX_DOCUMENT_BYTES = 1024 * 1024;
 // put HWF's keys back in the order people write them.
 const TOP = ['apiVersion', 'kind', 'metadata', 'spec', 'ui'];
 const METADATA = ['key', 'name', 'description', 'tags'];
-const SPEC = ['inputs', 'triggers', 'steps', 'outputs', 'on_error', 'settings'];
+const SPEC = [
+	'inputs',
+	'triggers',
+	'steps',
+	'outputs',
+	'on_error',
+	'on_success',
+	'on_cancel',
+	'finally',
+	'settings'
+];
 const STEP_FIRST = ['id', 'type', 'name', 'description', 'if'];
 const STEP_LAST = [
 	'then',
@@ -82,8 +92,9 @@ export function orderDocument(document: unknown): unknown {
 	if (isObject(result.metadata)) result.metadata = ordered(result.metadata, METADATA);
 	if (isObject(result.spec)) {
 		const spec = ordered(result.spec, SPEC);
-		if (Array.isArray(spec.steps)) spec.steps = (spec.steps as unknown[]).map(orderStep);
-		if (Array.isArray(spec.on_error)) spec.on_error = (spec.on_error as unknown[]).map(orderStep);
+		for (const key of ['steps', 'on_error', 'on_success', 'on_cancel', 'finally']) {
+			if (Array.isArray(spec[key])) spec[key] = (spec[key] as unknown[]).map(orderStep);
+		}
 		if (Array.isArray(spec.triggers)) {
 			spec.triggers = (spec.triggers as unknown[]).map((t) =>
 				isObject(t) ? ordered(t, TRIGGER_FIRST) : t
@@ -131,12 +142,4 @@ export function starter(key: string, name: string): Record<string, unknown> {
 	};
 }
 
-/** A key from a name: lowercase letters, digits and single hyphens. */
-export function keyFromName(name: string): string {
-	return name
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.replace(/^[^a-z]+/, '')
-		.slice(0, 64);
-}
+export { keyFromName } from '#lib/library/keys.ts';

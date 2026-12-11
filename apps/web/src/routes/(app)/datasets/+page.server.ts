@@ -57,7 +57,15 @@ export const actions: Actions = {
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/datasets', {
-			body: { orgId, dataset: { key: keyFromName(name), name, columns, primaryKey } }
+			body: {
+				orgId,
+				dataset: {
+					key: formString(form, 'key').trim() || keyFromName(name),
+					name,
+					columns,
+					primaryKey
+				}
+			}
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });

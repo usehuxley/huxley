@@ -45,7 +45,7 @@ export const actions: Actions = {
 			body: {
 				orgId,
 				script: {
-					key: keyFromName(name),
+					key: formString(form, 'key').trim() || keyFromName(name),
 					name,
 					language,
 					source: STARTERS[language],

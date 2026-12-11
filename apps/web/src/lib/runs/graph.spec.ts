@@ -62,6 +62,35 @@ describe('run graph', () => {
 		expect(main.every(([, s]) => s === 'taken')).toBe(true);
 	});
 
+	it('follows the completion handlers that ran', () => {
+		const placed = layout(
+			{
+				spec: {
+					steps: [{ id: 'greet', type: 'transform' }],
+					on_success: [{ id: 'yay', type: 'transform' }],
+					on_cancel: [{ id: 'undo', type: 'transform' }],
+					finally: [{ id: 'tidy', type: 'transform' }]
+				}
+			},
+			null,
+			true
+		);
+		const edges = edgeStates(
+			placed,
+			stepStates([
+				{ stepId: 'greet', status: 'succeeded' },
+				{ stepId: 'yay', status: 'succeeded' },
+				{ stepId: 'tidy', status: 'succeeded' }
+			]),
+			'succeeded'
+		);
+		expect(edges.get('on_success->spec.on_success[0]')).toBe('taken');
+		expect(edges.get('spec.on_success[0]->on_success:end')).toBe('taken');
+		expect(edges.get('finally->spec.finally[0]')).toBe('taken');
+		expect(edges.get('on_cancel->spec.on_cancel[0]')).toBe('none');
+		expect(edges.get('on_error->on_error:end')).toBe('none');
+	});
+
 	it('picks the failed step inside a container, not the container', () => {
 		expect(
 			failedStepId([

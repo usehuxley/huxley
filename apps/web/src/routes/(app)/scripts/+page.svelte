@@ -1,15 +1,8 @@
 <script lang="ts">
+	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import {
-		Button,
-		Dialog,
-		Field,
-		FilterMenu,
-		Input,
-		Select,
-		type FilterOption
-	} from '@usehuxley/ui';
+	import { Button, Dialog, Field, FilterMenu, Select, type FilterOption } from '@usehuxley/ui';
 	import { CircleDot, Code, FileCode, Plus } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
@@ -138,9 +131,7 @@
 	description="It starts with a small example in its language."
 >
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
-		<Field label="Name" for="name">
-			<Input id="name" name="name" required maxlength={200} />
-		</Field>
+		<NameKeyFields />
 		<Field label="Language" for="language">
 			<Select id="language" name="language" options={languages} value="pwsh" />
 		</Field>

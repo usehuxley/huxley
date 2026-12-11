@@ -68,9 +68,63 @@ export interface Insert {
 	label: string;
 }
 
+/** The workflow's completion handlers, in the order their columns sit. */
+export const HANDLERS = [
+	{ key: 'on_error', title: 'If the run fails', detail: 'when nothing else caught the error' },
+	{ key: 'on_success', title: 'If the run succeeds', detail: 'after the outputs are set' },
+	{
+		key: 'on_cancel',
+		title: 'If the run is cancelled',
+		detail: 'after the steps in flight stop'
+	},
+	{ key: 'finally', title: 'Always', detail: 'last, however the run ended' }
+] as const;
+
+export type HandlerKey = (typeof HANDLERS)[number]['key'];
+
+/**
+ * The handlers the canvas shows: "If the run fails" always (it's the one
+ * most workflows want), the others once the document has them.
+ */
+export function shownHandlers(document: Record<string, unknown>): HandlerKey[] {
+	const spec = isStep(document.spec) ? document.spec : {};
+	return HANDLERS.filter((h) => h.key === 'on_error' || Array.isArray(spec[h.key])).map(
+		(h) => h.key
+	);
+}
+
+/** Adds an empty handler to `document` (it then shows on the canvas). */
+export function addHandler(document: Record<string, unknown>, key: HandlerKey): void {
+	if (!isStep(document.spec)) document.spec = {};
+	const spec = document.spec as Record<string, unknown>;
+	if (!Array.isArray(spec[key])) spec[key] = [];
+}
+
+/** Whether a handler can come off the canvas: not "If the run fails", and
+ * only while it has no steps. */
+export function removableHandler(document: Record<string, unknown>, key: HandlerKey): boolean {
+	const spec = isStep(document.spec) ? document.spec : {};
+	return key !== 'on_error' && asList(spec[key]).length === 0;
+}
+
+/** Takes an empty handler off `document`. */
+export function removeHandler(document: Record<string, unknown>, key: HandlerKey): void {
+	if (!removableHandler(document, key) || !isStep(document.spec)) return;
+	delete (document.spec as Record<string, unknown>)[key];
+}
+
 export type CanvasNode =
 	| { id: string; kind: 'step'; x: number; y: number; path: Path; step: Step }
-	| { id: string; kind: 'start' | 'finish'; x: number; y: number; title: string; detail: string }
+	| {
+			id: string;
+			kind: 'start' | 'finish';
+			x: number;
+			y: number;
+			title: string;
+			detail: string;
+			/** Set on a completion handler's start. */
+			handler?: HandlerKey;
+	  }
 	/** `loop`: a for each's join, where the next item starts over. */
 	| { id: string; kind: 'end' | 'join' | 'empty'; x: number; y: number; loop?: boolean };
 
@@ -308,9 +362,9 @@ class Builder {
 
 /**
  * Lays out `document`: its steps, and beside them (to the right, or below
- * when left to right) what runs if the run fails. `selectedKey` is the
- * selected step's path key (optional blocks of a selected step show even
- * while empty).
+ * when left to right) its completion handlers ("If the run fails" and any
+ * others it has). `selectedKey` is the selected step's path key (optional
+ * blocks of a selected step show even while empty).
  */
 export function layout(
 	document: Record<string, unknown>,
@@ -345,24 +399,27 @@ export function layout(
 	});
 	builder.edge(placed.exit, 'end', placed.exitInsert);
 
-	const failure: Lane = {
-		label: 'If the run fails',
-		path: ['spec', 'on_error'],
-		steps: asList(spec.on_error)
-	};
-	const failureSize = measureList(failure.steps, failure.path, selectedKey, axes);
-	const failureCentre = mainSize.across + gapAcross * 3 + failureSize.across / 2;
-	builder.nodes.push({
-		id: 'on_error',
-		kind: 'start',
-		...builder.at(0, failureCentre - nodeAcross / 2),
-		title: 'If the run fails',
-		detail: 'when nothing else caught the error'
-	});
-	const failed = builder.list(failure, failureCentre, nodeAlong + gapAlong, 'on_error');
-	const failedTop = (failed.exit === 'on_error' ? nodeAlong : failed.bottom) + gapAlong;
-	builder.marker('on_error:end', 'end', failedTop, failureCentre);
-	builder.edge(failed.exit, 'on_error:end', failed.exitInsert);
+	// Each completion handler in a column of its own, beside the steps.
+	let across = mainSize.across;
+	for (const key of shownHandlers(document)) {
+		const handler = HANDLERS.find((h) => h.key === key)!;
+		const lane: Lane = { label: handler.title, path: ['spec', key], steps: asList(spec[key]) };
+		const size = measureList(lane.steps, lane.path, selectedKey, axes);
+		const laneCentre = across + gapAcross * 3 + size.across / 2;
+		across = laneCentre + size.across / 2;
+		builder.nodes.push({
+			id: key,
+			kind: 'start',
+			...builder.at(0, laneCentre - nodeAcross / 2),
+			title: handler.title,
+			detail: handler.detail,
+			handler: key
+		});
+		const ran = builder.list(lane, laneCentre, nodeAlong + gapAlong, key);
+		const endTop = (ran.exit === key ? nodeAlong : ran.bottom) + gapAlong;
+		builder.marker(`${key}:end`, 'end', endTop, laneCentre);
+		builder.edge(ran.exit, `${key}:end`, ran.exitInsert);
+	}
 
 	return { nodes: builder.nodes, edges: builder.edges };
 }

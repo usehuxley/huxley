@@ -88,6 +88,8 @@ struct RunRow {
     vars: Json,
     actor_id: Option<Uuid>,
     cancel_requested: bool,
+    /// Walking `on_cancel` and `finally` after a cancel.
+    cancelling: bool,
     started_at: Option<OffsetDateTime>,
 }
 
@@ -272,7 +274,7 @@ impl Engine {
         let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
         let run: Option<RunRow> = sqlx::query_as(
             "SELECT org_id, workflow_id, workflow_version, document, status, trigger, inputs, \
-                        vars, actor_id, cancel_requested, started_at \
+                        vars, actor_id, cancel_requested, cancelling, started_at \
                    FROM runs WHERE id = $1 FOR UPDATE",
         )
         .bind(run_id)
@@ -283,7 +285,22 @@ impl Engine {
             tx.commit().await?;
             return Ok(());
         };
-        if run.cancel_requested {
+        let document = load_document(&mut tx, &run).await?;
+        let workflow: Workflow =
+            serde_json::from_value(document).map_err(|e| EngineError::Document(e.to_string()))?;
+
+        // A cancel: end the run, or (the first time, if it has handlers to
+        // run) cancel what's in flight and walk on_cancel and finally. A
+        // cancel while they run ends it.
+        let cancelling = if run.cancelling {
+            !run.cancel_requested
+        } else {
+            run.cancel_requested
+                && self
+                    .handle_cancel(&mut tx, run_id, job.id, &run, &workflow)
+                    .await?
+        };
+        if run.cancel_requested && !cancelling {
             finish(
                 &mut tx,
                 &self.payloads,
@@ -299,9 +316,6 @@ impl Engine {
             return Ok(());
         }
 
-        let document = load_document(&mut tx, &run).await?;
-        let workflow: Workflow =
-            serde_json::from_value(document).map_err(|e| EngineError::Document(e.to_string()))?;
         let now = OffsetDateTime::now_utc();
         // A queued run waits while its workflow is at its concurrency limit.
         if run.status == RunStatus::Queued
@@ -326,49 +340,102 @@ impl Engine {
             queue::enqueue_deadline(&mut tx, run.org_id, run_id, started_at + timeout).await?;
         }
 
-        let outcome = if timeout.is_some_and(|t| now >= started_at + t) {
+        let timed_out = timeout.is_some_and(|t| now >= started_at + t);
+        let outcome = if timed_out && cancelling {
+            Outcome::Cancelled(Some(error(
+                "timeout",
+                "the run took longer than its timeout",
+            )))
+        } else if timed_out {
             Outcome::Failed(error("timeout", "the run took longer than its timeout"))
         } else {
-            self.walk(&mut tx, run_id, run, &workflow, started_at, now)
+            self.walk(&mut tx, run_id, run, &workflow, started_at, now, cancelling)
                 .await?
         };
 
-        match outcome {
-            Outcome::Pending => {}
-            Outcome::Succeeded(outputs) => {
-                finish(
-                    &mut tx,
-                    &self.payloads,
-                    run_id,
-                    job.id,
-                    RunStatus::Succeeded,
-                    Some(outputs),
-                    None,
-                )
-                .await?;
-            }
-            Outcome::Failed(error) => {
-                finish(
-                    &mut tx,
-                    &self.payloads,
-                    run_id,
-                    job.id,
-                    RunStatus::Failed,
-                    None,
-                    Some(error),
-                )
-                .await?;
-            }
+        let ended = match outcome {
+            Outcome::Pending => None,
+            Outcome::Succeeded(outputs) => Some((RunStatus::Succeeded, Some(outputs), None)),
+            Outcome::Failed(error) => Some((RunStatus::Failed, None, Some(error))),
+            Outcome::Cancelled(error) => Some((RunStatus::Cancelled, None, error)),
+        };
+        if let Some((status, outputs, error)) = ended {
+            finish(
+                &mut tx,
+                &self.payloads,
+                run_id,
+                job.id,
+                status,
+                outputs,
+                error,
+            )
+            .await?;
         }
         queue::complete(&mut tx, job.id, worker).await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// Walks the run against its journal and persists what changed.
+    /// The first advance after a cancel: whether the run has handlers to
+    /// walk. If it does, what's in flight is cancelled (as [`finish`] would)
+    /// and the run marked `cancelling`; its handler steps run from here.
+    /// A run that hasn't started, or is already in `finally`, just ends.
+    async fn handle_cancel(
+        &self,
+        tx: &mut PgConnection,
+        run_id: Uuid,
+        keep_job: Uuid,
+        run: &RunRow,
+        workflow: &Workflow,
+    ) -> EngineResult<bool> {
+        let spec = &workflow.spec;
+        if run.started_at.is_none() || (spec.on_cancel.is_empty() && spec.finally.is_empty()) {
+            return Ok(false);
+        }
+        let mut finally = Vec::new();
+        collect_ids(&spec.finally, &mut finally);
+        let in_finally: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM step_runs \
+                             WHERE run_id = $1 AND NOT superseded AND step_id = ANY($2))",
+        )
+        .bind(run_id)
+        .bind(&finally)
+        .fetch_one(&mut *tx)
+        .await?;
+        if in_finally {
+            return Ok(false);
+        }
+        sqlx::query(
+            "UPDATE step_runs SET status = 'cancelled', finished_at = now() \
+              WHERE run_id = $1 AND status IN ('running', 'waiting')",
+        )
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await?;
+        // Scripts no runner has picked up yet won't be.
+        sqlx::query(
+            "UPDATE script_tasks SET status = 'failed', error = 'the run was cancelled', \
+                    finished_at = now() \
+              WHERE run_id = $1 AND status = 'queued'",
+        )
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await?;
+        queue::delete_for_run(tx, run_id, Some(keep_job)).await?;
+        cancel_children(tx, run_id).await?;
+        sqlx::query("UPDATE runs SET cancel_requested = false, cancelling = true WHERE id = $1")
+            .bind(run_id)
+            .execute(&mut *tx)
+            .await?;
+        Ok(true)
+    }
+
+    /// Walks the run against its journal and persists what changed: its
+    /// steps and handlers, or (`cancelling`) `on_cancel` and `finally`.
     ///
     /// Each round answers the lookups the previous walk asked for (at most
     /// [`huxley_expr::MAX_MISSING`] each).
+    #[allow(clippy::too_many_arguments)]
     async fn walk(
         &self,
         tx: &mut PgConnection,
@@ -377,6 +444,7 @@ impl Engine {
         workflow: &Workflow,
         started_at: OffsetDateTime,
         now: OffsetDateTime,
+        cancelling: bool,
     ) -> EngineResult<Outcome> {
         let mut journal = Journal::load(tx, run_id).await?;
         journal
@@ -422,7 +490,11 @@ impl Engine {
         let outcome = loop {
             ctx.lookups = std::sync::Arc::new(huxley_expr::Lookups::new(known.clone()));
             let mut walker = Walker::new(&self.expr, &mut ctx, &mut journal, now);
-            let outcome = walker.run(workflow);
+            let outcome = if cancelling {
+                walker.cancelled(workflow)
+            } else {
+                walker.run(workflow)
+            };
             schedules.append(&mut walker.schedules);
             let missing = ctx.lookups.take_missing();
             if missing.is_empty() {
@@ -456,13 +528,13 @@ impl Engine {
 
     /// Resumes a failed run from where it failed. Failed steps (and those the
     /// failure cancelled) run again as new attempts; failed control-flow
-    /// steps reopen with their original decision; `on_error` steps are set
-    /// aside so they can run again if needed. Returns false unless the run
-    /// had failed.
+    /// steps reopen with their original decision; `on_error` and `finally`
+    /// steps are set aside so they can run again if needed. Returns false
+    /// unless the run had failed.
     pub async fn resume_run(&self, conn: &mut PgConnection, run_id: Uuid) -> EngineResult<bool> {
         let run: Option<RunRow> = sqlx::query_as(
             "SELECT org_id, workflow_id, workflow_version, document, status, trigger, inputs, \
-                    vars, actor_id, cancel_requested, started_at \
+                    vars, actor_id, cancel_requested, cancelling, started_at \
                FROM runs WHERE id = $1 FOR UPDATE",
         )
         .bind(run_id)
@@ -473,8 +545,10 @@ impl Engine {
         };
         let workflow: Workflow = serde_json::from_value(load_document(conn, &run).await?)
             .map_err(|e| EngineError::Document(e.to_string()))?;
-        let mut on_error = Vec::new();
-        collect_ids(&workflow.spec.on_error, &mut on_error);
+        // Handlers that run again from the start.
+        let mut handlers = Vec::new();
+        collect_ids(&workflow.spec.on_error, &mut handlers);
+        collect_ids(&workflow.spec.finally, &mut handlers);
 
         // The latest attempt of each step key, for the updates below.
         let latest = "s.attempt = (SELECT max(attempt) FROM step_runs l \
@@ -488,10 +562,10 @@ impl Engine {
                 AND NOT (s.step_id = ANY($2)) AND {latest}"
         )))
         .bind(run_id)
-        .bind(&on_error)
+        .bind(&handlers)
         .execute(&mut *conn)
         .await?;
-        // Set aside failed and cancelled steps, and everything on_error did.
+        // Set aside failed and cancelled steps, and everything the handlers did.
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE step_runs SET superseded = true \
               WHERE run_id = $1 AND NOT superseded \
@@ -501,7 +575,7 @@ impl Engine {
                         AND s.status IN ('failed', 'cancelled') AND {latest}))"
         )))
         .bind(run_id)
-        .bind(&on_error)
+        .bind(&handlers)
         .execute(&mut *conn)
         .await?;
         sqlx::query(
@@ -612,17 +686,7 @@ async fn finish(
 
     // Children still running stop with their parent.
     if status != RunStatus::Succeeded {
-        let children: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "UPDATE runs SET cancel_requested = true \
-              WHERE parent_run_id = $1 AND status IN ('queued', 'running') \
-              RETURNING id, org_id",
-        )
-        .bind(run_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        for (child, org) in children {
-            queue::enqueue_advance(conn, org, child).await?;
-        }
+        cancel_children(conn, run_id).await?;
     }
 
     // A subworkflow that was waited for completes its parent's step.
@@ -674,6 +738,22 @@ async fn finish(
         if let Some((parent_org,)) = updated {
             queue::enqueue_advance(conn, parent_org, parent_run).await?;
         }
+    }
+    Ok(())
+}
+
+/// Asks the run's subworkflow runs still going to stop.
+async fn cancel_children(conn: &mut PgConnection, run_id: Uuid) -> EngineResult<()> {
+    let children: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE runs SET cancel_requested = true \
+          WHERE parent_run_id = $1 AND status IN ('queued', 'running') \
+          RETURNING id, org_id",
+    )
+    .bind(run_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (child, org) in children {
+        queue::enqueue_advance(conn, org, child).await?;
     }
     Ok(())
 }
@@ -830,7 +910,7 @@ impl Engine {
     ) -> EngineResult<Option<Preview>> {
         let run: Option<RunRow> = sqlx::query_as(
             "SELECT org_id, workflow_id, workflow_version, document, status, trigger, inputs, \
-                    vars, actor_id, cancel_requested, started_at \
+                    vars, actor_id, cancel_requested, cancelling, started_at \
                FROM runs WHERE id = $1",
         )
         .bind(run_id)

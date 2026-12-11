@@ -51,7 +51,7 @@ With nothing selected, the side panel is the workflow's overview: its problems (
 The **Visual** tab shows the workflow as a flow chart, from **Start** at the top:
 
 - **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
-- **If the run fails:** these steps sit in their own column.
+- **Completion handlers:** **If the run fails** always has its own column. **Add handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
 - **Adding steps:** select **+** on any connection, find a step type in the side panel (type to filter), and it's inserted there.
 - **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move up**, **Move down** and **Delete step** are at the bottom.
 - **Outputs:** select **Finish** to name what the workflow returns and set each one's value (usually an expression). Workflows that run this one read them as `steps.<id>.output.<name>`.
@@ -198,7 +198,24 @@ Any trigger but `manual` can be switched off with `disabled: true` (in the visua
 | `try` | Runs `catch` if its steps fail (with `error`), and `finally` either way. |
 | `return`, `fail` | End the run with outputs, or with an error. |
 
-Every step has an `id` (unique in the workflow; others read its result as `steps.<id>.output`) and can have `if` (skip unless true), `timeout`, `retry` (`max_attempts`, `backoff: fixed | exponential | jitter`, `delay`, `max_delay`, `on`: statuses like `429`, `4xx`, `5xx`, `timeout`, `network`), `continue_on_error`, and `trust_ai` (act on AI output without an approval; see [Prompt injection](ai.md#prompt-injection)). `spec.on_error` runs when nothing caught a failure. `spec.settings` takes a run `timeout` and a `concurrency` limit (runs beyond it wait their turn).
+Every step has an `id` (unique in the workflow; others read its result as `steps.<id>.output`) and can have `if` (skip unless true), `timeout`, `retry` (`max_attempts`, `backoff: fixed | exponential | jitter`, `delay`, `max_delay`, `on`: statuses like `429`, `4xx`, `5xx`, `timeout`, `network`), `continue_on_error`, and `trust_ai` (act on AI output without an approval; see [Prompt injection](ai.md#prompt-injection)). Completion handlers run after the steps (see [Completion handlers](#completion-handlers)). `spec.settings` takes a run `timeout` and a `concurrency` limit (runs beyond it wait their turn).
+
+## Completion handlers
+
+Four blocks of steps can run once the run's own steps are done:
+
+| Block | Shown as | Runs | In scope |
+|---|---|---|---|
+| `spec.on_error` | If the run fails | When a step failed and nothing caught it. The run still fails. | `error` |
+| `spec.on_success` | If the run succeeds | After the steps succeed and the outputs are set. If a step here fails, the run fails, and `on_error` doesn't run. | `outputs` |
+| `spec.on_cancel` | If the run is cancelled | When someone cancels a run that has started. Its steps in flight are cancelled first. The run ends cancelled whatever these steps do. Cancelling again stops them. | |
+| `spec.finally` | Always | Last, after whichever of the above ran (or none). If a step here fails, a run that would have succeeded fails; a failed or cancelled run stays as it was. | `outcome`, `outputs`, `error` |
+
+`outcome` is `succeeded`, `failed` or `cancelled`. In `finally`, `outputs` is null unless the run succeeded and `error` is null unless something failed, so test them first: `{{ error.message if error }}`.
+
+`return` isn't allowed in `on_success`, `on_cancel` or `finally`: the outputs are already set. In `on_error` it ends the block. Step ids are unique across the steps and every handler.
+
+A cancelled run that hasn't started, or one already running `finally`, ends at once. A run that goes over its `settings.timeout` fails without running `on_error`, `on_success` or `finally`. See [ADR-125](adr/0125-completion-handlers.md).
 
 ## Variables and secrets
 

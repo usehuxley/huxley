@@ -145,7 +145,16 @@ test.describe('workflows', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Long ${key}`);
-		await page.getByLabel('Key', { exact: true }).fill(key);
+		// The key follows the name until it's changed; cleared, it follows again.
+		const keyField = page.getByLabel('Key', { exact: true });
+		await expect(keyField).toHaveValue(`long-${key}`);
+		await keyField.fill(key);
+		await page.getByLabel('Name').fill(`Long ${key}!`);
+		await expect(keyField).toHaveValue(key);
+		await keyField.fill('');
+		await page.getByLabel('Name').fill(`Long ${key}`);
+		await expect(keyField).toHaveValue(`long-${key}`);
+		await keyField.fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long ${key}`);
 		await page.getByRole('tab', { name: 'YAML' }).click();
@@ -399,22 +408,22 @@ spec:
 		// Tags are also changed on the workflow's own page, with a new tag.
 		await list.getByRole('link', { name: `Folder test north ${stamp}` }).click();
 		await expect(page.getByRole('heading', { name: `Folder test north ${stamp}` })).toBeVisible();
-		await page.getByRole('button', { name: 'Add a tag' }).click();
-		const tagDialog = page.getByRole('dialog', { name: 'Add a tag' });
-		await expect(tagDialog).toBeVisible();
-		await page.getByLabel('Tag to add').selectOption('new');
-		await page.getByLabel('New tag name').fill(`Flow ${stamp}`);
-		await page.getByRole('button', { name: 'Add', exact: true }).click();
-		await expect(page.getByText('Tag added.', { exact: true })).toBeVisible();
-		await expect(tagDialog).toBeHidden();
-		const tags = page.getByRole('list', { name: 'Tags', exact: true });
-		await expect(tags).toHaveText(`Flow ${stamp}`);
+		// The Tags button, not chips in the header.
+		await expect(page.getByRole('list', { name: 'Tags', exact: true })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Tags', exact: true }).click();
+		const drawer = page.getByRole('dialog', { name: 'Tags' });
+		await drawer.getByLabel('New tag').fill(`Flow ${stamp}`);
+		await drawer.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(drawer.getByRole('checkbox', { name: `Flow ${stamp}` })).toBeChecked();
+		await drawer.getByRole('button', { name: 'Done' }).click();
+		const tagged = page.getByRole('button', { name: 'Tags (1)' });
+		await expect(tagged).toBeVisible();
 		await page.reload();
-		await expect(tags).toHaveText(`Flow ${stamp}`);
-		await page.getByRole('button', { name: `Remove tag Flow ${stamp}` }).click();
-		await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Add a tag' })).toBeVisible();
-		await expect(tags.getByRole('listitem')).toHaveCount(0);
+		await tagged.click();
+		await expect(drawer.getByRole('checkbox', { name: `Flow ${stamp}` })).toBeChecked();
+		await drawer.getByRole('checkbox', { name: `Flow ${stamp}` }).uncheck();
+		await drawer.getByRole('button', { name: 'Done' }).click();
+		await expect(page.getByRole('button', { name: 'Tags', exact: true })).toBeVisible();
 	});
 
 	test('workflows read organization variables', async ({ browser }) => {
