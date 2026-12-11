@@ -250,6 +250,12 @@ fn hook_routes() -> Router<AppState> {
             "/hooks/{public_id}",
             axum::routing::post(hook_routes::receive),
         )
+        // Integration events, per connection (ADR-129).
+        .route(
+            "/hooks/c/{connection_id}/{token}",
+            axum::routing::post(crate::integration_event_routes::receive)
+                .get(crate::integration_event_routes::receive_get),
+        )
         // Forms filled in through public links.
         .route(
             "/public/forms/{token}",

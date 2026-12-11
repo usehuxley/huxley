@@ -56,6 +56,27 @@ type Tasks = JoinSet<anyhow::Result<()>>;
 
 /// Starts the schedule triggers (one leader across processes) and the SLA
 /// and certification sweepers (safe in several processes).
+/// Workers' event dispatchers: domain events to `event` triggers, and
+/// received integration events to `integration_event` triggers (ADR-129).
+/// Any number of processes may run them.
+fn spawn_dispatchers(
+    tasks: &mut Tasks,
+    engine: &huxley_engine::Engine,
+    crypto: &huxley_crypto::Crypto,
+    shutdown: &CancellationToken,
+) {
+    let events = (engine.clone(), crypto.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_triggers::events::run_event_dispatcher(events.0, events.1, events.2).await;
+        Ok(())
+    });
+    let inbox = (engine.clone(), crypto.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_triggers::integration_events::run_dispatcher(inbox.0, inbox.1, inbox.2).await;
+        Ok(())
+    });
+}
+
 fn spawn_scheduler(
     tasks: &mut Tasks,
     config: &Config,
@@ -193,7 +214,16 @@ async fn spawn_api(
     tracing::info!(store = storage.describe(), "object storage ready");
     let state =
         huxley_api::AppState::new(db.clone(), auth, crypto.clone(), config.http.api.clone())
-            .with_storage(storage);
+            .with_storage(storage.clone());
+    // The engine's settings (egress above all) apply to what the API does
+    // with it too, such as fetching an integration event's signing key.
+    let state = huxley_api::AppState {
+        engine: huxley_engine::Engine::with_config(db.clone(), crypto.clone(), &config.engine)
+            .with_storage(storage)
+            .with_public_url(config.auth.public_url.clone())
+            .with_portal_url(config.http.api.portal_public_url.clone()),
+        ..state
+    };
     let state = huxley_api::AppState {
         // Calls the API makes itself follow the same egress policy as steps.
         engine: state.engine.clone().with_egress(&config.engine.egress),
@@ -442,15 +472,9 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                         .with_listen_pool(listen_db.clone());
                 let worker_config = huxley_engine::WorkerConfig::from(&config.engine);
                 let stop = shutdown.clone();
-                let events = (engine.clone(), crypto.clone(), shutdown.clone());
+                spawn_dispatchers(&mut tasks, &engine, &crypto, &shutdown);
                 tasks.spawn(async move {
                     huxley_engine::run_workers(engine, worker_config, stop).await;
-                    Ok(())
-                });
-                // Domain events to event triggers.
-                tasks.spawn(async move {
-                    huxley_triggers::events::run_event_dispatcher(events.0, events.1, events.2)
-                        .await;
                     Ok(())
                 });
             }

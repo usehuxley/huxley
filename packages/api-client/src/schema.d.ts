@@ -4376,6 +4376,101 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/connections/{id}/event-endpoint': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The connection's inbound URL for its integration's events, made the
+		 *     first time it's asked for.
+		 */
+		get: operations['get_connection_event_endpoint'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/event-endpoint/secret': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Shows the connection's generated event secret. Needs
+		 *     `connection:manage`; each view is audited.
+		 */
+		post: operations['reveal_connection_event_secret'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/events': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A connection's received events, newest first. */
+		get: operations['list_integration_events'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/events/{event_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One received event, with its payload. */
+		get: operations['get_integration_event'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/events/{event_id}/replay': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Dispatches a received event again: workflows whose trigger matches it
+		 *     now start runs, including ones published after it arrived. Needs
+		 *     `workflow:run` in the connection's organization, where the runs happen.
+		 */
+		post: operations['replay_integration_event'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/connections/{id}/sign-in': {
 		parameters: {
 			query?: never;
@@ -13924,6 +14019,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/hooks/c/{connection_id}/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * A callback from an integration's vendor (ADR-129). Answers the declared
+		 *     handshake (`200`, `text/plain`), or records the events and answers
+		 *     `202` before any workflow runs.
+		 */
+		post: operations['receive_integration_event'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/public/audit/{token}': {
 		parameters: {
 			query?: never;
@@ -17913,11 +18029,21 @@ export interface components {
 				[key: string]: boolean;
 			};
 		};
+		/** @description A declared event type. */
+		DeclaredEventType: {
+			description?: string | null;
+			name: string;
+		};
 		/** @description An API, as Huxley uses it. */
 		Definition: {
 			actions: components['schemas']['Action'][];
 			authSchemes: components['schemas']['AuthScheme'][];
 			description?: string | null;
+			/**
+			 * @description Its callbacks (ADR-129): from the spec's `x-huxley-events`, or the
+			 *     overlay's `events`.
+			 */
+			events?: Record<string, never> | null;
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
@@ -18221,6 +18347,64 @@ export interface components {
 		EntityType: {
 			key: string;
 			label: string;
+		};
+		/** @description A connection's inbound event endpoint. */
+		EventEndpointView: {
+			/** @description Whether the integration declares events at all. */
+			declared: boolean;
+			/**
+			 * @description Huxley registers with the vendor itself; otherwise paste the URL
+			 *     (and secret) into the vendor's settings.
+			 */
+			managed: boolean;
+			/**
+			 * @description Where vendors send callbacks: `/hooks/c/{id}/{token}`, below the
+			 *     public URL.
+			 */
+			path?: string | null;
+			/** @description One subscription per `connection` or per `type`. */
+			per?: string | null;
+			/**
+			 * @description Where the secret comes from: `generated` (shown to
+			 *     `connection:manage`), `field` (a connection secret) or `keyUrl`.
+			 */
+			secret?: string | null;
+			/** @description For `field`: the connection's secret field. */
+			secretField?: string | null;
+			subscriptions: components['schemas']['EventSubscriptionView'][];
+			types: components['schemas']['DeclaredEventType'][];
+			/** @description The full URL, when `auth.public_url` is set. */
+			url?: string | null;
+			/** @description `hmac`, `header` or `client_state`. */
+			verification?: string | null;
+		};
+		/** @description The generated secret, for pasting into the vendor's settings. */
+		EventSecret: {
+			secret: string;
+		};
+		/** @description A vendor subscription Huxley keeps for the connection. */
+		EventSubscriptionView: {
+			eventTypes: string[];
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			lastError?: string | null;
+			/** @description The event type, for integrations that subscribe per type. */
+			scope: string;
+			/** @description `pending`, `active`, `error` or `removing`. */
+			status: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** @description The vendor's id for it. */
+			vendorId?: string | null;
+		};
+		/** @description What a callback added to the inbox. */
+		EventsReceived: {
+			/** @description Events already received (by their dedupe id), not recorded again. */
+			duplicates: number;
+			/** @description Events recorded. */
+			received: number;
 		};
 		Evidence: {
 			body?: string | null;
@@ -19588,6 +19772,44 @@ export interface components {
 			overlay: components['schemas']['Overlay'];
 			/** @description What the importer skipped or guessed in the current version. */
 			warnings: components['schemas']['Warning'][];
+		};
+		/** @description A received event with what it carried. */
+		IntegrationEventDetail: components['schemas']['IntegrationEventSummary'] & {
+			/** @description The callback's headers, credentials redacted. */
+			headers: Record<string, never>;
+			/** @description The event (one of a batch, or the whole body). */
+			payload: Record<string, never>;
+		};
+		/** @description A received event, as the inbox lists it. */
+		IntegrationEventSummary: {
+			/** Format: uuid */
+			connectionId: string;
+			dedupeKey?: string | null;
+			/** Format: date-time */
+			dispatchedAt?: string | null;
+			/** @description What the integration's type path gave; none if it found nothing. */
+			eventType?: string | null;
+			/** Format: uuid */
+			id: string;
+			integrationKey: string;
+			lastError?: string | null;
+			/** Format: date-time */
+			receivedAt: string;
+			/** Format: int32 */
+			replays: number;
+			/** @description Runs it started, replays included. */
+			runIds: string[];
+			/** @description `pending` (not dispatched yet), `dispatched` or `rejected`. */
+			status: string;
+			/** @description Dispatched, but no workflow wanted it. */
+			unhandled: boolean;
+			/** @description How it was verified (`hmac`, `header`, `client_state`), or why not. */
+			verification: string;
+			/**
+			 * @description Whether it passed verification. Refused callbacks are listed (with
+			 *     why) but their payload isn't kept.
+			 */
+			verified: boolean;
 		};
 		/** @description An integration as the Integrations page lists it. */
 		IntegrationListItem: components['schemas']['IntegrationOverview'] & {
@@ -21488,6 +21710,11 @@ export interface components {
 			actions?: {
 				[key: string]: components['schemas']['ActionOverlay'];
 			};
+			/**
+			 * @description The integration's events (ADR-129), replacing any its spec
+			 *     declares (`x-huxley-events`).
+			 */
+			events?: Record<string, never> | null;
 			rateLimit?: components['schemas']['RateLimit'] | null;
 		};
 		/**
@@ -23824,6 +24051,10 @@ export interface components {
 		};
 		ReplacementsDrafted: {
 			drafted: number;
+		};
+		/** @description The runs a replay started. */
+		ReplayResult: {
+			runIds: string[];
 		};
 		ReportSharing: {
 			clientVisible: boolean;
@@ -26248,17 +26479,41 @@ export interface components {
 		};
 		/** @description What a sweep removed. */
 		Swept: {
-			/** Format: int64 */
+			/**
+			 * Format: int64
+			 * @default 0
+			 */
 			aiCalls: number;
-			/** Format: int64 */
+			/**
+			 * Format: int64
+			 * @default 0
+			 */
 			events: number;
-			/** Format: int64 */
+			/**
+			 * Format: int64
+			 * @description Received integration events (ADR-129): kept as long as runs.
+			 * @default 0
+			 */
+			integrationEvents: number;
+			/**
+			 * Format: int64
+			 * @default 0
+			 */
 			notifications: number;
-			/** Format: int32 */
+			/**
+			 * Format: int32
+			 * @default 0
+			 */
 			partitions: number;
-			/** Format: int64 */
+			/**
+			 * Format: int64
+			 * @default 0
+			 */
 			payloadObjects: number;
-			/** Format: int64 */
+			/**
+			 * Format: int64
+			 * @default 0
+			 */
 			runs: number;
 		};
 		/** @description A dataset's sync settings. */
@@ -35994,6 +36249,173 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	get_connection_event_endpoint: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EventEndpointView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reveal_connection_event_secret: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EventSecret'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_integration_events: {
+		parameters: {
+			query?: {
+				/** @description Only events of this type. */
+				type?: string;
+				/**
+				 * @description `pending`, `dispatched`, `rejected`, or `unhandled` (dispatched
+				 *     but started no run).
+				 */
+				status?: string;
+				/** @description Only events received before this one (paging). */
+				before?: string;
+				/** @description At most this many (default 50, at most 200). */
+				limit?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationEventSummary'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_integration_event: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				event_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationEventDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	replay_integration_event: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				event_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReplayResult'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};
@@ -55063,6 +55485,74 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HealthStatus'];
+				};
+			};
+		};
+	};
+	receive_integration_event: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				connection_id: string;
+				token: string;
+			};
+			cookie?: never;
+		};
+		/** @description Whatever the vendor sends */
+		requestBody: {
+			content: {
+				'application/json': string;
+			};
+		};
+		responses: {
+			/** @description A handshake answered: the token, as text/plain */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/plain': string;
+				};
+			};
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EventsReceived'];
+				};
+			};
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

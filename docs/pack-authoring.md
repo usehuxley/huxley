@@ -39,6 +39,39 @@ An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take fr
 
 A new install gets your overlay. Installers can then edit theirs, so on an upgrade it's their choice: when your overlay differs from the one installed, the review shows both and asks whether to replace theirs with yours or keep it (the default). Say in your release notes what changed in the overlay, so they can decide. Exporting a pack writes each integration's overlay out the same way.
 
+## Declaring events
+
+If the vendor can call back when something happens, declare its events in the overlay, under `events` (or in the spec as a top-level `x-huxley-events`; the overlay's wins). Each connection then gets its own inbound URL, and workflows react with `integration_event` triggers (see [integration events](integrations.md#integration-events)). The schema is [`schemas/integration-events/v1.json`](../schemas/integration-events/v1.json).
+
+```json
+{
+  "events": {
+    "verify": { "type": "hmac", "header": "X-Signature", "prefix": "sha256=", "secret": "generated" },
+    "type": "body.event",
+    "dedupe": "body.id",
+    "types": [
+      { "name": "device.offline", "description": "A device stopped checking in." },
+      { "name": "device.online" }
+    ]
+  }
+}
+```
+
+**Paths and expressions.** `type`, `dedupe`, `items` and `verify.path` are dotted paths into `{ body, headers, query, item }` (`body.Metadata.key_url`; list elements by index), or expressions when they contain `{{` (`{{ body.Type | lower }}.{{ body.Action | lower }}`). With `items`, each element of that list is an event: `item` is the element, and the whole `body` isn't in scope.
+
+- **`verify`** (required), one of:
+  - `hmac`: an HMAC of the raw body in `header`, with an optional `prefix` (`sha256=`) and `algorithm` (`sha256`, the default, `sha512` or `sha1`). Hex or base64. With `timestampHeader`, the signed message is `{timestamp}.{body}` and callbacks more than 5 minutes off are refused. `hashKey: true` keys the HMAC with the SHA-256 of the secret, as ConnectWise does.
+  - `header`: the secret, as it is, in `header`.
+  - `client_state`: the secret in every event at `path` (Microsoft Graph's `clientState`).
+
+  Each takes a `secret`: `"generated"` (Huxley makes one per connection), `{ "field": "webhook_secret" }` (a secret field the connection then accepts, whatever its auth scheme), or `{ "keyUrl": { "path", "field", "hosts" } }`: the callback says where to fetch the key, which must be `https` on the connection's host or one of `hosts` (`*.example.com` for subdomains). The key is the answer's `field`.
+- **`handshake`:** `{ "query": "validationToken" }` echoes that query parameter back as `text/plain` before anything else.
+- **`type`** (required): where the event's type is. **`types`** lists the ones the vendor sends, with a `description`, for the trigger picker and the connection's page; others are still recorded and dispatched.
+- **`dedupe`:** where the event's unique id is. Leave it out if the vendor has none: an id that repeats for different events (a ticket's id) would drop real events.
+- **`items`:** where a batch's events are, e.g. `body.value`.
+
+Keep paths short and prefer a vendor's own signature to anything else. A declaration that doesn't make sense against the spec is refused when the overlay is saved, and skipped with an import note when it's in the spec.
+
 ## Make it safe to review
 
 Reviewers see every host a pack's integrations and HTTP steps reach, and every script it adds. Keep both lists short and obvious:

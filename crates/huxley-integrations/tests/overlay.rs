@@ -48,6 +48,7 @@ async fn overlays_survive_new_versions_and_renames() {
         ]
         .into(),
         rate_limit: None,
+        events: None,
     };
     let detail = store::set_overlay(&mut tx, &ctx, id, overlay)
         .await
@@ -111,6 +112,7 @@ async fn overlays_survive_new_versions_and_renames() {
         )]
         .into(),
         rate_limit: None,
+        events: None,
     };
     let err = store::set_overlay(&mut tx, &ctx, id, long)
         .await

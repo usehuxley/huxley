@@ -43,6 +43,11 @@ pub struct Overlay {
     /// worker; calls over it wait for the next window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
+    /// The integration's events (ADR-129), replacing any its spec
+    /// declares (`x-huxley-events`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub events: Option<crate::events::Events>,
 }
 
 /// A fixed-window rate limit.
@@ -110,6 +115,9 @@ impl Overlay {
     /// Applies the edits to `definition`. `aliases` maps old action keys to
     /// their new ones (from renames), so edits follow their actions.
     pub fn apply(&self, definition: &mut Definition, aliases: &Json) {
+        if let Some(events) = &self.events {
+            definition.events = Some(events.clone());
+        }
         for (key, edit) in &self.actions {
             let target = if definition.actions.iter().any(|a| a.key == *key) {
                 key.as_str()

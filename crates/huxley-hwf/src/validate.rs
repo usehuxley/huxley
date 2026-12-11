@@ -193,6 +193,7 @@ fn triggers(c: &mut Checker, triggers: &[Trigger]) {
                 }
             }
             Trigger::Poll(p) => poll_trigger(c, &path, p),
+            Trigger::IntegrationEvent(e) => integration_event_trigger(c, &path, e),
             Trigger::Event(e) if e.event.trim().is_empty() => {
                 c.error(format!("{path}.event"), "is required");
             }
@@ -201,6 +202,22 @@ fn triggers(c: &mut Checker, triggers: &[Trigger]) {
             }
             _ => {}
         }
+    }
+}
+
+fn integration_event_trigger(c: &mut Checker, path: &str, e: &crate::IntegrationEventTrigger) {
+    if !is_valid_key(&e.integration) {
+        c.error(format!("{path}.integration"), "an integration key");
+    }
+    let names = e.event.names();
+    if names.is_empty() {
+        c.error(format!("{path}.event"), "name at least one event type");
+    }
+    if names.iter().any(|n| n.trim().is_empty()) {
+        c.error(format!("{path}.event"), "event types can't be empty");
+    }
+    if e.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
+        c.error(format!("{path}.connection"), "a connection key");
     }
 }
 

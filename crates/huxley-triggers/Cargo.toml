@@ -15,6 +15,7 @@ huxley-db.workspace = true
 huxley-engine.workspace = true
 huxley-expr.workspace = true
 huxley-hwf.workspace = true
+huxley-integrations.workspace = true
 huxley-workflows.workspace = true
 huxley-datasets.workspace = true
 huxley-variables.workspace = true
@@ -28,11 +29,12 @@ time.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-huxley-integrations.workspace = true
 huxley-orgs.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }

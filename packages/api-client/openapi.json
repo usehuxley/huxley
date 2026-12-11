@@ -11168,6 +11168,264 @@
 				}
 			}
 		},
+		"/api/v1/connections/{id}/event-endpoint": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The connection's inbound URL for its integration's events, made the\nfirst time it's asked for.",
+				"operationId": "get_connection_event_endpoint",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EventEndpointView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/event-endpoint/secret": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Shows the connection's generated event secret. Needs\n`connection:manage`; each view is audited.",
+				"operationId": "reveal_connection_event_secret",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EventSecret"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/events": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "A connection's received events, newest first.",
+				"operationId": "list_integration_events",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "type",
+						"in": "query",
+						"description": "Only events of this type.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"description": "`pending`, `dispatched`, `rejected`, or `unhandled` (dispatched\nbut started no run).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "before",
+						"in": "query",
+						"description": "Only events received before this one (paging).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 50, at most 200).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/IntegrationEventSummary"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/events/{event_id}": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "One received event, with its payload.",
+				"operationId": "get_integration_event",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "event_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationEventDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/events/{event_id}/replay": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Dispatches a received event again: workflows whose trigger matches it\nnow start runs, including ones published after it arrived. Needs\n`workflow:run` in the connection's organization, where the runs happen.",
+				"operationId": "replay_integration_event",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "event_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReplayResult"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/connections/{id}/sign-in": {
 			"post": {
 				"tags": ["integrations"],
@@ -37358,6 +37616,101 @@
 				"security": []
 			}
 		},
+		"/hooks/c/{connection_id}/{token}": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "A callback from an integration's vendor (ADR-129). Answers the declared\nhandshake (`200`, `text/plain`), or records the events and answers\n`202` before any workflow runs.",
+				"operationId": "receive_integration_event",
+				"parameters": [
+					{
+						"name": "connection_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "Whatever the vendor sends",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "string"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "A handshake answered: the token, as text/plain",
+						"content": {
+							"text/plain": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"202": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EventsReceived"
+								}
+							}
+						}
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/public/audit/{token}": {
 			"get": {
 				"tags": ["compliance"],
@@ -47198,6 +47551,19 @@
 				},
 				"additionalProperties": false
 			},
+			"DeclaredEventType": {
+				"type": "object",
+				"description": "A declared event type.",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"Definition": {
 				"type": "object",
 				"description": "An API, as Huxley uses it.",
@@ -47217,6 +47583,10 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"events": {
+						"type": ["object", "null"],
+						"description": "Its callbacks (ADR-129): from the spec's `x-huxley-events`, or the\noverlay's `events`."
 					},
 					"servers": {
 						"type": "array",
@@ -48020,6 +48390,124 @@
 					},
 					"label": {
 						"type": "string"
+					}
+				}
+			},
+			"EventEndpointView": {
+				"type": "object",
+				"description": "A connection's inbound event endpoint.",
+				"required": ["declared", "types", "managed", "subscriptions"],
+				"properties": {
+					"declared": {
+						"type": "boolean",
+						"description": "Whether the integration declares events at all."
+					},
+					"managed": {
+						"type": "boolean",
+						"description": "Huxley registers with the vendor itself; otherwise paste the URL\n(and secret) into the vendor's settings."
+					},
+					"path": {
+						"type": ["string", "null"],
+						"description": "Where vendors send callbacks: `/hooks/c/{id}/{token}`, below the\npublic URL."
+					},
+					"per": {
+						"type": ["string", "null"],
+						"description": "One subscription per `connection` or per `type`."
+					},
+					"secret": {
+						"type": ["string", "null"],
+						"description": "Where the secret comes from: `generated` (shown to\n`connection:manage`), `field` (a connection secret) or `keyUrl`."
+					},
+					"secretField": {
+						"type": ["string", "null"],
+						"description": "For `field`: the connection's secret field."
+					},
+					"subscriptions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/EventSubscriptionView"
+						}
+					},
+					"types": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DeclaredEventType"
+						}
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "The full URL, when `auth.public_url` is set."
+					},
+					"verification": {
+						"type": ["string", "null"],
+						"description": "`hmac`, `header` or `client_state`."
+					}
+				}
+			},
+			"EventSecret": {
+				"type": "object",
+				"description": "The generated secret, for pasting into the vendor's settings.",
+				"required": ["secret"],
+				"properties": {
+					"secret": {
+						"type": "string"
+					}
+				}
+			},
+			"EventSubscriptionView": {
+				"type": "object",
+				"description": "A vendor subscription Huxley keeps for the connection.",
+				"required": ["id", "scope", "eventTypes", "status", "updatedAt"],
+				"properties": {
+					"eventTypes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastError": {
+						"type": ["string", "null"]
+					},
+					"scope": {
+						"type": "string",
+						"description": "The event type, for integrations that subscribe per type."
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending`, `active`, `error` or `removing`."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"description": "The vendor's id for it."
+					}
+				}
+			},
+			"EventsReceived": {
+				"type": "object",
+				"description": "What a callback added to the inbox.",
+				"required": ["received", "duplicates"],
+				"properties": {
+					"duplicates": {
+						"type": "integer",
+						"description": "Events already received (by their dedupe id), not recorded again.",
+						"minimum": 0
+					},
+					"received": {
+						"type": "integer",
+						"description": "Events recorded.",
+						"minimum": 0
 					}
 				}
 			},
@@ -51198,6 +51686,103 @@
 					}
 				],
 				"description": "An integration with its current definition."
+			},
+			"IntegrationEventDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/IntegrationEventSummary"
+					},
+					{
+						"type": "object",
+						"required": ["payload", "headers"],
+						"properties": {
+							"headers": {
+								"type": "object",
+								"description": "The callback's headers, credentials redacted."
+							},
+							"payload": {
+								"type": "object",
+								"description": "The event (one of a batch, or the whole body)."
+							}
+						}
+					}
+				],
+				"description": "A received event with what it carried."
+			},
+			"IntegrationEventSummary": {
+				"type": "object",
+				"description": "A received event, as the inbox lists it.",
+				"required": [
+					"id",
+					"connectionId",
+					"integrationKey",
+					"receivedAt",
+					"verified",
+					"verification",
+					"status",
+					"runIds",
+					"replays",
+					"unhandled"
+				],
+				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"dedupeKey": {
+						"type": ["string", "null"]
+					},
+					"dispatchedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"eventType": {
+						"type": ["string", "null"],
+						"description": "What the integration's type path gave; none if it found nothing."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"integrationKey": {
+						"type": "string"
+					},
+					"lastError": {
+						"type": ["string", "null"]
+					},
+					"receivedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"replays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"runIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Runs it started, replays included."
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending` (not dispatched yet), `dispatched` or `rejected`."
+					},
+					"unhandled": {
+						"type": "boolean",
+						"description": "Dispatched, but no workflow wanted it."
+					},
+					"verification": {
+						"type": "string",
+						"description": "How it was verified (`hmac`, `header`, `client_state`), or why not."
+					},
+					"verified": {
+						"type": "boolean",
+						"description": "Whether it passed verification. Refused callbacks are listed (with\nwhy) but their payload isn't kept."
+					}
+				}
 			},
 			"IntegrationListItem": {
 				"allOf": [
@@ -55662,6 +56247,10 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"events": {
+						"type": ["object", "null"],
+						"description": "The integration's events (ADR-129), replacing any its spec\ndeclares (`x-huxley-events`)."
 					},
 					"rateLimit": {
 						"oneOf": [
@@ -61444,6 +62033,20 @@
 					"drafted": {
 						"type": "integer",
 						"minimum": 0
+					}
+				}
+			},
+			"ReplayResult": {
+				"type": "object",
+				"description": "The runs a replay started.",
+				"required": ["runIds"],
+				"properties": {
+					"runIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				}
 			},
@@ -67451,35 +68054,47 @@
 			"Swept": {
 				"type": "object",
 				"description": "What a sweep removed.",
-				"required": ["runs", "payloadObjects", "partitions", "events", "notifications", "aiCalls"],
 				"properties": {
 					"aiCalls": {
 						"type": "integer",
 						"format": "int64",
+						"default": 0,
 						"minimum": 0
 					},
 					"events": {
 						"type": "integer",
 						"format": "int64",
+						"default": 0,
+						"minimum": 0
+					},
+					"integrationEvents": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Received integration events (ADR-129): kept as long as runs.",
+						"default": 0,
 						"minimum": 0
 					},
 					"notifications": {
 						"type": "integer",
 						"format": "int64",
+						"default": 0,
 						"minimum": 0
 					},
 					"partitions": {
 						"type": "integer",
-						"format": "int32"
+						"format": "int32",
+						"default": 0
 					},
 					"payloadObjects": {
 						"type": "integer",
 						"format": "int64",
+						"default": 0,
 						"minimum": 0
 					},
 					"runs": {
 						"type": "integer",
 						"format": "int64",
+						"default": 0,
 						"minimum": 0
 					}
 				}

@@ -230,6 +230,35 @@ impl Engine {
         self.payloads.load(key).await
     }
 
+    /// Spills a received integration event's payload (ADR-129) when it's
+    /// over the spill threshold, as step payloads are: `(value or marker,
+    /// object key)`.
+    pub async fn store_event_payload(
+        &self,
+        org_id: Uuid,
+        event_id: Uuid,
+        value: &serde_json::Value,
+    ) -> EngineResult<(serde_json::Value, Option<String>)> {
+        let key = format!("integration-events/{org_id}/{event_id}.json");
+        Ok(match self.payloads.spill_to(&key, value).await? {
+            Some(marker) => (marker, Some(key)),
+            None => (value.clone(), None),
+        })
+    }
+
+    /// Fetches JSON with a GET, through the egress policy (an integration
+    /// event's signing key, ADR-129). The error is a step error's message.
+    pub async fn fetch_json(&self, url: &str) -> Result<serde_json::Value, String> {
+        let spec = serde_json::json!({ "method": "GET", "url": url });
+        match http::request(&self.egress, &spec).await {
+            Ok(response) => Ok(response["body"].clone()),
+            Err(e) => Err(e["message"]
+                .as_str()
+                .unwrap_or("the request failed")
+                .to_owned()),
+        }
+    }
+
     pub const fn db(&self) -> &PgPool {
         &self.db
     }

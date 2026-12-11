@@ -5,9 +5,11 @@
 //!   runs for schedules that are due.
 //! - [`webhook`]: verifying webhook requests (HMAC, bearer, basic).
 //! - [`find_webhook`] and [`start`]: what the webhook endpoint calls.
+//! - [`integration_events`]: callbacks on connections' URLs (ADR-129).
 
 pub mod datasets;
 pub mod events;
+pub mod integration_events;
 pub mod poll;
 pub mod webhook;
 

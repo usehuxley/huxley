@@ -2990,6 +2990,34 @@ export type Trigger =
 			disabled?: boolean;
 			id?: string | null;
 			type: 'mcp_tool';
+	  }
+	| {
+			/**
+			 * Only events received on this connection (its key). Default: any
+			 * connection to the integration in the workflow's organization or
+			 * below.
+			 */
+			connection?: string | null;
+			/**
+			 * Keep the trigger but start no runs from it.
+			 */
+			disabled?: boolean;
+			/**
+			 * The event type, or a list of them: `ticket.added`, `ticket.*` for
+			 * every type starting `ticket.`, or `*` for all.
+			 */
+			event: string | string[];
+			/**
+			 * Start a run only when this expression is true. `event` is in scope:
+			 * `type`, `payload`, `connection`, `received_at`.
+			 */
+			filter?: string | null;
+			id?: string | null;
+			/**
+			 * The integration's key.
+			 */
+			integration: string;
+			type: 'integration_event';
 	  };
 /**
  * How webhook callers prove who they are. Secrets are expressions, usually
@@ -3032,6 +3060,13 @@ export type Backoff = ('fixed' | 'exponential') | 'jitter';
  * via the `definition` "BodyType".
  */
 export type BodyType = 'json' | 'form' | 'text';
+/**
+ * One event type or several.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "EventNames".
+ */
+export type EventNames = string | string[];
 /**
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "HmacAlgorithm".

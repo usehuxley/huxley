@@ -138,6 +138,9 @@ pub enum Trigger {
     Form(FormTrigger),
     /// Exposed as a tool to MCP clients and the assistant.
     McpTool(McpToolTrigger),
+    /// A callback from an integration's vendor, received on one of its
+    /// connections, such as a device going offline (ADR-129).
+    IntegrationEvent(IntegrationEventTrigger),
 }
 
 impl Trigger {
@@ -150,6 +153,7 @@ impl Trigger {
             Self::Poll(t) => t.id.as_deref(),
             Self::Form(t) => t.id.as_deref(),
             Self::McpTool(t) => t.id.as_deref(),
+            Self::IntegrationEvent(t) => t.id.as_deref(),
         }
     }
 
@@ -163,6 +167,7 @@ impl Trigger {
             Self::Poll(t) => !t.disabled,
             Self::Form(t) => !t.disabled,
             Self::McpTool(t) => !t.disabled,
+            Self::IntegrationEvent(t) => !t.disabled,
         }
     }
 
@@ -175,6 +180,7 @@ impl Trigger {
             Self::Poll(_) => "poll",
             Self::Form(_) => "form",
             Self::McpTool(_) => "mcp_tool",
+            Self::IntegrationEvent(_) => "integration_event",
         }
     }
 }
@@ -286,6 +292,67 @@ pub struct EventTrigger {
     /// Start a run only when this expression is true. `event` is in scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationEventTrigger {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Keep the trigger but start no runs from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+    /// The integration's key.
+    pub integration: String,
+    /// The event type, or a list of them: `ticket.added`, `ticket.*` for
+    /// every type starting `ticket.`, or `*` for all.
+    pub event: EventNames,
+    /// Only events received on this connection (its key). Default: any
+    /// connection to the integration in the workflow's organization or
+    /// below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// Start a run only when this expression is true. `event` is in scope:
+    /// `type`, `payload`, `connection`, `received_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+}
+
+/// One event type or several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum EventNames {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Default for EventNames {
+    fn default() -> Self {
+        Self::One(String::new())
+    }
+}
+
+impl EventNames {
+    pub fn names(&self) -> Vec<&str> {
+        match self {
+            Self::One(name) => vec![name.as_str()],
+            Self::Many(names) => names.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// Whether `event_type` is one of these: exactly, by a `prefix.*`
+    /// pattern, or by `*`.
+    pub fn matches(&self, event_type: &str) -> bool {
+        self.names().into_iter().any(|pattern| {
+            pattern == "*"
+                || match pattern.strip_suffix(".*") {
+                    Some(prefix) => event_type
+                        .strip_prefix(prefix)
+                        .is_some_and(|rest| rest.starts_with('.')),
+                    None => pattern == event_type,
+                }
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]

@@ -132,3 +132,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [126](0126-checking-for-new-releases.md) | Checking for new releases | Accepted |
 | [127](0127-engine-projects.md) | Engine projects group engine items beside their folders | Accepted |
 | [128](0128-easier-pagination.md) | Easier pagination: more styles, detection, `paginate` and `each_page` | Accepted |
+| [129](0129-integration-events.md) | Integration events: vendor callbacks on a connection's URL | Accepted |

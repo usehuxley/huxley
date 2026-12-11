@@ -539,6 +539,20 @@
       ],
       "type": "object"
     },
+    "EventNames": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One event type or several."
+    },
     "ExpenseReadReceipt": {
       "additionalProperties": false,
       "description": "An expense whose receipt to read (`core.expense.read_receipt`):\n`expense_id` (from `expense.receipt_added`), and optionally a `model`.\nThe organization's AI provider reads the receipt (a photo or PDF) for\nthe amount, tax, currency, date, vendor and what was bought; what it\nread is kept beside the entry for the person to confirm, never applied\nby itself. Output: the reading (anything unread is null).",
@@ -7888,6 +7902,54 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A callback from an integration's vendor, received on one of its\nconnections, such as a device going offline (ADR-129).",
+          "properties": {
+            "connection": {
+              "description": "Only events received on this connection (its key). Default: any\nconnection to the integration in the workflow's organization or\nbelow.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "disabled": {
+              "description": "Keep the trigger but start no runs from it.",
+              "type": "boolean"
+            },
+            "event": {
+              "$ref": "#/$defs/EventNames",
+              "description": "The event type, or a list of them: `ticket.added`, `ticket.*` for\nevery type starting `ticket.`, or `*` for all."
+            },
+            "filter": {
+              "description": "Start a run only when this expression is true. `event` is in scope:\n`type`, `payload`, `connection`, `received_at`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "integration": {
+              "description": "The integration's key.",
+              "type": "string"
+            },
+            "type": {
+              "const": "integration_event",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "integration",
+            "event"
           ],
           "type": "object"
         }

@@ -3156,6 +3156,7 @@ dependencies = [
  "huxley-hwf",
  "huxley-variables",
  "proptest",
+ "schemars 1.2.3",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -3673,7 +3674,9 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

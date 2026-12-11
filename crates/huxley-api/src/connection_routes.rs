@@ -23,13 +23,15 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(detail).put(update).delete(remove))
         .route("/{id}/sign-in", post(begin_sign_in))
         .route("/sign-in/complete", post(complete_sign_in))
+        // Their integration events (ADR-129).
+        .merge(crate::integration_event_routes::routes())
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-fn map_err(e: ConnectionError) -> ApiError {
+pub(crate) fn map_err(e: ConnectionError) -> ApiError {
     match e {
         ConnectionError::NotFound | ConnectionError::Store(StoreError::NotFound) => {
             ApiError::not_found()
@@ -57,7 +59,7 @@ async fn org_path(state: &AppState, org: Uuid) -> ApiResult<Option<String>> {
 }
 
 /// The connection, checking `permission` at its org (404 if not visible).
-async fn authorize(
+pub(crate) async fn authorize(
     state: &AppState,
     authed: &Authed,
     permission: &str,

@@ -34,9 +34,11 @@ pub struct Retention {
 
 /// What a sweep removed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Swept {
     pub runs: u64,
+    /// Received integration events (ADR-129): kept as long as runs.
+    pub integration_events: u64,
     pub payload_objects: u64,
     pub partitions: i32,
     pub events: u64,
@@ -166,6 +168,8 @@ impl Engine {
                 .rows_affected();
             tx.commit().await?;
         }
+        // The event inbox follows run retention (ADR-129).
+        self.sweep_integration_events(cutoff, &mut out).await?;
         let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
         out.partitions =
             sqlx::query_scalar("SELECT huxley_drop_empty_run_partitions(huxley_uuid7_floor($1))")
@@ -209,6 +213,48 @@ impl Engine {
         .await?;
         tx.commit().await?;
         Ok(out)
+    }
+
+    /// Removes received integration events (and their spilled payloads)
+    /// from before `cutoff`.
+    async fn sweep_integration_events(
+        &self,
+        cutoff: OffsetDateTime,
+        out: &mut Swept,
+    ) -> EngineResult<()> {
+        loop {
+            let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+            let batch: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+                "SELECT id, payload_ref FROM integration_events WHERE received_at < $1 \
+                  ORDER BY received_at LIMIT $2",
+            )
+            .bind(cutoff)
+            .bind(BATCH)
+            .fetch_all(&mut *tx)
+            .await?;
+            if batch.is_empty() {
+                tx.commit().await?;
+                break;
+            }
+            if let Some(storage) = self.payloads.storage() {
+                for key in batch.iter().filter_map(|(_, key)| key.as_deref()) {
+                    storage
+                        .delete(key)
+                        .await
+                        .map_err(|e| EngineError::Storage(e.to_string()))?;
+                    out.payload_objects += 1;
+                }
+            }
+            let ids: Vec<Uuid> = batch.iter().map(|(id, _)| *id).collect();
+            out.integration_events +=
+                sqlx::query("DELETE FROM integration_events WHERE id = ANY($1)")
+                    .bind(&ids)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+            tx.commit().await?;
+        }
+        Ok(())
     }
 }
 

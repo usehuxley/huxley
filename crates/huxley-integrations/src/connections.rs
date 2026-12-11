@@ -215,8 +215,14 @@ fn check(
             "the integration's spec has no servers: give a base URL",
         ));
     }
+    // The events' secret field (ADR-129) goes with any auth scheme.
+    let event_field = event_secret_field(definition);
     let Some(key) = &input.auth_scheme else {
-        if !input.secrets.is_empty() || !input.settings.is_empty() {
+        let other_secrets = input
+            .secrets
+            .keys()
+            .any(|k| Some(k.as_str()) != event_field);
+        if other_secrets || !input.settings.is_empty() {
             return Err(invalid(
                 "authScheme",
                 "choose an auth scheme for these credentials",
@@ -259,22 +265,7 @@ fn check(
         _ => {}
     }
     let wanted = fields(kind);
-    for name in input.settings.keys() {
-        if !wanted.settings.contains(name) {
-            return Err(invalid(
-                &format!("settings.{name}"),
-                "not used by this auth scheme",
-            ));
-        }
-    }
-    for name in input.secrets.keys() {
-        if !wanted.secrets.contains(name) {
-            return Err(invalid(
-                &format!("secrets.{name}"),
-                "not used by this auth scheme",
-            ));
-        }
-    }
+    known_fields(&wanted, input, event_field)?;
     for name in &wanted.secrets {
         if wanted.optional.contains(name) {
             continue;
@@ -301,6 +292,32 @@ fn check(
             .is_none_or(str::is_empty)
     {
         return Err(invalid("settings.client_id", "required"));
+    }
+    Ok(())
+}
+
+/// Refuses settings and secrets the auth scheme (or the events' secret
+/// field) doesn't use.
+fn known_fields(
+    wanted: &Fields,
+    input: &ConnectionInput,
+    event_field: Option<&str>,
+) -> ConnectionResult<()> {
+    for name in input.settings.keys() {
+        if !wanted.settings.contains(name) {
+            return Err(invalid(
+                &format!("settings.{name}"),
+                "not used by this auth scheme",
+            ));
+        }
+    }
+    for name in input.secrets.keys() {
+        if !wanted.secrets.contains(name) && Some(name.as_str()) != event_field {
+            return Err(invalid(
+                &format!("secrets.{name}"),
+                "not used by this auth scheme",
+            ));
+        }
     }
     Ok(())
 }
@@ -555,6 +572,122 @@ pub async fn list(
     .bind(integration_id)
     .fetch_all(conn)
     .await?)
+}
+
+/// The connection secret field an integration's events are verified with
+/// (`verify.secret.field`), if they use one.
+pub fn event_secret_field(definition: &Definition) -> Option<&str> {
+    match definition.events.as_ref()?.verify.secret() {
+        crate::events::Secret::Field(name) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// One secret field's value, decrypted.
+pub async fn secret_value(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    id: Uuid,
+    name: &str,
+) -> ConnectionResult<Option<Zeroizing<String>>> {
+    let (sealed,): (Option<Vec<u8>>,) =
+        sqlx::query_as("SELECT secrets_sealed FROM connections WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(ConnectionError::NotFound)?;
+    let Some(sealed) = sealed else {
+        return Ok(None);
+    };
+    let mut secrets = open(crypto, id, &sealed).await?;
+    Ok(secrets
+        .remove(name)
+        .filter(|v| !v.is_empty())
+        .map(Zeroizing::new))
+}
+
+/// A connection's inbound event endpoint (ADR-129): the token in its URL,
+/// `/hooks/c/<id>/<token>`, and its generated verification secret.
+pub struct EventEndpoint {
+    pub token: String,
+    pub secret: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for EventEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EventEndpoint(..)")
+    }
+}
+
+fn random_text(prefix: &str, bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).expect("the operating system RNG is available");
+    buf.iter().fold(String::from(prefix), |mut s, b| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+fn event_binding(id: Uuid) -> Binding<'static> {
+    Binding {
+        purpose: "connection_event_secret",
+        record: id,
+    }
+}
+
+/// The connection's event endpoint, made the first time it's asked for.
+/// Run in a scope that can see the connection.
+pub async fn event_endpoint(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    id: Uuid,
+) -> ConnectionResult<EventEndpoint> {
+    let row: Option<(Uuid, bool)> =
+        sqlx::query_as("SELECT org_id, events_token IS NOT NULL FROM connections WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (org_id, made) = row.ok_or(ConnectionError::NotFound)?;
+    if made {
+        return stored_endpoint(conn, crypto, id).await;
+    }
+    let token = random_text("", 24);
+    // Hex, so it also fits vendors that limit secrets to plain characters
+    // (Microsoft Graph's clientState: at most 128).
+    let secret = Zeroizing::new(random_text("", 32));
+    let sealed = crypto
+        .encrypt(org_id, event_binding(id), secret.as_bytes())
+        .await?;
+    sqlx::query(
+        "UPDATE connections SET events_token = $2, events_secret_sealed = $3 \
+          WHERE id = $1 AND events_token IS NULL",
+    )
+    .bind(id)
+    .bind(&token)
+    .bind(&sealed)
+    .execute(&mut *conn)
+    .await?;
+    // Someone else may have made it first: theirs stands.
+    stored_endpoint(conn, crypto, id).await
+}
+
+async fn stored_endpoint(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    id: Uuid,
+) -> ConnectionResult<EventEndpoint> {
+    let (token, sealed): (Option<String>, Option<Vec<u8>>) =
+        sqlx::query_as("SELECT events_token, events_secret_sealed FROM connections WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let (Some(token), Some(sealed)) = (token, sealed) else {
+        return Err(ConnectionError::NotFound);
+    };
+    let plain = crypto.decrypt(event_binding(id), &sealed).await?;
+    let secret = Zeroizing::new(String::from_utf8_lossy(&plain).into_owned());
+    Ok(EventEndpoint { token, secret })
 }
 
 /// How to authenticate a request, with secrets decrypted.

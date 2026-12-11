@@ -4,7 +4,15 @@
 -->
 <script lang="ts">
 	import { Badge, Button } from '@usehuxley/ui';
-	import { getField, isStep, setField, type FieldSpec, type Step } from './catalog.ts';
+	import {
+		getField,
+		isStep,
+		listText,
+		listValue,
+		setField,
+		type FieldSpec,
+		type Step
+	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 	import { Play } from '@lucide/svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
@@ -21,6 +29,9 @@
 	let jsonErrors = $state<Record<string, string>>({});
 
 	const EVENT_NAMES = [{ label: 'event', detail: 'The event: type, subject_id, data…' }];
+	const INTEGRATION_EVENT_NAMES = [
+		{ label: 'event', detail: 'The event: type, payload, connection, received_at' }
+	];
 
 	let actionGroups = $derived.by(() => {
 		const groups: [string, typeof editor.actions][] = [];
@@ -216,12 +227,22 @@
 										<option value={text(value)}>{text(value)}</option>
 									{/if}
 								</select>
+							{:else if field.kind === 'list'}
+								<input
+									id={fieldId(i, field)}
+									class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-sm text-fg"
+									value={listText(value)}
+									readonly={editor.readonly}
+									onchange={(e) => set(trigger, field.path, listValue(e.currentTarget.value))}
+								/>
 							{:else if field.kind === 'expression'}
 								<ExpressionInput
 									id={fieldId(i, field)}
 									label={field.label}
 									value={text(value)}
-									names={EVENT_NAMES}
+									names={trigger.type === 'integration_event'
+										? INTEGRATION_EVENT_NAMES
+										: EVENT_NAMES}
 									readonly={editor.readonly}
 									onchange={(v) => set(trigger, field.path, v)}
 								/>
