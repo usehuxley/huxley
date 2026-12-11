@@ -140,7 +140,7 @@
 	>
 		{#snippet actions()}
 			{#if canManage}
-				<Button size="sm" onclick={() => edit(null)}><Plus size={14} /> Add a provider</Button>
+				<Button size="sm" onclick={() => edit(null)}><Plus size={14} /> Add a Provider</Button>
 			{/if}
 		{/snippet}
 		{#if providers.length === 0}

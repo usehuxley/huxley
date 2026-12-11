@@ -172,7 +172,7 @@ impl AuthService {
                     "Reset your Huxley password",
                     &format!("Hi {},", user.display_name),
                     "Someone (hopefully you) asked to reset your Huxley password. The link works once, for 30 minutes.",
-                    "Choose a new password",
+                    "Choose a New Password",
                     &self.link("/reset-password", &secret)?,
                     "If you didn't ask for this, you can ignore this email: your password hasn't changed.",
                 ));
@@ -245,7 +245,7 @@ impl AuthService {
                 "Reset your Huxley password",
                 &format!("Hi {},", user.display_name),
                 &format!("{admin} sent you a link to choose a new Huxley password. It works once, for 30 minutes. Your current password keeps working until you change it."),
-                "Choose a new password",
+                "Choose a New Password",
                 &link,
                 "If you weren't expecting this, ask your administrator about it.",
             ))
@@ -365,7 +365,7 @@ impl AuthService {
                 "You've been invited to Huxley",
                 &format!("Hi {},", user.display_name),
                 &format!("{inviter} created a Huxley account for you. Choose a password to sign in. The link works once, for 3 days."),
-                "Set your password",
+                "Set Your Password",
                 &self.link("/reset-password", &secret)?,
                 "If you weren't expecting this, you can ignore this email.",
             ))
@@ -399,7 +399,7 @@ impl AuthService {
             "Verify your email for Huxley",
             &format!("Hi {},", user.display_name),
             "Confirm this is your email address so Huxley can send you notifications and password resets.",
-            "Verify email",
+            "Verify Email",
             &self.link("/verify-email", &secret)?,
             "If you didn't ask for this, you can ignore this email.",
         ));

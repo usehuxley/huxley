@@ -171,17 +171,17 @@
 							disabled={dirty || i.onHold}
 							title="It needs review; approving it now is recorded"
 						>
-							Approve without review
+							Approve Without Review
 						</Button>
 					</form>
 				{/if}
 				{#if i.status === 'approved' && data.canWrite}
 					<form method="POST" action="?/sent" use:enhance={done()}>
-						<Button type="submit" variant="primary"><Send size={16} /> Mark sent</Button>
+						<Button type="submit" variant="primary"><Send size={16} /> Mark Sent</Button>
 					</form>
 				{/if}
 				{#if i.status === 'sent' && i.kind === 'invoice' && data.canWrite}
-					<Button onclick={() => (creditOpen = true)}>Credit memo</Button>
+					<Button onclick={() => (creditOpen = true)}>Credit Memo</Button>
 				{/if}
 				{#if (i.status === 'draft' || i.status === 'approved') && data.canWrite}
 					<form method="POST" action="?/void" use:enhance={done()}>
@@ -360,7 +360,7 @@
 				</div>
 				{#if data.canWrite && data.sync?.status !== 'synced' && (i.status === 'approved' || i.status === 'sent')}
 					<form method="POST" action="?/sync" use:enhance={done()}>
-						<Button type="submit" size="sm">{data.sync ? 'Retry the sync' : 'Sync now'}</Button>
+						<Button type="submit" size="sm">{data.sync ? 'Retry the Sync' : 'Sync Now'}</Button>
 					</form>
 				{/if}
 			</div>
@@ -431,6 +431,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (creditOpen = false)}>Cancel</Button>
-		<Button type="submit" form="credit-form" variant="primary">Make the credit memo</Button>
+		<Button type="submit" form="credit-form" variant="primary">Make the Credit Memo</Button>
 	{/snippet}
 </Dialog>

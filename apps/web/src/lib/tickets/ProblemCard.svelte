@@ -64,7 +64,7 @@
 				<input type="checkbox" name="knownError" checked={problem.knownError} />
 				Known error (the cause is known and there's a workaround)
 			</label>
-			<div><Button type="submit">Save problem</Button></div>
+			<div><Button type="submit">Save Problem</Button></div>
 		</form>
 		{#if canDraft && problem.workaround && !problem.kbArticleId}
 			<form
@@ -73,7 +73,7 @@
 				class="mt-2"
 				use:enhance={done('Article drafted and sent for review.')}
 			>
-				<Button type="submit" variant="ghost">Draft a knowledge article from the workaround</Button>
+				<Button type="submit" variant="ghost">Draft a Knowledge Article From the Workaround</Button>
 			</form>
 		{/if}
 	{:else}

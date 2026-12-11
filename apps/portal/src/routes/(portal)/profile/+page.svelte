@@ -21,7 +21,7 @@
 		description="A code from an authenticator app when you sign in with a link or password."
 	>
 		<a href={resolve('/(portal)/profile/security')} class="text-sm text-accent hover:underline">
-			Manage two-factor sign-in
+			Manage Two-Factor Sign-In
 		</a>
 	</Card>
 	<Card
@@ -35,7 +35,7 @@
 			<Field label="Again" for="again">
 				<Input id="again" name="again" type="password" autocomplete="new-password" required />
 			</Field>
-			<div><Button type="submit">Set password</Button></div>
+			<div><Button type="submit">Set Password</Button></div>
 		</form>
 		{#if form && 'done' in form}<p class="mt-3 text-sm text-success" role="status">
 				Your password is set. Your other sessions were signed out.

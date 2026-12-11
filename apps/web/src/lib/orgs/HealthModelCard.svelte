@@ -38,6 +38,6 @@
 			{/each}
 		</div>
 		{#if message}<p class="text-sm text-fg-muted" role="status">{message}</p>{/if}
-		<div><Button type="submit">Save weights</Button></div>
+		<div><Button type="submit">Save Weights</Button></div>
 	</form>
 </Card>

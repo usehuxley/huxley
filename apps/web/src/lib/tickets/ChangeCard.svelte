@@ -164,7 +164,7 @@
 					{/each}
 				</fieldset>
 			{/if}
-			<div class="flex gap-2"><Button type="submit">Save change</Button></div>
+			<div class="flex gap-2"><Button type="submit">Save Change</Button></div>
 		</form>
 		<form
 			method="POST"
@@ -172,7 +172,7 @@
 			class="mt-2"
 			use:enhance={done('Submitted for approval.')}
 		>
-			<Button type="submit" variant="primary">Submit for approval</Button>
+			<Button type="submit" variant="primary">Submit for Approval</Button>
 		</form>
 	{:else}
 		<dl class="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
@@ -219,7 +219,7 @@
 					/>
 				</Field>
 			</div>
-			<Button type="submit">Mark implemented</Button>
+			<Button type="submit">Mark Implemented</Button>
 		</form>
 	{/if}
 	{#if canWrite && change.state === 'implemented'}
@@ -237,7 +237,7 @@
 					class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg"
 				></textarea>
 			</Field>
-			<div><Button type="submit">Save review</Button></div>
+			<div><Button type="submit">Save Review</Button></div>
 		</form>
 	{/if}
 	{#if change.review}

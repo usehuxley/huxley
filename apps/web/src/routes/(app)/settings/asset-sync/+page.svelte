@@ -158,7 +158,7 @@
 >
 	{#snippet actions()}
 		<Button onclick={() => edit(null)} disabled={data.datasets.length === 0}>
-			<Plus size={16} /> New mapping
+			<Plus size={16} /> New Mapping
 		</Button>
 	{/snippet}
 	{#if data.mappings.length === 0}
@@ -190,7 +190,7 @@
 							</form>
 							<form method="POST" action="?/run" use:enhance={done('Done.')}>
 								<input type="hidden" name="id" value={m.id} />
-								<Button size="sm" type="submit" aria-label="Sync {m.name} now">Sync now</Button>
+								<Button size="sm" type="submit" aria-label="Sync {m.name} now">Sync Now</Button>
 							</form>
 							<Button size="sm" variant="ghost" onclick={() => edit(m)} aria-label="Edit {m.name}">
 								Edit
@@ -284,7 +284,7 @@
 					variant="secondary"
 					onclick={() => (matchKeys = [...matchKeys, { field: 'serial_number', column: '' }])}
 				>
-					<Plus size={14} /> Add a key
+					<Plus size={14} /> Add a Key
 				</Button>
 			</div>
 		</fieldset>

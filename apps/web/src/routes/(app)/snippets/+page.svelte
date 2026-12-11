@@ -85,7 +85,7 @@
 	{#snippet actions()}
 		{#if canManage}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New snippet
+				<Plus size={15} /> New Snippet
 			</Button>
 		{/if}
 	{/snippet}

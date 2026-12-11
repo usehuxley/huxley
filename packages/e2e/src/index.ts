@@ -447,8 +447,8 @@ export async function signInPage(
 	await page.goto(path);
 	await page.getByLabel("Email").fill(email);
 	await page.getByLabel("Password").fill(password);
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await page.getByRole("button", { name: "Use a passkey" }).click();
+	await page.getByRole("button", { name: "Sign In", exact: true }).click();
+	await page.getByRole("button", { name: "Use a Passkey" }).click();
 	await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
 	const { credentials } = await cdp.send("WebAuthn.getCredentials", {
@@ -536,16 +536,16 @@ export async function portalLinkIn(
 ) {
 	const url = typeof link === "string" ? new URL(link) : link;
 	await page.goto(url.pathname + url.search);
-	await page.getByRole("button", { name: "Sign in" }).click();
+	await page.getByRole("button", { name: "Sign In" }).click();
 	await page.waitForURL((u) => u.pathname !== "/auth/link");
 	const path = new URL(page.url()).pathname;
 	if (path === "/auth/code") {
 		await page.getByLabel("Code", { exact: true }).fill(portalCode(email));
-		await page.getByRole("button", { name: "Sign in" }).click();
+		await page.getByRole("button", { name: "Sign In" }).click();
 		await page.waitForURL((u) => u.pathname !== "/auth/code");
 	} else if (path === "/profile/security") {
 		await page
-			.getByRole("button", { name: "Set up an authenticator app" })
+			.getByRole("button", { name: "Set up an Authenticator App" })
 			.click();
 		const secret = (await page.locator("code").first().innerText()).replace(
 			/\s/g,
@@ -555,7 +555,7 @@ export async function portalLinkIn(
 		await page
 			.getByLabel("Code from the app")
 			.fill(totpAt(base32Decode(secret), step));
-		await page.getByRole("button", { name: "Turn on" }).click();
+		await page.getByRole("button", { name: "Turn On" }).click();
 		const list = page.getByRole("list", { name: "Recovery codes" });
 		await list.waitFor();
 		const recoveryCodes = (await list.locator("li").allInnerTexts()).map((c) =>

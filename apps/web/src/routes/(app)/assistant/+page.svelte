@@ -160,7 +160,7 @@
 <div class="flex flex-col gap-6 lg:flex-row">
 	<aside class="flex shrink-0 flex-col gap-2 lg:w-64">
 		<a href={resolve('/(app)/assistant')} class="text-sm font-medium hover:underline">
-			New conversation
+			New Conversation
 		</a>
 		<ul class="flex flex-col gap-1 text-sm" aria-label="Conversations">
 			{#each data.conversations as c (c.id)}
@@ -204,7 +204,7 @@
 				</p>
 				<form method="POST" action="?/delete" use:enhance class="mt-3">
 					<input type="hidden" name="id" value={lockedOpen.id} />
-					<Button type="submit" variant="secondary" size="sm">Delete conversation</Button>
+					<Button type="submit" variant="secondary" size="sm">Delete Conversation</Button>
 				</form>
 			</Card>
 		{:else if conversation}
@@ -303,7 +303,7 @@
 				</form>
 				<form method="POST" action="?/delete" use:enhance>
 					<input type="hidden" name="id" value={conversation.id} />
-					<Button type="submit" variant="ghost" size="sm">Delete conversation</Button>
+					<Button type="submit" variant="ghost" size="sm">Delete Conversation</Button>
 				</form>
 			{/if}
 		{:else}

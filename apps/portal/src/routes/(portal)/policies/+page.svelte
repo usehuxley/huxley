@@ -36,7 +36,7 @@
 							autocomplete="name"
 						/>
 					</Field>
-					<Button type="submit" variant="primary">I've read it</Button>
+					<Button type="submit" variant="primary">I've Read It</Button>
 				</form>
 			{/if}
 			{#if form?.read === p.attestationId && form.message}

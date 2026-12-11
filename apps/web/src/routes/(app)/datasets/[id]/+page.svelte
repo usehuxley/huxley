@@ -194,12 +194,12 @@
 						with, maxPages. See docs/datasets.md.
 					</p>
 					<div class="flex gap-2">
-						<Button type="submit" variant="secondary">Save sync</Button>
+						<Button type="submit" variant="secondary">Save Sync</Button>
 					</div>
 				</form>
 				{#if data.sync?.sync}
 					<form method="POST" action="?/runSync" use:enhance>
-						<Button type="submit">Sync now</Button>
+						<Button type="submit">Sync Now</Button>
 					</form>
 				{/if}
 			{:else if data.sync?.sync}
@@ -237,7 +237,7 @@
 					}))}
 					bind:value={rowsText}
 				/>
-				<div><Button type="submit" variant="secondary">Write rows</Button></div>
+				<div><Button type="submit" variant="secondary">Write Rows</Button></div>
 			</form>
 		</Card>
 	{/if}

@@ -215,7 +215,7 @@
 					bind:value={v.testTo}
 				/>
 				<Button type="submit" formaction={testAction} disabled={busy !== null}>
-					{busy === 'test' ? 'Sending…' : 'Send test email'}
+					{busy === 'test' ? 'Sending…' : 'Send Test Email'}
 				</Button>
 			</div>
 		</Field>

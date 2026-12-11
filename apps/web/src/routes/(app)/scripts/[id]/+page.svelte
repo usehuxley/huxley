@@ -216,7 +216,7 @@
 				>
 					<span class="font-semibold">Version {data.old.version} (read-only)</span>
 					<a href={draftHref} class="font-semibold text-accent hover:underline">
-						Back to the draft
+						Back to the Draft
 					</a>
 				</div>
 				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
@@ -283,7 +283,7 @@
 								class="font-semibold underline underline-offset-2"
 								onclick={() => (tab = 'parameters')}
 							>
-								Fix them
+								Fix Them
 							</button>
 						</span>
 					</p>
@@ -303,7 +303,7 @@
 								class="text-[13px] font-semibold text-accent hover:underline"
 								onclick={() => (renameOpen = true)}
 							>
-								Edit name and description
+								Edit Name and Description
 							</button>
 						</div>
 					{/if}
@@ -331,7 +331,7 @@
 								class="text-[13px] font-semibold text-accent hover:underline"
 								onclick={() => (tab = 'parameters')}
 							>
-								Edit the parameters
+								Edit the Parameters
 							</button>
 						</div>
 					{/if}

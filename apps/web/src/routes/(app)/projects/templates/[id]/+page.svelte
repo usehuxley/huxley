@@ -93,7 +93,7 @@
 			href={resolve('/(app)/projects/templates')}
 			class="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
 		>
-			<ArrowLeft size={14} /> Project templates
+			<ArrowLeft size={14} /> Project Templates
 		</a>
 		<h1 class="mt-2 text-2xl font-semibold text-fg">
 			{initial ? initial.name : 'New project template'}
@@ -229,7 +229,7 @@
 									skills: []
 								})}
 						>
-							<Plus size={16} /> Add a task
+							<Plus size={16} /> Add a Task
 						</Button>
 					</div>
 				</div>
@@ -241,7 +241,7 @@
 				onclick={() =>
 					phases.push({ name: `Phase ${phases.length + 1}`, budgetHours: null, tasks: [] })}
 			>
-				<Plus size={16} /> Add a phase
+				<Plus size={16} /> Add a Phase
 			</Button>
 		</div>
 		<Card title="Milestones">
@@ -273,14 +273,14 @@
 						variant="ghost"
 						onclick={() => milestones.push({ name: '', offsetDays: 0, clientVisible: true })}
 					>
-						<Plus size={16} /> Add a milestone
+						<Plus size={16} /> Add a Milestone
 					</Button>
 				</div>
 			</div>
 		</Card>
 		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 		<div class="flex flex-wrap gap-2">
-			<Button type="submit" variant="primary">Save template</Button>
+			<Button type="submit" variant="primary">Save Template</Button>
 			<Button href={resolve('/(app)/projects/templates')} variant="ghost">Cancel</Button>
 		</div>
 	</form>
@@ -308,13 +308,13 @@
 				</ul>
 				<form method="POST" action="?/workflow" use:enhance>
 					<Button type="submit" variant="ghost">
-						<Plus size={16} /> New workflow for this template
+						<Plus size={16} /> New Workflow for This Template
 					</Button>
 				</form>
 			</div>
 		</Card>
 		<form method="POST" action="?/remove" class="mt-4" use:enhance>
-			<Button type="submit" variant="ghost"><Trash2 size={16} /> Delete template</Button>
+			<Button type="submit" variant="ghost"><Trash2 size={16} /> Delete Template</Button>
 		</form>
 	{/if}
 </div>

@@ -19,6 +19,6 @@ test.describe('updates', () => {
 		await expect(page.getByRole('heading', { name: 'Updates', level: 2 })).toBeVisible();
 		await expect(page.getByTestId('current-version')).toHaveText(/^\d+\.\d+\.\d+/);
 		await expect(page.getByText('Update checks are off')).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Check Now' })).toHaveCount(0);
 	});
 });

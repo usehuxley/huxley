@@ -57,7 +57,7 @@
 		/>
 	</Field>
 	<Button type="submit" disabled={busy || !passkeysSupported()}>
-		{busy ? 'Waiting for your passkey…' : 'Enrol with my passkey'}
+		{busy ? 'Waiting for Your Passkey…' : 'Enrol with My Passkey'}
 	</Button>
 	{#if message}<p class="w-full text-sm text-danger" role="alert">{message}</p>{/if}
 </form>

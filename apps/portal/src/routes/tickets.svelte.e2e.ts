@@ -82,14 +82,14 @@ test.describe('portal tickets', () => {
 		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Ada?');
 
-		await page.getByRole('link', { name: 'Raise a ticket' }).first().click();
+		await page.getByRole('link', { name: 'Raise a Ticket' }).first().click();
 		await page.getByLabel('What do you need?').fill(`Laptop won’t start ${stamp}`);
 		await page.getByLabel('Details').fill('Black screen since this morning.');
-		await page.getByRole('button', { name: 'Raise ticket' }).click();
+		await page.getByRole('button', { name: 'Raise Ticket' }).click();
 		await expect(page.getByText('Thanks: your ticket is raised.', { exact: false })).toBeVisible();
 
 		await page.getByLabel('Reply').fill('It beeps three times.');
-		await page.getByRole('button', { name: 'Send reply' }).click();
+		await page.getByRole('button', { name: 'Send Reply' }).click();
 		await expect(page.getByRole('list', { name: 'Conversation' })).toContainText(
 			'It beeps three times.'
 		);
@@ -100,7 +100,7 @@ test.describe('portal tickets', () => {
 		);
 
 		// Signed out, the portal asks again.
-		await page.getByRole('button', { name: 'Sign out' }).click();
+		await page.getByRole('button', { name: 'Sign Out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 	});
 });

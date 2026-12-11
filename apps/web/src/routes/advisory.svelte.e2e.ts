@@ -68,7 +68,7 @@ test.describe('advisory', () => {
 			'Does every user sign in with multi-factor authentication?'
 		);
 
-		await openFromMenu(page, 'Advised clients');
+		await openFromMenu(page, 'Advised Clients');
 		await page.getByRole('link', { name: `Bakery ${stamp}` }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Bakery ${stamp}`);
 
@@ -80,7 +80,7 @@ test.describe('advisory', () => {
 
 		// A review of everything due, answered for MFA and completed.
 		await page.locator('#rv-title').fill(`Q1 ${stamp}`);
-		await page.getByRole('button', { name: 'Start a review' }).click();
+		await page.getByRole('button', { name: 'Start a Review' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Q1 ${stamp}`);
 		const mfa = page
 			.getByRole('listitem')
@@ -97,7 +97,7 @@ test.describe('advisory', () => {
 		// Both answers saved before completing.
 		await expect(backups.getByText('Aligned', { exact: true }).last()).toBeVisible();
 		await expect(page.getByText(/\b2 of \d+ answered/)).toBeVisible();
-		await page.getByRole('button', { name: 'Complete it' }).click();
+		await page.getByRole('button', { name: 'Complete It' }).click();
 		// Critical misaligned (4), critical aligned (4): 50%.
 		await expect(page.getByText('Completed: 50% aligned').first()).toBeVisible();
 
@@ -127,14 +127,14 @@ test.describe('advisory', () => {
 
 		await signIn(page);
 		await page.goto(`/advisory/clients/${client.id}`);
-		await page.getByRole('link', { name: 'Plan and roadmap' }).click();
+		await page.getByRole('link', { name: 'Plan and Roadmap' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plan');
 
 		await page.getByRole('button', { name: 'Initiative' }).click();
 		const init = page.getByRole('dialog', { name: 'Add an initiative' });
 		await init.locator('#ni-title').fill(`Network refresh ${stamp}`);
 		await init.locator('#ni-start').selectOption({ index: 2 });
-		await init.getByRole('button', { name: 'Add it' }).click();
+		await init.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { name: `Network refresh ${stamp}` })).toBeVisible();
 
 		await page.getByRole('button', { name: 'Recommendation' }).click();
@@ -143,7 +143,7 @@ test.describe('advisory', () => {
 		await add.locator('#nr-one').fill('1800');
 		await add.locator('#nr-initiative').selectOption({ label: `Network refresh ${stamp}` });
 		await add.getByLabel('Propose it to the client now').check();
-		await add.getByRole('button', { name: 'Add it' }).click();
+		await add.getByRole('button', { name: 'Add It' }).click();
 
 		const list = page.getByRole('list', { name: `Recommendations in Network refresh ${stamp}` });
 		await expect(list).toContainText(`Replace the switch ${stamp}`);
@@ -155,7 +155,7 @@ test.describe('advisory', () => {
 		// Decided in a meeting, then made a ticket.
 		await list.getByText(`Replace the switch ${stamp}`).click();
 		await list.getByLabel('Who decided').fill('Jo Florist');
-		await list.getByRole('button', { name: 'Record the decision' }).click();
+		await list.getByRole('button', { name: 'Record the Decision' }).click();
 		await expect(list).toContainText('Approved');
 		await list.getByRole('button', { name: 'Make a ticket' }).click();
 		await expect(list.getByRole('link', { name: /\(new\)/ })).toBeVisible();
@@ -253,7 +253,7 @@ test.describe('advisory', () => {
 		await signIn(page);
 		await page.goto(`/advisory/clients/${client.id}`);
 		await page.locator('#br-template').selectOption({ label: 'Quarterly business review' });
-		await page.getByRole('button', { name: 'Prepare a review' }).click();
+		await page.getByRole('button', { name: 'Prepare a Review' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(
 			'Quarterly business review'
 		);
@@ -270,7 +270,7 @@ test.describe('advisory', () => {
 		await decisions.getByRole('button', { name: 'Approve' }).click();
 		// Recorded before the refresh, or the snapshot can still show it waiting.
 		await expect(page.getByText('Recorded.', { exact: true })).toBeVisible();
-		await page.getByRole('button', { name: 'Refresh the data' }).click();
+		await page.getByRole('button', { name: 'Refresh the Data' }).click();
 		await expect(page.getByRole('region', { name: 'For your decision' })).toContainText(
 			'Nothing waiting'
 		);
@@ -292,7 +292,7 @@ test.describe('advisory', () => {
 
 		await page.getByRole('button', { name: 'Deliver' }).click();
 		await expect(page.getByText(/^Delivered /)).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Refresh the data' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Refresh the Data' })).toHaveCount(0);
 	});
 
 	test('the advisor dashboard, compliance overview and proposed meeting times', async ({
@@ -336,15 +336,15 @@ test.describe('advisory', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await openFromMenu(page, 'Advisor dashboard');
+		await openFromMenu(page, 'Advisor Dashboard');
 		await expect(page.getByRole('list', { name: 'Action items overdue' })).toContainText(
 			`Overdue ${stamp}`
 		);
-		await openFromMenu(page, 'Compliance overview');
+		await openFromMenu(page, 'Compliance Overview');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compliance overview');
 
 		await page.goto(`/advisory/business-reviews/${review.id}`);
-		await page.getByRole('button', { name: 'Propose times' }).click();
+		await page.getByRole('button', { name: 'Propose Times' }).click();
 		const times = page.getByRole('list', { name: 'Proposed times' });
 		await expect(times.getByRole('button')).toHaveCount(5);
 		await times.getByRole('button').first().click();

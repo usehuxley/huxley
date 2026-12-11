@@ -26,12 +26,12 @@ test.describe('my time', () => {
 	test('non-ticket time is logged for the week, with a timer', async ({ page }) => {
 		const note = `Intune course ${Date.now().toString(36)}`;
 		await signIn(page);
-		await openFromMenu(page, 'My time');
+		await openFromMenu(page, 'My Time');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My time');
 
 		// The timer fills the time spent (at least a minute).
 		await expect(async () => {
-			await page.getByRole('button', { name: 'Start timer' }).click();
+			await page.getByRole('button', { name: 'Start Timer' }).click();
 			await expect(page.getByRole('button', { name: 'Stop the timer' })).toBeVisible({
 				timeout: 1000
 			});
@@ -40,13 +40,13 @@ test.describe('my time', () => {
 		// The log form only: suggested time (from other activity) has fields too.
 		const form = page
 			.locator('form')
-			.filter({ has: page.getByRole('button', { name: 'Log time' }) });
+			.filter({ has: page.getByRole('button', { name: 'Log Time' }) });
 		await expect(form.getByLabel('Time spent')).toHaveValue('1m');
 
 		await form.getByLabel('Time spent').fill('2h');
 		await form.getByLabel('Work type').selectOption({ label: 'Training' });
 		await form.getByLabel('Notes').fill(note);
-		await page.getByRole('button', { name: 'Log time' }).click();
+		await page.getByRole('button', { name: 'Log Time' }).click();
 		await expect(page.getByText('Time logged.')).toBeVisible();
 		const week = page.getByRole('region', { name: 'This week' });
 		await expect(week).toContainText(note);

@@ -23,7 +23,7 @@ An opportunity's page has its details, the stage strip (click a stage to move it
 
 ## Scoping
 
-An opportunity's **Open scoping** opens a workspace where the work is scoped before it's quoted (ADR-072).
+An opportunity's **Open Scoping** opens a workspace where the work is scoped before it's quoted (ADR-072).
 
 1. **Start** with the kind of engagement: a project, a managed services onboarding, a migration or an assessment. Each has its own sections, for example objectives, in scope, out of scope, deliverables, assumptions, client responsibilities, acceptance criteria, timeline and change control.
 2. **Discovery:** add meeting notes, call transcripts, and documents' text, such as an RFP or a site survey.
@@ -44,7 +44,7 @@ Below the Scope of Work, the **Estimate** turns it into effort and things to buy
 - **Bill of materials:** catalog products with quantities, and how each quantity was arrived at (for example "one per user, 30 users"). An **alternate** becomes an option on the quote.
 - **Risk** (low, medium or high) adds 10, 20 or 35% contingency to the hours.
 - **Estimate with AI** drafts both with the Presales scoping pack. The work breakdown comes from the Scope of Work, grounded in your project templates and the hours actually logged on past projects' tasks. The materials are sized from the client's environment and matched to your catalog. Rows you edited are kept.
-- **Build the quote** makes a draft quote on the opportunity. It has labour lines per role (the hours with contingency, rounded up to the half hour, at the role's price), then the materials, and it carries the latest approved Scope of Work.
+- **Build the Quote** makes a draft quote on the opportunity. It has labour lines per role (the hours with contingency, rounded up to the half hour, at the role's price), then the materials, and it carries the latest approved Scope of Work.
 
 Once the deal is won and its order starts the project, **Estimate against actual** on the scoping page compares each task's estimated hours with the hours logged on it. Past projects' actual hours also inform the next estimate.
 
@@ -57,11 +57,11 @@ Before building, the estimate lists what to settle:
 
 ## Quotes
 
-**Sales → Quotes**, or **New quote** on an opportunity, starts one. The quote page is the builder:
+**Sales → Quotes**, or **New Quote** on an opportunity, starts one. The quote page is the builder:
 
 - **Add from the catalog** fills in the SKU, name, unit, cost and price; or add a **line** of your own, or a **section** heading. Lines can be one-time or recurring (monthly, quarterly, annual), with a quantity, unit price, discount and unit cost. Tick **Option** for something the client may take or leave; options count once the client takes them.
 - **Totals** update as you type: one-time, monthly, the first year (one-time + 12 months) and the **margin** on it. Options count once the client takes them.
-- **Save** keeps the quote. **Mark sent** records that it went out and keeps what was sent as a **revision**. Changing a sent quote starts the next revision; send it again when it's ready.
+- **Save** keeps the quote. **Mark Sent** records that it went out and keeps what was sent as a **revision**. Changing a sent quote starts the next revision; send it again when it's ready.
 - **Accepted** or **Declined** records the client's answer: who, and the options taken or why not. Accepting wins its opportunity.
 - **PDF** downloads the quote with its sections, options and totals.
 
@@ -71,17 +71,17 @@ A sent quote shows in the client portal under **Quotes** for its contact, and fo
 
 ### Internal review
 
-Review rules (below) decide which quotes need a second look before they go out: every quote, a margin below a percent, a first year above an amount, a line discounted more than a percent, a client's first quote, a product category, or an expression over the quote. A quote that matches one shows **Needs review** and why, and **Mark sent** gives way to **Submit for review** (ADR-066).
+Review rules (below) decide which quotes need a second look before they go out: every quote, a margin below a percent, a first year above an amount, a line discounted more than a percent, a client's first quote, a product category, or an expression over the quote. A quote that matches one shows **Needs review** and why, and **Mark Sent** gives way to **Submit for Review** (ADR-066).
 
-- **Submit for review** sends it to the rule's reviewers through the **Quote review** pack (install it from **Packs**, then switch on its workflow's trigger). Reviewers approve, **request changes** or reject on the quote page or under **Approvals**, with a comment; the quote's owner is told.
+- **Submit for Review** sends it to the rule's reviewers through the **Quote review** pack (install it from **Packs**, then switch on its workflow's trigger). Reviewers approve, **request changes** or reject on the quote page or under **Approvals**, with a comment; the quote's owner is told.
 - **Changed since the last review** lists the lines added, removed and changed, and the totals, so reviewers see only what's new.
 - Once approved, it can be sent. Changing it afterwards needs a new review.
-- **Send without approval** (administrators, `sales:review:override`) sends it anyway; the quote and the audit log record that.
+- **Send Without Approval** (administrators, `sales:review:override`) sends it anyway; the quote and the audit log record that.
 - **Comments** go on the whole quote or a line. **Mention someone** to tell them; reply in the thread, and **Resolve** it when settled. Commenting needs `sales:write`, or being a reviewer of the quote's open review; reading the quote isn't enough. Lines with open comments say so in the builder.
 
 ## Activities
 
-Leads and opportunities have an **Activity** card (ADR-070). **Log or plan something** adds:
+Leads and opportunities have an **Activity** card (ADR-070). **Log or Plan Something** adds:
 
 - a **task**, with when it's due and who it's for (you, by default). Someone given a task is told.
 - a **call**, with how long it took and how it went.
@@ -119,14 +119,14 @@ The order page shows each line's state: short, on order, ready, delivered, or wa
 - **Set aside stock** allocates what's in stock for the one-time product lines. It draws from the nearest organization above the client that stocks the product, and from the locations with the most first. This takes `inventory:write`.
 - **Order what's short** drafts purchase orders, one per vendor, for what's still missing. The lines are bought for the order and set aside for it when they arrive. Products whose catalog vendor matches no vendor are listed so you can order them by hand. This takes `procurement:write`; see [Purchasing](purchasing.md).
 - **Deliver what's ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with the order.
-- **Make the agreement** hands the recurring lines to a new agreement for the client, as its billing lines. The agreement starts as a draft, unless you make it active. This takes `agreement:manage`.
-- **Start a project** creates the client's project. With a project template picked, it's laid out from the template. Without one, it's laid out from the opportunity's scoped work breakdown: its phases, its tasks with their expected hours (with contingency), and its milestones. This takes `project:manage`.
+- **Make the Agreement** hands the recurring lines to a new agreement for the client, as its billing lines. The agreement starts as a draft, unless you make it active. This takes `agreement:manage`.
+- **Start a Project** creates the client's project. With a project template picked, it's laid out from the template. Without one, it's laid out from the opportunity's scoped work breakdown: its phases, its tasks with their expected hours (with contingency), and its milestones. This takes `project:manage`.
 
-When every line is delivered, the order is **fulfilled**, and `sales_order.fulfilled` is raised for billing. **Close** it then. **Cancel order** works on an open order nothing has been delivered from. It gives back the stock set aside for it; purchase orders made for it stay as they are.
+When every line is delivered, the order is **fulfilled**, and `sales_order.fulfilled` is raised for billing. **Close** it then. **Cancel Order** works on an open order nothing has been delivered from. It gives back the stock set aside for it; purchase orders made for it stay as they are.
 
 ## Settings
 
-**Settings → Sales pipeline** (`sales:configure`) keeps the stages (order, kind and chance of winning), the reasons deals are won and lost, and the **quote review** rules with who reviews each (`role:<key>`, `team:<id>` or `user:<id>`). A stage with open opportunities can't be removed until they move.
+**Settings → Sales Pipeline** (`sales:configure`) keeps the stages (order, kind and chance of winning), the reasons deals are won and lost, and the **quote review** rules with who reviews each (`role:<key>`, `team:<id>` or `user:<id>`). A stage with open opportunities can't be removed until they move.
 
 ## Events
 

@@ -191,7 +191,7 @@
 					size="sm"
 					class="mt-3"
 				>
-					Open scoping
+					Open Scoping
 				</Button>
 			</Card>
 			<Card title="Quotes">
@@ -202,7 +202,7 @@
 							href="{resolve('/(app)/sales/quotes/new')}?opportunity={o.id}"
 							class="text-sm font-semibold text-accent hover:underline"
 						>
-							New quote
+							New Quote
 						</a>
 					{/if}
 				{/snippet}

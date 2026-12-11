@@ -68,7 +68,7 @@ test.describe('canned responses', () => {
 		await signIn(page);
 
 		await open(page, '/settings/responses');
-		await page.getByRole('button', { name: 'New response' }).click();
+		await page.getByRole('button', { name: 'New Response' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(name);
 		await dialog.getByLabel('Category').fill('Accounts');
@@ -95,7 +95,7 @@ test.describe('canned responses', () => {
 		await signIn(page);
 
 		await open(page, '/tickets/templates');
-		await page.getByRole('button', { name: 'New template' }).click();
+		await page.getByRole('button', { name: 'New Template' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(name);
 		await dialog.getByLabel('Type').selectOption({ label: 'Service request' });
@@ -118,7 +118,7 @@ test.describe('canned responses', () => {
 		await expect(page.getByLabel('Description')).toHaveValue('Laptop, accounts and licences.');
 		await expect(page.getByLabel('Type')).toHaveValue('service_request');
 		await page.getByLabel('Title').fill(`New starter: Priya ${stamp}`);
-		await page.getByRole('button', { name: 'Create ticket' }).click();
+		await page.getByRole('button', { name: 'Create Ticket' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`New starter: Priya ${stamp}`);
 		await expect(page.getByText('Service request').first()).toBeVisible();
 	});

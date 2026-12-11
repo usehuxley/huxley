@@ -62,7 +62,7 @@
 		<h1 class="text-xl font-semibold text-fg">Confirm it’s you</h1>
 		{#if hasPasskey && supported}
 			<Button variant="primary" block class="mt-5" disabled={waiting} onclick={signInWithPasskey}>
-				{waiting ? 'Waiting for your device…' : 'Use a passkey'}
+				{waiting ? 'Waiting for Your Device…' : 'Use a Passkey'}
 			</Button>
 			{#if passkeyError}
 				<p class="mt-3 text-sm text-danger" role="alert">{passkeyError}</p>
@@ -80,13 +80,13 @@
 					<Input id="code" name="code" autocomplete="one-time-code" inputmode="text" required />
 				</Field>
 				<Button type="submit" variant={hasPasskey && supported ? 'secondary' : 'primary'} block>
-					Sign in
+					Sign In
 				</Button>
 			</form>
 		{/if}
 		{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
 		<p class="mt-5 text-center text-sm">
-			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Start again</a>
+			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Start Again</a>
 		</p>
 	</div>
 </main>

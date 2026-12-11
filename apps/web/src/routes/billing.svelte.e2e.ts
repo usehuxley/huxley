@@ -120,12 +120,12 @@ test.describe('billing', () => {
 
 		await page.getByRole('button', { name: 'Approve' }).click();
 		await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-		await page.getByRole('button', { name: 'Mark sent' }).click();
+		await page.getByRole('button', { name: 'Mark Sent' }).click();
 		await expect(page.getByText('Sent', { exact: true })).toBeVisible();
-		await page.getByRole('button', { name: 'Credit memo' }).click();
+		await page.getByRole('button', { name: 'Credit Memo' }).click();
 		const credit = page.getByRole('dialog', { name: 'Credit memo' });
 		await credit.getByLabel('Why').fill('Goodwill');
-		await credit.getByRole('button', { name: 'Make the credit memo' }).click();
+		await credit.getByRole('button', { name: 'Make the Credit Memo' }).click();
 		await expect(page.getByText('Credit memo', { exact: true }).first()).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Lines' })).toContainText('-$300.00');
 	});
@@ -218,7 +218,7 @@ test.describe('billing', () => {
 				'Discounted as agreed'
 			);
 
-			await page.getByRole('button', { name: 'Submit for review' }).click();
+			await page.getByRole('button', { name: 'Submit for Review' }).click();
 			await expect(page.getByText('In review', { exact: true }).first()).toBeVisible();
 			await expect(async () => {
 				await page.reload();
@@ -227,7 +227,7 @@ test.describe('billing', () => {
 			await page.getByRole('button', { name: 'Approve', exact: true }).click();
 			await expect(async () => {
 				await page.reload();
-				await expect(page.getByRole('button', { name: 'Mark sent' })).toBeVisible({
+				await expect(page.getByRole('button', { name: 'Mark Sent' })).toBeVisible({
 					timeout: 1000
 				});
 			}).toPass({ timeout: 120_000 });

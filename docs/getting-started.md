@@ -40,7 +40,7 @@ The `{{ … }}` parts are [expressions](expressions.md).
 
 ## 2. Make it do more
 
-Change the steps to look a person up before greeting them, and **Save draft**:
+Change the steps to look a person up before greeting them, and **Save Draft**:
 
 ```yaml
   steps:
@@ -56,7 +56,7 @@ Problems are listed as you save, such as a step that reads `steps.nope`. A workf
 
 ## 3. Test it
 
-Save the draft, then select **Run** and **Test run the draft**: it runs the draft as it is, without publishing anything. The run page shows each step's input, output and timing as it happens. If a step fails, fix the draft and use **Run again from here** on that step: the steps before it keep their results.
+Save the draft, then select **Run** and **Test Run the Draft**: it runs the draft as it is, without publishing anything. The run page shows each step's input, output and timing as it happens. If a step fails, fix the draft and use **Run Again From Here** on that step: the steps before it keep their results.
 
 ## 4. Publish it
 

@@ -99,7 +99,7 @@ test.describe('assistant context', () => {
 				/^Good (morning|afternoon|evening), /
 			);
 			await page.goto(`/tickets/${ticket.id}`);
-			await page.getByRole('link', { name: 'Ask the assistant' }).click();
+			await page.getByRole('link', { name: 'Ask the Assistant' }).click();
 			await expect(page.getByRole('note')).toContainText(`Printer jams ${stamp}`);
 			await page.getByLabel('Message').fill('What is this about?');
 			await page.getByRole('button', { name: 'Ask', exact: true }).click();

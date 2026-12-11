@@ -45,7 +45,7 @@
 							required
 						/>
 					</Field>
-					<Button type="submit" variant="primary" block>Sign in</Button>
+					<Button type="submit" variant="primary" block>Sign In</Button>
 				</form>
 			{:else}
 				<form method="POST" action="?/link" class="flex flex-col gap-4" use:enhance>
@@ -63,7 +63,7 @@
 						class="text-accent hover:underline"
 						onclick={() => (withPassword = !withPassword)}
 					>
-						{withPassword ? 'Continue with your email instead' : 'Sign in with a password'}
+						{withPassword ? 'Continue with Your Email Instead' : 'Sign in with a Password'}
 					</button>
 				</p>
 			{/if}

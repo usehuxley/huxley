@@ -194,7 +194,7 @@
 							? ` (${Math.round(p.costBurnPercent)}% of the budget)`
 							: ''}
 					</p>
-					<Button type="submit" size="sm">Save billing</Button>
+					<Button type="submit" size="sm">Save Billing</Button>
 				</form>
 			</Card>
 		{/if}
@@ -340,7 +340,7 @@
 													<input type="checkbox" name="clientVisible" checked={t.clientVisible} /> Client
 													sees it
 												</label>
-												<Button type="submit" size="sm">Save task</Button>
+												<Button type="submit" size="sm">Save Task</Button>
 											</form>
 										</details>
 									{/if}
@@ -382,7 +382,7 @@
 					<Field label="Hours" for="nt-hours">
 						<Input id="nt-hours" name="estimateHours" type="number" min="0" step="0.5" />
 					</Field>
-					<Button type="submit">Add task</Button>
+					<Button type="submit">Add Task</Button>
 					<Field label="Starts" for="nt-start">
 						<Input id="nt-start" name="startOn" type="date" />
 					</Field>

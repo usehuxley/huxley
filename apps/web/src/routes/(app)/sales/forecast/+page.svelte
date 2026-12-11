@@ -67,7 +67,7 @@
 			</Button>
 			{#if data.canConfigure && data.span !== 'year'}
 				<Button onclick={() => ((who = data.people[0]?.value ?? ''), (amount = ''), (open = true))}>
-					<Target size={16} /> Set a quota
+					<Target size={16} /> Set a Quota
 				</Button>
 			{/if}
 		</div>

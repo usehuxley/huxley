@@ -26,7 +26,7 @@
 		description="Email to these addresses becomes tickets and replies. Install the Service desk email pack (Settings → Packs) for the workflows that fetch mail, open tickets and email your replies."
 	>
 		{#snippet actions()}
-			<Button onclick={() => (adding = true)}><Plus size={16} /> New mailbox</Button>
+			<Button onclick={() => (adding = true)}><Plus size={16} /> New Mailbox</Button>
 		{/snippet}
 		{#if data.mailboxes.length === 0}
 			<p class="text-sm text-fg-muted">No mailboxes yet.</p>
@@ -82,7 +82,7 @@
 		<MailboxForm {errors} types={data.types} queues={data.queues} orgs={data.orgs} />
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (adding = false)}>Cancel</Button>
-			<Button type="submit" variant="primary">Add mailbox</Button>
+			<Button type="submit" variant="primary">Add Mailbox</Button>
 		</div>
 	</form>
 </Dialog>

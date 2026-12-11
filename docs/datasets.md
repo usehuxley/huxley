@@ -24,7 +24,7 @@ Every row belongs to an organization: the dataset's own, or one below it. A data
 **Datasets** in the sidebar (with `dataset:read`) lists them. With `dataset:manage` you can also create one with its columns and key. A dataset's page has:
 
 - its rows, filtered by a column's value or an organization, a page at a time
-- its sync settings, with when it next and last synced, and **Sync now**
+- its sync settings, with when it next and last synced, and **Sync Now**
 - a box for adding rows by hand
 
 ## In forms
@@ -73,7 +73,7 @@ How it behaves:
 - **Which rows:** the same rows `dataset.query` would read, those of the run's organization and the ones below it.
 - **The first answer is kept.** Within one run, each `lookup()` gives the same answer every time, even if the row changes while the run waits or after it resumes. Huxley records each answer the first time a run asks, so a run never takes a different path when it's replayed. To read a row as it is *now*, use a `dataset.query` step.
 - **Failures:** looking up a dataset that doesn't exist fails the step. Resuming the run asks again, so create the dataset, then resume.
-- **Where it works:** only while a workflow runs. **Preview with the last run** shows the answers that run recorded.
+- **Where it works:** only while a workflow runs. **Preview with the Last Run** shows the answers that run recorded.
 
 ## Syncing from an integration
 
@@ -117,7 +117,7 @@ Values are checked against their column types. A write holds at most 10,000 rows
 
 ## The SQL console
 
-Instance administrators (`platform:datasets:sql`) can run read-only SQL over every organization's dataset rows under **Datasets → SQL console**, or with `POST /api/v1/datasets/sql { query }`.
+Instance administrators (`platform:datasets:sql`) can run read-only SQL over every organization's dataset rows under **Datasets → SQL Console**, or with `POST /api/v1/datasets/sql { query }`.
 
 Limits:
 

@@ -51,7 +51,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={14} /> Add part
+				<Plus size={14} /> Add Part
 			</Button>
 		{/if}
 	{/snippet}
@@ -84,7 +84,7 @@
 							<input type="hidden" name="allocationId" value={a.id} />
 							<Button type="submit" size="sm" name="to" value="consume">Used</Button>
 							<Button type="submit" size="sm" variant="ghost" name="to" value="release">
-								Put back
+								Put Back
 							</Button>
 						</form>
 					{/if}

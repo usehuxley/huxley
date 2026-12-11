@@ -194,7 +194,7 @@
 				variant="ghost"
 				onclick={() => filters.push({ field: fields[0]?.key ?? '', op: 'eq', value: '' })}
 			>
-				Add a condition
+				Add a Condition
 			</Button>
 		</div>
 	</fieldset>

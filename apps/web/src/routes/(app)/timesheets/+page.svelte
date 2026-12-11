@@ -25,7 +25,7 @@
 			}
 		};
 	const FILTERS = [
-		{ value: 'submitted', label: 'To review' },
+		{ value: 'submitted', label: 'To Review' },
 		{ value: 'rejected', label: 'Rejected' },
 		{ value: 'approved', label: 'Approved' }
 	];

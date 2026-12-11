@@ -31,10 +31,10 @@
 		[
 			{ href: '/', label: 'Home', icon: House, module: null },
 			{ href: '/tickets', label: 'Tickets', icon: Ticket, module: 'servicedesk' },
-			{ href: '/requests', label: 'Request something', icon: ClipboardList, module: null },
+			{ href: '/requests', label: 'Request Something', icon: ClipboardList, module: null },
 			{ href: '/assets', label: 'Devices', icon: Boxes, module: 'cmdb' },
-			{ href: '/agent', label: 'Huxley agent', icon: MonitorSmartphone, module: 'agents' },
-			{ href: '/knowledge', label: 'Help articles', icon: BookOpen, module: 'knowledge' },
+			{ href: '/agent', label: 'Huxley Agent', icon: MonitorSmartphone, module: 'agents' },
+			{ href: '/knowledge', label: 'Help Articles', icon: BookOpen, module: 'knowledge' },
 			{ href: '/approvals', label: 'Approvals', icon: CircleCheck, module: 'approvals' },
 			{ href: '/people', label: 'People', icon: UsersRound, module: 'people' },
 			{ href: '/dashboards', label: 'Reports', icon: ChartColumn, module: 'dashboards' },
@@ -42,8 +42,8 @@
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
 			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
 			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' },
-			{ href: '/plan', label: 'Technology plan', icon: MapIcon, module: 'plan' },
-			{ href: '/reviews', label: 'Business reviews', icon: Presentation, module: 'plan' },
+			{ href: '/plan', label: 'Technology Plan', icon: MapIcon, module: 'plan' },
+			{ href: '/reviews', label: 'Business Reviews', icon: Presentation, module: 'plan' },
 			{ href: '/policies', label: 'Policies', icon: ScrollText, module: 'grc' }
 		]
 			.filter((item) =>
@@ -84,7 +84,7 @@
 				{data.me.name} · {data.me.orgName}
 			</a>
 			<form method="POST" action="/logout">
-				<Button type="submit" variant="ghost" size="sm">Sign out</Button>
+				<Button type="submit" variant="ghost" size="sm">Sign Out</Button>
 			</form>
 		{/snippet}
 		{@render children()}

@@ -83,7 +83,7 @@ test.describe('client health', () => {
 
 		await page.goto(`/settings/organizations/${clientId}`);
 		await page.getByLabel('SLA targets met').fill('6');
-		await page.getByRole('button', { name: 'Save weights' }).click();
+		await page.getByRole('button', { name: 'Save Weights' }).click();
 		await expect(page.getByText('Weights saved.', { exact: false })).toBeVisible();
 		await expect(page.getByLabel('SLA targets met')).toHaveValue('6');
 	});

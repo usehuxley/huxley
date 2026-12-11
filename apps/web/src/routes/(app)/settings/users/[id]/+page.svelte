@@ -40,14 +40,14 @@
 		href={resolve('/(app)/settings/users')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All users
+		<ArrowLeft size={16} /> All Users
 	</a>
 
 	<Card title={data.person.displayName} description={data.person.email}>
 		{#snippet actions()}
 			{#if canEdit}
 				<Button size="sm" variant="ghost" onclick={() => (renaming = true)}>
-					<Pencil size={14} /> Edit name
+					<Pencil size={14} /> Edit Name
 				</Button>
 			{/if}
 			{#if data.person.kind === 'service'}
@@ -66,7 +66,7 @@
 				<form method="POST" action="?/status" use:enhance={notify}>
 					{#if data.person.status === 'active'}
 						<input type="hidden" name="status" value="disabled" />
-						<Button type="submit" variant="danger" size="sm">Disable and sign out</Button>
+						<Button type="submit" variant="danger" size="sm">Disable and Sign Out</Button>
 					{:else}
 						<input type="hidden" name="status" value="active" />
 						<Button type="submit" size="sm">Enable</Button>
@@ -88,7 +88,7 @@
 							return notify(event);
 						}}
 					>
-						<Button type="submit" size="sm">Reset two-factor authentication</Button>
+						<Button type="submit" size="sm">Reset Two-Factor Authentication</Button>
 					</form>
 				{/if}
 				{#if data.person.kind === 'human' && data.person.status === 'active'}
@@ -115,7 +115,7 @@
 								? undefined
 								: 'Set up email under Settings → Email to send password resets.'}
 						>
-							Send password reset
+							Send Password Reset
 						</Button>
 					</form>
 				{/if}

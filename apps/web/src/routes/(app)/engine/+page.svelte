@@ -98,7 +98,7 @@
 	let showAll = $state(false);
 	const SORTS: { value: Sort; label: string }[] = [
 		{ value: 'runs', label: 'Busiest' },
-		{ value: 'failed', label: 'Most failures' },
+		{ value: 'failed', label: 'Most Failures' },
 		{ value: 'slowest', label: 'Slowest' }
 	];
 	let workflows = $derived(
@@ -216,7 +216,7 @@
 					href={resolve('/(app)/runs') + `?view=failures&range=${data.range}`}
 					class="text-sm font-semibold text-accent hover:underline"
 				>
-					All failures
+					All Failures
 				</a>
 			{/snippet}
 			{#if data.failures.length === 0}
@@ -383,7 +383,7 @@
 						class="mt-6 text-sm font-semibold text-accent hover:underline"
 						onclick={() => (showAll = !showAll)}
 					>
-						{showAll ? 'Show the top 10' : `Show all ${s.workflows.length}`}
+						{showAll ? 'Show the Top 10' : `Show All ${s.workflows.length}`}
 					</button>
 				{/if}
 			{/if}

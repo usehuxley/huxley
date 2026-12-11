@@ -105,7 +105,7 @@
 			</details>
 			{#if data.canSchedule}
 				<Button onclick={() => (scheduling = true)}>
-					<CalendarClock size={16} /> Email regularly
+					<CalendarClock size={16} /> Email Regularly
 				</Button>
 			{/if}
 			{#if data.canSubmit && !pending}
@@ -117,7 +117,7 @@
 				</Button>
 			{:else}
 				<form method="POST" action="?/copy" use:enhance>
-					<Button type="submit"><Copy size={16} /> Copy to change it</Button>
+					<Button type="submit"><Copy size={16} /> Copy to Change It</Button>
 				</form>
 			{/if}
 		</div>

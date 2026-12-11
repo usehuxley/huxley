@@ -22,7 +22,7 @@
 		<div class="flex flex-col gap-3">
 			<div>
 				<Button href={resolve('/(app)/projects/templates/[id]', { id: 'new' })}>
-					<Plus size={16} /> New template
+					<Plus size={16} /> New Template
 				</Button>
 			</div>
 			{#if data.templates.length === 0}

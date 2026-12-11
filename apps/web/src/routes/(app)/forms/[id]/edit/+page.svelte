@@ -359,13 +359,13 @@
 								linksOpen = true;
 							}}
 						>
-							<Link2 size={15} class="text-fg-subtle" /> Public links…
+							<Link2 size={15} class="text-fg-subtle" /> Public Links…
 							<span class="ml-auto text-xs text-fg-subtle">
 								{data.links.filter((l) => !l.revokedAt).length || 'None'}
 							</span>
 						</button>
 						<a href={resolve('/(app)/forms/[id]', { id: item.id })} class={menuItem}>
-							<ExternalLink size={15} class="text-fg-subtle" /> Fill it in
+							<ExternalLink size={15} class="text-fg-subtle" /> Fill It In
 						</a>
 						{#if canManage}
 							<form
@@ -548,7 +548,7 @@
 					</Field>
 				</fieldset>
 				{#if canEdit}
-					<div><Button type="submit" variant="secondary" size="sm">Save details</Button></div>
+					<div><Button type="submit" variant="secondary" size="sm">Save Details</Button></div>
 				{/if}
 			</form>
 		</section>
@@ -643,7 +643,7 @@
 						{#if !link.revokedAt && canManage}
 							<form method="POST" action="?/revokeLink" use:enhance={keep}>
 								<input type="hidden" name="linkId" value={link.id} />
-								<Button type="submit" size="sm" variant="danger">Turn off</Button>
+								<Button type="submit" size="sm" variant="danger">Turn Off</Button>
 							</form>
 						{/if}
 					</li>
@@ -665,7 +665,7 @@
 				<Field label="Expires (optional)" for="link-expires">
 					<Input id="link-expires" name="expiresAt" type="datetime-local" />
 				</Field>
-				<div><Button type="submit" variant="secondary">Make a link</Button></div>
+				<div><Button type="submit" variant="secondary">Make a Link</Button></div>
 			</form>
 		{/if}
 	</div>

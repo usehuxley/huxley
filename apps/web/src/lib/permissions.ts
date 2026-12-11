@@ -6,68 +6,68 @@ export const SETTINGS_SECTIONS = [
 	{ key: 'roles', label: 'Roles', permission: 'role:read', group: 'Organization' },
 	{
 		key: 'service-accounts',
-		label: 'Service accounts',
+		label: 'Service Accounts',
 		permission: 'service_account:manage',
 		group: 'Organization'
 	},
 	{
 		key: 'fields',
-		label: 'Fields & tags',
+		label: 'Fields & Tags',
 		permission: 'custom_field:manage',
 		group: 'Organization'
 	},
 	{ key: 'security', label: 'Security', permission: 'security:policy:manage', group: 'Security' },
-	{ key: 'sso', label: 'Single sign-on', permission: 'security:policy:manage', group: 'Security' },
-	{ key: 'audit', label: 'Audit log', permission: 'audit:read', group: 'Security' },
+	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
+	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{
 		key: 'audit-streams',
-		label: 'Audit streaming',
+		label: 'Audit Streaming',
 		permission: 'platform:audit_streams:manage',
 		group: 'Security'
 	},
 	{
 		key: 'file-scans',
-		label: 'Malware scanning',
+		label: 'Malware Scanning',
 		permission: 'platform:file_scans:manage',
 		group: 'Security'
 	},
 	{
 		key: 'retention',
-		label: 'Data retention',
+		label: 'Data Retention',
 		permission: 'platform:retention:manage',
 		group: 'Security'
 	},
 	{
 		key: 'queues',
-		label: 'Service queues',
+		label: 'Service Queues',
 		permission: 'servicedesk:configure',
 		module: 'servicedesk',
 		group: 'Service desk'
 	},
 	{
 		key: 'sla',
-		label: 'SLA policies',
+		label: 'SLA Policies',
 		permission: 'servicedesk:configure',
 		module: 'servicedesk',
 		group: 'Service desk'
 	},
 	{
 		key: 'triage',
-		label: 'AI triage',
+		label: 'AI Triage',
 		permission: 'servicedesk:configure',
 		module: 'servicedesk',
 		group: 'Service desk'
 	},
 	{
 		key: 'work-types',
-		label: 'Work types',
+		label: 'Work Types',
 		permission: 'servicedesk:configure',
 		module: 'servicedesk',
 		group: 'Service desk'
 	},
 	{
 		key: 'responses',
-		label: 'Canned responses',
+		label: 'Canned Responses',
 		permission: 'servicedesk:configure',
 		module: 'servicedesk',
 		group: 'Service desk'
@@ -81,7 +81,7 @@ export const SETTINGS_SECTIONS = [
 	},
 	{
 		key: 'skills',
-		label: 'Skills & certifications',
+		label: 'Skills & Certifications',
 		permission: 'workforce:manage',
 		module: 'workforce',
 		group: 'Workforce'
@@ -95,21 +95,21 @@ export const SETTINGS_SECTIONS = [
 	},
 	{
 		key: 'asset-types',
-		label: 'Asset types',
+		label: 'Asset Types',
 		permission: 'cmdb:configure',
 		module: 'cmdb',
 		group: 'Assets'
 	},
 	{
 		key: 'asset-sync',
-		label: 'Asset sync',
+		label: 'Asset Sync',
 		permission: 'cmdb:configure',
 		module: 'cmdb',
 		group: 'Assets'
 	},
 	{
 		key: 'sales',
-		label: 'Sales pipeline',
+		label: 'Sales Pipeline',
 		permission: 'sales:configure',
 		module: 'sales',
 		group: 'Business'
@@ -140,15 +140,15 @@ export const SETTINGS_SECTIONS = [
 	{ key: 'updates', label: 'Updates', permission: 'platform:email:manage', group: 'Platform' },
 	{ key: 'ai', label: 'AI', permission: 'ai:manage', group: 'Platform' },
 	{ key: 'packs', label: 'Packs', permission: 'pack:install', group: 'Platform' },
-	{ key: 'git-sync', label: 'Git sync', permission: 'git_sync:manage', group: 'Platform' },
+	{ key: 'git-sync', label: 'Git Sync', permission: 'git_sync:manage', group: 'Platform' },
 	{
 		key: 'runners',
-		label: 'Script runners',
+		label: 'Script Runners',
 		permission: 'platform:runners:manage',
 		group: 'Platform'
 	},
-	{ key: 'agents', label: 'Huxley agent', permission: 'agent:read', group: 'Platform' },
-	{ key: 'jobs', label: 'Workflow jobs', permission: 'platform:jobs:manage', group: 'Platform' }
+	{ key: 'agents', label: 'Huxley Agent', permission: 'agent:read', group: 'Platform' },
+	{ key: 'jobs', label: 'Workflow Jobs', permission: 'platform:jobs:manage', group: 'Platform' }
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

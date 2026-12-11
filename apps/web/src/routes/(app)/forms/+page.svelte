@@ -110,14 +110,14 @@
 	{#snippet actions()}
 		{#if canManage}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New form
+				<Plus size={15} /> New Form
 			</Button>
 		{/if}
 	{/snippet}
 
 	{#snippet filters()}
 		<FilterMenu
-			label="Shown in"
+			label="Shown In"
 			icon={LayoutGrid}
 			options={whereOptions}
 			bind:selected={whereFilter}

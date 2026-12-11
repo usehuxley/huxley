@@ -100,7 +100,7 @@
 						]}
 					/>
 				</Field>
-				<Button type="submit" variant="primary">Create token</Button>
+				<Button type="submit" variant="primary">Create Token</Button>
 			</div>
 			{#if scopeMode === 'some'}
 				<fieldset class="grid gap-1 sm:grid-cols-2">

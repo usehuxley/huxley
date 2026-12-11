@@ -68,10 +68,10 @@ test.describe('dashboards', () => {
 		if (shots) await page.screenshot({ path: `${shots}/service-desk.png`, fullPage: true });
 
 		// A copy can be changed: add a donut of open tickets by priority.
-		await page.getByRole('button', { name: 'Copy to change it' }).click();
+		await page.getByRole('button', { name: 'Copy to Change It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit dashboard');
 		await page.getByLabel('Name', { exact: true }).fill(`My desk ${stamp}`);
-		await page.getByRole('button', { name: 'Add a widget' }).click();
+		await page.getByRole('button', { name: 'Add a Widget' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Title').fill('Priority mix');
 		await dialog.getByLabel('Show as').selectOption('pie');

@@ -136,11 +136,11 @@
 		</div>
 		<div class="flex gap-2">
 			{#if canTemplates}
-				<Button href={resolve('/(app)/tickets/templates')}>Ticket templates</Button>
+				<Button href={resolve('/(app)/tickets/templates')}>Ticket Templates</Button>
 			{/if}
 			{#if canWrite}
 				<Button href={resolve('/(app)/tickets/new')} variant="primary">
-					<Plus size={16} /> New ticket
+					<Plus size={16} /> New Ticket
 				</Button>
 			{/if}
 		</div>
@@ -198,7 +198,7 @@
 				variant="ghost"
 				title="Find tickets about the same thing, in other words"
 			>
-				<Sparkles size={16} /> By meaning
+				<Sparkles size={16} /> By Meaning
 			</Button>
 		</form>
 		<div class="w-40">
@@ -238,10 +238,10 @@
 						}}
 				>
 					<input type="hidden" name="id" value={active.id} />
-					<Button type="submit" variant="ghost">Delete view</Button>
+					<Button type="submit" variant="ghost">Delete View</Button>
 				</form>
 			{:else if !active}
-				<Button onclick={() => (saving = true)}><Bookmark size={16} /> Save view</Button>
+				<Button onclick={() => (saving = true)}><Bookmark size={16} /> Save View</Button>
 			{/if}
 		</div>
 	</div>

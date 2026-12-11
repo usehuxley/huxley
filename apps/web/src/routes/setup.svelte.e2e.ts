@@ -21,11 +21,11 @@ test.describe('first-run setup', () => {
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill(given!);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page).toHaveURL(/\/setup$/);
 		await expect(page.getByRole('heading', { name: 'Add a passkey' })).toBeVisible();
 		await expect(page.getByLabel('Passkey name')).toHaveValue('Passkey');
-		await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Add a Passkey' })).toBeVisible();
 		for (const path of ['/profile', '/tickets', '/setup?step=company']) {
 			await page.goto(path);
 			await expect(page).toHaveURL(/\/setup/);
@@ -75,9 +75,9 @@ test.describe('first-run setup', () => {
 		await page.locator('#email-security').selectOption('none');
 		await page.locator('#email-port').fill('1025');
 		await expect(page.locator('#email-test-to')).toHaveValue(email!);
-		await page.getByRole('button', { name: 'Send test email' }).click();
+		await page.getByRole('button', { name: 'Send Test Email' }).click();
 		await expect(page.getByText(`Sent a test email to ${email}.`)).toBeVisible();
-		await page.getByRole('button', { name: 'Save and continue' }).click();
+		await page.getByRole('button', { name: 'Save and Continue' }).click();
 
 		// Modules: the bootstrap preset's, as they are.
 		await expect(page.getByRole('list', { name: 'Modules' })).toBeVisible();

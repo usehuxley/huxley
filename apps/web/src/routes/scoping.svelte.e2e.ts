@@ -125,14 +125,14 @@ test.describe('presales scoping', () => {
 
 			await signIn(page);
 			await page.goto(`/sales/opportunities/${opp.id}`);
-			await page.getByRole('link', { name: 'Open scoping' }).click();
+			await page.getByRole('link', { name: 'Open Scoping' }).click();
 			await page.getByLabel('Kind of engagement').selectOption({ label: 'Project' });
 			await page.getByRole('button', { name: 'Start', exact: true }).click();
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scope of work');
 
 			await page.getByLabel('Title').fill('Site visit');
 			await page.getByLabel('Text').fill('Two floors, 30 desks, old cabling, no labels.');
-			await page.getByRole('button', { name: 'Add to discovery' }).click();
+			await page.getByRole('button', { name: 'Add to Discovery' }).click();
 			await expect(page.getByRole('list', { name: 'Discovery' })).toContainText('Site visit');
 
 			await page.getByRole('button', { name: 'Draft with AI' }).click();
@@ -248,7 +248,7 @@ test.describe('presales scoping', () => {
 			await expect(totals).toContainText('$1,440');
 			await page.getByLabel('Risk').selectOption('high');
 			await expect(totals).toContainText('35%');
-			await page.getByRole('button', { name: 'Build the quote' }).click();
+			await page.getByRole('button', { name: 'Build the Quote' }).click();
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Wi-Fi upgrade ${stamp}`);
 			const lines = page.getByRole('region', { name: 'Lines' });
 			await expect(lines.getByLabel('Section heading').first()).toHaveValue('Labour');

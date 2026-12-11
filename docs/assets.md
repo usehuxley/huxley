@@ -18,7 +18,7 @@ Find them under **Assets**, filtered by client, type and status, or on a client'
 
 ### Types
 
-The built-in types are Workstation, Server, Network device, Printer, Mobile device, SaaS tenant, License, Domain, Certificate, Application and Other. With `cmdb:configure` you can add types and change any type's fields under **Settings → Asset types** (or through `/api/v1/asset-types`). Each field gets a stored key from its label when it's added; renaming the label later keeps the key, so existing values stay. Choices take one option a line, or `value | Label` to set the stored value. A field is text, long text, number, yes/no, date, a choice or several, a URL or an email, and may be required. Built-in types can be extended but not removed; your own types can be archived.
+The built-in types are Workstation, Server, Network device, Printer, Mobile device, SaaS tenant, License, Domain, Certificate, Application and Other. With `cmdb:configure` you can add types and change any type's fields under **Settings → Asset Types** (or through `/api/v1/asset-types`). Each field gets a stored key from its label when it's added; renaming the label later keeps the key, so existing values stay. Choices take one option a line, or `value | Label` to set the stored value. A field is text, long text, number, yes/no, date, a choice or several, a URL or an email, and may be required. Built-in types can be extended but not removed; your own types can be archived.
 
 ## Warranties
 
@@ -28,7 +28,7 @@ Each warranty is announced once when it's 60 days from ending, as `asset.warrant
 
 ## Syncing from datasets
 
-Assets can be kept in step with another system, such as an RMM's devices or Microsoft 365's tenants, through a [dataset](datasets.md) and a mapping rule under **Settings → Asset sync** (`cmdb:configure`). Each dataset row becomes an asset of the row's organization, or of the organization a lookup finds (below).
+Assets can be kept in step with another system, such as an RMM's devices or Microsoft 365's tenants, through a [dataset](datasets.md) and a mapping rule under **Settings → Asset Sync** (`cmdb:configure`). Each dataset row becomes an asset of the row's organization, or of the organization a lookup finds (below).
 
 A rule has:
 
@@ -39,7 +39,7 @@ A rule has:
 - **Whether to create assets** of a type you choose for rows that match none. A new asset is named from its name, hostname or serial number column.
 - **Which organization each asset belongs to.** By default, the organization the row was written for. An RMM sync usually writes every device at the MSP, though, with the RMM's own client id in a column. Then choose *the organization whose variable matches a column*: give the column (e.g. `client_id`) and an [organization variable](workflows.md#variables-and-secrets) (e.g. `automate_client_id`), and set that variable on each client. A row goes to the one organization, at or below the dataset's, whose variable equals the row's value. Rows that match no organization, or more than one, are skipped, saying so.
 
-**Preview** shows what a sync would do without keeping anything. **Sync now** runs it. Both report rows created, updated, unchanged and skipped, with the first problems and why. To sync on a schedule, add a `core.asset.sync` step after the step that fills the dataset, in the same workflow. With `dataset: <key>` it runs every rule on that dataset that's on, so a pack's sync workflow picks up the rules you add.
+**Preview** shows what a sync would do without keeping anything. **Sync Now** runs it. Both report rows created, updated, unchanged and skipped, with the first problems and why. To sync on a schedule, add a `core.asset.sync` step after the step that fills the dataset, in the same workflow. With `dataset: <key>` it runs every rule on that dataset that's on, so a pack's sync workflow picks up the rules you add.
 
 Devices with the [Huxley agent](./agents.md#inventory) are another source, `huxley_agent`, kept in step automatically with the same matching and merging; no rule to set up.
 

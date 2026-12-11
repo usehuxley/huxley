@@ -35,7 +35,7 @@ async function clearFields(page: Page) {
 	const cards = fieldCards(page);
 	while ((await cards.count()) > 0) {
 		await cards.first().click();
-		await page.getByRole('button', { name: 'Remove this field' }).click();
+		await page.getByRole('button', { name: 'Remove This Field' }).click();
 	}
 }
 
@@ -66,7 +66,7 @@ test.describe('forms', () => {
 			})
 		);
 		await expect(page.getByLabel('How many?')).toBeVisible();
-		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		// The designer shows them.
 		await page.getByRole('tab', { name: 'Designer' }).click();
@@ -95,7 +95,7 @@ spec:
     - { id: order, type: transform, output: "{{ inputs.seats }} for {{ inputs.name }}" }
   outputs: { order: "{{ steps.order.output }}" }
 `);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
@@ -110,7 +110,7 @@ spec:
 		await page.getByLabel('How many?').fill('2');
 		await page.getByRole('button', { name: 'Submit' }).click();
 		await expect(page.getByText('Started 1 workflow run(s):')).toBeVisible();
-		await page.getByRole('link', { name: 'View run' }).click();
+		await page.getByRole('link', { name: 'View Run' }).click();
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"order": "2 for Ada"');
 	});
@@ -140,10 +140,10 @@ spec:
 		await panel.getByRole('button', { name: 'Remove choice 2' }).click();
 		await panel.getByRole('button', { name: 'Remove choice 1' }).click();
 		await expect(panel.getByRole('alert')).toHaveText('Add at least one choice.');
-		await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
-		await panel.getByRole('button', { name: 'Add a choice' }).click();
+		await expect(page.getByRole('button', { name: 'Save Draft', exact: true })).toBeDisabled();
+		await panel.getByRole('button', { name: 'Add a Choice' }).click();
 		await panel.getByLabel('Choice 1', { exact: true }).fill('Sales');
-		await panel.getByRole('button', { name: 'Add a choice' }).click();
+		await panel.getByRole('button', { name: 'Add a Choice' }).click();
 		await panel.getByLabel('Choice 2', { exact: true }).fill('Support');
 
 		// Department first: dragged above Full name, then down and up again.
@@ -158,9 +158,9 @@ spec:
 			);
 		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Department');
 		const tools = page.getByRole('toolbar', { name: 'Department tools' });
-		await tools.getByRole('button', { name: 'Move down' }).click();
+		await tools.getByRole('button', { name: 'Move Down' }).click();
 		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Full name');
-		await tools.getByRole('button', { name: 'Move up' }).click();
+		await tools.getByRole('button', { name: 'Move Up' }).click();
 		await expect(fieldCards(page).first()).toHaveAccessibleName('Field Department');
 
 		// Preview fills it in for real.
@@ -168,7 +168,7 @@ spec:
 		await expect(page.locator('#preview-full_name')).toBeVisible();
 		await page.getByRole('radio', { name: 'Design' }).click();
 
-		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		// Published, it's what people fill in.
 		await publishVersion(page, 1);
@@ -237,7 +237,7 @@ spec:
 		await expect(page.locator('#preview-laptop_model')).toBeHidden();
 		await page.locator('#preview-needs_a_laptop').check();
 		await expect(page.locator('#preview-laptop_model')).toBeVisible();
-		await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+		await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		// Published, it's what people fill in.
 		await publishVersion(page, 1);
@@ -262,9 +262,9 @@ spec:
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Visitor ${suffix}`);
 		await publishVersion(page, 1);
-		await openMore(page, 'Public links…');
+		await openMore(page, 'Public Links…');
 		await page.getByLabel('Link name').fill('Website');
-		await page.getByRole('button', { name: 'Make a link' }).click();
+		await page.getByRole('button', { name: 'Make a Link' }).click();
 		const url = (await page.getByTestId('form-link').textContent())!.trim();
 		expect(url).toContain('/f/hxf_');
 
@@ -279,8 +279,8 @@ spec:
 		// Turned off: the link stops working.
 		await expect(page.getByText('last used never')).toBeVisible();
 		await page.reload();
-		await openMore(page, 'Public links…');
-		await page.getByRole('button', { name: 'Turn off' }).click();
+		await openMore(page, 'Public Links…');
+		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('The link no longer works.')).toBeVisible();
 		const gone = await visitor.goto(url);
 		expect(gone?.status()).toBe(404);

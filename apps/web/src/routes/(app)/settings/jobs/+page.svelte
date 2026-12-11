@@ -37,7 +37,7 @@
 								href={resolve('/(app)/runs/[id]', { id: job.runId })}
 								class="text-sm text-accent hover:underline"
 							>
-								Open the run
+								Open the Run
 							</a>
 						{/if}
 					</div>

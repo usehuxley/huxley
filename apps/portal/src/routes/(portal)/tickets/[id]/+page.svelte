@@ -101,7 +101,7 @@
 				{#if form && 'sent' in form}<p class="text-sm text-success" role="status">
 						Reply sent.
 					</p>{/if}
-				<div><Button type="submit" variant="primary">Send reply</Button></div>
+				<div><Button type="submit" variant="primary">Send Reply</Button></div>
 			</form>
 		{:else}
 			<p class="mt-4 text-sm text-fg-muted">

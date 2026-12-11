@@ -33,7 +33,7 @@
 	let untagged = $derived(allTags.filter((t) => !tags.some((on) => on.id === t.id)));
 	let options = $derived([
 		...untagged.map((t) => ({ value: t.id, label: t.name })),
-		...(canManageTags ? [{ value: 'new', label: 'New tag…' }] : [])
+		...(canManageTags ? [{ value: 'new', label: 'New Tag…' }] : [])
 	]);
 	let canAdd = $derived(canEdit && options.length > 0);
 	let adding = $state(false);
@@ -90,7 +90,7 @@
 		{#if canAdd}
 			<Button type="button" size="sm" variant="ghost" onclick={() => (adding = true)}>
 				<Plus size={14} />
-				{tags.length === 0 ? 'Add a tag' : 'Add tag'}
+				{tags.length === 0 ? 'Add a Tag' : 'Add Tag'}
 			</Button>
 		{/if}
 	</div>
