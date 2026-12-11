@@ -27,9 +27,6 @@ fn crypto(pools: &TestPools) -> Crypto {
 
 const PUBLIC_URL: &str = "https://huxley.example.com";
 
-/// The keeper works on every due row, so these tests take turns.
-static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 fn engine(pools: &TestPools) -> huxley_engine::Engine {
     let config = huxley_engine::EngineConfig {
         egress: huxley_engine::EgressConfig {
@@ -277,14 +274,16 @@ async fn archive(pools: &TestPools, id: Uuid) {
 }
 
 /// Reconciles and works until nothing for this connection is due.
-/// (Other tests' rows are worked on too, against their own vendors.)
+/// Works only on this connection's rows: tests run in parallel processes
+/// (nextest) on one database, and a row claimed by another test's worker
+/// would look "not due" here while its calls are still being made.
 async fn keep(pools: &TestPools, connection: Uuid) {
     let engine = engine(pools);
     for _ in 0..5 {
         huxley_triggers::subscriptions::reconcile(&engine)
             .await
             .unwrap();
-        huxley_triggers::subscriptions::work(&engine, &crypto(pools))
+        huxley_triggers::subscriptions::work_connection(&engine, &crypto(pools), connection)
             .await
             .unwrap();
         let due: i64 = sqlx::query_scalar(
@@ -325,7 +324,6 @@ async fn rows(pools: &TestPools, connection: Uuid) -> Vec<Row> {
 #[allow(clippy::too_many_lines)] // one subscription's whole life, step by step
 async fn subscriptions_follow_the_published_workflows() {
     let Some(pools) = pools().await else { return };
-    let _turn = TURN.lock().await;
     let (port, calls) = vendor().await;
     let s = setup(&pools, port).await;
 
@@ -500,13 +498,9 @@ async fn subscriptions_follow_the_published_workflows() {
 #[tokio::test]
 async fn failed_calls_are_kept_and_tried_again() {
     let Some(pools) = pools().await else { return };
-    let _turn = TURN.lock().await;
-    // Nothing listens on this port: the vendor is down.
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    let s = setup(&pools, closed).await;
+    // The vendor is down: nothing listens on port 1 (binding it needs
+    // root), unlike a freed ephemeral port another test could take.
+    let s = setup(&pools, 1).await;
     let key = format!("down-{}", &Uuid::now_v7().simple().to_string()[20..]);
     publish(
         &pools,
