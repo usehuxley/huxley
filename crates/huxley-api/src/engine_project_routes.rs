@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/{id}/items", get(list_project_items))
         .merge(crate::engine_project_page_routes::routes())
+        .merge(crate::engine_project_pack_routes::routes())
 }
 
 pub(crate) fn db_err(e: impl std::fmt::Display) -> ApiError {

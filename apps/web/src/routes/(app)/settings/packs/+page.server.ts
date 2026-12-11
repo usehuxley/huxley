@@ -30,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 		scripts,
 		snippets,
 		kbTemplates,
+		datasets,
 		history
 	] = await Promise.all([
 		client.GET('/api/v1/packs/builtin'),
@@ -40,6 +41,7 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/scripts'),
 		client.GET('/api/v1/snippets'),
 		client.GET('/api/v1/kb/templates'),
+		client.GET('/api/v1/datasets'),
 		client.GET('/api/v1/packs/history', { params: { query: { orgId } } })
 	]);
 	const here = <T extends { orgId: string; id: string; key: string; name: string }>(items?: T[]) =>
@@ -60,7 +62,8 @@ export const load: PageServerLoad = async (event) => {
 			forms: here(forms.data),
 			scripts: here(scripts.data),
 			snippets: here(snippets.data),
-			kbTemplates: here(kbTemplates.data)
+			kbTemplates: here(kbTemplates.data),
+			datasets: here(datasets.data)
 		}
 	};
 };

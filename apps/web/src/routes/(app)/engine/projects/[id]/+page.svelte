@@ -22,6 +22,7 @@
 	import { newInProject } from '#lib/lists/projects.ts';
 	import { KINDS, type ProjectKind } from '#lib/projects/kinds.ts';
 	import KnowledgeTab from '#lib/projects/KnowledgeTab.svelte';
+	import PackTab from '#lib/projects/PackTab.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -117,7 +118,7 @@
 	function openTab(value: string) {
 		if (value === tab) return;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own address
-		void goto(value === 'knowledge' ? '?tab=knowledge' : '?', { reset: false });
+		void goto(value === 'overview' ? '?' : `?tab=${value}`, { reset: false });
 	}
 	let pageCount = $derived(data.pages.length);
 </script>
@@ -211,7 +212,7 @@
 				{ value: 'overview', label: 'Overview' },
 				{ value: 'knowledge', label: 'Knowledge' },
 				{ value: 'assistant', label: 'Assistant', disabled: true },
-				{ value: 'pack', label: 'Pack', disabled: true }
+				{ value: 'pack', label: 'Pack' }
 			]}
 		>
 			{#snippet panel(value: string)}
@@ -229,6 +230,15 @@
 								? null
 								: "You can read this project's pages but not change them."}
 					/>
+				{:else if value === 'pack' && tab === 'pack'}
+					{#key data.packPlan}
+						<PackTab
+							{project}
+							plan={data.packPlan?.plan ?? null}
+							orgName={data.packPlan?.orgName ?? null}
+							canExport={can('pack:install')}
+						/>
+					{/key}
 				{:else if value === 'overview'}
 					<div class="flex flex-col gap-4">
 						<p class="text-[13px] text-fg-muted">

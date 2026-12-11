@@ -1325,6 +1325,10 @@ pub struct ExportRequest {
     /// to this instance).
     #[serde(default)]
     pub kb_templates: Vec<Uuid>,
+    /// Datasets: their definitions (columns and primary key), never their
+    /// rows or sync settings.
+    #[serde(default)]
+    pub datasets: Vec<Uuid>,
 }
 
 fn json_bytes(value: &impl Serialize) -> Vec<u8> {
@@ -1452,6 +1456,23 @@ pub async fn export(
             json_bytes(&file),
         );
         contents.kb_templates.push(template.key);
+    }
+    for id in &request.datasets {
+        let dataset = huxley_datasets::get(&mut *conn, *id)
+            .await
+            .map_err(|_| elsewhere("dataset"))?;
+        if dataset.org_id != request.org_id {
+            return Err(elsewhere("dataset"));
+        }
+        // As installing reads it (the key comes from the file's name).
+        let mut file = json!({ "name": dataset.name, "description": dataset.description,
+                               "columns": dataset.columns, "primaryKey": dataset.primary_key });
+        let tags = tag_names(&mut *conn, huxley_entity::DATASET, *id).await?;
+        if !tags.is_empty() {
+            file["tags"] = json!(tags);
+        }
+        files.insert(format!("datasets/{}.json", dataset.key), json_bytes(&file));
+        contents.datasets.push(dataset.key);
     }
     for id in &request.workflows {
         let workflow = huxley_workflows::get(&mut *conn, expr, *id)
@@ -1914,6 +1935,7 @@ async fn installed_files(
         scripts: Vec::new(),
         snippets: Vec::new(),
         kb_templates: Vec::new(),
+        datasets: Vec::new(),
     };
     match kind {
         "integrations" => request.integrations.push(id),
@@ -1922,6 +1944,7 @@ async fn installed_files(
         "scripts" => request.scripts.push(id),
         "snippets" => request.snippets.push(id),
         "kb_templates" => request.kb_templates.push(id),
+        "datasets" => request.datasets.push(id),
         _ => return Ok(BTreeMap::new()),
     }
     let bytes = export(conn, expr, &request).await?;

@@ -25,7 +25,12 @@ An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take fr
       "name": "List devices",
       "description": "Every device the organization manages.",
       "group": "Devices",
-      "pagination": { "style": "cursor", "cursor": "meta.next", "param": "cursor", "items": "data" }
+      "pagination": {
+        "style": "cursor",
+        "cursor": "meta.next",
+        "param": "cursor",
+        "items": "data"
+      }
     },
     "deleteTenant": { "hidden": true }
   },
@@ -46,11 +51,19 @@ If the vendor can call back when something happens, declare its events in the ov
 ```json
 {
   "events": {
-    "verify": { "type": "hmac", "header": "X-Signature", "prefix": "sha256=", "secret": "generated" },
+    "verify": {
+      "type": "hmac",
+      "header": "X-Signature",
+      "prefix": "sha256=",
+      "secret": "generated"
+    },
     "type": "body.event",
     "dedupe": "body.id",
     "types": [
-      { "name": "device.offline", "description": "A device stopped checking in." },
+      {
+        "name": "device.offline",
+        "description": "A device stopped checking in."
+      },
       { "name": "device.online" }
     ]
   }
@@ -65,6 +78,7 @@ If the vendor can call back when something happens, declare its events in the ov
   - `client_state`: the secret in every event at `path` (Microsoft Graph's `clientState`).
 
   Each takes a `secret`: `"generated"` (Huxley makes one per connection), `{ "field": "webhook_secret" }` (a secret field the connection then accepts, whatever its auth scheme), or `{ "keyUrl": { "path", "field", "hosts" } }`: the callback says where to fetch the key, which must be `https` on the connection's host or one of `hosts` (`*.example.com` for subdomains). The key is the answer's `field`.
+
 - **`handshake`:** `{ "query": "validationToken" }` echoes that query parameter back as `text/plain` before anything else.
 - **`type`** (required): where the event's type is. **`types`** lists the ones the vendor sends, with a `description`, for the trigger picker and the connection's page; others are still recorded and dispatched.
 - **`dedupe`:** where the event's unique id is. Leave it out if the vendor has none: an id that repeats for different events (a ticket's id) would drop real events.
@@ -86,24 +100,51 @@ These are tested against each vendor's documented payloads (`crates/huxley-integ
 ```json
 {
   "verify": {
-    "type": "hmac", "header": "x-content-signature", "hashKey": true,
-    "secret": { "keyUrl": { "path": "body.Metadata.key_url", "field": "signing_key", "hosts": ["*.myconnectwise.net"] } }
+    "type": "hmac",
+    "header": "x-content-signature",
+    "hashKey": true,
+    "secret": {
+      "keyUrl": {
+        "path": "body.Metadata.key_url",
+        "field": "signing_key",
+        "hosts": ["*.myconnectwise.net"]
+      }
+    }
   },
   "type": "{{ body.Type | lower }}.{{ body.Action | lower }}",
   "types": [
-    { "name": "ticket.added", "params": { "type": "Ticket", "level": "Owner", "objectId": 1 } },
-    { "name": "ticket.updated", "params": { "type": "Ticket", "level": "Owner", "objectId": 1 } },
-    { "name": "company.updated", "params": { "type": "Company", "level": "Owner", "objectId": 1 } }
+    {
+      "name": "ticket.added",
+      "params": { "type": "Ticket", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "ticket.updated",
+      "params": { "type": "Ticket", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "company.updated",
+      "params": { "type": "Company", "level": "Owner", "objectId": 1 }
+    }
   ],
   "subscription": {
     "per": "type",
     "subscribe": {
       "action": "postSystemCallbacks",
-      "with": { "body": { "url": "{{ url }}", "objectId": "{{ params.objectId }}", "type": "{{ params.type }}",
-                          "level": "{{ params.level }}", "description": "Huxley: {{ params.type }} ({{ connection.key }})" } },
+      "with": {
+        "body": {
+          "url": "{{ url }}",
+          "objectId": "{{ params.objectId }}",
+          "type": "{{ params.type }}",
+          "level": "{{ params.level }}",
+          "description": "Huxley: {{ params.type }} ({{ connection.key }})"
+        }
+      },
       "id": "id"
     },
-    "unsubscribe": { "action": "deleteSystemCallbacksById", "with": { "id": "{{ subscription.id }}" } }
+    "unsubscribe": {
+      "action": "deleteSystemCallbacksById",
+      "with": { "id": "{{ subscription.id }}" }
+    }
   }
 }
 ```
@@ -114,14 +155,24 @@ These are tested against each vendor's documented payloads (`crates/huxley-integ
 
 ```json
 {
-  "verify": { "type": "client_state", "path": "item.clientState", "secret": "generated" },
+  "verify": {
+    "type": "client_state",
+    "path": "item.clientState",
+    "secret": "generated"
+  },
   "handshake": { "query": "validationToken" },
   "items": "body.value",
   "type": "{{ item.lifecycleEvent or ((item.resource.split('/')[0] | lower) ~ '.' ~ item.changeType) }}",
   "dedupe": "item.id",
   "types": [
-    { "name": "users.updated", "params": { "resource": "users", "changeType": "updated" } },
-    { "name": "groups.updated", "params": { "resource": "groups", "changeType": "updated" } },
+    {
+      "name": "users.updated",
+      "params": { "resource": "users", "changeType": "updated" }
+    },
+    {
+      "name": "groups.updated",
+      "params": { "resource": "groups", "changeType": "updated" }
+    },
     { "name": "reauthorizationRequired" },
     { "name": "subscriptionRemoved" },
     { "name": "missed" }
@@ -130,17 +181,31 @@ These are tested against each vendor's documented payloads (`crates/huxley-integ
     "per": "type",
     "subscribe": {
       "action": "createSubscription",
-      "with": { "body": { "changeType": "{{ params.changeType }}", "notificationUrl": "{{ url }}",
-                          "lifecycleNotificationUrl": "{{ url }}", "resource": "{{ params.resource }}",
-                          "expirationDateTime": "{{ expires_at }}", "clientState": "{{ secret }}" } },
-      "id": "id", "expiresAt": "expirationDateTime"
+      "with": {
+        "body": {
+          "changeType": "{{ params.changeType }}",
+          "notificationUrl": "{{ url }}",
+          "lifecycleNotificationUrl": "{{ url }}",
+          "resource": "{{ params.resource }}",
+          "expirationDateTime": "{{ expires_at }}",
+          "clientState": "{{ secret }}"
+        }
+      },
+      "id": "id",
+      "expiresAt": "expirationDateTime"
     },
     "renew": {
       "action": "updateSubscription",
-      "with": { "subscription-id": "{{ subscription.id }}", "body": { "expirationDateTime": "{{ expires_at }}" } },
+      "with": {
+        "subscription-id": "{{ subscription.id }}",
+        "body": { "expirationDateTime": "{{ expires_at }}" }
+      },
       "expiresAt": "expirationDateTime"
     },
-    "unsubscribe": { "action": "deleteSubscription", "with": { "subscription-id": "{{ subscription.id }}" } },
+    "unsubscribe": {
+      "action": "deleteSubscription",
+      "with": { "subscription-id": "{{ subscription.id }}" }
+    },
     "lifetime": "2d",
     "renewBefore": "12h",
     "renewOn": ["reauthorizationRequired"],
@@ -150,6 +215,12 @@ These are tested against each vendor's documented payloads (`crates/huxley-integ
 ```
 
 The app registration needs the permission for each resource (`User.Read.All`, `Group.Read.All`) for Graph to accept the subscription. A declaration that doesn't make sense against the spec is refused when the overlay is saved, and skipped with an import note when it's in the spec.
+
+## From an engine project
+
+If the pack's items are an [engine project](engine-projects.md), open the project's **Pack** tab. It lists the project's items and everything they need (the scripts they run, the workflows they call, their forms, snippets, datasets, integrations and knowledge templates), ticks what this organization has of them, and says what the installer will need: built-in packs, items it can't bring, and the variables to set. Fill in the pack's key, name and version and **Download Pack**. See [making a pack of a project](engine-projects.md#making-a-pack-of-a-project).
+
+**Settings → Packs → Export a pack** does the same for items you pick one by one. Either way, datasets go in as their columns and primary key, never their rows.
 
 ## Make it safe to review
 

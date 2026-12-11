@@ -33,7 +33,7 @@ Things to know about installing:
 - **Newer versions:** an installed pack shows **Update available** when a built-in pack or a configured registry offers a newer version, and the built-in list's button says **Review the update to …**.
 - **Rolling back:** each version installed in an organization is kept (the five most recent). An installed pack offers **Roll Back to …** for the earlier ones: the earlier version is checked again and reviewed like any other (marked older than the one installed, with what would change), and **Roll Back** installs it. Items keep their own histories too. The API is `GET /api/v1/packs/history?orgId=` and `POST /api/v1/packs/history/{id}/review?orgId=`.
 - **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
-- **Permissions:** installing needs `pack:install` *and* the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
+- **Permissions:** installing needs `pack:install` _and_ the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
 - Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.
 
 To trust your own or a partner's signing key, list it in the server config:
@@ -91,7 +91,7 @@ Serve the folder over HTTPS from anything that serves static files: object stora
 
 ## Built-in packs
 
-Some packs ship inside the Huxley binary: `huxley/servicedesk-email`, the service desk's *Poll mailboxes*, *Email to ticket* and *Email replies* workflows, `huxley/servicedesk-dispatch`, its *Dispatch tickets* workflow, `huxley/servicedesk-notifications`, which tells technicians about assignments, replies and SLAs, `huxley/servicedesk-chat`, which posts urgent tickets and missed SLAs to Slack or Teams, `huxley/servicedesk-search`, which embeds tickets for searching by meaning, and `huxley/knowledge-search`, which does the same for published articles, and `huxley/timesheet-reminders` (see [Timesheets](workforce.md#timesheets)). They ship inside the binary, so they're trusted by construction, and the review labels them **Built in**.
+Some packs ship inside the Huxley binary: `huxley/servicedesk-email`, the service desk's _Poll mailboxes_, _Email to ticket_ and _Email replies_ workflows, `huxley/servicedesk-dispatch`, its _Dispatch tickets_ workflow, `huxley/servicedesk-notifications`, which tells technicians about assignments, replies and SLAs, `huxley/servicedesk-chat`, which posts urgent tickets and missed SLAs to Slack or Teams, `huxley/servicedesk-search`, which embeds tickets for searching by meaning, and `huxley/knowledge-search`, which does the same for published articles, and `huxley/timesheet-reminders` (see [Timesheets](workforce.md#timesheets)). They ship inside the binary, so they're trusted by construction, and the review labels them **Built in**.
 
 Review one under **Settings → Packs → Built-in packs**. It's recorded as an installed pack, so when a newer Huxley ships a newer version, it arrives as an upgrade you review.
 
@@ -109,7 +109,9 @@ With the registry configured ([From a registry](#from-a-registry)), they're list
 
 ## Exporting a pack
 
-**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets and knowledge templates (without their category) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets, knowledge templates (without their category) and datasets (their columns and primary key, never their rows) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+
+An [engine project's](engine-projects.md#making-a-pack-of-a-project) **Pack** tab exports the same way, with the project's items and everything they need found and ticked for you.
 
 To sign it, use your key:
 

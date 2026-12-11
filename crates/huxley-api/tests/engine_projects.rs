@@ -754,3 +754,242 @@ async fn items_can_be_made_in_a_project() {
     );
     assert_eq!(row["tagIds"], json!([]));
 }
+
+impl Setup {
+    /// A request with a raw body, and the raw answer.
+    async fn raw(
+        &self,
+        method: &str,
+        uri: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, Vec<u8>) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", &self.owner)
+            .header("content-type", content_type)
+            .body(Body::from(body))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, bytes.to_vec())
+    }
+
+    async fn make(&self, kind: &str, body: Value) -> String {
+        let (uri, _) = new_item(kind, self.org, "x", None);
+        let (status, made) = self.call(&self.owner, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {made}");
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    /// A project with a workflow that uses a script, a snippet (which uses
+    /// another) and a dataset that aren't in it, and a workflow that's
+    /// nowhere. Its id.
+    async fn packable_project(&self, key: &str) -> String {
+        let project = self.project(self.org, key).await;
+        self.make("script", new_item("script", self.org, "make-user", None).1)
+            .await;
+        let mut snippet = new_item("snippet", self.org, "welcome", None).1;
+        snippet["snippet"]["content"] = json!("Hi {{ snippet('footer') }}");
+        self.make("snippet", snippet).await;
+        self.make("snippet", new_item("snippet", self.org, "footer", None).1)
+            .await;
+        self.make("dataset", new_item("dataset", self.org, "sites", None).1)
+            .await;
+        let workflow = json!({ "orgId": self.org, "projectId": project, "document": {
+            "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+            "metadata": { "key": "onboard", "name": "Onboard" },
+            "spec": { "steps": [
+                { "id": "make", "type": "script", "script": "make-user" },
+                { "id": "rows", "type": "dataset.query", "with": { "dataset": "sites" } },
+                { "id": "say", "type": "transform",
+                  "output": "{{ snippet('welcome') }} {{ vars.helpdesk }}" },
+                { "id": "sub", "type": "subworkflow", "workflow": "nowhere" }
+            ] }
+        } });
+        self.make("workflow", workflow).await;
+        project
+    }
+}
+
+fn plan_item<'a>(plan: &'a Value, kind: &str, key: &str) -> &'a Value {
+    plan["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == kind && i["key"] == key)
+        .unwrap_or_else(|| panic!("{kind} {key} in {plan}"))
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // plan, export, install elsewhere
+async fn a_project_is_planned_packed_and_installed_elsewhere() {
+    let Some(s) = setup().await else { return };
+    let project = s.packable_project("starters").await;
+    let uri = format!("/api/v1/engine-projects/{project}/pack-plan");
+    let (status, plan) = s.call(&s.owner, "POST", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+
+    let onboard = plan_item(&plan, "workflows", "onboard");
+    assert_eq!(onboard["status"], "project");
+    assert_eq!(onboard["requiredBy"], json!([]));
+    for (kind, key) in [
+        ("scripts", "make-user"),
+        ("snippets", "welcome"),
+        ("snippets", "footer"),
+        ("datasets", "sites"),
+    ] {
+        let item = plan_item(&plan, kind, key);
+        assert_eq!(item["status"], "no_project", "{item}");
+        assert_eq!(item["suggested"], true, "{item}");
+        assert_eq!(item["exportable"], true, "{item}");
+    }
+    assert_eq!(
+        plan_item(&plan, "snippets", "footer")["requiredBy"],
+        json!([{ "kind": "snippets", "key": "welcome" }])
+    );
+    let missing = plan_item(&plan, "workflows", "nowhere");
+    assert_eq!(missing["status"], "missing");
+    assert_eq!(missing["exportable"], false);
+    assert_eq!(missing["id"], Value::Null);
+    assert_eq!(
+        plan["variables"],
+        json!([{ "namespace": "vars", "key": "helpdesk",
+                 "usedBy": [{ "kind": "workflows", "key": "onboard" }] }])
+    );
+    assert_eq!(plan["hidden"], json!([]));
+
+    // Export what it suggests.
+    let mut request = json!({ "orgId": s.org, "key": "contoso/starters", "name": "Starters",
+                              "version": "0.1.0" });
+    for item in plan["items"].as_array().unwrap() {
+        if item["suggested"] == true {
+            let kind = item["kind"].as_str().unwrap();
+            if request.get(kind).is_none() {
+                request[kind] = json!([]);
+            }
+            request[kind]
+                .as_array_mut()
+                .unwrap()
+                .push(item["id"].clone());
+        }
+    }
+    let (status, bytes) = s
+        .raw(
+            "POST",
+            "/api/v1/packs/export",
+            "application/json",
+            request.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    assert_eq!(pack.manifest.contents.datasets, ["sites"]);
+    let dataset: Value = serde_json::from_str(pack.text("datasets/sites.json").unwrap()).unwrap();
+    assert_eq!(
+        dataset,
+        json!({ "name": "Staff", "description": null, "primaryKey": ["upn"],
+                "columns": [{ "name": "upn", "type": "text" }] })
+    );
+
+    // It installs in another organization.
+    let (status, review) = s
+        .raw(
+            "POST",
+            &format!("/api/v1/packs/uploads?orgId={}", s.other),
+            "application/octet-stream",
+            bytes,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&review)
+    );
+    let review: Value = serde_json::from_slice(&review).unwrap();
+    let install = format!(
+        "/api/v1/packs/uploads/{}/install",
+        review["uploadId"].as_str().unwrap()
+    );
+    let (status, installed) = s
+        .call(
+            &s.owner,
+            "POST",
+            &install,
+            Some(json!({ "orgId": s.other, "version": "0.1.0" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    for (kind, key) in [
+        ("workflows", "onboard"),
+        ("scripts", "make-user"),
+        ("snippets", "welcome"),
+        ("snippets", "footer"),
+        ("datasets", "sites"),
+    ] {
+        assert!(
+            installed["items"][kind][key].is_string(),
+            "{kind} {key}: {installed}"
+        );
+    }
+    let (_, datasets) = s.call(&s.owner, "GET", "/api/v1/datasets", None).await;
+    let there = datasets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["orgId"] == s.other.to_string() && d["key"] == "sites")
+        .expect("the dataset is there");
+    assert_eq!(there["primaryKey"], json!(["upn"]));
+    assert_eq!(there["columns"], json!([{ "name": "upn", "type": "text" }]));
+}
+
+#[tokio::test]
+async fn pack_plans_show_only_what_the_caller_may_see() {
+    let Some(s) = setup().await else { return };
+    let project = s.packable_project("seen").await;
+    let uri = format!("/api/v1/engine-projects/{project}/pack-plan");
+
+    // Without engine_project:read: refused.
+    let no_projects = s.sign_in_as(&["org:read", "workflow:read"], s.org).await;
+    let (status, _) = s.call(&no_projects, "POST", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Workflows but not scripts, snippets or datasets: those are counted.
+    let workflows = s
+        .sign_in_as(&["org:read", "engine_project:read", "workflow:read"], s.org)
+        .await;
+    let (status, plan) = s.call(&workflows, "POST", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let kinds: Vec<&str> = plan["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["workflows", "workflows"], "{plan}");
+    assert_eq!(
+        plan["hidden"],
+        json!([{ "kind": "scripts", "count": 1 }, { "kind": "snippets", "count": 1 },
+               { "kind": "datasets", "count": 1 }]),
+        "snippets inside hidden snippets aren't looked for"
+    );
+
+    // Another organization's people don't learn it's there.
+    let outsider = s
+        .sign_in_as(
+            &["org:read", "engine_project:read", "workflow:read"],
+            s.other,
+        )
+        .await;
+    let (status, _) = s.call(&outsider, "POST", &uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

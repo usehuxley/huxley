@@ -69,7 +69,8 @@
 		['forms', 'Forms'],
 		['scripts', 'Scripts'],
 		['snippets', 'Snippets'],
-		['kbTemplates', 'Knowledge templates']
+		['kbTemplates', 'Knowledge templates'],
+		['datasets', 'Datasets (their columns, not their rows)']
 	] as const;
 	let hasExportable = $derived(exportKinds.some(([k]) => data.exportable[k].length > 0));
 </script>
