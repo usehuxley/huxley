@@ -376,6 +376,8 @@ async fn owners(conn: &mut PgConnection) -> UpdateResult<Vec<Uuid>> {
 pub async fn run_checker(pool: PgPool, checker: Checker, shutdown: CancellationToken) {
     if !checker.enabled {
         tracing::info!("update checks are off (updates.check = false)");
+        // The server stops when any of its tasks ends: wait for shutdown.
+        shutdown.cancelled().await;
         return;
     }
     let mut wait = FIRST_CHECK;
