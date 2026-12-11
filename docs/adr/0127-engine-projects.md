@@ -31,6 +31,8 @@ The PSA already has `projects` (client work with phases, budgets and `project:*`
 
 Slice 2 is done: Engine → Projects lists projects, and each project has a page with an overview of its items by kind, Add Existing… and New for each kind, archiving and deleting. The create endpoints take `projectId`.
 
+Slice 3 is done: knowledge pages (`engine_project_pages`). Each page has a slug unique in its project, a title, a markdown body of up to 256 KB and a place in the project's order. Every save bumps its `revision`, and a save made on an older revision gets 409 with `currentRevision`, so editors (people now, the assistant and MCP tools later) don't overwrite each other. Pages go with their project. An archived project's pages can be read but not changed. Changes are audited against the project with the body's length, never the body. The project page's Knowledge tab edits them.
+
 ## Consequences
 
 - Items gain `projectId` in their list and summary DTOs.

@@ -36,6 +36,10 @@ pub struct ApiError {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<FieldError>,
+    /// For a revision conflict (409): the thing's current revision, to
+    /// reload it at.
+    #[serde(skip_serializing_if = "Option::is_none", rename = "currentRevision")]
+    pub current_revision: Option<i64>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // signature required by serde
@@ -51,12 +55,20 @@ impl ApiError {
             status,
             detail: None,
             errors: Vec::new(),
+            current_revision: None,
         }
     }
 
     #[must_use]
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// A revision conflict's current revision.
+    #[must_use]
+    pub fn with_current_revision(mut self, revision: i64) -> Self {
+        self.current_revision = Some(revision);
         self
     }
 

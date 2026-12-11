@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { DropdownMenu } from 'bits-ui';
 	import { tick } from 'svelte';
@@ -20,6 +21,7 @@
 	import Chip from '#lib/lists/Chip.svelte';
 	import { newInProject } from '#lib/lists/projects.ts';
 	import { KINDS, type ProjectKind } from '#lib/projects/kinds.ts';
+	import KnowledgeTab from '#lib/projects/KnowledgeTab.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -110,7 +112,14 @@
 		removeForm?.requestSubmit();
 	}
 
-	let tab = $state('overview');
+	// The open tab is in the address (`?tab=knowledge&page=…`).
+	let tab = $derived(data.tab);
+	function openTab(value: string) {
+		if (value === tab) return;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own address
+		void goto(value === 'knowledge' ? '?tab=knowledge' : '?', { reset: false });
+	}
+	let pageCount = $derived(data.pages.length);
 </script>
 
 <svelte:head>
@@ -197,17 +206,39 @@
 		{/if}
 		<Tabs
 			label="Project"
-			bind:value={tab}
+			bind:value={() => tab, openTab}
 			items={[
 				{ value: 'overview', label: 'Overview' },
-				{ value: 'knowledge', label: 'Knowledge', disabled: true },
+				{ value: 'knowledge', label: 'Knowledge' },
 				{ value: 'assistant', label: 'Assistant', disabled: true },
 				{ value: 'pack', label: 'Pack', disabled: true }
 			]}
 		>
 			{#snippet panel(value: string)}
-				{#if value === 'overview'}
+				{#if value === 'knowledge' && tab === 'knowledge'}
+					<!-- Only while open: it asks before leaving with changes that aren't saved. -->
+					<KnowledgeTab
+						projectId={project.id}
+						pages={data.pages}
+						current={data.knowledgePage}
+						missing={data.missingPage}
+						canEdit={canManage && !project.archived}
+						readOnlyNote={project.archived
+							? "This project is archived, so its pages can't be changed."
+							: canManage
+								? null
+								: "You can read this project's pages but not change them."}
+					/>
+				{:else if value === 'overview'}
 					<div class="flex flex-col gap-4">
+						<p class="text-[13px] text-fg-muted">
+							Knowledge:
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own address -->
+							<a href="?tab=knowledge" class="font-semibold text-accent hover:underline">
+								{pageCount}
+								{pageCount === 1 ? 'page' : 'pages'}
+							</a>
+						</p>
 						{#each groups as g (g.kind)}
 							<section
 								class="rounded-card border border-border bg-surface"

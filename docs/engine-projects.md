@@ -4,7 +4,7 @@ An engine project groups the workflows, forms, scripts, snippets and datasets yo
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
-Each project has its own page, with an overview of its items. Knowledge pages, its own assistant and MCP tools, and packing and Git sync for the whole project come later ([ADR-127](adr/0127-engine-projects.md)).
+Each project has its own page, with an overview of its items and its knowledge pages. Its own assistant and MCP tools, and packing and Git sync for the whole project, come later ([ADR-127](adr/0127-engine-projects.md)).
 
 ## The Projects page
 
@@ -23,6 +23,27 @@ The header has the breadcrumb back to **Projects**, the project's name and key, 
 - **Remove from Project** in a row's ⋮ menu takes it out. It stays in its folder.
 
 An archived project's page says so, and takes no new items until it's restored.
+
+The overview also says how many knowledge pages the project has. Click it to open **Knowledge**.
+
+## Knowledge pages
+
+Knowledge pages are markdown notes kept with the project: what it's for, conventions to follow, the systems it talks to, things to watch out for. They're the context for the assistant that builds things in the project.
+
+Open **Knowledge** on the project's page (`?tab=knowledge`, and `&page=<slug>` for a page). The pages are listed on the left, in the project's order. The open page is on the right.
+
+- **New Page** makes one: give it a title, and its slug (lowercase letters, digits and dashes, unique in the project) is made from the title until you change it.
+- **Write** shows the markdown editor, **Split** puts the editor and a preview side by side, and **Preview** shows the page as it reads. Markdown is rendered as the knowledge base renders it: raw HTML is shown as text and only safe links are kept.
+- **Save** (or Ctrl+S) saves your changes. A page is at most 256 KB.
+- **Rename…** changes the title and slug. Save or discard your changes first.
+- **Delete…** deletes the page. It can't be undone.
+- **Reorder** by dragging a page in the list, or with its up and down arrows.
+
+Leaving a page with changes that aren't saved (for another page, another tab or another part of Huxley) asks first: **Keep Editing** or **Discard Changes**. Closing or reloading the browser tab asks too.
+
+If someone else saved the page after you opened it, **Save** doesn't overwrite their changes. It says so and offers **Reload**, which opens their version. Your text stays below it, under "Your text that wasn't saved", with **Copy**, so you can put your changes back in.
+
+Without `engine_project:manage`, or while the project is archived, the pages can be read but not changed.
 
 ## Making items in a project
 
@@ -43,10 +64,10 @@ Each list's **New** dialog has a **Project** field when the organization has pro
 
 Checked at the project's organization:
 
-| Permission              | Lets you                                                                                                             |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `engine_project:read`   | See projects and what's in them. Technician and Read-only have it.                                                   |
-| `engine_project:manage` | Make, change, archive and delete projects, and put items in them or take items out. Owner and Administrator have it. |
+| Permission              | Lets you                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine_project:read`   | See projects and what's in them, and read their knowledge pages. Technician and Read-only have it.                                                |
+| `engine_project:manage` | Make, change, archive and delete projects, put items in them or take items out, and write their knowledge pages. Owner and Administrator have it. |
 
 Putting an item in a project or taking it out also needs the permission to change that item (`workflow:write`, `form:manage`, `script:manage`, `snippet:manage` or `dataset:manage`), the same as moving it between folders. A project's item list only shows the kinds you can see.
 
@@ -61,6 +82,20 @@ Putting an item in a project or taking it out also needs the permission to chang
 | `DELETE /api/v1/engine-projects/{id}`    | Delete it. Its items stay, in no project                                                                                                                    |
 | `GET /api/v1/engine-projects/{id}/items` | Its items by kind (`workflows`, `forms`, ...), each `{ id, key, name, folderId }`, for the kinds you can see                                                |
 | `POST /api/v1/engine-projects/items`     | `{ "kind": "workflow", "itemIds": [...], "projectId": ... }` puts 1 to 500 items in a project, all or none. `"projectId": null` takes them out              |
+
+Knowledge pages, under `/api/v1/engine-projects/{id}`:
+
+|                        |                                                                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /pages`           | The pages in order, without their bodies: `slug`, `title`, `position`, `revision`, `size` (bytes), `updatedBy`, `updatedByName`, `updatedAt`                                      |
+| `GET /pages/{slug}`    | A page, with its markdown `body`                                                                                                                                                  |
+| `POST /pages`          | `{ "slug": "conventions", "title": "Conventions", "body": "# ..." }`. It goes last. `409` if the slug is taken                                                                    |
+| `PATCH /pages/{slug}`  | `{ "revision": 3, "title": ..., "slug": ..., "body": ... }`. What you leave out stays. Saving bumps the revision. A page saved since `revision` gets `409` with `currentRevision` |
+| `DELETE /pages/{slug}` | Delete it                                                                                                                                                                         |
+| `PUT /pages/order`     | `{ "slugs": [...] }`, each of the project's pages once, in the order you want. Revisions don't change                                                                             |
+| `POST /preview`        | `{ "body": "# ..." }` gives `{ "html": ... }`: the markdown rendered and made safe, as the Knowledge tab shows it                                                                 |
+
+Reading needs `engine_project:read` and writing `engine_project:manage`, at the project's organization. Writing to an archived project's pages gets `409`. `order` can't be a slug. Changes are audited (`engine_project.page_created`, `page_updated`, `page_deleted` and `pages_reordered`) with the body's length, not its text.
 
 Each workflow, form, script, snippet and dataset has `projectId`. It's `null` when the item isn't in a project. A built-in item, an item of another organization or an archived project gets `409`.
 
