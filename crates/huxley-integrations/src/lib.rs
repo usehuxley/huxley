@@ -13,6 +13,7 @@
 
 pub mod connections;
 pub mod diff;
+pub mod events;
 mod import;
 pub mod oauth;
 pub mod overlay;
@@ -57,6 +58,11 @@ pub struct Definition {
     pub servers: Vec<Server>,
     pub auth_schemes: Vec<AuthScheme>,
     pub actions: Vec<Action>,
+    /// Its callbacks (ADR-129): from the spec's `x-huxley-events`, or the
+    /// overlay's `events`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub events: Option<events::Events>,
 }
 
 /// A base URL, possibly with `{variables}` that connections fill in.

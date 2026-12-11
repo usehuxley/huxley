@@ -94,11 +94,37 @@ pub fn resolve(auth: &WebhookAuth, mut values: Vec<String>) -> Resolved {
     }
 }
 
-fn equal(a: &[u8], b: &[u8]) -> bool {
+/// Whether a header or query parameter name looks like it carries a
+/// credential (an API key, a token, a signature). Huxley has already checked
+/// the request, and runs are readable by everyone with `workflow:read`, so
+/// such values aren't kept. `Idempotency-Key` and the like are.
+pub fn secret_name(name: &str, signature_header: Option<&str>) -> bool {
+    let n = name.to_ascii_lowercase();
+    if signature_header.is_some_and(|h| h.eq_ignore_ascii_case(&n)) {
+        return true;
+    }
+    let n = n.replace('_', "-");
+    [
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "signature",
+        "api-key",
+        "apikey",
+        "x-auth",
+        "credential",
+    ]
+    .iter()
+    .any(|part| n.contains(part))
+        || matches!(n.as_str(), "key" | "sig" | "auth" | "access-key")
+}
+
+pub(crate) fn equal(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && bool::from(a.ct_eq(b))
 }
 
-fn decode_signature(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_signature(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
     let hex = (text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| {
@@ -366,6 +392,34 @@ mod tests {
             delivery(&Resolved::Bearer("t".into()), &request(&hex)),
             None
         );
+    }
+
+    #[test]
+    fn credentials_are_recognised_by_name() {
+        for name in [
+            "X-Api-Key",
+            "api_key",
+            "x-auth-token",
+            "X-Hub-Signature-256",
+            "token",
+            "access_token",
+            "client_secret",
+            "key",
+            "sig",
+        ] {
+            assert!(secret_name(name, None), "{name}");
+        }
+        for name in [
+            "content-type",
+            "idempotency-key",
+            "x-github-event",
+            "user-agent",
+            "page",
+            "monkey",
+        ] {
+            assert!(!secret_name(name, None), "{name}");
+        }
+        assert!(secret_name("X-Custom-Mac", Some("x-custom-mac")));
     }
 
     #[test]

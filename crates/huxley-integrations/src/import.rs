@@ -68,18 +68,43 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
     let default_auth = security(&doc["security"], &auth_keys);
     let actions = actions(&doc, &mut r, &default_auth, &auth_keys)?;
 
+    let mut definition = Definition {
+        title,
+        version,
+        description: text(&info["description"]),
+        source_format,
+        servers,
+        auth_schemes,
+        actions,
+        events: None,
+    };
+    definition.events = events(&doc, &definition, &mut r);
     Ok(Imported {
-        definition: Definition {
-            title,
-            version,
-            description: text(&info["description"]),
-            source_format,
-            servers,
-            auth_schemes,
-            actions,
-        },
+        definition,
         warnings: r.warnings,
     })
+}
+
+/// The spec's `x-huxley-events` (ADR-129), if it's there and makes sense.
+fn events(
+    doc: &Json,
+    definition: &Definition,
+    r: &mut Resolver<'_>,
+) -> Option<crate::events::Events> {
+    let value = doc.get("x-huxley-events")?;
+    let at = "/x-huxley-events";
+    let events: crate::events::Events = match serde_json::from_value(value.clone()) {
+        Ok(events) => events,
+        Err(e) => {
+            r.warn(at, format!("x-huxley-events skipped: {e}"));
+            return None;
+        }
+    };
+    if let Err((field, message)) = events.check(definition) {
+        r.warn(at, format!("x-huxley-events skipped: {field}: {message}"));
+        return None;
+    }
+    Some(events)
 }
 
 fn text(value: &Json) -> Option<String> {

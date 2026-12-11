@@ -131,3 +131,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [125](0125-completion-handlers.md) | Workflow completion handlers: on success, on cancel and always | Accepted |
 | [126](0126-checking-for-new-releases.md) | Checking for new releases | Accepted |
 | [127](0127-engine-projects.md) | Engine projects group engine items beside their folders | Accepted |
+| [129](0129-integration-events.md) | Integration events: vendor callbacks on a connection's URL | Accepted |

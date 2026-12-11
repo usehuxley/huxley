@@ -486,6 +486,14 @@ pub async fn set_overlay(
         .checked()
         .map_err(|(at, message)| StoreError::Invalid(at, message.to_owned()))?;
     let current = summary(&mut *conn, id).await?;
+    if let Some(events) = &overlay.events {
+        // Checked against the current version as the overlay would show it.
+        let mut definition = get(&mut *conn, id).await?.definition;
+        definition.events = None;
+        events
+            .check(&definition)
+            .map_err(|(at, message)| StoreError::Invalid(at, message))?;
+    }
     sqlx::query("UPDATE integrations SET overlay = $2, updated_at = now() WHERE id = $1")
         .bind(id)
         .bind(serde_json::to_value(&overlay).unwrap_or_default())

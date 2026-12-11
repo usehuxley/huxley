@@ -283,7 +283,15 @@
 					<li class="flex items-center justify-between gap-4 py-2">
 						<div class="min-w-0 text-sm">
 							<p class="text-fg">
-								{connection.name}
+								<a
+									class="hover:underline"
+									href={resolve('/(app)/integrations/[id]/connections/[connectionId]', {
+										id: integration.id,
+										connectionId: connection.id
+									})}
+								>
+									{connection.name}
+								</a>
 								{#if connection.shared}<Badge tone="neutral">Shared</Badge>{/if}
 							</p>
 							<p class="font-mono text-xs text-fg-muted">

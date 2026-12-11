@@ -227,6 +227,12 @@ impl Checker<'_> {
                     None => {}
                 }
             }
+            Trigger::IntegrationEvent(e) => {
+                if let Some(filter) = &e.filter {
+                    let site = site(names(&["event"]));
+                    self.text(&site, &format!("{path}.filter"), filter);
+                }
+            }
             Trigger::Event(e) => {
                 if let Some(filter) = &e.filter {
                     let site = site(names(&["event"]));

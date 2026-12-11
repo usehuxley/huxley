@@ -56,6 +56,7 @@ mod grc_vendor_routes;
 pub mod health;
 mod hook_routes;
 pub mod idempotency;
+mod integration_event_routes;
 mod integration_routes;
 pub mod inventory_routes;
 pub mod kb_routes;
@@ -220,6 +221,8 @@ pub struct AppState {
     pub public_limiter: Arc<RateLimiter>,
     /// OAuth registration, token and revocation requests, per client address.
     pub oauth_limiter: Arc<RateLimiter>,
+    /// Integration event callbacks, per connection (ADR-129).
+    pub event_limiter: Arc<RateLimiter>,
     /// Passkeys for portal accounts, bound to `portal_public_url` (ADR-124).
     /// `None` without a portal URL.
     pub portal_webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
@@ -236,6 +239,10 @@ pub const PUBLIC_FORMS_PER_MINUTE: u32 = 30;
 /// OAuth registration, token and revocation requests one client address may
 /// make a minute. Clients refresh hourly; registering is once per client.
 pub const OAUTH_REQUESTS_PER_MINUTE: u32 = 30;
+/// Integration event callbacks one connection may receive a minute
+/// (ADR-129). Microsoft Graph batches notifications, so this is requests,
+/// not events.
+pub const INTEGRATION_EVENTS_PER_MINUTE: u32 = 600;
 
 impl AppState {
     pub fn new(db: PgPool, auth: AuthService, crypto: Crypto, config: ApiConfig) -> Self {
@@ -245,7 +252,7 @@ impl AppState {
             config.login_attempts_per_minute,
             Duration::from_secs(60),
         ));
-        let (public_db, oauth_db) = (db.clone(), db.clone());
+        let (public_db, oauth_db, event_db) = (db.clone(), db.clone(), db.clone());
         // Workflows started from the API render callback URLs too.
         let engine = huxley_engine::Engine::new(db.clone(), crypto.clone())
             .with_public_url(auth.config().public_url.clone())
@@ -287,6 +294,12 @@ impl AppState {
                 oauth_db,
                 "oauth",
                 OAUTH_REQUESTS_PER_MINUTE,
+                Duration::from_secs(60),
+            )),
+            event_limiter: Arc::new(RateLimiter::new(
+                event_db,
+                "integration_events",
+                INTEGRATION_EVENTS_PER_MINUTE,
                 Duration::from_secs(60),
             )),
         }

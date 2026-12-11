@@ -143,7 +143,7 @@ export const actions: Actions = {
 			response
 		} = await client.PUT('/api/v1/integrations/{id}/overlay', {
 			params,
-			body: { actions, rateLimit }
+			body: { actions, rateLimit, events: current.data.overlay.events ?? null }
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
@@ -165,7 +165,11 @@ export const actions: Actions = {
 			response
 		} = await client.PUT('/api/v1/integrations/{id}/overlay', {
 			params,
-			body: { actions: current.data.overlay.actions ?? {}, rateLimit }
+			body: {
+				actions: current.data.overlay.actions ?? {},
+				rateLimit,
+				events: current.data.overlay.events ?? null
+			}
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });

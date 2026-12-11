@@ -132,6 +132,40 @@ export const TRIGGERS: TriggerSpec[] = [
 		switchable: true
 	},
 	{
+		type: 'integration_event',
+		label: 'Integration event',
+		description:
+			'A callback from an integration’s vendor on one of its connections, such as a device going offline.',
+		template: { integration: '', event: '*' },
+		fields: [
+			{
+				path: 'integration',
+				label: 'Integration',
+				kind: 'text',
+				hint: 'Its key, e.g. cwmanage. The connection’s page lists the event types it sends.'
+			},
+			{
+				path: 'event',
+				label: 'Events',
+				kind: 'list',
+				hint: 'Comma-separated, e.g. ticket.added, ticket.*; * for every event'
+			},
+			{
+				path: 'connection',
+				label: 'Connection',
+				kind: 'text',
+				hint: 'Its key. Default: any connection in this organization or below'
+			},
+			{
+				path: 'filter',
+				label: 'Only if',
+				kind: 'expression',
+				hint: 'Start a run only when this is true; event is in scope (type, payload, connection)'
+			}
+		],
+		switchable: true
+	},
+	{
 		type: 'form',
 		label: 'Form',
 		description: 'A form being submitted.',

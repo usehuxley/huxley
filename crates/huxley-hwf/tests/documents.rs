@@ -330,3 +330,39 @@ fn completion_handlers_are_checked_like_steps() {
     }
     assert_eq!(found.len(), expected.len(), "{found:#?}");
 }
+
+#[test]
+fn integration_event_triggers() {
+    let doc = |trigger: &str| {
+        format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: w, name: W }}\nspec:\n  \
+             triggers:\n    - {trigger}\n  steps:\n    - {{ id: a, type: transform, output: 1 }}\n"
+        )
+    };
+    let ok = parse_yaml(&doc(
+        "{ type: integration_event, integration: cwmanage, event: [ticket.added, ticket.*], connection: main }",
+    ))
+    .unwrap();
+    let Trigger::IntegrationEvent(t) = &ok.spec.triggers[0] else {
+        panic!("an integration_event trigger");
+    };
+    assert!(t.event.matches("ticket.updated"));
+    assert!(!t.event.matches("company.added"));
+    assert!(
+        parse_yaml(&doc(
+            "{ type: integration_event, integration: graph, event: \"*\" }"
+        ))
+        .is_ok()
+    );
+    let found = diagnostics(&doc(
+        "{ type: integration_event, integration: Bad_Key, event: [], connection: \"no way\" }",
+    ))
+    .join("\n");
+    for expected in [
+        "spec.triggers[0].integration",
+        "spec.triggers[0].event",
+        "spec.triggers[0].connection",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

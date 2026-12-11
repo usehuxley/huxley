@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { listText, listValue } from './catalog.ts';
 import { TRIGGERS, newTrigger, triggerId, triggerSummary } from './triggers.ts';
 
 describe('triggers', () => {
 	it('knows every trigger type HWF has', () => {
 		expect(TRIGGERS.map((t) => t.type).sort()).toEqual(
-			['event', 'form', 'manual', 'mcp_tool', 'poll', 'schedule', 'webhook'].sort()
+			[
+				'event',
+				'form',
+				'integration_event',
+				'manual',
+				'mcp_tool',
+				'poll',
+				'schedule',
+				'webhook'
+			].sort()
 		);
 		expect(TRIGGERS.filter((t) => !t.switchable).map((t) => t.type)).toEqual(['manual']);
 	});
@@ -26,5 +36,19 @@ describe('triggers', () => {
 				spec: { triggers: [{ type: 'schedule' }, { type: 'webhook', disabled: true }] }
 			})
 		).toBe('Schedule, Webhook (off)');
+	});
+
+	it('edits a list field as comma-separated text', () => {
+		expect(listText(['ticket.added', 'ticket.*'])).toBe('ticket.added, ticket.*');
+		expect(listText('*')).toBe('*');
+		expect(listText(undefined)).toBe('');
+		expect(listValue(' ticket.added , ticket.* ')).toEqual(['ticket.added', 'ticket.*']);
+		expect(listValue('device.offline')).toBe('device.offline');
+		expect(listValue(' , ')).toBeUndefined();
+		expect(newTrigger('integration_event', [])).toEqual({
+			type: 'integration_event',
+			integration: '',
+			event: '*'
+		});
 	});
 });

@@ -1,0 +1,371 @@
+{
+  "$defs": {
+    "Call": {
+      "additionalProperties": false,
+      "description": "A call to one of the integration's actions. `with` holds its inputs\n(strings may be expressions) and can read:\n\n- `url`: the connection's inbound URL\n- `secret`: the verification secret (for `clientState`)\n- `events`: the event types the workflows want\n- `type`, `params`: the type, when subscribing per type\n- `expires_at`: now plus `lifetime`, as RFC 3339\n- `subscription`: `{ id, expires_at }`, for renew and unsubscribe\n- `connection`: `{ id, key, name }`",
+      "properties": {
+        "action": {
+          "description": "The action's key.",
+          "type": "string"
+        },
+        "expiresAt": {
+          "description": "Where the new expiry is in the response, e.g. `expirationDateTime`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Where the vendor's subscription id is in the response (subscribe),\ne.g. `id`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "with": true
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "EventType": {
+      "additionalProperties": false,
+      "description": "One kind of event.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "What the type path or expression gives for it, e.g. `ticket.added`.",
+          "type": "string"
+        },
+        "params": {
+          "description": "Values the subscription's calls read as `params` when subscribing\nper type, e.g. `{ \"resource\": \"users\", \"changeType\": \"updated\" }`."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Handshake": {
+      "additionalProperties": false,
+      "description": "A handshake answered before verification.",
+      "properties": {
+        "query": {
+          "description": "The query parameter carrying a token to echo back as `text/plain`\n(`validationToken`). Nothing is recorded or dispatched.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "HmacAlgorithm": {
+      "enum": [
+        "sha256",
+        "sha512",
+        "sha1"
+      ],
+      "type": "string"
+    },
+    "KeyUrl": {
+      "additionalProperties": false,
+      "description": "A signing key fetched from a URL the callback names.",
+      "properties": {
+        "field": {
+          "description": "The answer's field holding the key, e.g. `signing_key`.",
+          "type": "string"
+        },
+        "hosts": {
+          "description": "Hosts the URL may be on besides the connection's own: exact names,\nor `*.example.com` for any subdomain. The URL must be `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "Where the URL is, e.g. `body.Metadata.key_url`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "field"
+      ],
+      "type": "object"
+    },
+    "Secret": {
+      "description": "Where a verification secret comes from.",
+      "oneOf": [
+        {
+          "const": "generated",
+          "description": "Huxley generates one for each connection. Subscriptions send it to\nthe vendor (`secret` in their calls); without a subscription, an\nadministrator copies it from the connection's page.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A secret field of the connection, e.g. `webhook_secret`. Connections\nto the integration accept the field, whatever their auth scheme.",
+          "properties": {
+            "field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The callback says where to fetch the key (`ConnectWise` Manage's\n`Metadata.key_url`).",
+          "properties": {
+            "keyUrl": {
+              "$ref": "#/$defs/KeyUrl"
+            }
+          },
+          "required": [
+            "keyUrl"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SubscribePer": {
+      "enum": [
+        "connection",
+        "type"
+      ],
+      "type": "string"
+    },
+    "Subscription": {
+      "additionalProperties": false,
+      "description": "How Huxley registers for events.",
+      "properties": {
+        "lifetime": {
+          "description": "How long to ask for, e.g. `2d` (the calls read it as `expires_at`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "per": {
+          "$ref": "#/$defs/SubscribePer",
+          "default": "connection",
+          "description": "One vendor subscription per connection (default) or per event type\nin use."
+        },
+        "renew": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Call"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For subscriptions that expire, such as Microsoft Graph's."
+        },
+        "renewBefore": {
+          "description": "Renew this long before a subscription expires (default: a quarter\nof its lifetime).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "renewOn": {
+          "description": "Event types that mean \"renew now\", e.g. `reauthorizationRequired`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resubscribeOn": {
+          "description": "Event types that mean the vendor dropped the subscription, e.g.\n`subscriptionRemoved`: Huxley subscribes again.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "subscribe": {
+          "$ref": "#/$defs/Call"
+        },
+        "unsubscribe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Call"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "subscribe"
+      ],
+      "type": "object"
+    },
+    "Verify": {
+      "description": "How a callback is verified. Every callback must pass, and the URL's\ntoken is checked as well.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An HMAC of the raw body in a header.",
+          "properties": {
+            "algorithm": {
+              "$ref": "#/$defs/HmacAlgorithm",
+              "default": "sha256"
+            },
+            "hashKey": {
+              "description": "The HMAC key is the SHA-256 digest of the secret rather than the\nsecret itself (`ConnectWise` Manage).",
+              "type": "boolean"
+            },
+            "header": {
+              "description": "The header holding the signature, e.g. `x-content-signature`.",
+              "type": "string"
+            },
+            "prefix": {
+              "description": "Text before the signature, e.g. `sha256=`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "secret": {
+              "$ref": "#/$defs/Secret"
+            },
+            "timestampHeader": {
+              "description": "A signed timestamp header: the message is then\n`{timestamp}.{body}`, and requests more than 5 minutes off are\nrefused.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "hmac",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "header",
+            "secret"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A shared secret sent as it is in a header.",
+          "properties": {
+            "header": {
+              "type": "string"
+            },
+            "secret": {
+              "$ref": "#/$defs/Secret"
+            },
+            "type": {
+              "const": "header",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "header",
+            "secret"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A secret Huxley gave the vendor when subscribing, echoed in every\nevent at `path` (Microsoft Graph's `clientState`). Each event of a\nbatch must carry it.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "secret": {
+              "$ref": "#/$defs/Secret"
+            },
+            "type": {
+              "const": "client_state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "secret"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://usehuxley.io/schemas/integration-events/v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An integration's events.",
+  "properties": {
+    "dedupe": {
+      "description": "Where an event's unique id is (a path or an expression). An event\nwhose id was already received for the connection is a duplicate:\nrecorded once, dispatched once.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "handshake": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Handshake"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A handshake to answer before anything else, such as Microsoft\nGraph's `validationToken`."
+    },
+    "items": {
+      "description": "Where a batch's events are, e.g. `body.value`: each element becomes\nits own event. By default the body is one event.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "subscription": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Subscription"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How Huxley registers for events with the vendor. Without it, the\nconnection's page shows the URL (and secret) to paste into the\nvendor's settings."
+    },
+    "type": {
+      "description": "Where an event's type is: a dotted path (`body.Action`) or an\nexpression (`{{ body.Type | lower }}.{{ body.Action | lower }}`).",
+      "type": "string"
+    },
+    "types": {
+      "description": "The types this integration sends, for the trigger picker and the\ndocs. Events of other types are still recorded and dispatched.",
+      "items": {
+        "$ref": "#/$defs/EventType"
+      },
+      "type": "array"
+    },
+    "verify": {
+      "$ref": "#/$defs/Verify",
+      "description": "How a callback proves it came from the vendor."
+    }
+  },
+  "required": [
+    "verify",
+    "type"
+  ],
+  "title": "Huxley integration events v1",
+  "type": "object"
+}

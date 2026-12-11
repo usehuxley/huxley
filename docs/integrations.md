@@ -172,11 +172,37 @@ Workflows call an integration's actions with the `integration.action` step:
 - **The request:** built from the action's method, path and parameter locations, and authenticated from the connection (including OAuth 2.0 tokens). It's sent like an `http.request` step, so the same outbound rules, response size limit, error kinds and retries apply. The step's output is the response body.
 - **Supported bodies:** JSON, form-encoded and text. Multipart bodies aren't supported yet.
 
+## Integration events
+
+Some vendors call you back when something happens: an RMM says a device went offline, a PSA says a ticket changed, Microsoft Graph says a user was updated. An integration that **declares events** (in its pack's overlay, or your own; see [declaring events](pack-authoring.md#declaring-events)) gives each of its connections an inbound URL for them, and workflows react with an [`integration_event` trigger](workflows.md#triggers) (ADR-129). Events always go through workflows: nothing else acts on them.
+
+**The URL.** Open a connection from its integration's page. **Setup** shows its URL, `<public URL>/hooks/c/<connection id>/<token>`, with **Copy URL**. The token is random and only this connection's. Give the URL to the vendor: paste it into its webhook or callback settings. If the integration verifies with a secret Huxley generates, **Show Secret** (needs `connection:manage`, and each view is audited) shows it for the vendor's settings too. If it verifies with a secret of yours, set it as the connection's secret field (the declaration names it, for example `webhook_secret`).
+
+**What happens to a callback:**
+1. A wrong token or an unknown connection answers 404. Each connection takes at most 600 callbacks a minute (then 429), of at most 1 MB.
+2. A declared handshake, such as Microsoft Graph's `validationToken`, is answered at once: the token comes back as `text/plain`, and nothing is recorded.
+3. The callback is verified as the integration declares: an HMAC signature, a shared secret in a header, or a secret in every event. One that fails gets 401 and is recorded as **Refused**, without its payload, and never reaches a workflow.
+4. A batch (Graph sends several notifications in one request) is split into events. An event whose declared id was already received on the connection is a duplicate: it's dropped, and the answer counts it.
+5. Each event is recorded in the connection's **inbox** and the vendor gets `202 {"received", "duplicates"}` straight away. Workers then dispatch it.
+6. Every published workflow with a switched-on `integration_event` trigger for the integration, in the connection's organization or above it, whose `event`, `connection` and `filter` match, starts a run **in the connection's organization**. The event is `trigger.payload`, its type `trigger.type`.
+
+**The inbox.** **Events** on a connection's page lists what it received, newest first, filtered by type and status:
+- **Pending:** recorded, not dispatched yet (normally for a second at most).
+- **_n_ runs:** the runs it started, linked from the event.
+- **Unhandled:** dispatched, but no workflow wanted it. Check the trigger's `event` and `filter`.
+- **Refused:** it failed verification, with the reason.
+
+Open an event for its payload, its headers (credentials redacted) and its runs. **Replay Event** dispatches it again, to the workflows whose triggers match it now, including ones published since. It needs `workflow:run` in the connection's organization, because that's what it does: it starts runs there. Refused events can't be replayed.
+
+Events are kept as long as runs are (**Settings → Retention**), and large payloads go to object storage like large step outputs.
+
+**API:** `GET /api/v1/connections/{id}/events` (`type`, `status`: `pending`, `dispatched`, `unhandled` or `rejected`, `before`, `limit`), `GET /api/v1/connections/{id}/events/{eventId}`, `POST /api/v1/connections/{id}/events/{eventId}/replay`, `GET /api/v1/connections/{id}/event-endpoint` and `POST /api/v1/connections/{id}/event-endpoint/secret`.
+
 ## Permissions
 
 | Permission | Allows |
 |---|---|
 | `integration:read` | Viewing integrations and their actions (technicians and read-only users have it) |
 | `integration:manage` | Importing specs and new versions |
-| `connection:read` | Viewing connections, never their secrets (technicians have it) |
-| `connection:manage` | Creating connections and changing their credentials |
+| `connection:read` | Viewing connections, never their secrets (technicians have it), and their event inbox and URL |
+| `connection:manage` | Creating connections and changing their credentials, and seeing a connection's generated event secret |

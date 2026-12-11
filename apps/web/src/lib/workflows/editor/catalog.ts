@@ -4,7 +4,16 @@
  * blocks it holds (ADR-020, ADR-022).
  */
 
-export type FieldKind = 'text' | 'expression' | 'number' | 'boolean' | 'json' | 'select' | 'action';
+export type FieldKind =
+	| 'text'
+	| 'expression'
+	| 'number'
+	| 'boolean'
+	| 'json'
+	| 'select'
+	| 'action'
+	/** One value or several, typed comma-separated: a string, or a list of them. */
+	| 'list';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -1567,6 +1576,23 @@ export function stepSpec(type: unknown): StepSpec | undefined {
 export type Step = Record<string, unknown>;
 /** Where a value sits in the document: keys and indices from the root. */
 export type Path = (string | number)[];
+
+/** A `list` field's text: its values comma-separated. */
+export function listText(value: unknown): string {
+	const one = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
+	if (Array.isArray(value)) return value.map(one).join(', ');
+	return value === undefined || value === null ? '' : one(value);
+}
+
+/** A `list` field's value from its text: one string, or a list of several. */
+export function listValue(text: string): string | string[] | undefined {
+	const parts = text
+		.split(',')
+		.map((p) => p.trim())
+		.filter(Boolean);
+	if (parts.length === 0) return undefined;
+	return parts.length === 1 ? parts[0] : parts;
+}
 
 export function isStep(value: unknown): value is Step {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);

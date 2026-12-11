@@ -68,6 +68,19 @@ impl Payloads {
         run_id: Uuid,
         value: &Json,
     ) -> EngineResult<Option<Spilled>> {
+        let key = format!(
+            "workflow-payloads/{org_id}/{run_id}/{}.json",
+            Uuid::now_v7()
+        );
+        Ok(self
+            .spill_to(&key, value)
+            .await?
+            .map(|marker| Spilled { marker, key }))
+    }
+
+    /// Spills `value` to `key` if it's over the threshold (and storage is
+    /// set up), returning the marker to keep in its place.
+    pub(crate) async fn spill_to(&self, key: &str, value: &Json) -> EngineResult<Option<Json>> {
         let Some(storage) = &self.storage else {
             return Ok(None);
         };
@@ -78,19 +91,12 @@ impl Payloads {
         if bytes.len() <= self.spill_bytes {
             return Ok(None);
         }
-        let key = format!(
-            "workflow-payloads/{org_id}/{run_id}/{}.json",
-            Uuid::now_v7()
-        );
         let size = bytes.len();
         storage
-            .put(&key, bytes.into())
+            .put(key, bytes.into())
             .await
             .map_err(|e| EngineError::Storage(e.to_string()))?;
-        Ok(Some(Spilled {
-            marker: json!({ SPILLED: { "bytes": size } }),
-            key,
-        }))
+        Ok(Some(json!({ SPILLED: { "bytes": size } })))
     }
 
     /// Reads a spilled value back.
