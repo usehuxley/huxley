@@ -1,4 +1,5 @@
 import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
+import { isApiProblem } from '@usehuxley/api-client';
 import { formString } from '#lib/forms.ts';
 import { KINDS, kindInfo, type ProjectKind } from '#lib/projects/kinds.ts';
 import { api } from '#lib/server/api.ts';
@@ -62,9 +63,10 @@ const rowOf = (item: Listed): ProjectRow => ({
 export const load: PageServerLoad = async (event) => {
 	const id = event.params.id;
 	const client = api(event);
-	const [project, items, tagging] = await Promise.all([
+	const [project, items, pages, tagging] = await Promise.all([
 		client.GET('/api/v1/engine-projects/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/engine-projects/{id}/items', { params: { path: { id } } }),
+		client.GET('/api/v1/engine-projects/{id}/pages', { params: { path: { id } } }),
 		loadItemTags(event, 'engine_project', id)
 	]);
 	if (project.response.status === 404) error(404, 'No such project.');
@@ -97,7 +99,7 @@ export const load: PageServerLoad = async (event) => {
 			};
 		})
 	);
-	return { project: p, groups, tagging };
+	return { project: p, groups, pages: pages.data ?? [], tagging };
 };
 
 async function setItems(event: RequestEvent, join: boolean) {
@@ -140,7 +142,95 @@ async function patch(
 	return { message: done };
 }
 
+/** What a knowledge page action that failed sends back. */
+function pageFailure(status: number, problem: unknown, fallback: string) {
+	return fail(status, { message: problemMessage(problem, fallback) });
+}
+
+const pagePath = (event: RequestEvent, slug: string) => ({
+	params: { path: { id: event.params.id ?? '', slug } }
+});
+
 export const actions: Actions = {
+	newPage: async (event) => {
+		const form = await event.request.formData();
+		const title = formString(form, 'title').trim();
+		const slug = formString(form, 'slug').trim();
+		if (!title || !slug) return fail(400, { message: 'Give the page a title and a slug.' });
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/engine-projects/{id}/pages', {
+			params: { path: { id: event.params.id ?? '' } },
+			body: { title, slug, body: '' }
+		});
+		if (!data) return pageFailure(response.status, problem, 'Could not make the page.');
+		return { message: 'Page added.', pageSlug: data.slug };
+	},
+	savePage: async (event) => {
+		const form = await event.request.formData();
+		const slug = formString(form, 'slug');
+		const body = formString(form, 'body');
+		const revision = Number(formString(form, 'revision'));
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PATCH('/api/v1/engine-projects/{id}/pages/{slug}', {
+			...pagePath(event, slug),
+			body: { revision, body }
+		});
+		if (data) return { message: 'Saved.', pageSlug: data.slug };
+		if (response.status === 409 && isApiProblem(problem) && problem.currentRevision != null) {
+			return fail(409, {
+				conflict: true,
+				currentRevision: problem.currentRevision,
+				message: 'Someone else saved this page since you opened it.'
+			});
+		}
+		return pageFailure(response.status, problem, 'Could not save the page.');
+	},
+	renamePage: async (event) => {
+		const form = await event.request.formData();
+		const slug = formString(form, 'slug');
+		const title = formString(form, 'title').trim();
+		const newSlug = formString(form, 'newSlug').trim();
+		const revision = Number(formString(form, 'revision'));
+		if (!title || !newSlug) return fail(400, { message: 'Give the page a title and a slug.' });
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PATCH('/api/v1/engine-projects/{id}/pages/{slug}', {
+			...pagePath(event, slug),
+			body: { revision, title, slug: newSlug }
+		});
+		if (!data) return pageFailure(response.status, problem, 'Could not rename the page.');
+		return { message: 'Page renamed.', pageSlug: data.slug, renamedFrom: slug };
+	},
+	deletePage: async (event) => {
+		const form = await event.request.formData();
+		const slug = formString(form, 'slug');
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/engine-projects/{id}/pages/{slug}',
+			pagePath(event, slug)
+		);
+		if (!response.ok) return pageFailure(response.status, problem, 'Could not delete the page.');
+		return { message: 'Page deleted.', deletedSlug: slug };
+	},
+	reorderPages: async (event) => {
+		const form = await event.request.formData();
+		const slugs = form.getAll('slug').filter((v): v is string => typeof v === 'string');
+		const { error: problem, response } = await api(event).PUT(
+			'/api/v1/engine-projects/{id}/pages/order',
+			{ params: { path: { id: event.params.id ?? '' } }, body: { slugs } }
+		);
+		if (!response.ok) {
+			return pageFailure(response.status, problem, 'Could not reorder the pages.');
+		}
+		return { reordered: true };
+	},
 	tag: itemTagAction('engine_project'),
 	add: (event) => setItems(event, true),
 	remove: (event) => setItems(event, false),

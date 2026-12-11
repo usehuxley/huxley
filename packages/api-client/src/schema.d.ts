@@ -5103,6 +5103,87 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/engine-projects/{id}/pages': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** An engine project's knowledge pages in order, without their bodies. */
+		get: operations['list_engine_project_pages'];
+		put?: never;
+		/** Makes a knowledge page, last in the project's order. */
+		post: operations['create_engine_project_page'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/engine-projects/{id}/pages/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Puts the project's knowledge pages in order. `slugs` names each page
+		 *     once. Revisions don't change.
+		 */
+		put: operations['reorder_engine_project_pages'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/engine-projects/{id}/pages/{slug}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A knowledge page, with its markdown body. */
+		get: operations['get_engine_project_page'];
+		put?: never;
+		post?: never;
+		/** Deletes a knowledge page. */
+		delete: operations['delete_engine_project_page'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes a knowledge page's title, slug or body, made on `revision`.
+		 *     Saving bumps the revision. A page saved meanwhile is a 409 with its
+		 *     `currentRevision`.
+		 */
+		patch: operations['update_engine_project_page'];
+		trace?: never;
+	};
+	'/api/v1/engine-projects/{id}/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Renders markdown as the project's knowledge pages show it (for the
+		 *     editor's preview).
+		 */
+		post: operations['preview_engine_project_page'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/entities/{entity_type}/{id}/attachments': {
 		parameters: {
 			query?: never;
@@ -15159,6 +15240,12 @@ export interface components {
 		};
 		/** @description An RFC 9457 problem details response. */
 		ApiError: {
+			/**
+			 * Format: int64
+			 * @description For a revision conflict (409): the thing's current revision, to
+			 *     reload it at.
+			 */
+			currentRevision?: number | null;
 			detail?: string | null;
 			errors?: components['schemas']['FieldError'][];
 			/** Format: int32 */
@@ -18263,6 +18350,85 @@ export interface components {
 			snippets?: components['schemas']['ProjectItem'][] | null;
 			workflows?: components['schemas']['ProjectItem'][] | null;
 		};
+		/** @description A page, with its markdown body. */
+		EngineProjectPage: {
+			/** @description Markdown. */
+			body: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: int32 */
+			position: number;
+			/** Format: uuid */
+			projectId: string;
+			/** Format: int32 */
+			revision: number;
+			slug: string;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: uuid */
+			updatedBy?: string | null;
+			updatedByName?: string | null;
+		};
+		/** @description Changes to a page, made on `revision`: what's left out stays as it is. */
+		EngineProjectPageChanges: {
+			/** @description Markdown, at most 256 KB. */
+			body?: string | null;
+			/**
+			 * Format: int32
+			 * @description The revision the changes were made on. Another one (the page was
+			 *     saved meanwhile) is a 409 with the current revision.
+			 */
+			revision: number;
+			/** @description A new slug (renames the page's address). */
+			slug?: string | null;
+			title?: string | null;
+		};
+		/** @description A page in the project's list, without its body. */
+		EngineProjectPageSummary: {
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: int32
+			 * @description Its place in the project's order (lowest first).
+			 */
+			position: number;
+			/**
+			 * Format: int32
+			 * @description Bumped by every save, from 1.
+			 */
+			revision: number;
+			/**
+			 * Format: int32
+			 * @description How long the body is, in bytes.
+			 */
+			size: number;
+			/** @description Unique in the project: lowercase letters, digits and dashes. */
+			slug: string;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: uuid */
+			updatedBy?: string | null;
+			updatedByName?: string | null;
+		};
+		EngineProjectPreviewRequest: {
+			/** @description Markdown, at most 256 KB. */
+			body: string;
+		};
+		EngineProjectPreviewResponse: {
+			/**
+			 * @description The markdown as sanitized HTML (raw HTML escaped, only safe link
+			 *     addresses kept), as the knowledge base renders it.
+			 */
+			html: string;
+		};
 		/**
 		 * @description A project in the list: with how many items of each kind it holds and
 		 *     its tags.
@@ -21249,6 +21415,15 @@ export interface components {
 		NewAuditLink: components['schemas']['AuditLink'] & {
 			token: string;
 		};
+		/** @description A page to make. It goes last in the project's order. */
+		NewEngineProjectPage: {
+			/** @description Markdown, at most 256 KB. */
+			body?: string;
+			/** @description `^[a-z][a-z0-9-]{0,63}$`, unique in the project (not `order`). */
+			slug: string;
+			/** @description 1 to 200 characters. */
+			title: string;
+		};
 		/** @description Settings for a new field. `key` is optional (derived from the label). */
 		NewField: {
 			entityType: string;
@@ -24023,6 +24198,10 @@ export interface components {
 		ReopenTimesheet: {
 			/** @description Needed when a reviewer reopens one: why. */
 			note?: string | null;
+		};
+		ReorderPagesRequest: {
+			/** @description Every page's slug once, in the order wanted. */
+			slugs: string[];
 		};
 		/** @description Something running low, and what to order. */
 		ReorderSuggestion: {
@@ -37781,6 +37960,295 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_engine_project_pages: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPageSummary'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_engine_project_page: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewEngineProjectPage'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPage'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The slug is taken in the project, or the project is archived */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_engine_project_pages: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReorderPagesRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPageSummary'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The project is archived */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The slugs aren't each of the project's pages once */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_engine_project_page: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				slug: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPage'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_engine_project_page: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				slug: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The project is archived */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_engine_project_page: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				slug: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EngineProjectPageChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPage'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description The page was saved meanwhile (`currentRevision`), the slug is taken, or the project is archived */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	preview_engine_project_page: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EngineProjectPreviewRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectPreviewResponse'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

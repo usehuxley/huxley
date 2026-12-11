@@ -39,9 +39,10 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_project),
         )
         .route("/{id}/items", get(list_project_items))
+        .merge(crate::engine_project_page_routes::routes())
 }
 
-fn db_err(e: impl std::fmt::Display) -> ApiError {
+pub(crate) fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
@@ -59,7 +60,7 @@ fn map_err(e: EngineProjectError) -> ApiError {
 }
 
 /// The project, checking `permission` at its organization.
-async fn authorize(
+pub(crate) async fn authorize(
     state: &AppState,
     authed: &Authed,
     permission: &str,

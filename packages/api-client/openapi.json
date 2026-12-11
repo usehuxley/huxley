@@ -13259,6 +13259,405 @@
 				}
 			}
 		},
+		"/api/v1/engine-projects/{id}/pages": {
+			"get": {
+				"tags": ["engine-projects"],
+				"summary": "An engine project's knowledge pages in order, without their bodies.",
+				"operationId": "list_engine_project_pages",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/EngineProjectPageSummary"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["engine-projects"],
+				"summary": "Makes a knowledge page, last in the project's order.",
+				"operationId": "create_engine_project_page",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewEngineProjectPage"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectPage"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The slug is taken in the project, or the project is archived",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/{id}/pages/order": {
+			"put": {
+				"tags": ["engine-projects"],
+				"summary": "Puts the project's knowledge pages in order. `slugs` names each page\nonce. Revisions don't change.",
+				"operationId": "reorder_engine_project_pages",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ReorderPagesRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/EngineProjectPageSummary"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The project is archived",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "The slugs aren't each of the project's pages once",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/{id}/pages/{slug}": {
+			"get": {
+				"tags": ["engine-projects"],
+				"summary": "A knowledge page, with its markdown body.",
+				"operationId": "get_engine_project_page",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectPage"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["engine-projects"],
+				"summary": "Deletes a knowledge page.",
+				"operationId": "delete_engine_project_page",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The project is archived",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["engine-projects"],
+				"summary": "Changes a knowledge page's title, slug or body, made on `revision`.\nSaving bumps the revision. A page saved meanwhile is a 409 with its\n`currentRevision`.",
+				"operationId": "update_engine_project_page",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EngineProjectPageChanges"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectPage"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The page was saved meanwhile (`currentRevision`), the slug is taken, or the project is archived",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/{id}/preview": {
+			"post": {
+				"tags": ["engine-projects"],
+				"summary": "Renders markdown as the project's knowledge pages show it (for the\neditor's preview).",
+				"operationId": "preview_engine_project_page",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EngineProjectPreviewRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectPreviewResponse"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/entities/{entity_type}/{id}/attachments": {
 			"get": {
 				"tags": ["fields"],
@@ -40551,6 +40950,11 @@
 				"description": "An RFC 9457 problem details response.",
 				"required": ["type", "title", "status"],
 				"properties": {
+					"currentRevision": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "For a revision conflict (409): the thing's current revision, to\nreload it at."
+					},
 					"detail": {
 						"type": ["string", "null"]
 					},
@@ -48183,6 +48587,161 @@
 					}
 				}
 			},
+			"EngineProjectPage": {
+				"type": "object",
+				"description": "A page, with its markdown body.",
+				"required": [
+					"id",
+					"projectId",
+					"orgId",
+					"slug",
+					"title",
+					"body",
+					"position",
+					"revision",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"projectId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"slug": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"updatedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"updatedByName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"EngineProjectPageChanges": {
+				"type": "object",
+				"description": "Changes to a page, made on `revision`: what's left out stays as it is.",
+				"required": ["revision"],
+				"properties": {
+					"body": {
+						"type": ["string", "null"],
+						"description": "Markdown, at most 256 KB."
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the changes were made on. Another one (the page was\nsaved meanwhile) is a 409 with the current revision."
+					},
+					"slug": {
+						"type": ["string", "null"],
+						"description": "A new slug (renames the page's address)."
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"EngineProjectPageSummary": {
+				"type": "object",
+				"description": "A page in the project's list, without its body.",
+				"required": ["id", "slug", "title", "position", "revision", "size", "updatedAt"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Its place in the project's order (lowest first)."
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Bumped by every save, from 1."
+					},
+					"size": {
+						"type": "integer",
+						"format": "int32",
+						"description": "How long the body is, in bytes."
+					},
+					"slug": {
+						"type": "string",
+						"description": "Unique in the project: lowercase letters, digits and dashes."
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"updatedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"updatedByName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"EngineProjectPreviewRequest": {
+				"type": "object",
+				"required": ["body"],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown, at most 256 KB."
+					}
+				}
+			},
+			"EngineProjectPreviewResponse": {
+				"type": "object",
+				"required": ["html"],
+				"properties": {
+					"html": {
+						"type": "string",
+						"description": "The markdown as sanitized HTML (raw HTML escaped, only safe link\naddresses kept), as the knowledge base renders it."
+					}
+				}
+			},
 			"EngineProjectSummary": {
 				"allOf": [
 					{
@@ -55247,6 +55806,26 @@
 				],
 				"description": "A new link, with its token (shown only now)."
 			},
+			"NewEngineProjectPage": {
+				"type": "object",
+				"description": "A page to make. It goes last in the project's order.",
+				"required": ["slug", "title"],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown, at most 256 KB."
+					},
+					"slug": {
+						"type": "string",
+						"description": "`^[a-z][a-z0-9-]{0,63}$`, unique in the project (not `order`)."
+					},
+					"title": {
+						"type": "string",
+						"description": "1 to 200 characters."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewField": {
 				"type": "object",
 				"description": "Settings for a new field. `key` is optional (derived from the label).",
@@ -61966,6 +62545,20 @@
 					"note": {
 						"type": ["string", "null"],
 						"description": "Needed when a reviewer reopens one: why."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReorderPagesRequest": {
+				"type": "object",
+				"required": ["slugs"],
+				"properties": {
+					"slugs": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Every page's slug once, in the order wanted."
 					}
 				},
 				"additionalProperties": false
