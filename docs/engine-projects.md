@@ -4,7 +4,7 @@ An engine project groups the workflows, forms, scripts, snippets and datasets yo
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
-Each project has its own page, with an overview of its items, its knowledge pages and its own assistant. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Packing and Git sync for the whole project come later ([ADR-127](adr/0127-engine-projects.md)).
+Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Git sync for the whole project comes later ([ADR-127](adr/0127-engine-projects.md)).
 
 ## The Projects page
 
@@ -61,6 +61,40 @@ Without `engine_project:manage`, or while the project is archived, the pages can
 
 The assistant uses the AI provider of the project's organization.
 
+## Making a pack of a project
+
+A project brings together the workflows, forms, scripts, snippets and datasets of one piece of work, so it's the easy way to [share it as a pack](pack-authoring.md#from-an-engine-project). Open **Pack** on the project's page (`?tab=pack`).
+
+**Pack details** start from the project: the key is the organization's name and the project's key (`contoso/new-starters`), the name and description are the project's, and the version is `0.1.0`. Change them as you like.
+
+Below them is everything the pack would hold, by kind: the project's items, and everything they need, and what that needs in turn:
+
+- the scripts their `script` and `core.agent.run_script` steps run;
+- the workflows their `subworkflow` steps call;
+- the forms whose triggers start them, and for a form in the project, the workflows it starts;
+- the snippets their expressions name (`snippet('…')`), and the snippets those use;
+- the datasets their `dataset.query` and `dataset.upsert` steps use, and forms take choices from;
+- the integrations their `integration.action` steps, poll and `integration_event` triggers, script connections and form choices call;
+- the knowledge templates `core.kb.template` and `core.kb.draft` read.
+
+Only names written out count: a key made by an expression (`script: "{{ inputs.which }}"`) can't be known until a run. Names are looked up as runs look them up: in the project's organization, else the nearest organization above it. Each item says where it is:
+
+| Shown as                 | Means                                                  | Can go in       |
+| ------------------------ | ------------------------------------------------------ | --------------- |
+| **In this project**      | One of the project's items                             | Yes, ticked     |
+| **In** _another project_ | Another project's item that this one needs             | Yes, ticked     |
+| **In no project**        | An item of the organization's, in no project           | Yes, ticked     |
+| **From** _a pack_        | Installed by a pack (also shown with the above)        | Yes, not ticked |
+| **Built in**             | From a built-in pack. The installer needs that pack    | No              |
+| **Organization above**   | An organization above's. The installer needs their own | No              |
+| **Missing**              | Named, but nothing here or above has that key          | No              |
+
+An item a pack installed starts unticked: the installer can install that pack instead, and a pack can't install over another pack's items. Tick it to bring it anyway.
+
+**Before you download** lists what the installer will need: missing items, built-in packs, items of an organization above, items something ticked needs that you unticked, and the variables the workflows and snippets read (`vars.…` and `secrets.…`, names only, never their values), which the installing organization must set. Kinds you can't view aren't listed, only counted.
+
+**Download Pack** exports what's ticked, as **Settings → Packs → Export a pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed: sign it with `huxley pack sign`. Exporting needs `pack:install` at the project's organization, and the permissions to read what goes in.
+
 ## Making items in a project
 
 Each list's **New** dialog has a **Project** field when the organization has projects and you may manage them. It starts with the project you're looking at (`?project=` in the address). `?new=1` on a list page opens the dialog, as the project page's **New** buttons do.
@@ -89,15 +123,18 @@ Putting an item in a project or taking it out also needs the permission to chang
 
 ## API
 
-|                                          |                                                                                                                                                             |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/engine-projects`            | Projects you can see, each with `counts` of its items by kind and its `tagIds`. `?orgId=` for one organization's, `?archived=true` to include archived ones |
-| `POST /api/v1/engine-projects`           | `{ "orgId": ..., "key": "new-starters", "name": "New starters", "description": null }`                                                                      |
-| `GET /api/v1/engine-projects/{id}`       | A project, with `counts` of its workflows, forms, scripts, snippets and datasets                                                                            |
-| `PATCH /api/v1/engine-projects/{id}`     | `{ "name": ..., "description": ..., "archived": true }`. What you leave out stays as it is, and an empty description clears it                              |
-| `DELETE /api/v1/engine-projects/{id}`    | Delete it. Its items stay, in no project                                                                                                                    |
-| `GET /api/v1/engine-projects/{id}/items` | Its items by kind (`workflows`, `forms`, ...), each `{ id, key, name, folderId }`, for the kinds you can see                                                |
-| `POST /api/v1/engine-projects/items`     | `{ "kind": "workflow", "itemIds": [...], "projectId": ... }` puts 1 to 500 items in a project, all or none. `"projectId": null` takes them out              |
+|                                               |                                                                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/engine-projects`                 | Projects you can see, each with `counts` of its items by kind and its `tagIds`. `?orgId=` for one organization's, `?archived=true` to include archived ones |
+| `POST /api/v1/engine-projects`                | `{ "orgId": ..., "key": "new-starters", "name": "New starters", "description": null }`                                                                      |
+| `GET /api/v1/engine-projects/{id}`            | A project, with `counts` of its workflows, forms, scripts, snippets and datasets                                                                            |
+| `PATCH /api/v1/engine-projects/{id}`          | `{ "name": ..., "description": ..., "archived": true }`. What you leave out stays as it is, and an empty description clears it                              |
+| `DELETE /api/v1/engine-projects/{id}`         | Delete it. Its items stay, in no project                                                                                                                    |
+| `GET /api/v1/engine-projects/{id}/items`      | Its items by kind (`workflows`, `forms`, ...), each `{ id, key, name, folderId }`, for the kinds you can see                                                |
+| `POST /api/v1/engine-projects/items`          | `{ "kind": "workflow", "itemIds": [...], "projectId": ... }` puts 1 to 500 items in a project, all or none. `"projectId": null` takes them out              |
+| `POST /api/v1/engine-projects/{id}/pack-plan` | What a pack of the project would hold (see below)                                                                                                           |
+
+`pack-plan` needs `engine_project:read`. It gives `items`, each `{ kind, key, id, name, status, project, pack, archived, exportable, suggested, requiredBy }`: `kind` as the export names it (`workflows`, `forms`, `scripts`, `snippets`, `datasets`, `integrations`, `kbTemplates`), `status` one of `project`, `other_project`, `no_project`, `built_in`, `parent_org` and `missing`, `pack` the pack that installed it (`key`, `name`, `version`, `builtIn`), `suggested` whether the Pack tab ticks it to start with, and `requiredBy` the items (`{ kind, key }`) that need it. `variables` are `{ namespace, key, usedBy }`, and `hidden` counts the items needed of kinds you can't view (`{ kind, count }`). Post the ids you want to `POST /api/v1/packs/export`.
 
 Knowledge pages, under `/api/v1/engine-projects/{id}`:
 

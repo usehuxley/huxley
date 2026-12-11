@@ -5127,6 +5127,30 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/engine-projects/{id}/pack-plan': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * What a pack made from the project would hold: its items and everything
+		 *     they need, transitively, each flagged with where it is (in this project,
+		 *     another, none, built in, an organization above, or missing), and the
+		 *     variables the installer must set. Needs `engine_project:read` at the
+		 *     project's organization; kinds the caller can't view there are only
+		 *     counted (`hidden`).
+		 */
+		post: operations['engine_project_pack_plan'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/engine-projects/{id}/pages': {
 		parameters: {
 			query?: never;
@@ -9127,7 +9151,9 @@ export interface paths {
 		put?: never;
 		/**
 		 * Builds an unsigned pack of an organization's integrations, workflows
-		 *     (their drafts), forms, scripts, snippets and knowledge templates. Sign it with `huxley pack sign`.
+		 *     (their drafts), forms, scripts, snippets, knowledge templates and
+		 *     datasets (their definitions, not their rows). Sign it with
+		 *     `huxley pack sign`.
 		 *     Connections and secrets are never included.
 		 */
 		post: operations['export_pack'];
@@ -18192,6 +18218,12 @@ export interface components {
 			removed: string[];
 			renamed: components['schemas']['Rename'][];
 		};
+		/**
+		 * @description The kinds of items one item can need, named as a pack export names them.
+		 * @enum {string}
+		 */
+		DependencyKind:
+			'workflows' | 'forms' | 'scripts' | 'snippets' | 'datasets' | 'integrations' | 'kbTemplates';
 		/** @description The neighborhood of an asset, for its dependency map. */
 		DependencyMap: {
 			edges: components['schemas']['MapEdge'][];
@@ -18925,6 +18957,11 @@ export interface components {
 		 *     of the organization's items to include.
 		 */
 		ExportRequest: {
+			/**
+			 * @description Datasets: their definitions (columns and primary key), never their
+			 *     rows or sync settings.
+			 */
+			datasets?: string[];
 			description?: string;
 			forms?: string[];
 			integrations?: string[];
@@ -21959,6 +21996,13 @@ export interface components {
 			/** @description The pack's version (semver). */
 			version: string;
 		};
+		/** @description What a pack made from a project would hold. */
+		PackPlan: {
+			hidden: components['schemas']['PlanHidden'][];
+			/** @description By kind, then the project's items first, then by key. */
+			items: components['schemas']['PlanItem'][];
+			variables: components['schemas']['PlanVariable'][];
+		};
 		/**
 		 * @description How the next page is asked for.
 		 * @enum {string}
@@ -22179,6 +22223,80 @@ export interface components {
 			 * @description Remaining estimates of their project tasks falling that week.
 			 */
 			projectHours: number;
+		};
+		/** @description Items needed of a kind the caller can't view: only how many. */
+		PlanHidden: {
+			count: number;
+			kind: components['schemas']['DependencyKind'];
+		};
+		/** @description One item a pack made from the project would hold, or needs. */
+		PlanItem: {
+			archived: boolean;
+			/** @description Whether the export can include it. */
+			exportable: boolean;
+			/**
+			 * Format: uuid
+			 * @description Its id (none when it's missing): what the export takes.
+			 */
+			id?: string | null;
+			key: string;
+			/**
+			 * @description As the export names it: `workflows`, `forms`, `scripts`, `snippets`,
+			 *     `datasets`, `integrations` or `kbTemplates`.
+			 */
+			kind: components['schemas']['DependencyKind'];
+			/**
+			 * @description Its name (none when it's missing, or of an organization above that
+			 *     the caller can't view).
+			 */
+			name?: string | null;
+			pack?: components['schemas']['PlanPack'] | null;
+			project?: components['schemas']['PlanProject'] | null;
+			/**
+			 * @description The items that need it (none: one of the project's items nothing
+			 *     else needs).
+			 */
+			requiredBy: components['schemas']['PlanRef'][];
+			status: components['schemas']['PlanStatus'];
+			/**
+			 * @description Whether to tick it to start with: the project's items, and what they
+			 *     need of the organization's own (not what a pack installed, which the
+			 *     installer can get from that pack).
+			 */
+			suggested: boolean;
+		};
+		/** @description The pack an item came from. */
+		PlanPack: {
+			builtIn: boolean;
+			key: string;
+			name: string;
+			version: string;
+		};
+		/** @description The project an item of another project is in. */
+		PlanProject: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/** @description An item, by kind and key. */
+		PlanRef: {
+			key: string;
+			kind: components['schemas']['DependencyKind'];
+		};
+		/**
+		 * @description Where an item in a pack plan is, which decides whether it can go in.
+		 * @enum {string}
+		 */
+		PlanStatus: 'project' | 'other_project' | 'no_project' | 'built_in' | 'parent_org' | 'missing';
+		/**
+		 * @description A variable some of the items read, which the installing organization
+		 *     must set. Its name, never its value.
+		 */
+		PlanVariable: {
+			key: string;
+			/** @description `vars` or `secrets`. */
+			namespace: string;
+			usedBy: components['schemas']['PlanRef'][];
 		};
 		Policy: {
 			description: string;
@@ -38042,6 +38160,35 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['EngineProjectItems'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	engine_project_pack_plan: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PackPlan'];
 				};
 			};
 			404: {

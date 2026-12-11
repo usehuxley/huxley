@@ -6,6 +6,7 @@
 //! Publishing requires none: structure (`huxley-hwf`) and expressions
 //! (`huxley-expr`) both have to check out.
 
+pub mod dependencies;
 pub mod integration_usage;
 pub mod interface;
 pub mod overview;

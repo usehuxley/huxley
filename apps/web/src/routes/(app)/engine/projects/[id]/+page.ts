@@ -3,15 +3,18 @@ import type { ProjectAssistant } from '#lib/assistant/live.ts';
 import type { PageLoad } from './$types';
 
 export type KnowledgePage = components['schemas']['EngineProjectPage'];
+export type PackPlan = components['schemas']['PackPlan'];
+type Packing = { plan: PackPlan; orgName: string | null };
 
-const TABS = ['overview', 'knowledge', 'assistant'] as const;
+const TABS = ['overview', 'knowledge', 'assistant', 'pack'] as const;
 export type ProjectTab = (typeof TABS)[number];
 
 /**
  * The open tab (`?tab=`); on Knowledge, the open page (`?page=`, else the
  * first) with its body; on Assistant, the project's conversations and the
- * open one (`?conversation=`). Apart from the server's load, so moving
- * between pages or conversations doesn't reload the project's items.
+ * open one (`?conversation=`); on Pack, what a pack of the project would
+ * hold. Apart from the server's load, so moving between pages or
+ * conversations doesn't reload the project's items.
  */
 export const load: PageLoad = async ({ data, url, params, fetch, depends }) => {
 	const wantedTab = url.searchParams.get('tab');
@@ -35,5 +38,11 @@ export const load: PageLoad = async ({ data, url, params, fetch, depends }) => {
 		const res = await fetch(`${base}/assistant?${query}`);
 		if (res.ok) assistant = (await res.json()) as ProjectAssistant;
 	}
-	return { ...data, tab, knowledgePage, missingPage: missing, assistant };
+	const packPlan: Packing | null =
+		tab === 'pack'
+			? await fetch(`${base}/pack-plan?orgId=${encodeURIComponent(data.project.orgId)}`).then(
+					(res) => (res.ok ? (res.json() as Promise<Packing>) : null)
+				)
+			: null;
+	return { ...data, tab, knowledgePage, missingPage: missing, assistant, packPlan };
 };
