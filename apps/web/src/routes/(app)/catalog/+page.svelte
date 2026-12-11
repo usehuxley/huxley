@@ -173,7 +173,7 @@
 			</p>
 		</div>
 		{#if canManage}
-			<Button onclick={() => edit(null)}><Plus size={16} /> New product</Button>
+			<Button onclick={() => edit(null)}><Plus size={16} /> New Product</Button>
 		{/if}
 	</header>
 
@@ -387,7 +387,7 @@
 						variant="secondary"
 						onclick={() => (parts = [...parts, { productId: '', quantity: '1' }])}
 					>
-						<Plus size={14} /> Add a product
+						<Plus size={14} /> Add a Product
 					</Button>
 				</div>
 			</fieldset>

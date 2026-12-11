@@ -120,7 +120,7 @@
 			</ol>
 		</Card>
 		{#if open}
-			<div><Button type="submit" variant="primary">Save results</Button></div>
+			<div><Button type="submit" variant="primary">Save Results</Button></div>
 		{/if}
 	</form>
 
@@ -135,7 +135,7 @@
 					<input type="checkbox" name="raiseFindings" checked /> Raise a finding for each requirement
 					not met or partially met
 				</label>
-				<div><Button type="submit">Complete it</Button></div>
+				<div><Button type="submit">Complete It</Button></div>
 			</form>
 		</Card>
 	{/if}

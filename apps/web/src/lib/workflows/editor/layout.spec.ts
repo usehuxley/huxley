@@ -247,6 +247,26 @@ describe('canvas layout', () => {
 		expect(branches.edges.some((e) => e.loop)).toBe(false);
 	});
 
+	it("shows a request's Each page once it has steps or is selected, looping to the next page", () => {
+		const request = { id: 'list', type: 'http.request', with: { url: 'x' } };
+		// Without steps, a request is just a step.
+		const plain = layout(doc([request]), null);
+		expect(plain.nodes.some((n) => n.id === 'spec.steps[0]:join')).toBe(false);
+		// Selected, its empty Each page shows, to add a first step to.
+		const selected = layout(doc([request]), 'spec.steps[0]');
+		expect(selected.nodes.some((n) => n.id === 'spec.steps[0].each_page:empty')).toBe(true);
+		// With steps, it loops back for the next page.
+		const paged = layout(
+			doc([{ ...request, each_page: [{ id: 'save', type: 'transform' }] }]),
+			null
+		);
+		expect(paged.edges.find((e) => e.loop)).toMatchObject({
+			source: 'spec.steps[0]:join',
+			target: 'spec.steps[0]',
+			label: 'Next page'
+		});
+	});
+
 	it('an empty workflow still offers a first step, and read-only offers none', () => {
 		const empty = layout(doc([]), null);
 		expect(edge(empty, 'start', 'end')?.insert?.label).toBe('Add a step at the start of Steps');

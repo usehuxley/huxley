@@ -312,7 +312,7 @@
 					mode = 'compare';
 				}}
 			>
-				{r.setBelow.length} below override
+				{r.setBelow.length} Below Override
 			</button>
 		{/if}
 	{:else if w === 'override'}
@@ -375,7 +375,7 @@
 						adding = true;
 					}}
 				>
-					<Plus size={15} /> Add variable
+					<Plus size={15} /> Add Variable
 				</Button>
 			{/if}
 		</div>
@@ -442,7 +442,7 @@
 				class="text-[13px] font-semibold text-accent hover:underline"
 				onclick={clearFilters}
 			>
-				Clear filters
+				Clear Filters
 			</button>
 		{/if}
 		{#if below.length}
@@ -725,7 +725,7 @@
 					<input type="hidden" name="orgId" value={drawerOrg} />
 					<input type="hidden" name="key" value={row.key} />
 					<button type="submit" class="text-[13px] font-semibold text-accent hover:underline">
-						Remove the override and inherit {atOrg?.overrides?.name}’s value
+						Remove the Override and Inherit {atOrg?.overrides?.name}’s Value
 					</button>
 				</form>
 			{/if}
@@ -901,6 +901,6 @@
 	{#snippet footer()}
 		<span class="ml-auto"></span>
 		<Button onclick={() => (adding = false)}>Cancel</Button>
-		<Button variant="primary" type="submit" form="var-new" disabled={!keyOk}>Add variable</Button>
+		<Button variant="primary" type="submit" form="var-new" disabled={!keyOk}>Add Variable</Button>
 	{/snippet}
 </Drawer>

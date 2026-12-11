@@ -44,7 +44,7 @@
 					<FileText size={16} /> Templates
 				</Button>
 				<Button href={resolve('/(app)/knowledge/new')} variant="primary">
-					<Plus size={16} /> New article
+					<Plus size={16} /> New Article
 				</Button>
 			{/if}
 		</div>
@@ -93,7 +93,7 @@
 			variant="ghost"
 			title="Find articles about the same thing, in other words"
 		>
-			<Sparkles size={16} /> By meaning
+			<Sparkles size={16} /> By Meaning
 		</Button>
 	</form>
 

@@ -7191,6 +7191,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/{id}/actions/{key}/detect-pagination': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Guesses how an action pages (ADR-128): from its parameters and response
+		 *     schema, or, given a connection, from one real response (its body and
+		 *     `Link` header). Nothing is saved.
+		 */
+		post: operations['detect_pagination'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/{id}/current': {
 		parameters: {
 			query?: never;
@@ -17141,6 +17162,11 @@ export interface components {
 			/** Format: uuid */
 			versionId: string;
 		};
+		/**
+		 * @description How sure a guess is.
+		 * @enum {string}
+		 */
+		Confidence: 'low' | 'medium' | 'high';
 		ConfirmPasswordResetRequest: {
 			/** Format: password */
 			newPassword: string;
@@ -18015,6 +18041,19 @@ export interface components {
 			nodes: components['schemas']['MapNode'][];
 			/** @description Whether nodes were left out (the map stops at `MAP_LIMIT`). */
 			truncated: boolean;
+		};
+		DetectPaginationRequest: {
+			/**
+			 * Format: uuid
+			 * @description Make one call through this connection and read the response (Try
+			 *     It). Only for GET actions; needs `connection:manage` where the
+			 *     connection is. Without it, the guess comes from the spec alone.
+			 */
+			connectionId?: string | null;
+			/** @description The action's inputs for that call: its required parameters. */
+			inputs?: {
+				[key: string]: unknown;
+			} | null;
 		};
 		/** @enum {string} */
 		DeviceStatus: 'pending' | 'active' | 'quarantined' | 'revoked';
@@ -21667,38 +21706,75 @@ export interface components {
 			version: string;
 		};
 		/**
-		 * @description How a list action pages through its results. Paths are dot-separated
-		 *     paths in the response body; `items` is where each page's list is
-		 *     (default: the body itself).
+		 * @description How the next page is asked for.
+		 * @enum {string}
 		 */
-		Pagination:
-			| {
-					items?: string | null;
-					next: string;
-					/** @enum {string} */
-					style: 'next_url';
-			  }
-			| {
-					cursor: string;
-					items?: string | null;
-					param: string;
-					/** @enum {string} */
-					style: 'cursor';
-			  }
-			| {
-					items?: string | null;
-					/** @enum {string} */
-					style: 'link_header';
-			  }
-			| {
-					items?: string | null;
-					limit_param?: string | null;
-					/** Format: int32 */
-					page_size: number;
-					param: string;
-					/** @enum {string} */
-					style: 'offset';
-			  };
+		PageStyle: 'next_url' | 'cursor' | 'link_header' | 'offset' | 'page' | 'relay';
+		/** @description How a list pages through its results. */
+		Pagination: {
+			/**
+			 * @description `cursor`, `relay`: send the cursor in the JSON request body at this
+			 *     dotted path instead of a query parameter, e.g. `variables.after`.
+			 */
+			body_field?: string | null;
+			/** @description `cursor`: the path to the next page's cursor. */
+			cursor?: string | null;
+			/** @description Any style: go on only while the value here is true (e.g. `has_more`). */
+			has_more?: string | null;
+			/**
+			 * @description Any style: headers sent with every page's request, e.g.
+			 *     `pagination-type: forward-only` for `ConnectWise` PSA.
+			 */
+			headers?: {
+				[key: string]: string;
+			};
+			/** @description Where each page's list is (default: the body itself). */
+			items?: string | null;
+			/** @description `offset`: the query parameter that carries `page_size`. */
+			limit_param?: string | null;
+			/** @description `next_url`: the path to the next page's URL. */
+			next?: string | null;
+			/** @description `relay`: the path to the `pageInfo` object. */
+			page_info?: string | null;
+			/**
+			 * Format: int32
+			 * @description `offset`, `page`: items a page holds (1–1000).
+			 */
+			page_size?: number | null;
+			/**
+			 * @description The query parameter that carries the cursor (`cursor`, `relay`), the
+			 *     offset (`offset`) or the page number (`page`).
+			 */
+			param?: string | null;
+			/** @description `page`: the query parameter that carries `page_size`. */
+			size_param?: string | null;
+			/**
+			 * Format: int64
+			 * @description `page`: the first page's number (default 1).
+			 */
+			start?: number | null;
+			/** @description Any style: stop once the value here is true (e.g. `last_page`). */
+			stop_when?: string | null;
+			style: components['schemas']['PageStyle'];
+			/** @description `offset`: the path to how many items there are in all. */
+			total?: string | null;
+			/** @description `page`: the path to how many pages there are in all. */
+			total_pages?: string | null;
+		};
+		/** @description A guess at how an action pages, for a person to confirm or adjust. */
+		PaginationDetection: {
+			confidence: components['schemas']['Confidence'];
+			pagination?: components['schemas']['Pagination'] | null;
+			/** @description What the guess is based on. */
+			reasons: string[];
+			/** @description `spec`, or `response` when a call was made. */
+			source: string;
+			/**
+			 * Format: int32
+			 * @description The call's HTTP status, when one was made.
+			 */
+			status?: number | null;
+		};
 		/** @enum {string} */
 		ParamLocation: 'path' | 'query' | 'header' | 'cookie';
 		Parameter: {
@@ -41611,6 +41687,48 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	detect_pagination: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DetectPaginationRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PaginationDetection'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

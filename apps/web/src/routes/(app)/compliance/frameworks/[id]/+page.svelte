@@ -62,7 +62,7 @@
 			{#if data.canManage && !data.version.current}
 				<form method="POST" action="?/makeCurrent" use:enhance={toasted()}>
 					<input type="hidden" name="versionId" value={data.version.id} />
-					<Button type="submit">Make current</Button>
+					<Button type="submit">Make Current</Button>
 				</form>
 			{/if}
 			{#if data.canManage}
@@ -208,7 +208,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (mapOpen = false)}>Cancel</Button>
-		<Button type="submit" form="map-form" variant="primary">Map it</Button>
+		<Button type="submit" form="map-form" variant="primary">Map It</Button>
 	{/snippet}
 </Dialog>
 
@@ -220,6 +220,6 @@
 	<form id="remove-form" method="POST" action="?/remove" use:enhance={toasted()}></form>
 	{#snippet footer()}
 		<Button onclick={() => (removing = false)}>Cancel</Button>
-		<Button type="submit" form="remove-form" variant="danger">Remove it</Button>
+		<Button type="submit" form="remove-form" variant="danger">Remove It</Button>
 	{/snippet}
 </Dialog>

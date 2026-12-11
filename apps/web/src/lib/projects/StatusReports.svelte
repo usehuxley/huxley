@@ -38,7 +38,7 @@
 								<input type="hidden" name="report" value={r.id} />
 								<input type="hidden" name="visible" value={r.clientVisible ? 'false' : 'true'} />
 								<Button type="submit" size="sm" variant="ghost">
-									{r.clientVisible ? 'Stop sharing' : 'Share with the client'}
+									{r.clientVisible ? 'Stop Sharing' : 'Share with the Client'}
 								</Button>
 							</form>
 							<form method="POST" action="?/deleteReport" use:enhance>
@@ -72,7 +72,7 @@
 				<label class="flex items-center gap-2 text-sm text-fg">
 					<input type="checkbox" name="clientVisible" /> Share with the client
 				</label>
-				<div><Button type="submit">Save report</Button></div>
+				<div><Button type="submit">Save Report</Button></div>
 			</form>
 		{/if}
 	</div>

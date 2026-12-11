@@ -94,7 +94,7 @@
 					{/if}
 				</p>
 				<form method="POST" action="?/sweep" use:enhance={said}>
-					<Button type="submit">Sweep now</Button>
+					<Button type="submit">Sweep Now</Button>
 				</form>
 			</div>
 		</Card>

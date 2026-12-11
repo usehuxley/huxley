@@ -51,10 +51,10 @@
 		{#if editable}
 			<div class="ml-auto flex gap-2">
 				<form method="POST" action="?/cancel" use:enhance={toasted()}>
-					<Button type="submit" variant="ghost">Cancel the review</Button>
+					<Button type="submit" variant="ghost">Cancel the Review</Button>
 				</form>
 				<form method="POST" action="?/complete" use:enhance={toasted()}>
-					<Button type="submit" variant="primary">Complete it</Button>
+					<Button type="submit" variant="primary">Complete It</Button>
 				</form>
 			</div>
 		{/if}

@@ -148,6 +148,14 @@ impl Engine {
         }
     }
 
+    /// Uses the egress policy `config` for its own calls (form lookups,
+    /// pagination detection), as the workers do.
+    #[must_use]
+    pub fn with_egress(mut self, config: &EgressConfig) -> Self {
+        self.egress = egress::Egress::new(config);
+        self
+    }
+
     /// Uses `pool` for LISTEN connections (ADR-089).
     #[must_use]
     pub fn with_listen_pool(mut self, pool: PgPool) -> Self {

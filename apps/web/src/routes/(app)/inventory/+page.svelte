@@ -24,7 +24,7 @@
 			<div class="ml-auto flex gap-2">
 				<Button href={resolve('/(app)/settings/inventory')}>Locations</Button>
 				<Button variant="primary" onclick={() => (stockOpen = true)}>
-					<Plus size={16} /> Stock a product
+					<Plus size={16} /> Stock a Product
 				</Button>
 			</div>
 		{/if}
@@ -129,6 +129,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (stockOpen = false)}>Cancel</Button>
-		<Button type="submit" form="stock-form" variant="primary">Stock it</Button>
+		<Button type="submit" form="stock-form" variant="primary">Stock It</Button>
 	{/snippet}
 </Dialog>

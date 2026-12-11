@@ -18,9 +18,9 @@
 	let groups = $derived(byCategory(data.skills));
 	let tabs = $derived([
 		{ value: 'people', label: 'People', href: resolve('/(app)/people') },
-		{ value: 'matrix', label: 'Skills matrix', href: `${resolve('/(app)/people')}?view=matrix` },
+		{ value: 'matrix', label: 'Skills Matrix', href: `${resolve('/(app)/people')}?view=matrix` },
 		...(data.manager
-			? [{ value: 'gaps', label: 'Skill gaps', href: `${resolve('/(app)/people')}?view=gaps` }]
+			? [{ value: 'gaps', label: 'Skill Gaps', href: `${resolve('/(app)/people')}?view=gaps` }]
 			: [])
 	]);
 	const shade = ['', 'bg-accent-soft/40', 'bg-accent-soft', 'bg-accent/40', 'bg-accent/70'];

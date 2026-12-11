@@ -682,6 +682,57 @@ async fn all_pages_follows_the_overlays_pagination() {
 }
 
 #[tokio::test]
+async fn each_page_runs_steps_once_per_page_of_an_action() {
+    let Some(h) = harness().await else { return };
+    h.connect(h.msp, "main", "key", "k-123", false).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let overlay: huxley_integrations::overlay::Overlay = serde_json::from_value(json!({
+        "actions": { "listPaged": { "pagination": {
+            "style": "next_url", "next": "@odata.nextLink", "items": "value" } } }
+    }))
+    .unwrap();
+    store::set_overlay(&mut tx, &ctx, h.integration, overlay)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let id = h
+        .start(
+            h.msp,
+            "    - id: list
+      type: integration.action
+      action: tickets/listPaged
+      each_page:
+        - id: numbers
+          type: transform
+          output: \"{{ page.items | map(attribute='n') | list }}\"
+",
+        )
+        .await;
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{:?}", run.error);
+    let output = |key: &'static str| {
+        let pools = h.pools.clone();
+        async move {
+            sqlx::query_scalar::<_, Json>(
+                "SELECT output FROM step_runs WHERE run_id = $1 AND step_key = $2",
+            )
+            .bind(id)
+            .bind(key)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        output("list").await,
+        json!({ "pages": 2, "items_seen": 3, "truncated": false })
+    );
+    assert_eq!(output("numbers[0]").await, json!([1, 2]));
+    assert_eq!(output("numbers[1]").await, json!([3]));
+}
+
+#[tokio::test]
 async fn calls_over_the_rate_limit_wait_for_the_next_window() {
     let Some(h) = harness().await else { return };
     h.connect(h.msp, "main", "key", "k-123", false).await;

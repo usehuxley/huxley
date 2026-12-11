@@ -941,6 +941,163 @@
       },
       "type": "object"
     },
+    "PageStyle": {
+      "description": "How the next page is asked for.",
+      "oneOf": [
+        {
+          "const": "next_url",
+          "description": "The body gives the next page's URL (`next`), e.g. `@odata.nextLink`.",
+          "type": "string"
+        },
+        {
+          "const": "cursor",
+          "description": "The body gives a cursor (`cursor`), sent back as the query parameter\n`param` or at `body_field` in a JSON body.",
+          "type": "string"
+        },
+        {
+          "const": "link_header",
+          "description": "A `Link: <…>; rel=\"next\"` header.",
+          "type": "string"
+        },
+        {
+          "const": "offset",
+          "description": "The query parameter `param` counts items to skip; pages hold\n`page_size` items (sent as `limit_param` if given).",
+          "type": "string"
+        },
+        {
+          "const": "page",
+          "description": "The query parameter `param` is the page number, from `start`\n(default 1); `page_size` is sent as `size_param` if both are given.",
+          "type": "string"
+        },
+        {
+          "const": "relay",
+          "description": "GraphQL connections: `page_info` is the path to a `pageInfo` with\n`endCursor` and `hasNextPage`; the cursor goes in `body_field`\n(default `variables.after`) or the query parameter `param`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Pagination": {
+      "additionalProperties": false,
+      "description": "How a list pages through its results.",
+      "properties": {
+        "body_field": {
+          "description": "`cursor`, `relay`: send the cursor in the JSON request body at this\ndotted path instead of a query parameter, e.g. `variables.after`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cursor": {
+          "description": "`cursor`: the path to the next page's cursor.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_more": {
+          "description": "Any style: go on only while the value here is true (e.g. `has_more`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Any style: headers sent with every page's request, e.g.\n`pagination-type: forward-only` for `ConnectWise` PSA.",
+          "type": "object"
+        },
+        "items": {
+          "description": "Where each page's list is (default: the body itself).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit_param": {
+          "description": "`offset`: the query parameter that carries `page_size`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "`next_url`: the path to the next page's URL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_info": {
+          "description": "`relay`: the path to the `pageInfo` object.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_size": {
+          "description": "`offset`, `page`: items a page holds (1–1000).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "param": {
+          "description": "The query parameter that carries the cursor (`cursor`, `relay`), the\noffset (`offset`) or the page number (`page`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size_param": {
+          "description": "`page`: the query parameter that carries `page_size`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "`page`: the first page's number (default 1).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stop_when": {
+          "description": "Any style: stop once the value here is true (e.g. `last_page`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/PageStyle"
+        },
+        "total": {
+          "description": "`offset`: the path to how many items there are in all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total_pages": {
+          "description": "`page`: the path to how many pages there are in all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "style"
+      ],
+      "type": "object"
+    },
     "PollOn": {
       "enum": [
         "new",
@@ -1372,6 +1529,13 @@
                 "null"
               ]
             },
+            "each_page": {
+              "description": "Steps run once per page, with `page` (`items`, `number`) in scope;\npages aren't kept. Needs `paginate`.",
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
             "id": {
               "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
               "type": "string"
@@ -1383,11 +1547,31 @@
                 "null"
               ]
             },
+            "max_pages": {
+              "description": "The most pages followed (default 20, at most 100; with `each_page`\ndefault 1000, at most 10000).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "name": {
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "paginate": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Follow the response's pages (ADR-128): the output is\n`{items, pages, truncated}`, or with `each_page`\n`{pages, items_seen, truncated}`. Next-page URLs must stay on the\nfirst request's server."
             },
             "retry": {
               "anyOf": [
@@ -1439,6 +1623,13 @@
                 "null"
               ]
             },
+            "each_page": {
+              "description": "Steps run once per page, with `page` (`items`, `number`) in scope.\nNeeds `paginate`.",
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
             "id": {
               "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
               "type": "string"
@@ -1450,11 +1641,31 @@
                 "null"
               ]
             },
+            "max_pages": {
+              "description": "The most pages followed (default 20, at most 100; with `each_page`\ndefault 1000, at most 10000).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "name": {
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "paginate": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Follow the response's pages, e.g. `{ style: relay, page_info:\ndata.repository.issues.pageInfo, items: data.repository.issues.nodes }`\n(ADR-128). Paths start at the response body (`data.…`)."
             },
             "retry": {
               "anyOf": [
@@ -1521,6 +1732,13 @@
                 "null"
               ]
             },
+            "each_page": {
+              "description": "Steps run once per page of the action's pagination, with `page`\n(`items`, `number`) in scope; pages aren't kept, and the output is\n`{pages, items_seen, truncated}` (ADR-128).",
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
             "id": {
               "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
               "type": "string"
@@ -1533,7 +1751,7 @@
               ]
             },
             "max_pages": {
-              "description": "The most pages followed with `all_pages` (default 20, at most 100).",
+              "description": "The most pages followed (default 20, at most 100; with `each_page`\ndefault 1000, at most 10000).",
               "format": "uint32",
               "minimum": 0,
               "type": [

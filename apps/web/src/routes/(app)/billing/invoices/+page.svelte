@@ -25,7 +25,7 @@
 	{#if data.runId && data.canApprove && data.invoices.some((i) => i.status === 'draft')}
 		<form method="POST" action="?/approveRun" use:enhance class="flex flex-wrap items-center gap-3">
 			<input type="hidden" name="runId" value={data.runId} />
-			<Button type="submit" variant="primary">Approve the run</Button>
+			<Button type="submit" variant="primary">Approve the Run</Button>
 			<label class="flex items-center gap-2 text-sm text-fg">
 				<input type="checkbox" name="submitReviews" checked /> Submit those that need review
 			</label>

@@ -32,7 +32,7 @@
 		href={resolve('/(app)/settings/sso')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All identity providers
+		<ArrowLeft size={16} /> All Identity Providers
 	</a>
 
 	<Card
@@ -108,7 +108,7 @@
 				<label class="flex h-9 items-center gap-2 text-sm text-fg">
 					<input type="checkbox" name="inherit" checked /> And below
 				</label>
-				<Button type="submit" variant="primary">Add mapping</Button>
+				<Button type="submit" variant="primary">Add Mapping</Button>
 			</form>
 		</div>
 	</Card>
@@ -160,12 +160,12 @@
 						}}
 					>
 						<Button type="submit" variant={data.scim.enabled ? 'secondary' : 'primary'}>
-							{data.scim.enabled ? 'Make a new token' : 'Turn on provisioning'}
+							{data.scim.enabled ? 'Make a New Token' : 'Turn on Provisioning'}
 						</Button>
 					</form>
 					{#if data.scim.enabled}
 						<form method="POST" action="?/scimDisable" use:enhance={notify}>
-							<Button type="submit">Turn off</Button>
+							<Button type="submit">Turn Off</Button>
 						</form>
 					{/if}
 				</div>
@@ -185,7 +185,7 @@
 					cancel();
 			}}
 		>
-			<Button type="submit" variant="danger">Delete provider</Button>
+			<Button type="submit" variant="danger">Delete Provider</Button>
 		</form>
 	</Card>
 </div>

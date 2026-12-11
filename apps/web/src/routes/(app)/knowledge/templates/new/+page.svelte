@@ -34,7 +34,7 @@
 			orgs={data.orgs}
 			categories={data.categories}
 			errors={form?.errors ?? {}}
-			submitLabel="Save template"
+			submitLabel="Save Template"
 		/>
 	</Card>
 </div>

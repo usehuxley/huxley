@@ -79,7 +79,7 @@
 					<form method="POST" action="?/draft" use:enhance={done()}>
 						{#if waiting}
 							<input type="hidden" name="cancel" value="yes" />
-							<Button type="submit" variant="ghost">Stop waiting</Button>
+							<Button type="submit" variant="ghost">Stop Waiting</Button>
 						{:else}
 							<Button
 								type="submit"
@@ -208,7 +208,7 @@
 								class={area}
 								aria-label="Text"
 								placeholder="Paste the text"></textarea>
-							<Button type="submit" size="sm">Add to discovery</Button>
+							<Button type="submit" size="sm">Add to Discovery</Button>
 						</form>
 					{/if}
 				</Card>

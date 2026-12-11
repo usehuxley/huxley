@@ -24,7 +24,7 @@
 				class="text-accent hover:underline"
 				data-sveltekit-reload
 			>
-				Export approved expenses (CSV)
+				Export Approved Expenses (CSV)
 			</a>
 		</p>
 	</div>

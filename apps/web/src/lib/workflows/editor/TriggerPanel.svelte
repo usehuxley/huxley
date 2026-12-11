@@ -262,7 +262,7 @@
 					{#if !editor.readonly}
 						<div class="border-t border-border pt-3">
 							<Button type="button" variant="danger" size="sm" onclick={() => remove(i)}>
-								Remove trigger
+								Remove Trigger
 							</Button>
 						</div>
 					{/if}

@@ -102,7 +102,7 @@ test.describe('folders', () => {
 			const crumbs = page.getByRole('navigation', { name: 'Folders' });
 
 			// A folder, made in the list.
-			await page.getByRole('button', { name: 'New folder' }).click();
+			await page.getByRole('button', { name: 'New Folder' }).click();
 			await page.getByLabel('New folder name').fill(`Team ${stamp}`);
 			await page.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(page.getByText('Folder made.')).toBeVisible();
@@ -136,17 +136,17 @@ test.describe('folders', () => {
 			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
 			await drawer.getByRole('button', { name: 'Done' }).click();
 			await expect(page.getByText(`No ${kind.plural} match these filters.`)).toBeVisible();
-			await page.getByRole('button', { name: 'Clear filters' }).click();
+			await page.getByRole('button', { name: 'Clear Filters' }).click();
 
 			// The row's ⋮ menu moves it, and archives and restores it.
 			const actions = row.getByRole('button', { name: `Actions for ${name}` });
 			const menu = page.getByRole('menu', { name: `Actions for ${name}` });
 			await actions.click();
-			await expect(menu.getByRole('menuitem', { name: 'Open in new tab' })).toHaveAttribute(
+			await expect(menu.getByRole('menuitem', { name: 'Open in New Tab' })).toHaveAttribute(
 				'target',
 				'_blank'
 			);
-			await menu.getByRole('menuitem', { name: 'Move to…' }).click();
+			await menu.getByRole('menuitem', { name: 'Move To…' }).click();
 			const moveTo = page.getByRole('dialog', { name: 'Move to folder' });
 			await expect(moveTo).toContainText(name);
 			await moveTo.getByRole('button', { name: 'Cancel' }).click();
@@ -167,13 +167,13 @@ test.describe('folders', () => {
 			}
 
 			// A subfolder, then deleting the folder moves things back up.
-			await page.getByRole('button', { name: 'New folder' }).click();
+			await page.getByRole('button', { name: 'New Folder' }).click();
 			await page.getByLabel('New folder name').fill(`Inner ${stamp}`);
 			await page.getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(page.getByText('Folder made.').last()).toBeVisible();
 			await expect(folderRow(`Inner ${stamp}`)).toBeVisible();
 			page.once('dialog', (d) => void d.accept());
-			await page.getByRole('button', { name: 'Delete folder' }).click();
+			await page.getByRole('button', { name: 'Delete Folder' }).click();
 			await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(Plural);
 			await expect(folderRow(`Team ${stamp}`)).toHaveCount(0);

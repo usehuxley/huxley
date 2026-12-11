@@ -34,8 +34,13 @@ export interface StepSpec {
 	/** Fields of a new step, besides `id` and `type`. */
 	template: Record<string, unknown>;
 	fields: FieldSpec[];
-	/** Nested step lists: fixed ones (`then`), or a list of lanes (`cases`). */
-	blocks?: { path: string; label: string }[];
+	/**
+	 * Nested step lists: fixed ones (`then`), or a list of lanes (`cases`).
+	 * An `optional` block shows once it has steps or while the step is
+	 * selected; a `loop` block runs again and again (its label: what starts
+	 * the next round).
+	 */
+	blocks?: { path: string; label: string; optional?: boolean; loop?: string }[];
 	lanes?: 'cases' | 'branches';
 	/** The feature module the step belongs to; offered only while it's on. */
 	module?: string;
@@ -45,6 +50,12 @@ const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map
 	value: m,
 	label: m
 }));
+
+/**
+ * Steps run once per page of a paging step (ADR-128), with `page` in
+ * scope; shown once it has steps or the step is selected.
+ */
+const EACH_PAGE = { path: 'each_page', label: 'Each page', optional: true, loop: 'Next page' };
 
 export const STEPS: StepSpec[] = [
 	{
@@ -69,8 +80,21 @@ export const STEPS: StepSpec[] = [
 					{ value: 'text', label: 'Text' }
 				]
 			},
-			{ path: 'with.allow_error_status', label: 'Treat 4xx/5xx as success', kind: 'boolean' }
-		]
+			{ path: 'with.allow_error_status', label: 'Treat 4xx/5xx as success', kind: 'boolean' },
+			{
+				path: 'paginate',
+				label: 'Follow pages',
+				kind: 'json',
+				hint: '{ "style": "link_header" }, or next_url, cursor, page, offset, relay'
+			},
+			{
+				path: 'max_pages',
+				label: 'At most this many pages',
+				kind: 'number',
+				hint: '1 to 100, default 20; with Each page up to 10000, default 1000'
+			}
+		],
+		blocks: [EACH_PAGE]
 	},
 	{
 		type: 'graphql.request',
@@ -89,8 +113,21 @@ export const STEPS: StepSpec[] = [
 			},
 			{ path: 'with.operation_name', label: 'Operation name', kind: 'text' },
 			{ path: 'with.headers', label: 'Headers', kind: 'json', hint: 'An object' },
-			{ path: 'with.allow_errors', label: 'Keep going when it returns errors', kind: 'boolean' }
-		]
+			{ path: 'with.allow_errors', label: 'Keep going when it returns errors', kind: 'boolean' },
+			{
+				path: 'paginate',
+				label: 'Follow pages',
+				kind: 'json',
+				hint: '{ "style": "relay", "page_info": "data.….pageInfo", "items": "data.….nodes" }'
+			},
+			{
+				path: 'max_pages',
+				label: 'At most this many pages',
+				kind: 'number',
+				hint: '1 to 100, default 20; with Each page up to 10000, default 1000'
+			}
+		],
+		blocks: [EACH_PAGE]
 	},
 	{
 		type: 'script',
@@ -1362,9 +1399,10 @@ export const STEPS: StepSpec[] = [
 				path: 'max_pages',
 				label: 'At most this many pages',
 				kind: 'number',
-				hint: '1 to 100; default 20'
+				hint: '1 to 100, default 20; with Each page up to 10000, default 1000'
 			}
-		]
+		],
+		blocks: [EACH_PAGE]
 	},
 	{
 		type: 'approval',
@@ -1490,7 +1528,7 @@ export const STEPS: StepSpec[] = [
 			{ path: 'as', label: 'Item name', kind: 'text', hint: 'Default: item' },
 			{ path: 'concurrency', label: 'At once', kind: 'number', hint: '1 to 50' }
 		],
-		blocks: [{ path: 'steps', label: 'For each item' }]
+		blocks: [{ path: 'steps', label: 'For each item', loop: 'Next item' }]
 	},
 	{
 		type: 'parallel',
@@ -1527,7 +1565,7 @@ export const STEPS: StepSpec[] = [
 		blocks: [
 			{ path: 'steps', label: 'Try' },
 			{ path: 'catch', label: 'If it fails' },
-			{ path: 'finally', label: 'Afterwards' }
+			{ path: 'finally', label: 'Afterwards', optional: true }
 		]
 	},
 	{

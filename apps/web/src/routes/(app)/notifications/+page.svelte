@@ -22,7 +22,7 @@
 		</div>
 		{#if data.feed.unreadCount > 0}
 			<form method="POST" action="?/readAll" use:enhance>
-				<Button type="submit" size="sm">Mark all read</Button>
+				<Button type="submit" size="sm">Mark All Read</Button>
 			</form>
 		{/if}
 	</div>
@@ -49,7 +49,7 @@
 							<form method="POST" action="?/read" use:enhance>
 								<input type="hidden" name="id" value={n.id} />
 								<Button type="submit" size="sm" variant="ghost" aria-label="Mark “{n.title}” read">
-									Mark read
+									Mark Read
 								</Button>
 							</form>
 						{/if}

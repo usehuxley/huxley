@@ -155,7 +155,7 @@
 										/>
 									</Field>
 								</div>
-								<Button type="submit" variant="primary">Log it</Button>
+								<Button type="submit" variant="primary">Log It</Button>
 							</form>
 							<form method="POST" action="?/dismissSuggestion" use:enhance>
 								<input type="hidden" name="id" value={s.id} />
@@ -223,9 +223,9 @@
 							<Square size={14} /> Stop
 						</Button>
 					{:else}
-						<Button onclick={() => timers.start('general')}><Play size={14} /> Start timer</Button>
+						<Button onclick={() => timers.start('general')}><Play size={14} /> Start Timer</Button>
 					{/if}
-					<Button type="submit" variant="primary">Log time</Button>
+					<Button type="submit" variant="primary">Log Time</Button>
 				</div>
 			</div>
 		</form>

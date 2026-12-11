@@ -37,7 +37,7 @@ describe('settingsMenu', () => {
 					{ href: '/settings/teams', label: 'Teams' }
 				]
 			},
-			{ label: 'Security', items: [{ href: '/settings/audit', label: 'Audit log' }] },
+			{ label: 'Security', items: [{ href: '/settings/audit', label: 'Audit Log' }] },
 			{ label: 'Platform', items: [{ href: '/settings/packs', label: 'Packs' }] }
 		]);
 	});

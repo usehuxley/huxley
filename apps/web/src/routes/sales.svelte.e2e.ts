@@ -41,14 +41,14 @@ test.describe('sales pipeline', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Leads');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Leads');
-		await page.getByRole('button', { name: 'New lead' }).click();
+		await page.getByRole('button', { name: 'New Lead' }).click();
 		const add = page.getByRole('dialog', { name: 'New lead' });
 		await add.getByLabel('Company').fill(company);
 		await add.getByLabel('First name').fill('Peter');
 		await add.getByLabel('Last name').fill('Gibbons');
 		await add.getByLabel('Email').fill(`peter-${stamp}@initech.example`);
 		await add.getByLabel('Source').fill('Referral');
-		await add.getByRole('button', { name: 'Add lead' }).click();
+		await add.getByRole('button', { name: 'Add Lead' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(company);
 
 		// Converting makes the client, the contact and the opportunity.
@@ -144,8 +144,8 @@ test.describe('quotes', () => {
 
 		await signIn(page);
 		await page.goto(`/sales/opportunities/${opp.id}`);
-		await page.getByRole('link', { name: 'New quote' }).click();
-		await page.getByRole('button', { name: 'Start the quote' }).click();
+		await page.getByRole('link', { name: 'New Quote' }).click();
+		await page.getByRole('button', { name: 'Start the Quote' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Firewall refresh ${stamp}`);
 
 		// Lines: one from the catalog, one written in, monthly.
@@ -164,7 +164,7 @@ test.describe('quotes', () => {
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Unsaved changes')).toBeHidden();
 
-		await page.getByRole('button', { name: 'Mark sent' }).click();
+		await page.getByRole('button', { name: 'Mark Sent' }).click();
 		await expect(page.getByRole('list', { name: 'Revisions' })).toContainText('Revision 1');
 		await page.getByRole('button', { name: 'Accepted', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Record the acceptance' });
@@ -252,7 +252,7 @@ test.describe('quotes', () => {
 			await expect(page.getByRole('list', { name: 'Why it needs review' })).toContainText(
 				`Review ${stamp}`
 			);
-			await expect(page.getByRole('button', { name: 'Mark sent' })).toBeHidden();
+			await expect(page.getByRole('button', { name: 'Mark Sent' })).toBeHidden();
 
 			// A comment on the line, mentioning nobody but noting it.
 			await page.getByLabel('On', { exact: true }).selectOption({ label: 'Rack server' });
@@ -263,7 +263,7 @@ test.describe('quotes', () => {
 			await expect(open).toContainText('Is the margin right?');
 			await expect(page.getByText('1 open comment')).toBeVisible();
 
-			await page.getByRole('button', { name: 'Submit for review' }).click();
+			await page.getByRole('button', { name: 'Submit for Review' }).click();
 			await expect(page.getByText('In review', { exact: true })).toBeVisible();
 			// The workflow asks the reviewer (the owner, here).
 			await expect(async () => {
@@ -271,7 +271,7 @@ test.describe('quotes', () => {
 				await expect(page.getByText('Your review')).toBeVisible({ timeout: 1000 });
 			}).toPass({ timeout: 120_000 });
 			await page.getByLabel('Review comment').fill('Price it at 1100');
-			await page.getByRole('button', { name: 'Request changes' }).click();
+			await page.getByRole('button', { name: 'Request Changes' }).click();
 			await expect(async () => {
 				await page.reload();
 				await expect(page.getByText('Changes requested', { exact: true }).first()).toBeVisible({
@@ -380,9 +380,9 @@ test.describe('quotes', () => {
 		await expect(lines.getByText('Delivered', { exact: true })).toBeVisible();
 		await expect(lines).toContainText('For the agreement');
 
-		await page.getByRole('button', { name: 'Make the agreement' }).click();
+		await page.getByRole('button', { name: 'Make the Agreement' }).click();
 		const agreement = page.getByRole('dialog', { name: 'Make the agreement' });
-		await agreement.getByRole('button', { name: 'Make it' }).click();
+		await agreement.getByRole('button', { name: 'Make It' }).click();
 		await expect(page.getByText('Fulfilled', { exact: true })).toBeVisible();
 		await expect(page.getByText(`Agreement: Kiosks ${stamp}`)).toBeVisible();
 		// The dialog's own close button lingers while it animates away.
@@ -423,13 +423,13 @@ test.describe('quotes', () => {
 
 		await signIn(page);
 		await page.goto(`/sales/opportunities/${opp.id}`);
-		await page.getByRole('button', { name: 'Log or plan something' }).click();
+		await page.getByRole('button', { name: 'Log or Plan Something' }).click();
 		await page.getByLabel('What').fill(`Send pricing ${stamp}`);
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
 		const todo = page.getByRole('list', { name: 'Open tasks' });
 		await expect(todo).toContainText(`Send pricing ${stamp}`);
 
-		await page.getByRole('button', { name: 'Log or plan something' }).click();
+		await page.getByRole('button', { name: 'Log or Plan Something' }).click();
 		await page.getByLabel('Kind').selectOption('call');
 		await page.getByLabel('What').fill('Intro call');
 		await page.getByLabel('Minutes').fill('20');
@@ -491,7 +491,7 @@ test.describe('quotes', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Forecast');
 		const table = page.getByRole('table', { name: 'Forecast by owner' });
 		await expect(table).toBeVisible();
-		await page.getByRole('button', { name: 'Set a quota' }).click();
+		await page.getByRole('button', { name: 'Set a Quota' }).click();
 		const quota = page.getByRole('dialog', { name: /^Quota for Q\d/ });
 		await quota.getByLabel('First-year value to win').fill('987654');
 		await quota.getByRole('button', { name: 'Save' }).click();

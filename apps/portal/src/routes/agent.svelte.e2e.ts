@@ -72,7 +72,7 @@ test.describe('Huxley agent in the portal', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const email = await setUp(stamp);
 		await portalLinkIn(page, new URL(await linkIn(email)), email);
-		await page.getByRole('link', { name: 'Huxley agent' }).first().click();
+		await page.getByRole('link', { name: 'Huxley Agent' }).first().click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Huxley agent');
 		await expect(page.getByText('No devices have the agent')).toBeVisible();
 		await expect(

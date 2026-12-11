@@ -56,7 +56,7 @@
 				/>
 			</Field>
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
-			<div><Button type="submit" variant="primary">Start the quote</Button></div>
+			<div><Button type="submit" variant="primary">Start the Quote</Button></div>
 		</form>
 	</Card>
 </div>

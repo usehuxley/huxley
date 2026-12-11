@@ -157,7 +157,7 @@
 					? 'bg-surface-sunken text-fg'
 					: 'text-fg-muted hover:text-fg'}"
 			>
-				All runs
+				All Runs
 			</a>
 			<a
 				href={failuresHref({})}
@@ -354,7 +354,7 @@
 						href={allHref({ status: data.status, before: lastRun.id })}
 						class="font-semibold text-accent hover:underline"
 					>
-						Older runs →
+						Older Runs →
 					</a>
 				{/if}
 			</nav>
@@ -430,12 +430,12 @@
 		{/if}
 		{#if sel}
 			<Button size="sm" href={resolve('/(app)/runs/[id]', { id: sel.run.id })}>
-				<ExternalLink size={14} /> Open run
+				<ExternalLink size={14} /> Open Run
 			</Button>
 		{/if}
 		{#if workflowId}
 			<Button size="sm" href={resolve('/(app)/workflows/[id]', { id: workflowId })}>
-				<Workflow size={14} /> Open workflow
+				<Workflow size={14} /> Open Workflow
 			</Button>
 		{/if}
 	</div>

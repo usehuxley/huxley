@@ -8,7 +8,7 @@ The advisory module (`advisory`) covers the vCIO and vCISO side of managed servi
 
 ## The advisor dashboard
 
-**Advisory → Advisor dashboard** shows, for the clients you advise (or every client, with **Every client**):
+**Advisory → Advisor Dashboard** shows, for the clients you advise (or every client, with **Every client**):
 - business reviews coming up, and those whose preparation is overdue
 - clients past their review cadence
 - clients with standards due and no alignment review in a year
@@ -17,7 +17,7 @@ The advisory module (`advisory`) covers the vCIO and vCISO side of managed servi
 
 ## Client profiles
 
-**Advisory → Advised clients** lists your clients with their tier, vCIO and vCISO, and their alignment score. It also shows how many standards are misaligned or due for review, and any open review. **Only clients I advise** narrows it to clients where you're the vCIO, vCISO or account manager.
+**Advisory → Advised Clients** lists your clients with their tier, vCIO and vCISO, and their alignment score. It also shows how many standards are misaligned or due for review, and any open review. **Only clients I advise** narrows it to clients where you're the vCIO, vCISO or account manager.
 
 A client's page holds its **profile**:
 - the tier
@@ -46,10 +46,10 @@ A client's page lists each standard that applies to it, by category (ADR-108). E
 
 ### Alignment reviews
 
-**Start a review** on a client's page to check the standards that are due, or every standard.
-- Assign it to someone, with a due date. Reviews show under **Advisory → Alignment reviews**, where **Assigned to me** shows your own.
+**Start a Review** on a client's page to check the standards that are due, or every standard.
+- Assign it to someone, with a due date. Reviews show under **Advisory → Alignment Reviews**, where **Assigned to Me** shows your own.
 - Each answer starts from the client's current alignment and its last automatic check, marked **Prefilled**.
-- **Complete it** to make its answers the client's alignment. Standards left not reviewed stay as they were. The score is kept on the review.
+- **Complete It** to make its answers the client's alignment. Standards left not reviewed stay as they were. The score is kept on the review.
 - `alignment_review.completed` lets a workflow act on it, for example to email the client a summary.
 
 ### Automatic checks
@@ -59,7 +59,7 @@ A standard can be checked by a workflow. The workflow is usually scheduled and r
 - whether the client is aligned
 - a summary and the data behind it
 
-The check sets the client's alignment, unless the standard is marked not applicable there. The workflow that records a check is remembered, so **Run checks** on the client's page, or **Run checks first** when starting a review, runs it again.
+The check sets the client's alignment, unless the standard is marked not applicable there. The workflow that records a check is remembered, so **Run Checks** on the client's page, or **Run checks first** when starting a review, runs it again.
 
 When a check or a review turns a standard misaligned, `standard.misaligned` is raised with the standard and its remedy. Workflows can turn it into a ticket or a recommendation.
 
@@ -69,7 +69,7 @@ The **alignment score** is the share of a client's answered standards that are a
 
 ## Plans: recommendations, initiatives and the roadmap
 
-**Plan and roadmap** on a client's advisory page holds what you recommend they change (ADR-109).
+**Plan and Roadmap** on a client's advisory page holds what you recommend they change (ADR-109).
 
 ### Recommendations
 
@@ -79,11 +79,11 @@ A recommendation is a change for the client, written in business terms. It has:
 - the effort it takes
 - a target quarter
 
-**Suggest from misalignments and risks** drafts one for each misaligned standard (using the standard's remedy) and each open risk being mitigated that doesn't have one yet. Running it again doesn't repeat them.
+**Suggest From Misalignments and Risks** drafts one for each misaligned standard (using the standard's remedy) and each open risk being mitigated that doesn't have one yet. Running it again doesn't repeat them.
 
-A recommendation starts as a **draft**, which only staff see. **Propose** it and the client sees it in the portal, under **Technology plan** (approvers and admins). There they **approve** it, put it off (**Not now**), or **decline** it, with a note. A decision made in a meeting is recorded on the plan page, naming who decided. A decision can be changed until the work on it starts.
+A recommendation starts as a **draft**, which only staff see. **Propose** it and the client sees it in the portal, under **Technology Plan** (approvers and admins). There they **approve** it, put it off (**Not Now**), or **decline** it, with a note. A decision made in a meeting is recorded on the plan page, naming who decided. A decision can be changed until the work on it starts.
 - `recommendation.approved`, `recommendation.deferred` and `recommendation.declined` let workflows follow up.
-- **Record it as a risk** turns a declined recommendation into a risk in the register (the compliance module), treated as accepted. From the risk's page you can ask the client to accept it formally, with an expiry.
+- **Record It as a Risk** turns a declined recommendation into a risk in the register (the compliance module), treated as accepted. From the risk's page you can ask the client to accept it formally, with an expiry.
 - A decided recommendation stays on the record. Drafts and proposals can be deleted.
 
 ### Initiatives and the roadmap
@@ -108,7 +108,7 @@ An initiative with approved recommendations becomes an opportunity or a project,
 - or when its warranty ends
 - whichever comes first
 
-A client's **Budget** page lists their assets coming due, from the asset list (purchase dates and warranties), with overdue ones flagged. **Draft replacement recommendations** adds one recommendation per asset type and quarter to the plan, costed and in that quarter. Running it again doesn't repeat them. Keeping the rules needs `advisory:manage`.
+A client's **Budget** page lists their assets coming due, from the asset list (purchase dates and warranties), with overdue ones flagged. **Draft Replacement Recommendations** adds one recommendation per asset type and quarter to the plan, costed and in that quarter. Running it again doesn't repeat them. Keeping the rules needs `advisory:manage`.
 
 ### The technology budget
 
@@ -124,7 +124,7 @@ Two **scenarios**: *recommended* has everything; *minimum* leaves out recommenda
 
 ## Business reviews (QBR, EBR and security reviews)
 
-**Advisory → Business reviews** lists the reviews being prepared and those delivered (ADR-111).
+**Advisory → Business Reviews** lists the reviews being prepared and those delivered (ADR-111).
 
 ### Templates and cadence
 
@@ -157,12 +157,12 @@ It also tells owners about action items past their due date (`action_item.overdu
 
 ### Preparing a review
 
-Start one by hand with **Prepare a review** on a client's advisory page. The review is **assembled from live data** for its period, and **Refresh the data** assembles it again while it's being prepared. Alongside the sections:
+Start one by hand with **Prepare a Review** on a client's advisory page. The review is **assembled from live data** for its period, and **Refresh the Data** assembles it again while it's being prepared. Alongside the sections:
 - Write the **executive summary**, and **talking points** that only staff see.
 - Set the meeting's time and place (`review.scheduled`), and add **attendees**: your staff and the client's contacts.
-- **Propose times** suggests five times in the next two weeks when every staff attendee (or the owner) is free: within their working hours (weekdays 09:00–17:00 UTC for anyone without a schedule), not on time off, and not busy in their synced calendar. Pick one, then save. Client contacts' calendars aren't read.
-- **Draft the summary with AI** writes an executive summary and talking points from the review's own data. It's written for the template's audience and cites each claim as [1], [2]…, with the numbered facts listed below it. Nothing is saved until you save. It needs an AI provider (Settings → AI).
-- **Mark ready** when it's prepared.
+- **Propose Times** suggests five times in the next two weeks when every staff attendee (or the owner) is free: within their working hours (weekdays 09:00–17:00 UTC for anyone without a schedule), not on time off, and not busy in their synced calendar. Pick one, then save. Client contacts' calendars aren't read.
+- **Draft the Summary with AI** writes an executive summary and talking points from the review's own data. It's written for the template's audience and cites each claim as [1], [2]…, with the numbered facts listed below it. Nothing is saved until you save. It needs an AI provider (Settings → AI).
+- **Mark Ready** when it's prepared.
 
 ### In the meeting
 
@@ -174,7 +174,7 @@ Start one by hand with **Prepare a review** on a client's advisory page. The rev
 
 ### Delivering
 
-**Deliver** assembles it one last time and freezes it: it stays as it was delivered. The client then sees it in the portal under **Business reviews** (approvers and admins), with a PDF, unless it's set not to be shown. Summary and talking-point changes stop at delivery, but notes can still change. `review.delivered` carries the attendees, the summary and the action items, so a workflow can send the follow-up. Every past review stays on the client's page.
+**Deliver** assembles it one last time and freezes it: it stays as it was delivered. The client then sees it in the portal under **Business Reviews** (approvers and admins), with a PDF, unless it's set not to be shown. Summary and talking-point changes stop at delivery, but notes can still change. `review.delivered` carries the attendees, the summary and the action items, so a workflow can send the follow-up. Every past review stays on the client's page.
 
 ## Reports
 

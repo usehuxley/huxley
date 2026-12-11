@@ -25,7 +25,7 @@
 	>
 		{#snippet actions()}
 			{#if canManage && !creating}
-				<Button size="sm" variant="primary" onclick={() => (creating = true)}>New role</Button>
+				<Button size="sm" variant="primary" onclick={() => (creating = true)}>New Role</Button>
 			{/if}
 		{/snippet}
 		<ul class="flex flex-col divide-y divide-border">
@@ -76,7 +76,7 @@
 				</div>
 				<PermissionPicker permissions={data.permissions} held={data.user.grantedPermissions} />
 				<div class="flex gap-2">
-					<Button type="submit" variant="primary">Create role</Button>
+					<Button type="submit" variant="primary">Create Role</Button>
 					<Button type="button" onclick={() => (creating = false)}>Cancel</Button>
 				</div>
 			</form>

@@ -67,7 +67,7 @@
 	);
 	let tabs = $derived([
 		...(changes.length > 0 || hasImpact || integrationImpact
-			? [{ value: 'changes', label: `What changes (${changes.length})` }]
+			? [{ value: 'changes', label: `What Changes (${changes.length})` }]
 			: []),
 		...(workflow ? [{ value: 'canvas', label: 'Canvas' }] : []),
 		...(form ? [{ value: 'preview', label: 'Preview' }] : []),

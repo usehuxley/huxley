@@ -3,8 +3,8 @@
 export type Range = '24h' | '7d' | '30d';
 export const RANGES: { value: Range; label: string }[] = [
 	{ value: '24h', label: 'Last 24h' },
-	{ value: '7d', label: 'Last 7 days' },
-	{ value: '30d', label: 'Last 30 days' }
+	{ value: '7d', label: 'Last 7 Days' },
+	{ value: '30d', label: 'Last 30 Days' }
 ];
 
 export function parseRange(value: string | null): Range {

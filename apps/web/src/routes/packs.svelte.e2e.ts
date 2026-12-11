@@ -174,7 +174,7 @@ test.describe('packs', () => {
 		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.1.0`)).toBeVisible();
 		await page.getByRole('button', { name: 'Roll back to 1.0.0' }).click();
 		await expect(page.getByTestId('pack-review')).toContainText('Older than the installed 1.1.0');
-		await page.getByRole('button', { name: 'Roll back', exact: true }).click();
+		await page.getByRole('button', { name: 'Roll Back', exact: true }).click();
 		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.0.0`)).toBeVisible();
 	});
 
@@ -196,7 +196,7 @@ test.describe('packs', () => {
 		await page.getByLabel('Pack name').fill('Exported');
 		await page.getByRole('checkbox', { name: `Ping ${suffix}` }).check();
 		const download = page.waitForEvent('download');
-		await page.getByRole('button', { name: 'Download pack' }).click();
+		await page.getByRole('button', { name: 'Download Pack' }).click();
 		const file = await download;
 		expect(file.suggestedFilename()).toBe(`e2e-export-${suffix}-1.0.0.hxpack`);
 		const stream = await file.createReadStream();

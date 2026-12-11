@@ -121,7 +121,7 @@
 		description="An archived mailbox takes no more mail. Its email and tickets stay."
 	>
 		<form method="POST" action="?/archive" use:enhance>
-			<Button type="submit" variant="danger">Archive mailbox</Button>
+			<Button type="submit" variant="danger">Archive Mailbox</Button>
 		</form>
 	</Card>
 </div>

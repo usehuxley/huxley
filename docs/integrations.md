@@ -12,7 +12,7 @@ The **Installed** tab lists every integration you can see:
 - **Used by:** the active workflows whose steps or poll triggers call its actions (`<key>/<action>`), counted against the nearest integration with that key at or above each workflow's organization.
 - **Last used:** when a workflow last called through one of its connections (recorded to the minute).
 
-**Needs attention** lists the failing, signed-out and unconnected ones, and a bar above the tabs names them. Click a row for its connections, what it adds and who calls it, and **Manage** to open it. **Add integration** opens the **Catalog**: integration packs from your registries, and **Import an API** for your own spec. The API behind the list is `GET /api/v1/integrations/overview`, with `GET /api/v1/connections` (each connection's `status`, `statusMessage` and `lastUsedAt`).
+**Needs attention** lists the failing, signed-out and unconnected ones, and a bar above the tabs names them. Click a row for its connections, what it adds and who calls it, and **Manage** to open it. **Add Integration** opens the **Catalog**: integration packs from your registries, and **Import an API** for your own spec. The API behind the list is `GET /api/v1/integrations/overview`, with `GET /api/v1/connections` (each connection's `status`, `statusMessage` and `lastUsedAt`).
 
 ## What gets imported
 
@@ -39,18 +39,44 @@ Only a file that isn't JSON or YAML, isn't OpenAPI or Swagger, or is over the li
 
 On an integration's page, **Edit** on an action changes how it's shown: its name, group and description. You can also **hide** it from the action picker. These edits form the integration's **overlay**. It's stored apart from the vendor's spec, so updating to a newer spec keeps it, and an edit follows its action when the vendor renames it. Workflows still call actions by key, so nothing you change here breaks them, and hidden actions keep working where they're already used. The API is `PUT /api/v1/integrations/{id}/overlay`, which needs `integration:manage`.
 
-**Pagination.** The overlay can also say how a list action pages, as `pagination`. Paths are dot-separated paths in the response body, and `items` is where each page's list is:
+**Pagination.** The overlay can also say how a list action pages, as `pagination`. The easiest way to set it is **Edit** on the action, under **Pagination**:
 
-- `{ "style": "next_url", "next": "@odata.nextLink", "items": "value" }`: the body gives the next page's URL.
-- `{ "style": "cursor", "cursor": "meta.next", "param": "cursor", "items": "data" }`: the body gives a cursor, which is sent back as a query parameter.
-- `{ "style": "link_header", "items": "data" }`: a `Link: <…>; rel="next"` header.
-- `{ "style": "offset", "param": "offset", "page_size": 100, "limit_param": "limit" }`: skip counts.
+- **Detect** guesses from the spec. It looks at parameters such as `cursor`, `page` and `pageSize`, `offset` and `limit`, `skip` and `take`, or `$skip` and `$top`. It also looks at response fields such as `@odata.nextLink`, `next`, `has_more` and `pageInfo`.
+- **Try It** makes one call through a connection you choose (GET actions only) and reads the response's body and `Link` header. If the action needs parameters, give them under **Inputs** as JSON.
 
-An `integration.action` step with `all_pages: true` then follows the pages, up to `max_pages` (default 20, at most 100), and returns `{ items, pages, truncated }`. A next-page URL must be on the connection's own server, so its credentials never go anywhere else. Huxley's integration packs come with their list actions' pagination already set.
+Either way, you see the guess and why, in the form. Check it, adjust it, and **Save**. Nothing changes until you do.
+
+Importing a spec sets an action's pagination only when the guess is sure: a next-page URL, a `Link` header in the spec, a `pageInfo`, or a cursor field with a parameter to send it back. Likelier guesses, such as from parameter names alone, wait for you to confirm them. Your overlay always wins over the spec's guess.
+
+Paths are dot-separated paths in the response body. `items` is where each page's list is (the body itself if left out):
+
+| Style | Example | The next page |
+|---|---|---|
+| `next_url` | `{ "style": "next_url", "next": "@odata.nextLink", "items": "value" }` | The URL the body gives |
+| `link_header` | `{ "style": "link_header" }` | The `Link: <…>; rel="next"` header |
+| `cursor` | `{ "style": "cursor", "cursor": "meta.next", "param": "cursor", "items": "data" }` | The cursor, sent back as the query parameter `param`, or with `body_field` at that path in a JSON body (for search APIs that POST) |
+| `page` | `{ "style": "page", "param": "page", "page_size": 1000, "size_param": "pageSize" }` | The next page number, from `start` (default 1). It stops at an empty page, at a page shorter than `page_size`, or at `total_pages` (a path) |
+| `offset` | `{ "style": "offset", "param": "skip", "page_size": 500, "limit_param": "take", "total": "count", "items": "results" }` | Skips `page_size` more. It stops at a short page or at `total` (a path) |
+| `relay` | `{ "style": "relay", "page_info": "data.issues.pageInfo", "items": "data.issues.nodes" }` | GraphQL `pageInfo`: `endCursor`, while `hasNextPage`, sent as `param` or `body_field` (default `variables.after`) |
+
+Any style can also have:
+
+- `has_more`: a path. Paging goes on only while it's true.
+- `stop_when`: a path. Paging stops once it's true.
+- `headers`: sent with every page's request.
+
+ConnectWise PSA's forward-only paging, for example, is `{ "style": "link_header", "headers": { "pagination-type": "forward-only" } }`, with `pageSize` in the step's inputs.
+
+An `integration.action` step then follows the pages in one of two ways:
+
+- **`all_pages: true`** collects every page, up to `max_pages` (default 20, at most 100), and returns `{ items, pages, truncated }`.
+- **`each_page`** runs steps for one page at a time, up to `max_pages` (default 1000, at most 10,000). See [Paging](workflows.md#paging).
+
+A next-page URL must be on the connection's own server, so its credentials never go anywhere else. Huxley's integration packs come with their list actions' pagination already set. The API for guesses is `POST /api/v1/integrations/{id}/actions/{key}/detect-pagination`, which needs `integration:manage` (and `connection:manage` for a call through a connection). See [ADR-128](adr/0128-easier-pagination.md).
 
 **Rate limit.** The overlay's `rateLimit: { requests, perSeconds }`, under **Rate limit** on the integration's page, caps calls per connection in each window, shared by every worker.
 - **Action steps:** a step over the limit waits for the next window, without failing or using a retry attempt.
-- **Paging:** with `all_pages`, each page counts. The step pauses up to a minute for room.
+- **Paging:** with `all_pages`, each page counts. The step pauses up to a minute for room. With `each_page`, each page's call waits for the next window like any action call. With `each_page`, each page's call waits for the next window like any action call.
 - **Polls:** a poll over the limit tries again at its next interval.
 
 A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
@@ -92,7 +118,7 @@ Vendors change their APIs. To bring an integration up to date, import the newer 
 
 Applying adds the next version and makes it current. If someone else changed the integration after your review, applying is refused, so review again. The API equivalent is `POST /api/v1/integrations/{id}/preview` (`{ "spec" }`), then `PUT /api/v1/integrations/{id}/spec` (`{ "spec", "baseVersion" }`).
 
-Every version keeps the spec as it was given and what was imported from it. **Make current** on an earlier version rolls back (`PUT /api/v1/integrations/{id}/current`, `{ "version" }`). The next import still gets a new version number.
+Every version keeps the spec as it was given and what was imported from it. **Make Current** on an earlier version rolls back (`PUT /api/v1/integrations/{id}/current`, `{ "version" }`). The next import still gets a new version number.
 
 ## Connections
 
@@ -120,7 +146,7 @@ A connection holds credentials for one of an integration's auth schemes. Create 
 **OAuth 2.0:**
 
 - **Client credentials:** the connection fetches a token when one is needed, and reuses it until a minute before it expires.
-- **Authorization code:** the connection starts as **Needs sign-in**. Someone with `connection:manage` presses **Sign in**, signs in at the provider, and is sent back to `<auth.public_url>/integrations/oauth/callback`. That URL is the one to register with the provider, so `auth.public_url` must be set.
+- **Authorization code:** the connection starts as **Needs sign-in**. Someone with `connection:manage` presses **Sign In**, signs in at the provider, and is sent back to `<auth.public_url>/integrations/oauth/callback`. That URL is the one to register with the provider, so `auth.public_url` must be set.
   - The sign-in uses PKCE (S256) and a single-use `state` that only the person who started it can complete, within ten minutes.
   - Tokens are encrypted, kept apart from the credentials you entered, and refreshed before they expire. A rotated refresh token is kept.
   - If the provider revokes the sign-in, the connection goes back to **Needs sign-in**, with the reason shown.

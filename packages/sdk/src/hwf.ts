@@ -89,6 +89,11 @@ export type Step =
 			continue_on_error?: boolean;
 			description?: string | null;
 			/**
+			 * Steps run once per page, with `page` (`items`, `number`) in scope;
+			 * pages aren't kept. Needs `paginate`.
+			 */
+			each_page?: Step[];
+			/**
 			 * Unique in the workflow: lowercase letters, digits, underscores.
 			 * Other steps read this step's output as `steps.<id>.output`.
 			 */
@@ -97,7 +102,19 @@ export type Step =
 			 * Skip the step unless this expression is true.
 			 */
 			if?: string | null;
+			/**
+			 * The most pages followed (default 20, at most 100; with `each_page`
+			 * default 1000, at most 10000).
+			 */
+			max_pages?: number | null;
 			name?: string | null;
+			/**
+			 * Follow the response's pages (ADR-128): the output is
+			 * `{items, pages, truncated}`, or with `each_page`
+			 * `{pages, items_seen, truncated}`. Next-page URLs must stay on the
+			 * first request's server.
+			 */
+			paginate?: Pagination | null;
 			retry?: RetryPolicy | null;
 			/**
 			 * Fail the attempt after this long, e.g. `30s`.
@@ -120,6 +137,11 @@ export type Step =
 			continue_on_error?: boolean;
 			description?: string | null;
 			/**
+			 * Steps run once per page, with `page` (`items`, `number`) in scope.
+			 * Needs `paginate`.
+			 */
+			each_page?: Step[];
+			/**
 			 * Unique in the workflow: lowercase letters, digits, underscores.
 			 * Other steps read this step's output as `steps.<id>.output`.
 			 */
@@ -128,7 +150,18 @@ export type Step =
 			 * Skip the step unless this expression is true.
 			 */
 			if?: string | null;
+			/**
+			 * The most pages followed (default 20, at most 100; with `each_page`
+			 * default 1000, at most 10000).
+			 */
+			max_pages?: number | null;
 			name?: string | null;
+			/**
+			 * Follow the response's pages, e.g. `{ style: relay, page_info:
+			 * data.repository.issues.pageInfo, items: data.repository.issues.nodes }`
+			 * (ADR-128). Paths start at the response body (`data.…`).
+			 */
+			paginate?: Pagination | null;
 			retry?: RetryPolicy | null;
 			/**
 			 * Fail the attempt after this long, e.g. `30s`.
@@ -165,6 +198,12 @@ export type Step =
 			continue_on_error?: boolean;
 			description?: string | null;
 			/**
+			 * Steps run once per page of the action's pagination, with `page`
+			 * (`items`, `number`) in scope; pages aren't kept, and the output is
+			 * `{pages, items_seen, truncated}` (ADR-128).
+			 */
+			each_page?: Step[];
+			/**
 			 * Unique in the workflow: lowercase letters, digits, underscores.
 			 * Other steps read this step's output as `steps.<id>.output`.
 			 */
@@ -174,7 +213,8 @@ export type Step =
 			 */
 			if?: string | null;
 			/**
-			 * The most pages followed with `all_pages` (default 20, at most 100).
+			 * The most pages followed (default 20, at most 100; with `each_page`
+			 * default 1000, at most 10000).
 			 */
 			max_pages?: number | null;
 			name?: string | null;
@@ -2819,6 +2859,13 @@ export type Step =
 			with: AiExtract;
 	  };
 /**
+ * How the next page is asked for.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "PageStyle".
+ */
+export type PageStyle = 'next_url' | 'cursor' | 'link_header' | 'offset' | 'page' | 'relay';
+/**
  * What starts a run.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -3153,6 +3200,80 @@ export interface RetryPolicy {
 	 * `timeout` / `network`. Empty retries every failure.
 	 */
 	on?: string[];
+}
+/**
+ * How a list pages through its results.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "Pagination".
+ */
+export interface Pagination {
+	/**
+	 * `cursor`, `relay`: send the cursor in the JSON request body at this
+	 * dotted path instead of a query parameter, e.g. `variables.after`.
+	 */
+	body_field?: string | null;
+	/**
+	 * `cursor`: the path to the next page's cursor.
+	 */
+	cursor?: string | null;
+	/**
+	 * Any style: go on only while the value here is true (e.g. `has_more`).
+	 */
+	has_more?: string | null;
+	/**
+	 * Any style: headers sent with every page's request, e.g.
+	 * `pagination-type: forward-only` for `ConnectWise` PSA.
+	 */
+	headers?: {
+		[k: string]: string;
+	};
+	/**
+	 * Where each page's list is (default: the body itself).
+	 */
+	items?: string | null;
+	/**
+	 * `offset`: the query parameter that carries `page_size`.
+	 */
+	limit_param?: string | null;
+	/**
+	 * `next_url`: the path to the next page's URL.
+	 */
+	next?: string | null;
+	/**
+	 * `relay`: the path to the `pageInfo` object.
+	 */
+	page_info?: string | null;
+	/**
+	 * `offset`, `page`: items a page holds (1–1000).
+	 */
+	page_size?: number | null;
+	/**
+	 * The query parameter that carries the cursor (`cursor`, `relay`), the
+	 * offset (`offset`) or the page number (`page`).
+	 */
+	param?: string | null;
+	/**
+	 * `page`: the query parameter that carries `page_size`.
+	 */
+	size_param?: string | null;
+	/**
+	 * `page`: the first page's number (default 1).
+	 */
+	start?: number | null;
+	/**
+	 * Any style: stop once the value here is true (e.g. `last_page`).
+	 */
+	stop_when?: string | null;
+	style: PageStyle;
+	/**
+	 * `offset`: the path to how many items there are in all.
+	 */
+	total?: string | null;
+	/**
+	 * `page`: the path to how many pages there are in all.
+	 */
+	total_pages?: string | null;
 }
 /**
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema

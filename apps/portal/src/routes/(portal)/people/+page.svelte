@@ -63,7 +63,7 @@
 										value="client_user"
 									/>
 								</div>
-								<Button type="submit" size="sm">Give access</Button>
+								<Button type="submit" size="sm">Give Access</Button>
 							</form>
 						{:else}
 							<span class="text-sm text-fg-subtle">Needs an email address</span>
@@ -95,11 +95,11 @@
 								/>
 							</div>
 							{#if p.status === 'disabled'}
-								<Button type="submit" size="sm" name="status" value="active">Restore access</Button>
+								<Button type="submit" size="sm" name="status" value="active">Restore Access</Button>
 							{:else}
 								<Button type="submit" size="sm" name="status" value={p.status}>Save</Button>
 								<Button type="submit" size="sm" variant="ghost" name="status" value="disabled">
-									Remove access
+									Remove Access
 								</Button>
 							{/if}
 						</form>

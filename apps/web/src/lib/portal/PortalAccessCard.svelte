@@ -82,11 +82,11 @@
 				</Field>
 			</div>
 			{#if !account}
-				<Button type="submit" disabled={!hasEmail}>Invite to the portal</Button>
+				<Button type="submit" disabled={!hasEmail}>Invite to the Portal</Button>
 			{:else if account.status === 'disabled'}
 				<Button type="submit">Re-enable</Button>
 			{:else}
-				<Button type="submit" variant="secondary">Save role</Button>
+				<Button type="submit" variant="secondary">Save Role</Button>
 			{/if}
 		</form>
 		{#if !account && !hasEmail}
@@ -96,19 +96,19 @@
 			<div class="mt-3 flex flex-wrap gap-2">
 				<form method="POST" action="?/portalResend" use:enhance={done}>
 					<input type="hidden" name="accountId" value={account.id} />
-					<Button type="submit" size="sm" variant="ghost">Email a new sign-in link</Button>
+					<Button type="submit" size="sm" variant="ghost">Email a New Sign-In Link</Button>
 				</form>
 				<form method="POST" action="?/portalUpdate" use:enhance={done}>
 					<input type="hidden" name="accountId" value={account.id} />
 					<input type="hidden" name="version" value={account.version} />
 					<input type="hidden" name="role" value={account.role} />
 					<input type="hidden" name="status" value="disabled" />
-					<Button type="submit" size="sm" variant="ghost">Disable portal access</Button>
+					<Button type="submit" size="sm" variant="ghost">Disable Portal Access</Button>
 				</form>
 				{#if account.mfaEnabled}
 					<form method="POST" action="?/portalMfaReset" use:enhance={done}>
 						<input type="hidden" name="accountId" value={account.id} />
-						<Button type="submit" size="sm" variant="ghost">Reset two-factor sign-in</Button>
+						<Button type="submit" size="sm" variant="ghost">Reset Two-Factor Sign-In</Button>
 					</form>
 				{/if}
 			</div>

@@ -123,14 +123,14 @@
 				<form method="POST" action="?/estimate" use:enhance={done()}>
 					{#if waiting}
 						<input type="hidden" name="cancel" value="yes" />
-						<Button type="submit" size="sm" variant="ghost">Stop waiting</Button>
+						<Button type="submit" size="sm" variant="ghost">Stop Waiting</Button>
 					{:else}
 						<Button type="submit" size="sm"><Sparkles size={14} /> Estimate with AI</Button>
 					{/if}
 				</form>
 				<form method="POST" action="?/assemble" use:enhance={done()}>
 					<Button type="submit" size="sm" variant="primary" disabled={tasksDirty || itemsDirty}>
-						<Hammer size={14} /> Build the quote
+						<Hammer size={14} /> Build the Quote
 					</Button>
 				</form>
 			</div>
@@ -331,7 +331,7 @@
 						<Plus size={14} /> Task
 					</Button>
 					<Button type="submit" size="sm" variant={tasksDirty ? 'primary' : 'secondary'}>
-						Save the work breakdown
+						Save the Work Breakdown
 					</Button>
 				</form>
 			{/if}
@@ -446,7 +446,7 @@
 						<Plus size={14} /> Line
 					</Button>
 					<Button type="submit" size="sm" variant={itemsDirty ? 'primary' : 'secondary'}>
-						Save the materials
+						Save the Materials
 					</Button>
 				</form>
 			{/if}

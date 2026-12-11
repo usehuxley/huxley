@@ -227,7 +227,7 @@
 		{#if canManage}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (adding = true)}>
-					<Plus size={15} /> Add integration
+					<Plus size={15} /> Add Integration
 				</Button>
 			</div>
 		{/if}
@@ -283,7 +283,7 @@
 					statusFilter = [];
 				}}
 			>
-				Clear filters
+				Clear Filters
 			</button>
 		{/if}
 	</div>

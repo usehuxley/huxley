@@ -61,7 +61,7 @@
 				<Field label="Description" for="teamDescription">
 					<Input id="teamDescription" name="description" maxlength={500} />
 				</Field>
-				<Button type="submit" variant="primary">Create team</Button>
+				<Button type="submit" variant="primary">Create Team</Button>
 			</form>
 		</Card>
 	{/if}

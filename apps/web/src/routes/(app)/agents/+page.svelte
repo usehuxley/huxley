@@ -104,7 +104,7 @@
 		</div>
 		<div class="ml-auto">
 			<Button variant="secondary" href={resolve('/(app)/settings/agents')}>
-				<Settings size={15} /> Enrolment and approvers
+				<Settings size={15} /> Enrolment and Approvers
 			</Button>
 		</div>
 	</div>
@@ -177,7 +177,7 @@
 						orgFilter = [];
 					}}
 				>
-					Clear filters
+					Clear Filters
 				</button>
 			{/if}
 		</div>

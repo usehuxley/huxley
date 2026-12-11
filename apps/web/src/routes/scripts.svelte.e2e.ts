@@ -46,7 +46,7 @@ test.describe('scripts', () => {
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		await page.getByLabel('Script source').fill('print("version two")\n');
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		await publishVersion(page, 2, 'simpler');
 		await expect(page.getByText('Published version 2.')).toBeVisible();
@@ -57,7 +57,7 @@ test.describe('scripts', () => {
 		await expect(versions).toContainText('simpler');
 		await versions.getByRole('link', { name: 'Version 1' }).click();
 		await expect(page.getByLabel('Version 1 source')).toContainText('json.load');
-		await page.getByRole('link', { name: 'Back to the draft' }).click();
+		await page.getByRole('link', { name: 'Back to the Draft' }).click();
 		await expect(page.getByLabel('Script source')).toContainText('print("version two")');
 
 		// The parameters, in the editor's place too.
@@ -117,7 +117,7 @@ test.describe('scripts', () => {
 		await page.keyboard.type(',');
 		await expect(page.locator('#parameters .cm-lintRange-error')).toHaveCount(1);
 		await expect(page.getByLabel('Side panel')).toContainText("The parameters aren't valid JSON.");
-		await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled();
 		await page.getByRole('tab', { name: 'Source' }).click();
 		await expect(source).toContainText('"$name');
 		expect(blocked).toEqual([]);
@@ -128,7 +128,7 @@ test.describe('scripts', () => {
 		await page.goto('/settings/runners');
 		const name = `runner-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await page.getByLabel('Runner name').fill(name);
-		await page.getByRole('button', { name: 'Create token' }).click();
+		await page.getByRole('button', { name: 'Create Token' }).click();
 		await expect(page.getByTestId('runner-token')).toContainText('hxr_');
 		await expect(page.getByText('huxley runner enroll --server')).toBeVisible();
 	});

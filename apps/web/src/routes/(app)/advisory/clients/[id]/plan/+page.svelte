@@ -156,7 +156,7 @@
 					{#if r.status === 'draft' || r.status === 'proposed'}
 						<form method="POST" action="?/deleteRec" use:enhance={toasted()}>
 							<input type="hidden" name="id" value={r.id} />
-							<Button type="submit" variant="ghost" size="sm">Delete it</Button>
+							<Button type="submit" variant="ghost" size="sm">Delete It</Button>
 						</form>
 					{/if}
 					{#if (r.status === 'proposed' || r.status === 'deferred' || r.status === 'approved') && !work}
@@ -184,7 +184,7 @@
 							<Field label="Note" for="nt-{r.id}">
 								<Input id="nt-{r.id}" name="note" maxlength={4000} />
 							</Field>
-							<Button type="submit">Record the decision</Button>
+							<Button type="submit">Record the Decision</Button>
 						</form>
 					{/if}
 					{#if r.status === 'approved' && !work}
@@ -200,20 +200,20 @@
 							{/each}
 							<form method="POST" action="?/done" use:enhance={toasted()}>
 								<input type="hidden" name="id" value={r.id} />
-								<Button type="submit" size="sm" variant="ghost">Mark done</Button>
+								<Button type="submit" size="sm" variant="ghost">Mark Done</Button>
 							</form>
 						</div>
 					{/if}
 					{#if r.status === 'approved' && work}
 						<form method="POST" action="?/done" use:enhance={toasted()}>
 							<input type="hidden" name="id" value={r.id} />
-							<Button type="submit" size="sm" variant="ghost">Mark done</Button>
+							<Button type="submit" size="sm" variant="ghost">Mark Done</Button>
 						</form>
 					{/if}
 					{#if r.status === 'declined' && data.can.risk && !r.riskId}
 						<form method="POST" action="?/risk" use:enhance={toasted()}>
 							<input type="hidden" name="id" value={r.id} />
-							<Button type="submit" size="sm">Record it as a risk</Button>
+							<Button type="submit" size="sm">Record It as a Risk</Button>
 						</form>
 					{/if}
 				{/if}
@@ -240,7 +240,7 @@
 		{#if data.canAdvise}
 			<div class="ml-auto flex flex-wrap gap-2">
 				<form method="POST" action="?/suggest" use:enhance={toasted()}>
-					<Button type="submit">Suggest from misalignments and risks</Button>
+					<Button type="submit">Suggest From Misalignments and Risks</Button>
 				</form>
 				<Button onclick={() => (addingInit = true)}><Plus size={16} /> Initiative</Button>
 				<Button variant="primary" onclick={() => (addingRec = true)}>
@@ -390,7 +390,7 @@
 										name="into"
 										value="opportunity"
 									/>
-									<Button type="submit" size="sm">Make an opportunity</Button>
+									<Button type="submit" size="sm">Make an Opportunity</Button>
 								</form>
 							{/if}
 							{#if data.can.project}
@@ -400,13 +400,13 @@
 										name="into"
 										value="project"
 									/>
-									<Button type="submit" size="sm">Make a project</Button>
+									<Button type="submit" size="sm">Make a Project</Button>
 								</form>
 							{/if}
 						{/if}
 						<form method="POST" action="?/deleteInitiative" use:enhance={toasted()}>
 							<input type="hidden" name="id" value={i.id} />
-							<Button type="submit" size="sm" variant="ghost">Delete the initiative</Button>
+							<Button type="submit" size="sm" variant="ghost">Delete the Initiative</Button>
 						</form>
 					</div>
 				</details>
@@ -482,7 +482,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (addingRec = false)}>Cancel</Button>
-		<Button type="submit" form="rec-form" variant="primary">Add it</Button>
+		<Button type="submit" form="rec-form" variant="primary">Add It</Button>
 	{/snippet}
 </Dialog>
 
@@ -516,6 +516,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (addingInit = false)}>Cancel</Button>
-		<Button type="submit" form="init-form" variant="primary">Add it</Button>
+		<Button type="submit" form="init-form" variant="primary">Add It</Button>
 	{/snippet}
 </Dialog>

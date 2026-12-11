@@ -42,7 +42,7 @@ Huxley gets a token from Entra when it needs one and reuses it until it nearly e
    - `domain`, `ip`, `last_user`, `primary_user_email`
    - `pending_reboot`, `os_end_of_life`
 2. **Tell Huxley which client is which.** On each client, add an organization variable `immybot_tenant_id` holding the client's tenant ID in ImmyBot.
-3. **Add a mapping** under **Settings → Asset sync**:
+3. **Add a mapping** under **Settings → Asset Sync**:
    - **Dataset:** *ImmyBot computers*, with source `immybot`.
    - **Match keys:** match by *Id in the source* from `id`, then *Serial number* from `serial`.
    - **Fields:** fill in the name, serial number and manufacturer from their columns.

@@ -205,7 +205,7 @@
 							variant="ghost"
 							onclick={() => fields[index].options.push('')}
 						>
-							<Plus size={14} /> Add a choice
+							<Plus size={14} /> Add a Choice
 						</Button>
 					</div>
 				{/if}
@@ -246,7 +246,7 @@
 	{#snippet footer()}
 		{#if !readonly}
 			<Button type="button" size="sm" variant="ghost" class="text-danger" onclick={onremove}>
-				<Trash2 size={14} /> Remove this field
+				<Trash2 size={14} /> Remove This Field
 			</Button>
 		{/if}
 	{/snippet}

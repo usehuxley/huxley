@@ -319,7 +319,7 @@
 					<input type="hidden" name="version" value={review.version} />
 					<Button type="submit" disabled={conflicts.length > 0}>
 						{review.versionChange === 'downgrade'
-							? 'Roll back'
+							? 'Roll Back'
 							: review.versionChange === 'same'
 								? 'Reinstall'
 								: review.installedVersion
@@ -361,7 +361,7 @@
 											earlier.installedAt
 										).toLocaleString()}: review it, then install it again"
 									>
-										Roll back to {earlier.version}
+										Roll Back to {earlier.version}
 									</Button>
 								</form>
 							{/each}
@@ -391,8 +391,8 @@
 							<Button type="submit" variant="secondary" size="sm" aria-label="Review {pack.name}">
 								{installedKeys.has(pack.key)
 									? compareVersions(pack.version, installedVersions[pack.key] ?? pack.version) > 0
-										? `Review the update to ${pack.version}`
-										: 'Review again'
+										? `Review the Update to ${pack.version}`
+										: 'Review Again'
 									: 'Review'}
 							</Button>
 						</form>
@@ -554,7 +554,7 @@
 						</fieldset>
 					{/if}
 				{/each}
-				<div><Button type="submit" variant="secondary">Download pack</Button></div>
+				<div><Button type="submit" variant="secondary">Download Pack</Button></div>
 			</form>
 		{/if}
 	</Card>

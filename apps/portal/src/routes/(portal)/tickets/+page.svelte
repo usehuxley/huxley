@@ -24,7 +24,7 @@
 			<p class="mt-1 text-sm text-fg-muted">What you’ve asked for, and where it’s up to.</p>
 		</div>
 		<Button href={resolve('/(portal)/tickets/new')} variant="primary">
-			<Plus size={16} /> Raise a ticket
+			<Plus size={16} /> Raise a Ticket
 		</Button>
 	</header>
 
@@ -46,7 +46,7 @@
 				? 'bg-surface-sunken font-medium text-fg'
 				: 'text-fg-muted hover:text-fg'}"
 		>
-			Resolved and closed
+			Resolved and Closed
 		</a>
 		{#if canSeeCompany}
 			<span class="mx-2 h-4 w-px bg-border"></span>
@@ -54,7 +54,7 @@
 				href={link(data.status, !data.company)}
 				class="rounded-control px-3 py-1.5 text-accent hover:underline"
 			>
-				{data.company ? 'Just mine' : `All of ${data.me.orgName}’s`}
+				{data.company ? 'Just Mine' : `All of ${data.me.orgName}’s`}
 			</a>
 		{/if}
 	</nav>

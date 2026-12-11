@@ -96,7 +96,7 @@
 			<div>
 				<Button size="sm" onclick={approve} disabled={busy}>
 					<ShieldCheck size={15} />
-					{busy ? 'Waiting for your passkey…' : `Approve version ${approvals.statement.version}`}
+					{busy ? 'Waiting for Your Passkey…' : `Approve Version ${approvals.statement.version}`}
 				</Button>
 			</div>
 			<p class="text-[12px] text-fg-subtle">

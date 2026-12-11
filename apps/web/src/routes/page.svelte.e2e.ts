@@ -45,7 +45,7 @@ test.describe('with the API', () => {
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill('definitely not the password');
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page.getByRole('alert')).toHaveText('Invalid email or password.');
 	});
 
@@ -60,7 +60,7 @@ test.describe('with the API', () => {
 
 		await page.getByRole('button', { name: /^Your account/ }).click();
 
-		await page.getByRole('button', { name: 'Sign out' }).click();
+		await page.getByRole('button', { name: 'Sign Out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 
 		// The old session no longer grants access.
@@ -83,9 +83,9 @@ test.describe('with the API', () => {
 		await expect(page.getByRole('button', { name: 'Search or jump to…' })).toBeVisible();
 
 		await page.getByRole('button', { name: /^Your account/ }).click();
-		await page.getByRole('link', { name: 'Profile and security' }).click();
+		await page.getByRole('link', { name: 'Profile and Security' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your profile');
-		await page.getByRole('button', { name: 'Sign out of Huxley' }).click();
+		await page.getByRole('button', { name: 'Sign Out of Huxley' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 	});
 });

@@ -4,17 +4,17 @@ Turn on **Projects** (Settings → Modules). It needs CRM and the service desk. 
 
 ## Templates
 
-**Desk → Project templates** holds the shapes projects start from:
+**Desk → Project Templates** holds the shapes projects start from:
 
 - **Phases**, each with an optional budget in hours.
 - **Tasks** in each phase: an estimate in hours, the day it **starts on** (counted from the project's start) and how many **days it takes**, a task it comes **after** (it shows *Waiting on another task* until that one is done), and whether **the client sees it** in the portal.
 - **Milestones**, due a number of **days after the start**, and whether the client sees them.
 
-**Workflows** on a template's page lists the workflows that run for its projects: those on a project event whose trigger filter names the template, e.g. `{{ event.payload.templateId == '<id>' }}`. **New workflow for this template** drafts one on `project.created`, ready to fill in (send a kickoff email, create a Teams channel, order hardware).
+**Workflows** on a template's page lists the workflows that run for its projects: those on a project event whose trigger filter names the template, e.g. `{{ event.payload.templateId == '<id>' }}`. **New Workflow for This Template** drafts one on `project.created`, ready to fill in (send a kickoff email, create a Teams channel, order hardware).
 
 ## Starting a project
 
-**Projects → New project**: the client, a name, the start (and optionally the end), the billing method (time and materials, fixed fee, fixed fee by milestone, not to exceed, or covered by an agreement), the client's **agreement** it bills against, and a template. Choosing a template lists its tasks so you can pick **who does what**. The budget defaults to the template's phase budgets added up.
+**Projects → New Project**: the client, a name, the start (and optionally the end), the billing method (time and materials, fixed fee, fixed fee by milestone, not to exceed, or covered by an agreement), the client's **agreement** it bills against, and a template. Choosing a template lists its tasks so you can pick **who does what**. The budget defaults to the template's phase budgets added up.
 
 The project page's **Billing** card changes the billing method and sets the **fee**: the fixed fee, or the not-to-exceed cap. On a milestone-billed project, the Milestones card sets what each milestone bills when it's reached. See [Invoicing](./billing.md).
 

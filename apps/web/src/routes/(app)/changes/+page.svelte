@@ -78,7 +78,7 @@
 					<Field label="For" for="fz-org">
 						<Select id="fz-org" name="orgId" options={data.orgs} />
 					</Field>
-					<div><Button type="submit">Add freeze</Button></div>
+					<div><Button type="submit">Add Freeze</Button></div>
 				</form>
 				{#if form && 'freeze' in form}<p class="mt-2 text-sm text-fg-muted" role="status">
 						{form.freeze}

@@ -180,7 +180,7 @@
 						ruleOpen = true;
 					}}
 				>
-					<Plus size={16} /> New rule
+					<Plus size={16} /> New Rule
 				</Button>
 			{/if}
 		{/snippet}

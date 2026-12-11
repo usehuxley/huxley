@@ -52,13 +52,13 @@ test.describe('audit streaming', () => {
 		await signIn(page);
 		await page.goto('/settings/audit-streams');
 
-		await page.getByRole('button', { name: 'New stream' }).click();
+		await page.getByRole('button', { name: 'New Stream' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(`SIEM ${stamp}`);
 		await dialog.getByLabel('URL').fill(`http://127.0.0.1:${port}/ingest`);
 		await dialog.getByLabel('Header', { exact: true }).fill('X-Api-Key');
 		await dialog.getByLabel('Header value').fill(`key-${stamp}`);
-		await dialog.getByRole('button', { name: 'Add stream' }).click();
+		await dialog.getByRole('button', { name: 'Add Stream' }).click();
 		await expect(dialog).toBeHidden();
 		const streams = page.getByRole('list', { name: 'Audit streams' });
 		const row = streams.getByRole('listitem').filter({ hasText: `SIEM ${stamp}` });
@@ -89,7 +89,7 @@ test.describe('audit streaming', () => {
 
 		// The test button reaches the destination too.
 		const before = received.length;
-		await row.getByRole('button', { name: 'Send a test' }).click();
+		await row.getByRole('button', { name: 'Send a Test' }).click();
 		await expect(page.getByText('The test event was delivered.')).toBeVisible();
 		expect(received.length).toBeGreaterThan(before);
 
@@ -98,7 +98,7 @@ test.describe('audit streaming', () => {
 		await dialog.getByLabel('URL').fill('http://127.0.0.1:9/ingest');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(dialog).toBeHidden();
-		await row.getByRole('button', { name: 'Send a test' }).click();
+		await row.getByRole('button', { name: 'Send a Test' }).click();
 		await expect(page.getByText(/error sending request|connect/i).first()).toBeVisible();
 
 		// Removed, it's gone.

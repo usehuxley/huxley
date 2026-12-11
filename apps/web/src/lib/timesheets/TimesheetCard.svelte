@@ -93,7 +93,7 @@
 					<Input id="ts-note" name="note" bind:value={note} maxlength={2000} />
 				</Field>
 			</div>
-			<Button type="submit">{sheet.status === 'rejected' ? 'Resubmit' : 'Submit timesheet'}</Button>
+			<Button type="submit">{sheet.status === 'rejected' ? 'Resubmit' : 'Submit Timesheet'}</Button>
 		</form>
 	{:else if sheet.status === 'submitted' && sheet.id}
 		<form
@@ -103,7 +103,7 @@
 			use:enhance={done('Timesheet withdrawn.')}
 		>
 			<input type="hidden" name="id" value={sheet.id} />
-			<Button type="submit" variant="secondary">Withdraw to change it</Button>
+			<Button type="submit" variant="secondary">Withdraw to Change It</Button>
 		</form>
 	{:else if sheet.status === 'approved'}
 		<p class="mt-3 text-sm text-fg-muted">Approved: its time is locked. Your lead can reopen it.</p>

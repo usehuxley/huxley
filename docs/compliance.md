@@ -6,7 +6,7 @@ Turn the module on in **Settings → Modules**. Its pages are under **Advisory**
 
 ## The compliance overview
 
-**Advisory → Compliance overview** shows every program's posture by framework, weakest first, and what needs attention:
+**Advisory → Compliance Overview** shows every program's posture by framework, weakest first, and what needs attention:
 - evidence expiring within 30 days
 - findings past their date
 - risks above appetite
@@ -37,7 +37,7 @@ CMMC 2.0 Level 2 is assessed against SP 800-171 **Rev. 2**, which NIST doesn't p
 
 ### Importing a framework
 
-**Import a framework** takes one of these files:
+**Import a Framework** takes one of these files:
 - **An OSCAL catalog** (JSON), the format NIST and others publish controls in. Withdrawn controls are left out, and parameters read the way NIST prints them, e.g. `[Assignment: organization-defined time period]`.
 - **A Huxley framework file** (JSON, `"format": "huxley.framework/v1"`), as below.
 - **A CSV**, with a header row naming its columns:
@@ -133,7 +133,7 @@ Each framework's **score** is the share of applicable requirements that are met,
 
 ### Client sign-off
 
-Ask the client to sign off the matrix with **Ask the client to sign off** on the **Controls** tab (ADR-098). Their approvers and admins see the request under **Compliance** in the client portal, read who does what, and sign by typing their name and agreeing. `grc.signoff_requested` fires when you ask, so a workflow can email them, and `grc.matrix_signed` fires when they sign.
+Ask the client to sign off the matrix with **Ask the Client to Sign Off** on the **Controls** tab (ADR-098). Their approvers and admins see the request under **Compliance** in the client portal, read who does what, and sign by typing their name and agreeing. `grc.signoff_requested` fires when you ask, so a workflow can email them, and `grc.matrix_signed` fires when they sign.
 
 Each sign-off keeps the matrix exactly as signed. If a control's responsibility changes afterwards, the Controls tab shows **Responsibilities changed since**, and you can ask again. Progress on a control, such as a status moving to implemented, doesn't need a new sign-off.
 
@@ -154,14 +154,14 @@ The **Compliance reminders** pack (Settings → Packs) runs every morning and te
 Some evidence only the client has: training certificates, a signed policy, a report from their own systems. On the program's **Requests** tab, **Ask for evidence** for a control, from a named contact or from any of the company's approvers and admins, optionally by a date (ADR-100). `evidence.requested` fires, so a workflow can email them.
 
 They answer under **Compliance** in the portal with a file, a note, or both (`evidence.submitted`). Files are scanned like other uploads. An answer isn't evidence until you review it:
-- **Accept as evidence** keeps it as the control's evidence (source *portal*), optionally valid until a date.
-- **Send back** returns it to the client with a note saying what's needed instead.
-- **Cancel the request** withdraws it.
+- **Accept as Evidence** keeps it as the control's evidence (source *portal*), optionally valid until a date.
+- **Send Back** returns it to the client with a note saying what's needed instead.
+- **Cancel the Request** withdraws it.
 
 ### Automated control tests
 
 A **control test** is a workflow that checks a control on its own schedule, for example a daily check that every Microsoft 365 user has MFA, and records what it found:
-1. On the control's page in the program, **Add the test**: its name, how many days a pass counts as evidence, and optionally the workflow.
+1. On the control's page in the program, **Add the Test**: its name, how many days a pass counts as evidence, and optionally the workflow.
 2. In the workflow, end with **Record a control test** (`core.grc.record_test`), passing the test's ID (shown on the test), whether it `passed`, a `summary`, and the `data` behind the result.
 
 The first workflow to record a result for a test becomes the test's workflow.
@@ -176,7 +176,7 @@ The first workflow to record a result for a test becomes the test's workflow.
 | Intune devices are compliant | every managed device reports compliant | DeviceManagementManagedDevices.Read.All |
 | Intune devices are encrypted | every managed device reports its storage encrypted | DeviceManagementManagedDevices.Read.All |
 
-The **Huxley agent** has one too, which needs no integration: *only signed, approved code runs on endpoints*. It passes when a policy signed by an offline root is in force, approvals need both halves (passkey and post-quantum), and no device refused a task in the last 30 days. It records the agent's evidence snapshot with the result ([agents.md](./agents.md#evidence-for-audits-and-grc)).
+The **Huxley Agent** has one too, which needs no integration: *only signed, approved code runs on endpoints*. It passes when a policy signed by an offline root is in force, approvals need both halves (passkey and post-quantum), and no device refused a task in the last 30 days. It records the agent's evidence snapshot with the result ([agents.md](./agents.md#evidence-for-audits-and-grc)).
 
 The data behind each result (for example, the accounts without MFA) is kept with the evidence.
 
@@ -190,13 +190,13 @@ The **Statement of Applicability** link on each framework downloads a CSV: every
 
 An **assessment** evaluates a program against one of its frameworks at a point in time: a self-assessment, internal audit, readiness review, or external audit (ADR-102). Start one from the program's **Assessments** tab.
 - Each requirement that applies is marked **met**, **partially met**, **not met**, or **not applicable**, with notes. Each starts with a suggestion from the program's controls (an implemented control suggests met, and so on), shown beside it until you answer.
-- **Complete it** when every requirement is answered, or take the suggestions for anything left. Its score is frozen then: met, with partially met counting half, over what applies. Earlier assessments stay, so you can compare them.
+- **Complete It** when every requirement is answered, or take the suggestions for anything left. Its score is frozen then: met, with partially met counting half, over what applies. Earlier assessments stay, so you can compare them.
 - Completing can raise a **finding** for each requirement not met (severity high) or partially met (moderate).
 
 Findings are the program's **plan of action and milestones (POA&M)**, on its **Findings** tab:
 - Each has a severity, status (open, in progress, resolved, or covered by an accepted risk), owner, due date, milestones, and a resolution, which is needed to mark it resolved.
 - Overdue findings are marked.
-- **Raise a risk** turns a finding into a risk on the register, linked to it.
+- **Raise a Risk** turns a finding into a risk on the register, linked to it.
 - **POA&M** downloads it as CSV.
 
 `assessment.completed`, `finding.created` and `finding.resolved` let workflows act on them, for example opening a ticket for each high finding.
@@ -213,10 +213,10 @@ A link works for 1 to 90 days, can be turned off any time, and its token is show
 ## Questionnaires
 
 **Advisory → Questionnaires** holds cyber-insurance applications and the security questionnaires customers and vendors send (ADR-103).
-1. **Start a questionnaire** for an organization, optionally choosing the compliance program to answer from. Type the questions one per line, or upload a CSV with a `question` column (and optionally `section`).
-2. **Suggest answers** matches each unanswered question to controls by the words they share (or uses the controls already linked to it). It then drafts an answer from how those controls stand in the program, for example "Yes. MFA for every user (IAM-01): in place; evidence: Entra MFA report." Questions nothing matches stay unanswered.
+1. **Start a Questionnaire** for an organization, optionally choosing the compliance program to answer from. Type the questions one per line, or upload a CSV with a `question` column (and optionally `section`).
+2. **Suggest Answers** matches each unanswered question to controls by the words they share (or uses the controls already linked to it). It then drafts an answer from how those controls stand in the program, for example "Yes. MFA for every user (IAM-01): in place; evidence: Entra MFA report." Questions nothing matches stay unanswered.
 3. Check each suggestion. Tick **Use this** to take it, or write the answer yourself. Nothing is answered without someone doing it.
-4. **Mark submitted** once it's sent. The answers are then kept as they were. **CSV** downloads the questions and answers.
+4. **Mark Submitted** once it's sent. The answers are then kept as they were. **CSV** downloads the questions and answers.
 
 ## Risks
 
@@ -253,22 +253,22 @@ When a client chooses not to fix a risk, ask a named contact to accept it, under
 
 ### Reviews
 
-Each risk has a review interval (90 days by default). **Mark reviewed** sets the next review. The **Compliance reminders** pack tells each risk's owner when a review is due within a week, when a client's acceptance is about to lapse, and when one has. It uses the **Find risk reviews due** step (`core.grc.risk_reviews`).
+Each risk has a review interval (90 days by default). **Mark Reviewed** sets the next review. The **Compliance reminders** pack tells each risk's owner when a review is due within a week, when a client's acceptance is about to lapse, and when one has. It uses the **Find risk reviews due** step (`core.grc.risk_reviews`).
 
 ## Policies
 
 **Advisory → Policies** holds each organization's policies, a client's or your own (ADR-105).
-- **Start a policy** from a template (acceptable use, access control, incident response, backup, business continuity), with the organization's name filled in, or from a blank page. Policies are written in Markdown.
+- **Start a Policy** from a template (acceptable use, access control, incident response, backup, business continuity), with the organization's name filled in, or from a blank page. Policies are written in Markdown.
 - **Versions:** edit the draft, then **Approve** and **Publish** it (approving and publishing need `grc:manage`). Editing a published policy starts a new version; the published one stays until the new one is published.
-- **Who's read it:** ask the organization's contacts (everyone with portal access, or chosen ones) and staff to read the published version. Contacts read it under **Policies** in the portal, and staff under **Advisory → Policies to read**. Each records that they've read it with their name. The policy shows who has, and who hasn't yet.
-- Link the **controls** a policy supports. Each policy has a review interval (a year by default): **Mark reviewed** sets the next review, and the **Compliance reminders** pack (the **Find policy reviews due** step, `core.grc.policy_reviews`) tells the owner when one is due, with how many haven't read it.
+- **Who's read it:** ask the organization's contacts (everyone with portal access, or chosen ones) and staff to read the published version. Contacts read it under **Policies** in the portal, and staff under **Advisory → Policies to Read**. Each records that they've read it with their name. The policy shows who has, and who hasn't yet.
+- Link the **controls** a policy supports. Each policy has a review interval (a year by default): **Mark Reviewed** sets the next review, and the **Compliance reminders** pack (the **Find policy reviews due** step, `core.grc.policy_reviews`) tells the owner when one is due, with how many haven't read it.
 
 `policy.published`, `policy.attestation_requested` (with the contacts and staff asked, so a workflow can email them), `policy.attested` and `policy.review_due` let workflows act on them.
 
 ## Vendor risk
 
-**Advisory → Vendor risk** lists the third parties you and your clients depend on, most critical first (ADR-106). These are separate from purchasing vendors: a client's vendors are listed here too.
-- Each vendor has a **criticality** (low to critical), what they provide, the **data they handle**, an owner, and a review interval (a year by default). **Mark reviewed** sets the next review. Offboarded vendors drop out of the list.
+**Advisory → Vendor Risk** lists the third parties you and your clients depend on, most critical first (ADR-106). These are separate from purchasing vendors: a client's vendors are listed here too.
+- Each vendor has a **criticality** (low to critical), what they provide, the **data they handle**, an owner, and a review interval (a year by default). **Mark Reviewed** sets the next review. Offboarded vendors drop out of the list.
 - Keep their **documents** (SOC 2 reports, ISO and insurance certificates, DPAs, pen test reports, completed security questionnaires) with a **valid until** date. Uploads are scanned like other files. Expired documents are flagged on the vendor and in the list.
 - **Risks about a vendor:** a risk can name a vendor of the same organization. The vendor shows its risks, with a link to add one.
 - The **Compliance reminders** pack's weekly vendor workflow (the **Find vendor reviews due** step, `core.grc.vendor_reviews`) tells each vendor's owner when a review is due or a document expires within 30 days, once each (`vendor.review_due`, `vendor_document.expiring`).

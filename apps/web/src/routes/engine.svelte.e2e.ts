@@ -90,7 +90,7 @@ test.describe('engine dashboard', () => {
 		await expect(group).toContainText('quota B22 exceeded');
 		await expect(group).toContainText('2×');
 
-		const all = page.getByRole('button', { name: /^Show all / });
+		const all = page.getByRole('button', { name: /^Show All / });
 		if (await all.isVisible()) await all.click();
 		const row = page.getByRole('table', { name: 'Workflows' }).getByRole('row').filter({
 			hasText: name
@@ -160,7 +160,7 @@ test.describe('engine dashboard', () => {
 		// All runs: the failed run shows the same.
 		await page
 			.getByRole('navigation', { name: 'View' })
-			.getByRole('link', { name: 'All runs' })
+			.getByRole('link', { name: 'All Runs' })
 			.click();
 		// The search carries over and finds this workflow's runs only.
 		await expect(page.getByRole('list', { name: 'Runs' }).getByRole('link')).toHaveCount(2);

@@ -96,7 +96,7 @@
 					</Button>
 					{#if approval.allowChanges}
 						<Button type="submit" size="sm" name="decision" value="request_changes">
-							Request changes
+							Request Changes
 						</Button>
 					{/if}
 					<Button type="submit" size="sm" name="decision" value="reject" variant="danger">
@@ -116,7 +116,7 @@
 					disabled={dirty}
 					title={dirty ? 'Save first' : undefined}
 				>
-					Submit for review
+					Submit for Review
 				</Button>
 			</form>
 		{/if}

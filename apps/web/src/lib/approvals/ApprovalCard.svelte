@@ -55,7 +55,7 @@
 					<Button type="submit" name="decision" value="approve">Approve</Button>
 					{#if approval.allowChanges}
 						<Button type="submit" name="decision" value="request_changes" variant="secondary">
-							Request changes
+							Request Changes
 						</Button>
 					{/if}
 					<Button type="submit" name="decision" value="reject" variant="danger">Reject</Button>
