@@ -134,10 +134,10 @@ Any trigger but `manual` can be switched off with `disabled: true` (in the visua
 
 | Type | What it does |
 |---|---|
-| `http.request` | Calls an API. Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. |
-| `graphql.request` | Sends a GraphQL query or mutation: `with`: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). It's POSTed as JSON under the same egress rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`, with the `errors` and `status`) unless `allow_errors`; one that isn't GraphQL fails like `http.request`. |
+| `http.request` | Calls an API. Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
+| `graphql.request` | Sends a GraphQL query or mutation: `with`: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). It's POSTed as JSON under the same egress rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`, with the `errors` and `status`) unless `allow_errors`; one that isn't GraphQL fails like `http.request`. With `paginate` it follows the pages, such as relay `pageInfo` (see [Paging](#paging)). |
 | `core.notify` | Notifies `user:<id>`, `team:<id>`, `role:<key>` (holders at the run's organization), in the app and by email, as each person's preferences for its `kind` say. `kind` is `workflow.notification` (the default), or a service desk kind: `ticket.assigned`, `ticket.replied` or `ticket.sla`. `exclude` lists user ids to leave out, such as whoever made the change. Sent exactly once. |
-| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>`, inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. See [integrations.md](integrations.md#calling-actions). |
+| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>`, inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [integrations.md](integrations.md#calling-actions). |
 | `subworkflow` | Runs another published workflow (found by key here or in an organization above) and, by default, waits for its outputs. |
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and those below it. Output: `{ contacts, total }`. Needs the [Clients and contacts](crm.md) module. |
 | `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id` (default: the run's organization), or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
@@ -216,6 +216,65 @@ Four blocks of steps can run once the run's own steps are done:
 `return` isn't allowed in `on_success`, `on_cancel` or `finally`: the outputs are already set. In `on_error` it ends the block. Step ids are unique across the steps and every handler.
 
 A cancelled run that hasn't started, or one already running `finally`, ends at once. A run that goes over its `settings.timeout` fails without running `on_error`, `on_success` or `finally`. See [ADR-125](adr/0125-completion-handlers.md).
+
+## Paging
+
+APIs return long lists a page at a time. Three steps can follow the pages for you: `http.request` and `graphql.request` with `paginate`, and `integration.action` with the pagination set on its integration (see [Pagination](integrations.md#your-edits-overlays)).
+
+`paginate` takes the same styles as an integration's pagination:
+
+- `next_url`
+- `link_header`
+- `cursor` (in a query parameter, or a POST body with `body_field`)
+- `page`
+- `offset`
+- `relay` (GraphQL `pageInfo`)
+
+Any style also takes `items`, `has_more`, `stop_when` and `headers`. For GraphQL, paths start at the response body, so they begin with `data.`. A next-page URL must stay on the first request's server.
+
+**Every page at once.** The step's output is `{ items, pages, truncated }`. `max_pages` defaults to 20, at most 100; `truncated` says it stopped there. For an action, set `all_pages: true`.
+
+```yaml
+- id: tickets                      # ConnectWise PSA, page by page
+  type: http.request
+  with:
+    url: "https://{{ vars.cw_site }}/v4_6_release/apis/3.0/service/tickets"
+    headers: { Authorization: "Basic {{ secrets.cw_key }}", clientId: "{{ vars.cw_client_id }}" }
+  paginate: { style: page, param: page, page_size: 1000, size_param: pageSize }
+- id: issues
+  type: graphql.request
+  with:
+    url: https://api.example.com/graphql
+    query: "query($after: String) { viewer { issues(first: 100, after: $after) { nodes { title } pageInfo { endCursor hasNextPage } } } }"
+  paginate: { style: relay, page_info: data.viewer.issues.pageInfo, items: data.viewer.issues.nodes }
+```
+
+**One page at a time.** Add `each_page`: its steps run once per page, with `page` in scope:
+
+- `page.items`: this page's list.
+- `page.number`: from 1.
+- `page.count`: how many items.
+
+Only the current page is kept, so a sync can read far more than fits in one output. `max_pages` defaults to 1000, at most 10,000, and the run's `timeout` still applies.
+
+The step's output is `{ pages, items_seen, truncated }`. Steps inside `each_page` can't be read after it. Use `set_var`, or write each page somewhere, such as with `dataset.upsert`.
+
+```yaml
+- id: computers                    # ImmyBot, with offset pagination set on listComputers
+  type: integration.action
+  action: immybot/listComputers
+  each_page:
+    - id: save
+      type: dataset.upsert
+      with:
+        dataset: immybot-computers
+        rows: "{{ page.items }}"
+        replace: "{{ page.number == 1 }}"
+```
+
+Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … on the run page). It's retried by the step's `retry`, and it waits for the integration's rate limit. The next page is fetched once the current page's steps are done.
+
+If a worker restarts, the run carries on from the last page it recorded. Resuming a failed run fetches the page that failed again, not the ones before it. See [ADR-128](adr/0128-easier-pagination.md).
 
 ## Variables and secrets
 

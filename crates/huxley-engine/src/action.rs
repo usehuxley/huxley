@@ -184,6 +184,15 @@ pub(crate) async fn connection_for(
         }))
 }
 
+/// Why an action is called: by a run or a poll, to look something up
+/// (GET only), or to see a whole response (GET only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Run,
+    Lookup,
+    Probe,
+}
+
 /// What a step needs: the action, its connection, and the definition.
 struct Target {
     action: Action,
@@ -410,7 +419,7 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
-        self.call_action_in(Some(run_id), org_id, input, false)
+        self.call_action_in(Some(run_id), org_id, input, Mode::Run)
             .await
     }
 
@@ -422,7 +431,7 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
-        self.call_action_in(None, org_id, input, false).await
+        self.call_action_in(None, org_id, input, Mode::Run).await
     }
 
     /// Calls a read-only (GET) action to look something up, e.g. a form
@@ -433,7 +442,18 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
-        self.call_action_in(None, org_id, input, true).await
+        self.call_action_in(None, org_id, input, Mode::Lookup).await
+    }
+
+    /// Calls a read-only (GET) action once, as [`Self::lookup_action`],
+    /// and returns the whole response, `{status, headers, body}`: for
+    /// detecting how it pages (ADR-128).
+    pub async fn probe_action(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> EngineResult<Result<Json, Json>> {
+        self.call_action_in(None, org_id, input, Mode::Probe).await
     }
 
     async fn call_action_in(
@@ -441,8 +461,9 @@ impl Engine {
         run_id: Option<Uuid>,
         org_id: Uuid,
         input: &Json,
-        read_only: bool,
+        mode: Mode,
     ) -> EngineResult<Result<Json, Json>> {
+        let read_only = mode != Mode::Run;
         let inputs = match &input["inputs"] {
             Json::Null => json!({}),
             other => other.clone(),
@@ -532,47 +553,69 @@ impl Engine {
         {
             return Ok(Err(rate_limited(at)));
         }
-        Ok(self.send(&target, spec, &resolved.base_url, input).await)
+        Ok(self.send(&target, spec, input, mode).await)
     }
 
-    /// Sends the request: one page, or every page with `all_pages`.
+    /// Sends the request: one page; every page with `all_pages`; or, for
+    /// an `each_page` fetch (the input has `page`), the page it points to.
     async fn send(
         &self,
         target: &Target,
         spec: Json,
-        base_url: &str,
         input: &Json,
+        mode: Mode,
     ) -> Result<Json, Json> {
         let action = &target.action;
-        if input["all_pages"] == json!(true) {
+        let paged = input.get("page").is_some_and(Json::is_object);
+        if mode == Mode::Run && (input["all_pages"] == json!(true) || paged) {
             let Some(pagination) = action.pagination.clone() else {
                 return Err(error(
                     "definition",
                     format!(
-                        "{} has no pagination set: set it in the integration's overlay to use all_pages",
+                        "{} has no pagination set: set it on the integration's page (Edit on the action) to follow its pages",
                         action.key
                     ),
                 ));
             };
+            if paged {
+                let next: Option<crate::pages::Next> =
+                    serde_json::from_value(input["page"]["next"].clone()).unwrap_or(None);
+                return crate::pages::one_page(
+                    &self.egress,
+                    spec,
+                    &pagination,
+                    next.as_ref(),
+                    false,
+                )
+                .await;
+            }
             let max_pages = input["max_pages"]
                 .as_u64()
-                .map_or(DEFAULT_MAX_PAGES, |n| n.clamp(1, MAX_PAGES));
+                .map_or(crate::pages::DEFAULT_MAX_PAGES, |n| {
+                    n.clamp(1, u64::from(huxley_hwf::MAX_PAGES))
+                });
             let limit = target
                 .rate_limit
                 .map(|l| (self.db().clone(), target.connection_id, l));
             return crate::pages::all_pages(
                 &self.egress,
                 spec,
-                base_url,
                 &pagination,
                 max_pages,
                 limit,
+                false,
             )
             .await;
         }
-        crate::http::request(&self.egress, &spec)
-            .await
-            .map(|response| response["body"].clone())
+        let response = crate::http::request(&self.egress, &spec).await?;
+        if mode == Mode::Probe {
+            return Ok(json!({
+                "status": response["status"],
+                "headers": response["headers"],
+                "body": response["body"],
+            }));
+        }
+        Ok(response["body"].clone())
     }
 }
 
@@ -588,7 +631,3 @@ pub(crate) fn rate_limited(at: time::OffsetDateTime) -> Json {
     );
     failure
 }
-
-/// Pages followed with `all_pages` when the step doesn't say.
-const DEFAULT_MAX_PAGES: u64 = 20;
-const MAX_PAGES: u64 = 100;

@@ -1042,6 +1042,7 @@ use crate::workforce_routes;
         crate::integration_routes::preview,
         crate::integration_routes::set_current,
         crate::integration_routes::versions,
+        crate::integration_routes::detect_pagination,
         workflow_routes::list,
         crate::folder_routes::list_folders,
         crate::folder_routes::create_folder,

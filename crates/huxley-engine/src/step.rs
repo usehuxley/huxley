@@ -125,7 +125,12 @@ impl Engine {
         record.hydrate(&self.crypto, &self.payloads, run_id).await?;
         let workflow: Workflow =
             serde_json::from_value(document).map_err(|e| EngineError::Document(e.to_string()))?;
-        let Some(step) = find(&workflow.spec, &record.step_id) else {
+        // A page fetch of an `each_page` step runs as that step.
+        let step_id = record
+            .step_id
+            .strip_suffix(crate::pages::PAGE_SUFFIX)
+            .unwrap_or(&record.step_id);
+        let Some(step) = find(&workflow.spec, step_id) else {
             return self
                 .record(
                     job,
@@ -222,8 +227,12 @@ impl Engine {
             Step::AgentListDevices(_) => self.agent_list_devices(org_id, input).await.into(),
             Step::AgentGetInventory(_) => self.agent_get_inventory(org_id, input).await.into(),
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
-            Step::HttpRequest(_) => crate::http::request(&self.egress, input).await.into(),
-            Step::GraphqlRequest(_) => crate::graphql::request(&self.egress, input).await.into(),
+            Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
+                .await
+                .into(),
+            Step::GraphqlRequest(_) => crate::pages::request_step(&self.egress, input, true)
+                .await
+                .into(),
             Step::IntegrationAction(_) => match self.call_action(run_id, org_id, input).await {
                 Ok(Ok(output)) => Executed::Done(output),
                 // Over the rate limit: wait for the next window (not a retry).

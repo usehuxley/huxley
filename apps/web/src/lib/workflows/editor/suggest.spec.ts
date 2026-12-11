@@ -59,6 +59,31 @@ describe('namesFor', () => {
 		expect(labels(['spec', 'steps', 2])).not.toContain('user');
 	});
 
+	it("inside Each page: the page, and not the page's steps after it", () => {
+		const paged = {
+			spec: {
+				steps: [
+					{
+						id: 'list',
+						type: 'http.request',
+						with: { url: 'x' },
+						paginate: { style: 'link_header' },
+						each_page: [{ id: 'save', type: 'transform', output: 1 }, { id: 'next' }]
+					},
+					{ id: 'after', type: 'transform', output: 2 }
+				]
+			}
+		};
+		const inside = namesFor(paged, ['spec', 'steps', 0, 'each_page', 1]).map((s) => s.label);
+		expect(inside).toContain('page.items');
+		expect(inside).toContain('page.number');
+		expect(inside).toContain('steps.save.output');
+		const after = namesFor(paged, ['spec', 'steps', 1]).map((s) => s.label);
+		expect(after).not.toContain('page.items');
+		expect(after).not.toContain('steps.save.output');
+		expect(after).toContain('steps.list.output');
+	});
+
 	it('a parallel branch sees neither the other branch nor branch ids', () => {
 		const names = labels(['spec', 'steps', 3, 'branches', 1, 'steps', 0]);
 		expect(names).not.toContain('steps.left.output');

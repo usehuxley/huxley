@@ -182,6 +182,8 @@ const NOT_EXPRESSIONS: &[&str] = &[
     "connections",
     "all_pages",
     "max_pages",
+    "paginate",
+    "each_page",
     "expires",
     "script",
 ];
@@ -281,6 +283,7 @@ impl Checker<'_> {
                     inner.push(f.item_name.clone().unwrap_or_else(|| "item".into()));
                 }
                 Step::Try(_) if label == "catch" => inner.push("error".into()),
+                _ if label == "each_page" => inner.push("page".into()),
                 _ => {}
             }
             self.block(&format!("{path}.{label}"), block, &inner);
@@ -376,15 +379,20 @@ impl Checker<'_> {
             }
         }
         // Inside a loop this site is outside of.
-        if let Some(frame) = target
-            .frames
-            .iter()
-            .find(|f| f.kind == "foreach" && !site.place.frames.contains(f))
-        {
-            return Some(format!(
-                "step {id:?} is inside the loop {:?}; read steps.{}.output instead",
-                frame.owner, frame.owner
-            ));
+        if let Some(frame) = target.frames.iter().find(|f| {
+            (f.kind == "foreach" || f.block == "each_page") && !site.place.frames.contains(f)
+        }) {
+            return Some(if frame.block == "each_page" {
+                format!(
+                    "step {id:?} runs once per page of {:?}; read steps.{}.output instead",
+                    frame.owner, frame.owner
+                )
+            } else {
+                format!(
+                    "step {id:?} is inside the loop {:?}; read steps.{}.output instead",
+                    frame.owner, frame.owner
+                )
+            });
         }
         None
     }

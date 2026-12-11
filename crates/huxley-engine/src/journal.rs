@@ -193,7 +193,8 @@ impl Journal {
     pub fn visible(&self, indices: &[usize]) -> Json {
         let mut steps = Map::new();
         for record in self.records.values() {
-            if indices.starts_with(&record.indices) {
+            // Page fetches (`list#page[2]`) aren't steps of their own.
+            if indices.starts_with(&record.indices) && !record.step_id.contains('#') {
                 let output = match record.status {
                     StepStatus::Failed => record.error.clone(),
                     _ => record.output.clone(),
