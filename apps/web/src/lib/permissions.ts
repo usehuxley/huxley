@@ -137,6 +137,7 @@ export const SETTINGS_SECTIONS = [
 	},
 	{ key: 'modules', label: 'Modules', permission: 'platform:modules:manage', group: 'Platform' },
 	{ key: 'email', label: 'Email', permission: 'platform:email:manage', group: 'Platform' },
+	{ key: 'updates', label: 'Updates', permission: 'platform:email:manage', group: 'Platform' },
 	{ key: 'ai', label: 'AI', permission: 'ai:manage', group: 'Platform' },
 	{ key: 'packs', label: 'Packs', permission: 'pack:install', group: 'Platform' },
 	{ key: 'git-sync', label: 'Git sync', permission: 'git_sync:manage', group: 'Platform' },

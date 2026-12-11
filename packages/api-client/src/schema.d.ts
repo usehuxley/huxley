@@ -9262,6 +9262,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/platform/updates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The running version and what the last check found. */
+		get: operations['get_updates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/updates/check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Checks for a new release now. A failed lookup isn't an error here: it's
+		 *     in `lastError`.
+		 */
+		post: operations['check_updates'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/portal-accounts/{id}': {
 		parameters: {
 			query?: never;
@@ -27161,6 +27198,28 @@ export interface components {
 			 */
 			baseVersion?: number | null;
 			spec: string;
+		};
+		/** @description What the last check found. */
+		UpdateStatus: {
+			/**
+			 * Format: date-time
+			 * @description When it last checked, successfully or not.
+			 */
+			checkedAt?: string | null;
+			/** @description The running version. */
+			current: string;
+			/** @description Whether checks are on (`updates.check`). */
+			enabled: boolean;
+			/** @description Why the last check failed; empty after one that worked. */
+			lastError?: string | null;
+			/** @description The latest release's version, if the last successful check found one. */
+			latest?: string | null;
+			/** @description Whether `latest` is newer than `current`. */
+			newer: boolean;
+			/** Format: date-time */
+			publishedAt?: string | null;
+			releaseName?: string | null;
+			releaseUrl?: string | null;
 		};
 		UpdateUserRequest: {
 			displayName?: string | null;
@@ -45554,6 +45613,53 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Swept'];
+				};
+			};
+		};
+	};
+	get_updates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UpdateStatus'];
+				};
+			};
+		};
+	};
+	check_updates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UpdateStatus'];
+				};
+			};
+			/** @description Update checks are off (`updates.check = false`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
