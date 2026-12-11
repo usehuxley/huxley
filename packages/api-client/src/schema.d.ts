@@ -5030,8 +5030,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * The engine projects the caller can see, by organization and name.
-		 *     Archived ones only with `?archived=true`.
+		 * The engine projects the caller can see, by organization and name, with
+		 *     their item counts and tags. Archived ones only with `?archived=true`.
 		 */
 		get: operations['list_engine_projects'];
 		put?: never;
@@ -7185,6 +7185,27 @@ export interface paths {
 		get: operations['get_integration'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/{id}/actions/{key}/detect-pagination': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Guesses how an action pages (ADR-128): from its parameters and response
+		 *     schema, or, given a connection, from one real response (its body and
+		 *     `Link` header). Nothing is saved.
+		 */
+		post: operations['detect_pagination'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -17141,6 +17162,11 @@ export interface components {
 			/** Format: uuid */
 			versionId: string;
 		};
+		/**
+		 * @description How sure a guess is.
+		 * @enum {string}
+		 */
+		Confidence: 'low' | 'medium' | 'high';
 		ConfirmPasswordResetRequest: {
 			/** Format: password */
 			newPassword: string;
@@ -17563,6 +17589,12 @@ export interface components {
 			dataset: components['schemas']['DatasetInput'];
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 		};
 		CreateEngineProjectRequest: {
 			description?: string | null;
@@ -17582,6 +17614,12 @@ export interface components {
 			form: components['schemas']['FormInput'];
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 		};
@@ -17680,6 +17718,12 @@ export interface components {
 		CreateScriptRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 			script: components['schemas']['NewScript'];
@@ -17691,6 +17735,12 @@ export interface components {
 		CreateSnippetRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 			snippet: components['schemas']['NewSnippet'];
@@ -17745,6 +17795,12 @@ export interface components {
 			};
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 		};
 		CreatedAgentToken: {
 			/** @description The CA certificates the agent pins for the gateway (PEM). */
@@ -18016,6 +18072,19 @@ export interface components {
 			/** @description Whether nodes were left out (the map stops at `MAP_LIMIT`). */
 			truncated: boolean;
 		};
+		DetectPaginationRequest: {
+			/**
+			 * Format: uuid
+			 * @description Make one call through this connection and read the response (Try
+			 *     It). Only for GET actions; needs `connection:manage` where the
+			 *     connection is. Without it, the guess comes from the spec alone.
+			 */
+			connectionId?: string | null;
+			/** @description The action's inputs for that call: its required parameters. */
+			inputs?: {
+				[key: string]: unknown;
+			} | null;
+		};
 		/** @enum {string} */
 		DeviceStatus: 'pending' | 'active' | 'quarantined' | 'revoked';
 		DeviceView: {
@@ -18193,6 +18262,15 @@ export interface components {
 			scripts?: components['schemas']['ProjectItem'][] | null;
 			snippets?: components['schemas']['ProjectItem'][] | null;
 			workflows?: components['schemas']['ProjectItem'][] | null;
+		};
+		/**
+		 * @description A project in the list: with how many items of each kind it holds and
+		 *     its tags.
+		 */
+		EngineProjectSummary: components['schemas']['EngineProject'] & {
+			counts: components['schemas']['ItemCounts'];
+			/** @description The ids of its tags (names and colors are at `/api/v1/tags`). */
+			tagIds: string[];
 		};
 		/** @description The Engine dashboard. */
 		EngineStats: {
@@ -21667,38 +21745,75 @@ export interface components {
 			version: string;
 		};
 		/**
-		 * @description How a list action pages through its results. Paths are dot-separated
-		 *     paths in the response body; `items` is where each page's list is
-		 *     (default: the body itself).
+		 * @description How the next page is asked for.
+		 * @enum {string}
 		 */
-		Pagination:
-			| {
-					items?: string | null;
-					next: string;
-					/** @enum {string} */
-					style: 'next_url';
-			  }
-			| {
-					cursor: string;
-					items?: string | null;
-					param: string;
-					/** @enum {string} */
-					style: 'cursor';
-			  }
-			| {
-					items?: string | null;
-					/** @enum {string} */
-					style: 'link_header';
-			  }
-			| {
-					items?: string | null;
-					limit_param?: string | null;
-					/** Format: int32 */
-					page_size: number;
-					param: string;
-					/** @enum {string} */
-					style: 'offset';
-			  };
+		PageStyle: 'next_url' | 'cursor' | 'link_header' | 'offset' | 'page' | 'relay';
+		/** @description How a list pages through its results. */
+		Pagination: {
+			/**
+			 * @description `cursor`, `relay`: send the cursor in the JSON request body at this
+			 *     dotted path instead of a query parameter, e.g. `variables.after`.
+			 */
+			body_field?: string | null;
+			/** @description `cursor`: the path to the next page's cursor. */
+			cursor?: string | null;
+			/** @description Any style: go on only while the value here is true (e.g. `has_more`). */
+			has_more?: string | null;
+			/**
+			 * @description Any style: headers sent with every page's request, e.g.
+			 *     `pagination-type: forward-only` for `ConnectWise` PSA.
+			 */
+			headers?: {
+				[key: string]: string;
+			};
+			/** @description Where each page's list is (default: the body itself). */
+			items?: string | null;
+			/** @description `offset`: the query parameter that carries `page_size`. */
+			limit_param?: string | null;
+			/** @description `next_url`: the path to the next page's URL. */
+			next?: string | null;
+			/** @description `relay`: the path to the `pageInfo` object. */
+			page_info?: string | null;
+			/**
+			 * Format: int32
+			 * @description `offset`, `page`: items a page holds (1–1000).
+			 */
+			page_size?: number | null;
+			/**
+			 * @description The query parameter that carries the cursor (`cursor`, `relay`), the
+			 *     offset (`offset`) or the page number (`page`).
+			 */
+			param?: string | null;
+			/** @description `page`: the query parameter that carries `page_size`. */
+			size_param?: string | null;
+			/**
+			 * Format: int64
+			 * @description `page`: the first page's number (default 1).
+			 */
+			start?: number | null;
+			/** @description Any style: stop once the value here is true (e.g. `last_page`). */
+			stop_when?: string | null;
+			style: components['schemas']['PageStyle'];
+			/** @description `offset`: the path to how many items there are in all. */
+			total?: string | null;
+			/** @description `page`: the path to how many pages there are in all. */
+			total_pages?: string | null;
+		};
+		/** @description A guess at how an action pages, for a person to confirm or adjust. */
+		PaginationDetection: {
+			confidence: components['schemas']['Confidence'];
+			pagination?: components['schemas']['Pagination'] | null;
+			/** @description What the guess is based on. */
+			reasons: string[];
+			/** @description `spec`, or `response` when a call was made. */
+			source: string;
+			/**
+			 * Format: int32
+			 * @description The call's HTTP status, when one was made.
+			 */
+			status?: number | null;
+		};
 		/** @enum {string} */
 		ParamLocation: 'path' | 'query' | 'header' | 'cookie';
 		Parameter: {
@@ -37458,7 +37573,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EngineProject'][];
+					'application/json': components['schemas']['EngineProjectSummary'][];
 				};
 			};
 		};
@@ -41611,6 +41726,48 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	detect_pagination: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DetectPaginationRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PaginationDetection'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

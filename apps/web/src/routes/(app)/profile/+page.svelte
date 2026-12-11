@@ -126,7 +126,7 @@
 		</div>
 		<!-- On phones the top bar has no Sign out: it's here. -->
 		<form method="POST" action="/logout" class="shrink-0 sm:hidden">
-			<Button type="submit">Sign out of Huxley</Button>
+			<Button type="submit">Sign Out of Huxley</Button>
 		</form>
 	</div>
 
@@ -153,7 +153,7 @@
 				href={resolve('/(app)/people/[id]', { id: data.user.id })}
 				class="text-sm font-medium text-accent hover:underline"
 			>
-				Your skills and certifications →
+				Your Skills and Certifications →
 			</a>
 		</Card>
 	{/if}
@@ -168,7 +168,7 @@
 			<p role="status" class="text-sm text-fg">Check your inbox for a verification link.</p>
 		{:else if !data.user.emailVerified && data.emailEnabled}
 			<form method="POST" action="?/sendVerification" use:enhance>
-				<Button type="submit" size="sm">Send verification email</Button>
+				<Button type="submit" size="sm">Send Verification Email</Button>
 			</form>
 		{:else if !data.user.emailVerified}
 			<p class="text-sm text-fg-muted">Email isn't set up on this server yet.</p>
@@ -233,7 +233,7 @@
 					invalid={!!passwordErrors.confirmPassword}
 				/>
 			</Field>
-			<div><Button type="submit" variant="primary">Change password</Button></div>
+			<div><Button type="submit" variant="primary">Change Password</Button></div>
 		</form>
 	</Card>
 
@@ -285,7 +285,7 @@
 						/>
 					</Field>
 					<Button type="submit" variant="primary" disabled={addingPasskey}>
-						{addingPasskey ? 'Waiting for your device…' : 'Add a passkey'}
+						{addingPasskey ? 'Waiting for Your Device…' : 'Add a Passkey'}
 					</Button>
 				</form>
 			{/if}
@@ -329,7 +329,7 @@
 							required
 						/>
 					</Field>
-					<Button type="submit">New recovery codes</Button>
+					<Button type="submit">New Recovery Codes</Button>
 				</form>
 			</div>
 		</Card>
@@ -396,7 +396,7 @@
 					{#if !session.current}
 						<form method="POST" action="?/revokeSession" use:enhance>
 							<input type="hidden" name="id" value={session.id} />
-							<Button type="submit" size="sm">Sign out</Button>
+							<Button type="submit" size="sm">Sign Out</Button>
 						</form>
 					{/if}
 				</li>

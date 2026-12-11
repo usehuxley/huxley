@@ -19,7 +19,7 @@
 		href={resolve('/(app)/settings/roles')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All roles
+		<ArrowLeft size={16} /> All Roles
 	</a>
 
 	<Card
@@ -57,7 +57,7 @@
 				selected={data.role.permissions}
 				held={canManage ? data.user.grantedPermissions : []}
 			/>
-			{#if canManage}<div><Button type="submit" variant="primary">Save role</Button></div>{/if}
+			{#if canManage}<div><Button type="submit" variant="primary">Save Role</Button></div>{/if}
 		</form>
 	</Card>
 
@@ -70,7 +70,7 @@
 					if (!confirm(`Delete ${data.role.name}?`)) cancel();
 				}}
 			>
-				<Button type="submit" variant="danger">Delete role</Button>
+				<Button type="submit" variant="danger">Delete Role</Button>
 			</form>
 		</Card>
 	{/if}

@@ -13,7 +13,7 @@
 <div class="mx-auto flex max-w-3xl flex-col gap-6">
 	<div>
 		<a href={resolve('/(portal)/knowledge')} class="text-sm text-accent hover:underline">
-			Help articles
+			Help Articles
 		</a>
 		<h1 class="mt-1 text-2xl font-semibold text-fg">{data.article.title}</h1>
 		{#if data.article.category}<p class="text-sm text-fg-muted">{data.article.category}</p>{/if}
@@ -24,7 +24,7 @@
 	<p class="text-sm text-fg-muted">
 		Still stuck?
 		<a href={resolve('/(portal)/tickets/new')} class="text-accent hover:underline">
-			Raise a ticket
+			Raise a Ticket
 		</a>
 	</p>
 </div>

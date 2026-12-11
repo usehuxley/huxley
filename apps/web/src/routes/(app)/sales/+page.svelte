@@ -99,7 +99,7 @@
 			<Button href={resolve('/(app)/sales/leads')} variant="secondary">Leads</Button>
 			{#if data.canWrite}
 				<Button href={resolve('/(app)/sales/opportunities/new')} variant="primary">
-					<Plus size={16} /> New opportunity
+					<Plus size={16} /> New Opportunity
 				</Button>
 			{/if}
 		</div>

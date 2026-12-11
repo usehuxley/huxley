@@ -16,7 +16,7 @@
 			{#if form?.message}<p role="alert" class="text-sm text-danger">{form.message}</p>{/if}
 			<input type="hidden" name="token" value={data.token} />
 			<p class="text-sm text-fg-muted">Confirm that this is your email address.</p>
-			<Button type="submit" variant="primary" block>Verify email</Button>
+			<Button type="submit" variant="primary" block>Verify Email</Button>
 		</form>
 	{/if}
 	<p class="mt-4 text-center text-sm">

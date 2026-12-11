@@ -64,7 +64,7 @@ function blocksOf(step: Step): { steps: unknown[]; loop: boolean }[] {
 	const blocks: { steps: unknown[]; loop: boolean }[] = [];
 	for (const block of spec?.blocks ?? []) {
 		const value = step[block.path];
-		if (Array.isArray(value)) blocks.push({ steps: value, loop: step.type === 'foreach' });
+		if (Array.isArray(value)) blocks.push({ steps: value, loop: Boolean(block.loop) });
 	}
 	if (spec?.lanes) {
 		const lanes = step[spec.lanes];
@@ -111,6 +111,7 @@ export function namesFor(document: unknown, path: Path): Suggestion[] {
 	// Walk down the path: at each step list, the steps before ours.
 	const visible: string[] = [];
 	const loops: Step[] = [];
+	const pages: Step[] = [];
 	let current: unknown = document;
 	for (let i = 0; i < path.length; i++) {
 		const part = path[i];
@@ -120,6 +121,7 @@ export function namesFor(document: unknown, path: Path): Suggestion[] {
 			const step: unknown = current[part];
 			// Inside this step's loop body (not the step itself)?
 			if (isStep(step) && step.type === 'foreach' && i < path.length - 1) loops.push(step);
+			if (isStep(step) && path[i + 1] === 'each_page') pages.push(step);
 		}
 		current = next;
 	}
@@ -131,6 +133,10 @@ export function namesFor(document: unknown, path: Path): Suggestion[] {
 		const item = typeof loop.as === 'string' && loop.as ? loop.as : 'item';
 		names.push({ label: item, detail: `Current item of ${String(loop.id)}` });
 		names.push({ label: 'loop.index', detail: 'Iteration number, from 1' });
+	}
+	for (const step of pages) {
+		names.push({ label: 'page.items', detail: `This page's items, from ${String(step.id)}` });
+		names.push({ label: 'page.number', detail: 'Page number, from 1' });
 	}
 	const vars = new Set<string>();
 	runVars(spec.steps, vars);

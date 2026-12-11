@@ -19,7 +19,7 @@ test.describe('users', () => {
 
 		await signInPage(page);
 		await page.goto(`/settings/users/${user.id}`);
-		await page.getByRole('button', { name: 'Edit name' }).click();
+		await page.getByRole('button', { name: 'Edit Name' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Edit name' });
 		await expect(dialog.getByLabel('Name')).toHaveValue('Robin Wrongname');
 		await dialog.getByLabel('Name').fill('Robin Rightname');

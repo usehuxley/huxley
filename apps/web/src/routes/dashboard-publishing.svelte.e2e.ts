@@ -104,7 +104,7 @@ test.describe('dashboard publishing', () => {
 			.click();
 		await expect(ownerPage.getByText('For the ops stand-up')).toBeVisible();
 		await expect(ownerPage.getByText(`Ops ${stamp}`)).toBeVisible();
-		await ownerPage.getByRole('button', { name: 'Approve and publish' }).click();
+		await ownerPage.getByRole('button', { name: 'Approve and Publish' }).click();
 		await expect(ownerPage).toHaveURL(new RegExp(`/dashboards/${id}$`));
 		await expect(ownerPage.getByText(`Shared with Ops ${stamp}`)).toBeVisible();
 

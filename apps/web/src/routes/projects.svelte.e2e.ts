@@ -37,19 +37,19 @@ test.describe('projects', () => {
 		await expect(page).toHaveURL('/');
 
 		// The template: one phase with a task, and a milestone.
-		await openFromMenu(page, 'Project templates');
-		await page.getByRole('link', { name: 'New template' }).click();
+		await openFromMenu(page, 'Project Templates');
+		await page.getByRole('link', { name: 'New Template' }).click();
 		await page.getByLabel('Template name').fill(`Rollout ${stamp}`);
 		const phase = page.getByRole('group', { name: 'Phase 1' });
 		await phase.getByLabel('Phase name').fill('Install');
 		await phase.getByLabel('Budget hours').fill('8');
-		await phase.getByRole('button', { name: 'Add a task' }).click();
+		await phase.getByRole('button', { name: 'Add a Task' }).click();
 		await phase.getByLabel('Task', { exact: true }).fill(`Install agents ${stamp}`);
 		await phase.getByLabel('Hours', { exact: true }).fill('8');
-		await page.getByRole('button', { name: 'Add a milestone' }).click();
+		await page.getByRole('button', { name: 'Add a Milestone' }).click();
 		await page.getByLabel('Milestone', { exact: true }).fill(`Go live ${stamp}`);
 		await page.getByLabel('Days after start').fill('7');
-		await page.getByRole('button', { name: 'Save template' }).click();
+		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(page.getByRole('link', { name: `Rollout ${stamp}` })).toBeVisible();
 
 		// The project, with the task assigned to the owner.
@@ -58,7 +58,7 @@ test.describe('projects', () => {
 		await page.getByLabel('Name', { exact: true }).fill(`Rollout for ${stamp}`);
 		await page.getByLabel('Template').selectOption({ label: `Rollout ${stamp}` });
 		await page.getByLabel(`Install agents ${stamp}`).selectOption({ label: 'E2E User' });
-		await page.getByRole('button', { name: 'Create project' }).click();
+		await page.getByRole('button', { name: 'Create Project' }).click();
 		await expect(page.getByRole('heading', { name: `Rollout for ${stamp}` })).toBeVisible();
 		await expect(page.getByLabel('Budget used')).toHaveText('0 of 8 hours');
 		const tasks = page.getByRole('list', { name: 'Install tasks' });
@@ -72,7 +72,7 @@ test.describe('projects', () => {
 		await tasks.getByText(/^Edit /).click();
 		await tasks.getByLabel('Starts').fill('2030-01-07');
 		await tasks.getByLabel('Due').fill('2030-01-09');
-		await tasks.getByRole('button', { name: 'Save task' }).click();
+		await tasks.getByRole('button', { name: 'Save Task' }).click();
 		await expect(tasks.getByRole('listitem')).toContainText('2030-01-07 → 2030-01-09');
 		await page.getByRole('link', { name: 'Board', exact: true }).click();
 		await expect(page.getByRole('region', { name: 'To do column' })).toContainText(
@@ -99,7 +99,7 @@ test.describe('projects', () => {
 		// A scope change, drafted and submitted.
 		await page.getByLabel('Change', { exact: true }).fill(`Extra site ${stamp}`);
 		await page.getByLabel('Hours (+/−)').fill('4');
-		await page.getByRole('button', { name: 'Draft scope change' }).click();
+		await page.getByRole('button', { name: 'Draft Scope Change' }).click();
 		const scope = page.getByRole('list', { name: 'Scope changes' });
 		await expect(scope.getByRole('listitem')).toContainText('Draft');
 		await page.getByRole('button', { name: 'Submit scope change 1' }).click();
@@ -107,10 +107,10 @@ test.describe('projects', () => {
 
 		// A status report, written and shared.
 		await page.getByLabel('Write a report').fill(`Agents going in ${stamp}.`);
-		await page.getByRole('button', { name: 'Save report' }).click();
+		await page.getByRole('button', { name: 'Save Report' }).click();
 		const report = page.getByRole('article', { name: /^Status report/ });
 		await expect(report).toContainText(`Agents going in ${stamp}.`);
-		await report.getByRole('button', { name: 'Share with the client' }).click();
+		await report.getByRole('button', { name: 'Share with the Client' }).click();
 		await expect(report).toContainText('Shared with the client');
 
 		await page.goto('/projects');

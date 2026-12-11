@@ -157,6 +157,8 @@ test.describe('the tab bar', () => {
 		await page.keyboard.press(shortcut!.replaceAll(/(\d)$/g, 'Digit$1'));
 		await expect(page).toHaveURL(/\/engine$/);
 		await page.keyboard.press('Alt+ArrowDown');
+		await expect(page).toHaveURL(/\/engine\/projects$/);
+		await page.keyboard.press('Alt+ArrowDown');
 		await expect(page).toHaveURL(/\/workflows$/);
 
 		// Not while typing in a field.
@@ -177,7 +179,7 @@ test.describe('the tab bar', () => {
 			.getByRole('button', { name: /^Your account/ })
 			.first()
 			.click();
-		await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+		await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
 		await expect(sheet).toContainText('Save the draft, in an editor');
 	});
 });

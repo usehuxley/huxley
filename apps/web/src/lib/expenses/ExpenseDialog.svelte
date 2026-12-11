@@ -141,6 +141,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (open = false)}>Cancel</Button>
-		<Button type="submit" form="expense-form" variant="primary">Log it</Button>
+		<Button type="submit" form="expense-form" variant="primary">Log It</Button>
 	{/snippet}
 </Dialog>

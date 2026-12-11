@@ -82,7 +82,7 @@ test.describe('suggested time', () => {
 		await expect(suggested).toContainText(`Fixed the backup job ${stamp}`);
 		await expect(suggested.getByLabel('Minutes')).toHaveValue('35');
 		await suggested.getByLabel('Minutes').fill('40');
-		await suggested.getByRole('button', { name: 'Log it' }).click();
+		await suggested.getByRole('button', { name: 'Log It' }).click();
 		await expect(page.getByText(`Fixed the backup job ${stamp}`).first()).toBeVisible();
 		await expect(
 			page

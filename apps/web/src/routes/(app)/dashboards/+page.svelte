@@ -20,7 +20,7 @@
 			<p class="mt-1 text-fg-muted">Numbers across tickets, time, assets and workflows.</p>
 		</div>
 		<form method="POST" action="?/create" use:enhance>
-			<Button type="submit" variant="primary"><Plus size={16} /> New dashboard</Button>
+			<Button type="submit" variant="primary"><Plus size={16} /> New Dashboard</Button>
 		</form>
 	</div>
 	{#if data.waiting.length > 0}

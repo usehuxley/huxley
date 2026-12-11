@@ -61,7 +61,7 @@
 		<h2 class="text-sm font-semibold text-fg">People</h2>
 		{#if canCreate}
 			<Button size="sm" variant="primary" onclick={() => ((open = true), (dialogError = ''))}>
-				<UserPlus size={16} /> Add user
+				<UserPlus size={16} /> Add User
 			</Button>
 		{/if}
 	</header>
@@ -104,7 +104,7 @@
 	</div>
 	{#if data.page.nextCursor}
 		<footer class="border-t border-border px-5 py-3 text-right">
-			<Button size="sm" href="?cursor={encodeURIComponent(data.page.nextCursor)}">Next page</Button>
+			<Button size="sm" href="?cursor={encodeURIComponent(data.page.nextCursor)}">Next Page</Button>
 		</footer>
 	{/if}
 </section>
@@ -148,7 +148,7 @@
 		{/if}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)}>Cancel</Button>
-			<Button type="submit" variant="primary">Create user</Button>
+			<Button type="submit" variant="primary">Create User</Button>
 		</div>
 	</form>
 </Dialog>

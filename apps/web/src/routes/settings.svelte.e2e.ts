@@ -43,10 +43,10 @@ test.describe('settings (as the bootstrap owner)', () => {
 
 		// Create a user with a generated password.
 		await menu.getByRole('link', { name: 'Users' }).click();
-		await page.getByRole('button', { name: 'Add user' }).click();
+		await page.getByRole('button', { name: 'Add User' }).click();
 		await page.getByLabel('Name').fill('Taylor Tech');
 		await page.locator('#new-email').fill(userEmail);
-		await page.getByRole('button', { name: 'Create user' }).click();
+		await page.getByRole('button', { name: 'Create User' }).click();
 		await expect(page.getByText(`Created ${userEmail}.`)).toBeVisible();
 		await expect(page.getByText('Temporary password, shown only once')).toBeVisible();
 
@@ -59,7 +59,7 @@ test.describe('settings (as the bootstrap owner)', () => {
 		await expect(page.getByText(`at ${orgName} and its sub-organizations`)).toBeVisible();
 
 		// The audit log records it.
-		await menu.getByRole('link', { name: 'Audit log' }).click();
+		await menu.getByRole('link', { name: 'Audit Log' }).click();
 		await page.getByLabel('Filter by action prefix').fill('role.assigned');
 		await page.getByRole('button', { name: 'Filter' }).click();
 		await expect(page).toHaveURL(/action=role\.assigned/);
@@ -91,24 +91,24 @@ test.describe('settings (as the bootstrap owner)', () => {
 
 		const row = page.getByRole('listitem').filter({ hasText: 'Invoicing' });
 		await expect(row.getByText('also turns on Clients and contacts, Contracts')).toBeVisible();
-		await row.getByRole('button', { name: 'Turn on' }).click();
+		await row.getByRole('button', { name: 'Turn On' }).click();
 		await expect(
 			page.getByText('Turned on: Clients and contacts, Contracts, Invoicing')
 		).toBeVisible();
 
 		// Contracts can't be turned off while Invoicing needs it.
 		const contracts = page.getByRole('listitem').filter({ hasText: 'Agreements (coverage' });
-		await contracts.getByRole('button', { name: 'Turn off' }).click();
+		await contracts.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText(/other enabled modules depend on it/i)).toBeVisible();
 
-		await row.getByRole('button', { name: 'Turn off' }).click();
+		await row.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('Turned off: Invoicing')).toBeVisible();
 
 		// Leave the instance as it was: every module off.
-		await contracts.getByRole('button', { name: 'Turn off' }).click();
+		await contracts.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('Turned off: Contracts')).toBeVisible();
 		const crm = page.getByRole('listitem').filter({ hasText: 'Companies, contacts, sites' });
-		await crm.getByRole('button', { name: 'Turn off' }).click();
+		await crm.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('Turned off: Clients and contacts')).toBeVisible();
 		await expect(page.getByText('No modules on: automation engine only.')).toBeVisible();
 	});

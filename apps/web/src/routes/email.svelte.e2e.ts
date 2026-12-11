@@ -80,17 +80,17 @@ test.describe('email', () => {
 		await createUser({ email, displayName: 'Fran Forgetful', password: 'my original passphrase' });
 
 		await page.goto('/login');
-		await page.getByRole('link', { name: 'Forgot password?' }).click();
+		await page.getByRole('link', { name: 'Forgot Password?' }).click();
 		await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
 		await page.getByLabel('Email').fill(email);
-		await page.getByRole('button', { name: 'Send reset link' }).click();
+		await page.getByRole('button', { name: 'Send Reset Link' }).click();
 		await expect(page.getByText('a reset link is on its way')).toBeVisible();
 
 		const link = new URL(await linkIn(email, '/reset-password'));
 		await page.goto(link.pathname + link.search);
 		await page.getByLabel('New password').fill('my replacement passphrase');
 		await page.getByLabel('Confirm password').fill('my replacement passphrase');
-		await page.getByRole('button', { name: 'Set password' }).click();
+		await page.getByRole('button', { name: 'Set Password' }).click();
 		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
 
 		await signInPage(page, email, 'my replacement passphrase');
@@ -111,7 +111,7 @@ test.describe('email', () => {
 		await page.goto(link.pathname + link.search);
 		await page.getByLabel('New password').fill('a passphrase I chose');
 		await page.getByLabel('Confirm password').fill('a passphrase I chose');
-		await page.getByRole('button', { name: 'Set password' }).click();
+		await page.getByRole('button', { name: 'Set Password' }).click();
 		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
 		await signInPage(page, email, 'a passphrase I chose');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -129,7 +129,7 @@ test.describe('email', () => {
 		await signIn(page);
 		await page.goto(`/settings/users/${id}`);
 		page.once('dialog', (dialog) => dialog.accept());
-		await page.getByRole('button', { name: 'Send password reset' }).click();
+		await page.getByRole('button', { name: 'Send Password Reset' }).click();
 		await expect(page.getByText('Password reset email sent.')).toBeVisible();
 
 		const link = new URL(await linkIn(email, '/reset-password'));
@@ -137,7 +137,7 @@ test.describe('email', () => {
 		await page.goto(link.pathname + link.search);
 		await page.getByLabel('New password').fill('a passphrase Rae chose');
 		await page.getByLabel('Confirm password').fill('a passphrase Rae chose');
-		await page.getByRole('button', { name: 'Set password' }).click();
+		await page.getByRole('button', { name: 'Set Password' }).click();
 		await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible();
 		await signInPage(page, email, 'a passphrase Rae chose');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -151,13 +151,13 @@ test.describe('email', () => {
 		await expect(page.locator('#email-host')).toHaveValue('127.0.0.1');
 		const to = `email-test-${Date.now().toString(36)}@example.com`;
 		await page.locator('#email-test-to').fill(to);
-		await page.getByRole('button', { name: 'Send test email' }).click();
+		await page.getByRole('button', { name: 'Send Test Email' }).click();
 		await expect(page.getByText(`Sent a test email to ${to}.`)).toBeVisible();
 		await expectEmail(to, 'Huxley test email');
 
 		// A server that isn't there says why, and nothing is saved.
 		await page.locator('#email-port').fill('1');
-		await page.getByRole('button', { name: 'Send test email' }).click();
+		await page.getByRole('button', { name: 'Send Test Email' }).click();
 		await expect(page.locator('form [role=alert]')).toHaveText(/refused|connect/i);
 		await page.reload();
 		await expect(page.locator('#email-port')).toHaveValue('1025');

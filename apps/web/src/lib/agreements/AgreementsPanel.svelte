@@ -208,7 +208,7 @@
 >
 	{#snippet actions()}
 		{#if canManage}
-			<Button size="sm" onclick={() => edit(null)}><Plus size={14} /> New agreement</Button>
+			<Button size="sm" onclick={() => edit(null)}><Plus size={14} /> New Agreement</Button>
 		{/if}
 	{/snippet}
 	{#if agreements.length === 0}
@@ -428,7 +428,7 @@
 					variant="secondary"
 					onclick={() => (rates = [...rates, { workTypeId: '', hourlyRate: '' }])}
 				>
-					<Plus size={14} /> A rate for a work type
+					<Plus size={14} /> A Rate for a Work Type
 				</Button>
 			</div>
 		</fieldset>
@@ -476,7 +476,7 @@
 							variant="ghost"
 							onclick={() => (lines = lines.filter((_, j) => j !== i))}
 						>
-							<Trash2 size={14} /> Remove line
+							<Trash2 size={14} /> Remove Line
 						</Button>
 					</div>
 				</div>
@@ -491,7 +491,7 @@
 							{ productId: '', description: '', quantity: '1', unitPrice: '', billing: 'monthly' }
 						])}
 				>
-					<Plus size={14} /> Add a line
+					<Plus size={14} /> Add a Line
 				</Button>
 			</div>
 		</fieldset>
@@ -532,7 +532,7 @@
 			<div>
 				{#if editing && editing.status === 'draft'}
 					<Button type="submit" variant="danger" formaction="?tab=agreements&/agreementDelete">
-						Delete draft
+						Delete Draft
 					</Button>
 				{/if}
 			</div>

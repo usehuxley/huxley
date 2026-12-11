@@ -185,9 +185,12 @@ export function lanesOf(step: Step, path: Path, selected: boolean): Lane[] {
 	}
 	for (const block of spec?.blocks ?? []) {
 		// Every block shows (an if's else, a switch's otherwise), even
-		// without its key; a try's `finally` is rarely wanted, so it shows
-		// once it has steps or while the try is selected.
-		if (block.path === 'finally' && !Array.isArray(step[block.path]) && !selected) continue;
+		// without its key; optional ones (a try's `finally`, a request's
+		// `each_page`) are rarely wanted, so they show once they have steps
+		// or while the step is selected.
+		const value = step[block.path];
+		const empty = !Array.isArray(value) || value.length === 0;
+		if (block.optional && empty && !selected) continue;
 		lanes.push({
 			label: block.label,
 			path: [...path, block.path],
@@ -342,8 +345,12 @@ class Builder {
 			);
 			exits.push({ exit: empty });
 		});
-		// A for each's join is where the next item starts over: it loops back.
-		const loops = step.type === 'foreach';
+		// A loop's join (for each, each page) is where the next round starts
+		// over: it loops back.
+		const loopLabel = stepSpec(step.type)?.blocks?.find(
+			(b) => b.loop && lanes.some((l) => l.path[l.path.length - 1] === b.path)
+		)?.loop;
+		const loops = loopLabel !== undefined;
 		this.marker(join, 'join', joinTop, centre, loops);
 		for (const { exit, insert } of exits) this.edge(exit, join, insert, undefined, true);
 		if (loops) {
@@ -352,7 +359,7 @@ class Builder {
 				id: `${join}->${id}:loop`,
 				source: join,
 				target: id,
-				label: 'Next item',
+				label: loopLabel,
 				loop: { across: leftmost - gapAcross / 2 }
 			});
 		}

@@ -162,14 +162,14 @@
 		{/if}
 		<div class="mt-6 flex flex-wrap justify-center gap-2">
 			{#if status === 401 && signIn}
-				<Button variant="primary" onclick={() => (location.href = signInHref())}>Sign in</Button>
+				<Button variant="primary" onclick={() => (location.href = signInHref())}>Sign In</Button>
 				<Button href={home}>Home</Button>
 			{:else if status >= 500 || status === 408 || status === 429}
-				<Button variant="primary" onclick={() => location.reload()}>Try again</Button>
+				<Button variant="primary" onclick={() => location.reload()}>Try Again</Button>
 				<Button href={home}>Home</Button>
 			{:else}
 				<Button variant="primary" href={home}>Home</Button>
-				<Button onclick={() => history.back()}>Go back</Button>
+				<Button onclick={() => history.back()}>Go Back</Button>
 			{/if}
 		</div>
 		{#if reference}

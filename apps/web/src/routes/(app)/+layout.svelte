@@ -5,7 +5,8 @@
 		'/(app)/workflows/[id]',
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',
-		'/(app)/snippets/[id]'
+		'/(app)/snippets/[id]',
+		'/(app)/engine/projects/[id]'
 	];
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -63,8 +64,8 @@
 					{
 						items: [
 							{ href: '/', label: 'Home' },
-							...item(desk, '/my-work', 'My work'),
-							...item(desk, '/time', 'My time'),
+							...item(desk, '/my-work', 'My Work'),
+							...item(desk, '/time', 'My Time'),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
 							...item(can('ai:use'), '/assistant', 'Assistant')
@@ -104,7 +105,7 @@
 							...item(
 								on('servicedesk') && can('servicedesk:configure'),
 								'/tickets/templates',
-								'Ticket templates'
+								'Ticket Templates'
 							)
 						]
 					},
@@ -116,7 +117,7 @@
 							...item(
 								on('projects') && can('project:manage'),
 								'/projects/templates',
-								'Project templates'
+								'Project Templates'
 							)
 						]
 					}
@@ -152,21 +153,21 @@
 					{
 						label: 'Advisory',
 						items: [
-							...item(on('advisory') && can('advisory:read'), '/advisory', 'Advisor dashboard'),
+							...item(on('advisory') && can('advisory:read'), '/advisory', 'Advisor Dashboard'),
 							...item(
 								on('advisory') && can('advisory:read'),
 								'/advisory/clients',
-								'Advised clients'
+								'Advised Clients'
 							),
 							...item(
 								on('advisory') && can('advisory:read'),
 								'/advisory/business-reviews',
-								'Business reviews'
+								'Business Reviews'
 							),
 							...item(
 								on('advisory') && can('advisory:read'),
 								'/advisory/alignment-reviews',
-								'Alignment reviews'
+								'Alignment Reviews'
 							),
 							...item(
 								on('advisory') && (can('advisory:read') || can('advisory:manage')),
@@ -178,13 +179,13 @@
 					{
 						label: 'Compliance',
 						items: [
-							...item(on('grc') && can('grc:read'), '/compliance', 'Compliance overview'),
+							...item(on('grc') && can('grc:read'), '/compliance', 'Compliance Overview'),
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),
 							...item(on('grc') && can('grc:read'), '/compliance/policies', 'Policies'),
-							...item(on('grc') && can('grc:read'), '/compliance/vendors', 'Vendor risk'),
-							...item(on('grc'), '/compliance/my-policies', 'Policies to read'),
+							...item(on('grc') && can('grc:read'), '/compliance/vendors', 'Vendor Risk'),
+							...item(on('grc'), '/compliance/my-policies', 'Policies to Read'),
 							...item(
 								on('grc') && (can('grc:read') || can('grc:manage')),
 								'/compliance/frameworks',
@@ -256,6 +257,7 @@
 				href: '/workflows',
 				paths: [
 					'/engine',
+					'/engine/projects',
 					'/workflows',
 					'/runs',
 					'/forms',
@@ -271,6 +273,7 @@
 					{
 						items: [
 							...item(can('workflow:read'), '/engine', 'Dashboard'),
+							...item(can('engine_project:read'), '/engine/projects', 'Projects'),
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
 							...item(can('workflow:read'), '/runs', 'Runs'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
@@ -463,7 +466,7 @@
 				onclick={close}
 				class="flex items-center gap-2 rounded-control px-2.5 py-2 font-medium text-fg hover:bg-surface-sunken"
 			>
-				<CircleUserRound size={15} /> Profile and security
+				<CircleUserRound size={15} /> Profile and Security
 			</a>
 			<button
 				type="button"
@@ -473,7 +476,7 @@
 				}}
 				class="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left font-medium text-fg hover:bg-surface-sunken"
 			>
-				<Keyboard size={15} /> Keyboard shortcuts
+				<Keyboard size={15} /> Keyboard Shortcuts
 			</button>
 		{/snippet}
 	</UserMenu>

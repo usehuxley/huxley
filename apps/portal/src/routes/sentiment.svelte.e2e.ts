@@ -135,10 +135,10 @@ test.describe('sentiment', () => {
 			const link = new URL(await linkIn(email));
 			await portalLinkIn(page, link, email);
 
-			await page.getByRole('link', { name: 'Raise a ticket' }).first().click();
+			await page.getByRole('link', { name: 'Raise a Ticket' }).first().click();
 			await page.getByLabel('What do you need?').fill(`Outage again ${stamp}`);
 			await page.getByLabel('Details').fill('We are furious: the third outage this week.');
-			await page.getByRole('button', { name: 'Raise ticket' }).click();
+			await page.getByRole('button', { name: 'Raise Ticket' }).click();
 			await expect(
 				page.getByText('Thanks: your ticket is raised.', { exact: false })
 			).toBeVisible();
@@ -154,7 +154,7 @@ test.describe('sentiment', () => {
 			expect((await judged())[0].reason).toBe('Angry about repeated outages');
 
 			await page.getByLabel('Reply').fill('Thanks, that fixed it.');
-			await page.getByRole('button', { name: 'Send reply' }).click();
+			await page.getByRole('button', { name: 'Send Reply' }).click();
 			await expect
 				.poll(async () => (await judged()).map((e) => e.score), { timeout: 20_000 })
 				.toEqual([-2, 1]);

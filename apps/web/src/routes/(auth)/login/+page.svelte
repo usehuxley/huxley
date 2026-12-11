@@ -129,7 +129,7 @@
 							disabled={submitting}
 							onclick={() => passkey('/login/mfa-passkey')}
 						>
-							Use a passkey
+							Use a Passkey
 						</Button>
 					{/if}
 					{#if has('passkey') && !supported && !useRecoveryCode}
@@ -171,13 +171,13 @@
 							class="text-accent hover:underline"
 							onclick={() => (useRecoveryCode = !useRecoveryCode)}
 						>
-							{useRecoveryCode ? 'Back' : 'Use a recovery code'}
+							{useRecoveryCode ? 'Back' : 'Use a Recovery Code'}
 						</button>
 					{:else}
 						<span></span>
 					{/if}
 					<form method="POST" action={action('restart')} use:enhance>
-						<button type="submit" class="text-fg-muted hover:underline">Start over</button>
+						<button type="submit" class="text-fg-muted hover:underline">Start Over</button>
 					</form>
 				</div>
 			{:else}
@@ -202,7 +202,7 @@
 							href={resolve('/(auth)/forgot-password')}
 							class="-mb-2 self-end text-sm text-accent hover:underline"
 						>
-							Forgot password?
+							Forgot Password?
 						</a>
 					{/if}
 					<Field label="Password" for="password">
@@ -215,7 +215,7 @@
 						/>
 					</Field>
 					<Button type="submit" variant="primary" block disabled={submitting}>
-						{submitting ? 'Signing in…' : 'Sign in'}
+						{submitting ? 'Signing In…' : 'Sign In'}
 					</Button>
 				</form>
 
@@ -228,7 +228,7 @@
 				<div class="flex flex-col gap-2">
 					{#if data.passkeysEnabled && supported}
 						<Button block disabled={submitting} onclick={() => passkey('/login/passkey')}>
-							Sign in with a passkey
+							Sign in with a Passkey
 						</Button>
 					{/if}
 					{#each data.ssoProviders as provider (provider.key)}

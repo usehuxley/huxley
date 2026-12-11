@@ -121,7 +121,7 @@
 										options={data.categories.map((c) => ({ value: c.id, label: c.name }))}
 										aria-label="Category for {t.description}"
 									/>
-									<Button type="submit" size="sm">Log as my expense</Button>
+									<Button type="submit" size="sm">Log as My Expense</Button>
 								</form>
 							{/if}
 							{#if t.status === 'unmatched'}

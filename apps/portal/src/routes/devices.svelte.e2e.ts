@@ -102,10 +102,10 @@ test.describe('portal devices', () => {
 			.getByRole('link', { name: `ED-LAPTOP-${stamp}` })
 			.click();
 		await expect(page.getByText(`SN${stamp}`)).toBeVisible();
-		await page.getByRole('link', { name: 'Raise a ticket about it' }).click();
+		await page.getByRole('link', { name: 'Raise a Ticket About It' }).click();
 		await expect(page.getByText(`About ED-LAPTOP-${stamp}`, { exact: false })).toBeVisible();
 		await page.getByLabel('What do you need?').fill(`Fan is loud ${stamp}`);
-		await page.getByRole('button', { name: 'Raise ticket' }).click();
+		await page.getByRole('button', { name: 'Raise Ticket' }).click();
 		await expect(page.getByText('Thanks: your ticket is raised.', { exact: false })).toBeVisible();
 	});
 });

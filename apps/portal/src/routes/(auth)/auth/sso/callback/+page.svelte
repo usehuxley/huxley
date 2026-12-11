@@ -16,7 +16,7 @@
 		<h1 class="text-xl font-semibold text-fg">Sign in to {data.branding.name}</h1>
 		<p class="mt-3 text-sm text-danger" role="alert">{data.message}</p>
 		<p class="mt-5 text-sm">
-			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Back to sign in</a>
+			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Back to Sign In</a>
 		</p>
 	</div>
 </main>

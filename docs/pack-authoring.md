@@ -33,9 +33,9 @@ An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take fr
 }
 ```
 
-- **`actions`**, by operation key: a friendlier `name`, a `description`, a `group` for the action picker, `hidden` to leave it out of the picker (it still works where it's used), and `pagination` so `all_pages` can follow a list action's pages.
+- **`actions`**, by operation key: a friendlier `name`, a `description`, a `group` for the action picker, `hidden` to leave it out of the picker (it still works where it's used), and `pagination` so `all_pages` and `each_page` can follow a list action's pages. The styles are `next_url`, `link_header`, `cursor`, `page`, `offset` and `relay`, each with `items`, `has_more`, `stop_when` and `headers` (see [Pagination](integrations.md#your-edits-overlays)). **Detect** on the action's Edit form, on a test instance, gives a starting point.
 - **`rateLimit`**: the most calls per connection in a window, which steps then wait for instead of hitting the vendor's limit.
-- **Ship one with every list action's paging set**, and names and groups that read well in the picker: installers see your overlay first.
+- **Ship one with every list action's paging set**, even where the importer guessed it, so it doesn't depend on the guess, and names and groups that read well in the picker: installers see your overlay first.
 
 A new install gets your overlay. Installers can then edit theirs, so on an upgrade it's their choice: when your overlay differs from the one installed, the review shows both and asks whether to replace theirs with yours or keep it (the default). Say in your release notes what changed in the overlay, so they can decide. Exporting a pack writes each integration's overlay out the same way.
 

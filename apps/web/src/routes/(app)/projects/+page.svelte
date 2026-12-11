@@ -18,9 +18,9 @@
 		</div>
 		<div class="flex gap-2">
 			{#if data.canManage}
-				<Button href={resolve('/(app)/projects/templates')}>Project templates</Button>
+				<Button href={resolve('/(app)/projects/templates')}>Project Templates</Button>
 				<Button href={resolve('/(app)/projects/new')} variant="primary">
-					<Plus size={16} /> New project
+					<Plus size={16} /> New Project
 				</Button>
 			{/if}
 		</div>

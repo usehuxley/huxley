@@ -45,7 +45,7 @@
 		{#if data.canAssess && p.status === 'published'}
 			<div class="ml-auto flex gap-2">
 				<form method="POST" action="?/review" use:enhance={toasted()}>
-					<Button type="submit">Mark reviewed</Button>
+					<Button type="submit">Mark Reviewed</Button>
 				</form>
 				<form method="POST" action="?/retire" use:enhance={toasted()}>
 					<Button type="submit" variant="ghost">Retire</Button>
@@ -70,7 +70,7 @@
 					<Field label="What changed" for="changes">
 						<Input id="changes" name="changes" maxlength={2000} value={latest.changes ?? ''} />
 					</Field>
-					<div><Button type="submit">Save the draft</Button></div>
+					<div><Button type="submit">Save the Draft</Button></div>
 				</form>
 			{:else}
 				<ArticleBody html={latest.html} label="Draft" />
@@ -103,7 +103,7 @@
 				<Field label="What changed" for="changes">
 					<Input id="changes" name="changes" maxlength={2000} />
 				</Field>
-				<div><Button type="submit">Start a revision</Button></div>
+				<div><Button type="submit">Start a Revision</Button></div>
 			</form>
 		</Card>
 	{/if}
@@ -154,7 +154,7 @@
 					<label class="flex items-center gap-2 text-sm text-fg">
 						<input type="checkbox" name="askMe" /> Me
 					</label>
-					<div><Button type="submit">Ask them to read it</Button></div>
+					<div><Button type="submit">Ask Them to Read It</Button></div>
 				</form>
 			{/if}
 		</Card>

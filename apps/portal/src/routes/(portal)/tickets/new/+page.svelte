@@ -38,7 +38,7 @@
 				>
 			</Field>
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
-			<div><Button type="submit" variant="primary">Raise ticket</Button></div>
+			<div><Button type="submit" variant="primary">Raise Ticket</Button></div>
 		</form>
 	</Card>
 </div>

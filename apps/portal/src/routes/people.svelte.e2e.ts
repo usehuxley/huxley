@@ -106,10 +106,10 @@ test.describe('portal people', () => {
 		// Ivy gets access, then loses it.
 		const ivy = people.getByRole('listitem').filter({ hasText: `Ivy ${stamp}` });
 		await ivy.getByLabel(`Access for Ivy ${stamp}`).selectOption('client_approver');
-		await ivy.getByRole('button', { name: 'Give access' }).click();
+		await ivy.getByRole('button', { name: 'Give Access' }).click();
 		await expect(page.getByText(`Ivy ${stamp} will get an email to sign in.`)).toBeVisible();
-		await ivy.getByRole('button', { name: 'Remove access' }).click();
+		await ivy.getByRole('button', { name: 'Remove Access' }).click();
 		await expect(page.getByText(`Ivy ${stamp} can no longer sign in.`)).toBeVisible();
-		await expect(ivy.getByRole('button', { name: 'Restore access' })).toBeVisible();
+		await expect(ivy.getByRole('button', { name: 'Restore Access' })).toBeVisible();
 	});
 });

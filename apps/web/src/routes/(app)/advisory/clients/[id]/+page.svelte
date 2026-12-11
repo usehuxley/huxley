@@ -48,7 +48,7 @@
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<a href={resolve('/(app)/advisory/clients')} class="text-sm text-fg-muted hover:text-fg">
-				Advised clients
+				Advised Clients
 			</a>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">{p.orgName}</h1>
 			<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-subtle">
@@ -66,7 +66,7 @@
 				href={resolve('/(app)/advisory/clients/[id]/plan', { id: p.orgId })}
 				class="inline-flex items-center rounded-control border border-border-strong px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-sunken"
 			>
-				Plan and roadmap
+				Plan and Roadmap
 			</a>
 			<a
 				href={resolve('/(app)/advisory/clients/[id]/budget', { id: p.orgId })}
@@ -76,7 +76,7 @@
 			</a>
 			{#if data.canAdvise}
 				<form method="POST" action="?/checks" use:enhance={toasted()}>
-					<Button type="submit">Run checks</Button>
+					<Button type="submit">Run Checks</Button>
 				</form>
 			{/if}
 		</div>
@@ -221,7 +221,7 @@
 						<label class="flex items-center gap-2 text-sm text-fg">
 							<input type="checkbox" name="runChecks" checked /> Run checks first
 						</label>
-						<div><Button type="submit" variant="primary">Start a review</Button></div>
+						<div><Button type="submit" variant="primary">Start a Review</Button></div>
 					</form>
 				{/if}
 			</Card>
@@ -261,7 +261,7 @@
 							<Select id="br-template" name="templateId" options={data.templates} />
 						</Field>
 						<input type="hidden" name="ownerId" value={data.me.id} />
-						<div><Button type="submit">Prepare a review</Button></div>
+						<div><Button type="submit">Prepare a Review</Button></div>
 					</form>
 				{/if}
 			</Card>

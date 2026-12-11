@@ -15,7 +15,7 @@ The gateway's server certificate comes from Huxley's runner CA, which runners re
 
 ## Enrol a runner (Huxley's CA)
 
-1. In **Settings → Script runners**, create a token for the runner's name. It's shown once, works once, and lasts 24 hours.
+1. In **Settings → Script Runners**, create a token for the runner's name. It's shown once, works once, and lasts 24 hours.
 2. On the runner's host:
 
    ```sh
@@ -137,7 +137,7 @@ Use `--retire-previous` if a CA key may have leaked. Every runner Huxley enrolle
 
 ## Use your own CA
 
-Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script runners → Use your own CA**, register each runner under its certificate's common name. Your CA issues and renews those certificates. Huxley only checks that the name is registered and not revoked.
+Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script Runners → Use your own CA**, register each runner under its certificate's common name. Your CA issues and renews those certificates. Huxley only checks that the name is registered and not revoked.
 
 ## Revoke
 

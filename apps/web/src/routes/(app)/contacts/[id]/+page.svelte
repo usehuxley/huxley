@@ -151,7 +151,7 @@
 			</Field>
 			{#if canManage}
 				<div class="flex gap-2 sm:col-span-2">
-					<Button type="submit" variant="primary">Save contact</Button>
+					<Button type="submit" variant="primary">Save Contact</Button>
 				</div>
 			{/if}
 		</form>
@@ -214,7 +214,7 @@
 							/>
 						</Field>
 					{/if}
-					<Button type="submit">Save companies</Button>
+					<Button type="submit">Save Companies</Button>
 				</div>
 			{/if}
 		</form>
@@ -233,7 +233,7 @@
 						<FieldInput {field} disabled={!canManage} error={fieldErrors[field.key]} />
 					{/each}
 				</div>
-				{#if canManage}<div><Button type="submit" variant="primary">Save fields</Button></div>{/if}
+				{#if canManage}<div><Button type="submit" variant="primary">Save Fields</Button></div>{/if}
 			</form>
 		</Card>
 	{/if}
@@ -241,7 +241,7 @@
 	{#if canManage && !contact.archivedAt}
 		<form method="POST" action="?/archive">
 			<input type="hidden" name="orgId" value={contact.orgId} />
-			<Button type="submit" variant="ghost">Archive contact</Button>
+			<Button type="submit" variant="ghost">Archive Contact</Button>
 		</form>
 	{/if}
 </div>

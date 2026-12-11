@@ -60,7 +60,7 @@ test.describe('expenses', () => {
 		await dialog.getByLabel('Category').selectOption({ label: 'Mileage' });
 		await dialog.getByLabel('What for').fill('To the client');
 		await dialog.getByLabel('Distance').fill('20');
-		await dialog.getByRole('button', { name: 'Log it' }).click();
+		await dialog.getByRole('button', { name: 'Log It' }).click();
 		const list = page.getByRole('list', { name: 'Expenses' });
 		await expect(list).toContainText('To the client');
 		await expect(list).toContainText('$14.00');
@@ -76,7 +76,7 @@ test.describe('expenses', () => {
 			mimeType: 'image/png',
 			buffer: Buffer.from('89504e470d0a1a0a', 'hex')
 		});
-		await dialog.getByRole('button', { name: 'Log it' }).click();
+		await dialog.getByRole('button', { name: 'Log It' }).click();
 		const router = list.getByRole('listitem').filter({ hasText: 'New router' });
 		await expect(router).toContainText('$89.50');
 		await expect(router.getByRole('link', { name: 'Receipt for New router' })).toBeVisible();
@@ -85,13 +85,13 @@ test.describe('expenses', () => {
 		// An internal expense on the Expenses page: flagged until there's a receipt.
 		await openFromMenu(page, 'Expenses');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Expenses');
-		await page.getByRole('button', { name: 'Log an expense' }).click();
+		await page.getByRole('button', { name: 'Log an Expense' }).click();
 		dialog = page.getByRole('dialog', { name: 'Log an expense' });
 		await dialog.getByLabel('Category').selectOption({ label: 'Software and subscriptions' });
 		await dialog.getByLabel('What for').fill(`Password manager ${stamp}`);
 		await dialog.getByLabel('Amount (tax included)').fill('36');
 		await dialog.getByLabel('For', { exact: true }).selectOption({ label: 'E2E MSP (internal)' });
-		await dialog.getByRole('button', { name: 'Log it' }).click();
+		await dialog.getByRole('button', { name: 'Log It' }).click();
 		const internal = page
 			.getByRole('list', { name: 'Expenses' })
 			.getByRole('listitem')
@@ -195,7 +195,7 @@ test.describe('expenses', () => {
 		);
 		const parking = list.getByRole('listitem').filter({ hasText: `PARKING ${stamp}` });
 		await parking.getByLabel(`Category for PARKING ${stamp}`).selectOption({ label: 'Other' });
-		await parking.getByRole('button', { name: 'Log as my expense' }).click();
+		await parking.getByRole('button', { name: 'Log as My Expense' }).click();
 		await expect(parking).toContainText('Matched');
 	});
 });

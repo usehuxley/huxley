@@ -53,7 +53,7 @@
 				<input type="hidden" name="id" value={root.id} />
 				<input type="hidden" name="required" value={String(!data.policy.everyone)} />
 				<Button type="submit" variant={data.policy.everyone ? 'secondary' : 'primary'}>
-					{data.policy.everyone ? 'Stop requiring for everyone' : 'Require for everyone'}
+					{data.policy.everyone ? 'Stop Requiring for Everyone' : 'Require for Everyone'}
 				</Button>
 			</form>
 		{/if}
@@ -79,7 +79,7 @@
 							size="sm"
 							aria-label="{required ? 'Stop requiring' : 'Require'} for {role.name}"
 						>
-							{required ? 'Stop requiring' : 'Require'}
+							{required ? 'Stop Requiring' : 'Require'}
 						</Button>
 					</form>
 				</li>
@@ -101,7 +101,7 @@
 								<input type="hidden" name="id" value={org.id} />
 								<input type="hidden" name="required" value="false" />
 								<Button type="submit" size="sm" aria-label="Stop requiring for {org.name}">
-									Stop requiring
+									Stop Requiring
 								</Button>
 							</form>
 						</li>

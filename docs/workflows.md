@@ -38,11 +38,11 @@ spec:
 A workflow's page is its editor. The canvas fills the page, with a side panel beside it, and everything else opens from the bar along the top:
 
 - **Visual | YAML** switches between the canvas and the draft as YAML. Both edit the same draft, so switching asks you to save first.
-- **Save draft** (or Ctrl/⌘+S) saves the draft; the bar says when there are unsaved changes. A problem count next to the name lists what would stop it publishing.
-- **Runs** and **Versions** open the recent runs and the published versions (with **Compare versions**) in a drawer.
+- **Save Draft** (or Ctrl/⌘+S) saves the draft; the bar says when there are unsaved changes. A problem count next to the name lists what would stop it publishing.
+- **Runs** and **Versions** open the recent runs and the published versions (with **Compare Versions**) in a drawer.
 - **Run** asks for the inputs and starts the published version, or a test run of the saved draft.
 - **Publish** shows what the saved draft changes in the workflow's inputs and outputs, and who that breaks, before it publishes the next version.
-- **⋯** holds **Runs as…**, **Save as template…** and **Archive…** (or **Restore**).
+- **⋯** holds **Runs As…**, **Save as Template…** and **Archive…** (or **Restore**).
 
 With nothing selected, the side panel is the workflow's overview: its problems (each one goes to its step), who triggered runs act as, the published version's triggers (a webhook's address, the next run or check, the last failure), recent runs and versions.
 
@@ -51,9 +51,9 @@ With nothing selected, the side panel is the workflow's overview: its problems (
 The **Visual** tab shows the workflow as a flow chart, from **Start** at the top:
 
 - **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
-- **Completion handlers:** **If the run fails** always has its own column. **Add handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
+- **Completion handlers:** **If the run fails** always has its own column. **Add Handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
 - **Adding steps:** select **+** on any connection, find a step type in the side panel (type to filter), and it's inserted there.
-- **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move up**, **Move down** and **Delete step** are at the bottom.
+- **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move Up**, **Move Down** and **Delete Step** are at the bottom.
 - **Outputs:** select **Finish** to name what the workflow returns and set each one's value (usually an expression). Workflows that run this one read them as `steps.<id>.output.<name>`.
 - **Loops:** a for each's body ends at a loop marker, with a dashed **Next item** line back to the step: the next item starts over from there.
 - **Triggers:** select **Start** to add, change, switch off or remove what starts the workflow. Start lists them, with switched-off ones marked *(off)*.
@@ -92,8 +92,8 @@ Search looks through names, keys, tags and triggers. **Tags**, **Trigger** and *
 Folders organize the Workflows page. A folder's subfolders are the first rows of its table, with how many workflows each holds (counting its subfolders). Click one to open it, and the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`), so you can link to it.
 
 - **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none.
-- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. **New folder** makes one in the folder you're in. In a folder, **Rename or move** and **Delete folder** change it. Deleting a folder moves what was in it up a level; it never deletes a workflow.
-- **Moving workflows:** drag a row onto a folder row or onto the breadcrumb. Or tick several and press **Move to…** in the bar that appears. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
+- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. **New Folder** makes one in the folder you're in. In a folder, **Rename or Move** and **Delete Folder** change it. Deleting a folder moves what was in it up a level; it never deletes a workflow.
+- **Moving workflows:** drag a row onto a folder row or onto the breadcrumb. Or tick several and press **Move To…** in the bar that appears. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
 - **Tagging:** **+ Tag** on a row (when you point at it), or tick several and press **Tags…**, to add, remove or make tags.
 - **The System folder** holds the workflows installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made in an organization the first time one is installed there.
   - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
@@ -114,7 +114,7 @@ The API is `/api/v1/folders` with `kind` `workflow` (forms, scripts and datasets
 
 You fill in a few **bindings**, such as who to tell or which script, and get a **draft**, plus the template's form if it has one, to review and publish. Binding values are checked (recipients, URLs, script keys) and inserted as values, so they can't change the workflow's structure or become expressions. Using a template needs `workflow:write`, and `form:manage` when it includes a form. The API is `GET /api/v1/templates` and `POST /api/v1/templates/{key}/use`.
 
-**Your own templates.** **Save as template…** (in a workflow's **⋯** menu) saves its draft as a template of its organization. That needs `workflow:publish`. The template is offered there and in every organization below, next to the built-ins. If a form starts the workflow, the form is saved too, and each use of the template gets its own copy, with the workflow's trigger pointing at it. Delete one from the gallery. The API is `POST /api/v1/workflows/{id}/template`, `GET /api/v1/templates?orgId=…` and `DELETE /api/v1/templates/{id}`.
+**Your own templates.** **Save as Template…** (in a workflow's **⋯** menu) saves its draft as a template of its organization. That needs `workflow:publish`. The template is offered there and in every organization below, next to the built-ins. If a form starts the workflow, the form is saved too, and each use of the template gets its own copy, with the workflow's trigger pointing at it. Delete one from the gallery. The API is `POST /api/v1/workflows/{id}/template`, `GET /api/v1/templates?orgId=…` and `DELETE /api/v1/templates/{id}`.
 
 ## Triggers
 
@@ -135,10 +135,10 @@ Any trigger but `manual` can be switched off with `disabled: true` (in the visua
 
 | Type | What it does |
 |---|---|
-| `http.request` | Calls an API. Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. |
-| `graphql.request` | Sends a GraphQL query or mutation: `with`: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). It's POSTed as JSON under the same egress rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`, with the `errors` and `status`) unless `allow_errors`; one that isn't GraphQL fails like `http.request`. |
+| `http.request` | Calls an API. Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
+| `graphql.request` | Sends a GraphQL query or mutation: `with`: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). It's POSTed as JSON under the same egress rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`, with the `errors` and `status`) unless `allow_errors`; one that isn't GraphQL fails like `http.request`. With `paginate` it follows the pages, such as relay `pageInfo` (see [Paging](#paging)). |
 | `core.notify` | Notifies `user:<id>`, `team:<id>`, `role:<key>` (holders at the run's organization), in the app and by email, as each person's preferences for its `kind` say. `kind` is `workflow.notification` (the default), or a service desk kind: `ticket.assigned`, `ticket.replied` or `ticket.sla`. `exclude` lists user ids to leave out, such as whoever made the change. Sent exactly once. |
-| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>`, inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. See [integrations.md](integrations.md#calling-actions). |
+| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>`, inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [integrations.md](integrations.md#calling-actions). |
 | `subworkflow` | Runs another published workflow (found by key here or in an organization above) and, by default, waits for its outputs. |
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and those below it. Output: `{ contacts, total }`. Needs the [Clients and contacts](crm.md) module. |
 | `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id` (default: the run's organization), or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
@@ -218,6 +218,65 @@ Four blocks of steps can run once the run's own steps are done:
 
 A cancelled run that hasn't started, or one already running `finally`, ends at once. A run that goes over its `settings.timeout` fails without running `on_error`, `on_success` or `finally`. See [ADR-125](adr/0125-completion-handlers.md).
 
+## Paging
+
+APIs return long lists a page at a time. Three steps can follow the pages for you: `http.request` and `graphql.request` with `paginate`, and `integration.action` with the pagination set on its integration (see [Pagination](integrations.md#your-edits-overlays)).
+
+`paginate` takes the same styles as an integration's pagination:
+
+- `next_url`
+- `link_header`
+- `cursor` (in a query parameter, or a POST body with `body_field`)
+- `page`
+- `offset`
+- `relay` (GraphQL `pageInfo`)
+
+Any style also takes `items`, `has_more`, `stop_when` and `headers`. For GraphQL, paths start at the response body, so they begin with `data.`. A next-page URL must stay on the first request's server.
+
+**Every page at once.** The step's output is `{ items, pages, truncated }`. `max_pages` defaults to 20, at most 100; `truncated` says it stopped there. For an action, set `all_pages: true`.
+
+```yaml
+- id: tickets                      # ConnectWise PSA, page by page
+  type: http.request
+  with:
+    url: "https://{{ vars.cw_site }}/v4_6_release/apis/3.0/service/tickets"
+    headers: { Authorization: "Basic {{ secrets.cw_key }}", clientId: "{{ vars.cw_client_id }}" }
+  paginate: { style: page, param: page, page_size: 1000, size_param: pageSize }
+- id: issues
+  type: graphql.request
+  with:
+    url: https://api.example.com/graphql
+    query: "query($after: String) { viewer { issues(first: 100, after: $after) { nodes { title } pageInfo { endCursor hasNextPage } } } }"
+  paginate: { style: relay, page_info: data.viewer.issues.pageInfo, items: data.viewer.issues.nodes }
+```
+
+**One page at a time.** Add `each_page`: its steps run once per page, with `page` in scope:
+
+- `page.items`: this page's list.
+- `page.number`: from 1.
+- `page.count`: how many items.
+
+Only the current page is kept, so a sync can read far more than fits in one output. `max_pages` defaults to 1000, at most 10,000, and the run's `timeout` still applies.
+
+The step's output is `{ pages, items_seen, truncated }`. Steps inside `each_page` can't be read after it. Use `set_var`, or write each page somewhere, such as with `dataset.upsert`.
+
+```yaml
+- id: computers                    # ImmyBot, with offset pagination set on listComputers
+  type: integration.action
+  action: immybot/listComputers
+  each_page:
+    - id: save
+      type: dataset.upsert
+      with:
+        dataset: immybot-computers
+        rows: "{{ page.items }}"
+        replace: "{{ page.number == 1 }}"
+```
+
+Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … on the run page). It's retried by the step's `retry`, and it waits for the integration's rate limit. The next page is fetched once the current page's steps are done.
+
+If a worker restarts, the run carries on from the last page it recorded. Resuming a failed run fetches the page that failed again, not the ones before it. See [ADR-128](adr/0128-easier-pagination.md).
+
 ## Variables and secrets
 
 Organization variables are managed under **Engine → Variables** (pick an organization to see what it sets and inherits, and add, edit, override or remove them), and on each organization's settings page. They're inherited down the tree; a nearer organization can set its own, and an organization can lock a variable for those below it. Workflows read them as `vars.<key>`. Secret variables are encrypted, never shown again, and read only as `secrets.<key>`: any step input that used one is stored redacted (the real value is encrypted for the step to use), and secret values are masked in what such steps return.
@@ -228,7 +287,7 @@ Organization variables are managed under **Engine → Variables** (pick an organ
 
 The run page draws the run on its workflow (the path it took in green, the step it failed at in red; it follows a running run live, and selecting a step opens it below, with **Explain with AI** on a failed run, see below) and shows each step as it starts and finishes, with its input, output or error and attempts. Inputs and outputs over 256 KB (configurable) are kept in object storage: the page shows their size and a download link, and `GET /api/v1/runs/{id}/steps/{key}/{attempt}/{input|output}` returns them; expressions see the full value as usual. A failed run can be **resumed** after fixing the cause: steps that succeeded aren't run again. Running runs can be **cancelled**: nothing new starts, and subworkflows they started stop too. All runs are under **Runs**.
 
-**Runs** has two views. **All runs** lists every run you can see, newest first, filtered by status, 50 to a page. Both views can be searched by workflow name (`GET /api/v1/runs?q=`). **Failures** groups the failed runs of published versions over the last 24 hours, 7 days or 30 days by workflow, the step that failed and the message (numbers and ids are ignored, so "quota 12 exceeded" and "quota 99 exceeded" group together). Each group shows how often it happened, when, and a hint when the cause is recognisable: a rate limit, refused credentials, a timeout, an expression, the egress policy, a server error. Picking a run (or a group, which shows its latest run) draws the run on its workflow. The path it took is green and the step it failed at is red, and it opens on that step. Selecting a step shows its input and output or error. **Explain with AI** sends the failed step's definition, input (secrets already redacted) and error, and the list of steps that ran, to the organization's AI provider ([AI](ai.md)), which says what happened, the likely cause and what to do. Nothing is saved, and the call counts against the provider's budget like any other. The API is `GET /api/v1/runs/{id}/insight` (the document the run ran, and where and why it failed) and `POST /api/v1/runs/{id}/explain`.
+**Runs** has two views. **All Runs** lists every run you can see, newest first, filtered by status, 50 to a page. Both views can be searched by workflow name (`GET /api/v1/runs?q=`). **Failures** groups the failed runs of published versions over the last 24 hours, 7 days or 30 days by workflow, the step that failed and the message (numbers and ids are ignored, so "quota 12 exceeded" and "quota 99 exceeded" group together). Each group shows how often it happened, when, and a hint when the cause is recognisable: a rate limit, refused credentials, a timeout, an expression, the egress policy, a server error. Picking a run (or a group, which shows its latest run) draws the run on its workflow. The path it took is green and the step it failed at is red, and it opens on that step. Selecting a step shows its input and output or error. **Explain with AI** sends the failed step's definition, input (secrets already redacted) and error, and the list of steps that ran, to the organization's AI provider ([AI](ai.md)), which says what happened, the likely cause and what to do. Nothing is saved, and the call counts against the provider's budget like any other. The API is `GET /api/v1/runs/{id}/insight` (the document the run ran, and where and why it failed) and `POST /api/v1/runs/{id}/explain`.
 
 ## The Engine dashboard
 
@@ -236,7 +295,7 @@ The run page draws the run on its workflow (the path it took in green, the step 
 
 ## Running from a step
 
-On a run's page, **Run again from here** on a top-level step starts a **test run** of the current draft at that step. Every step before it keeps this run's results instead of running again, including loop iterations and secrets, which are re-encrypted for the new run. It also reuses this run's inputs. That's handy when iterating on a later step without re-running slow or side-effecting earlier ones. The API is `from: { runId, stepId }` on `POST /api/v1/workflows/{id}/runs` with `test: true`. Give `inputs` to change them.
+On a run's page, **Run Again From Here** on a top-level step starts a **test run** of the current draft at that step. Every step before it keeps this run's results instead of running again, including loop iterations and secrets, which are re-encrypted for the new run. It also reuses this run's inputs. That's handy when iterating on a later step without re-running slow or side-effecting earlier ones. The API is `from: { runId, stepId }` on `POST /api/v1/workflows/{id}/runs` with `test: true`. Give `inputs` to change them.
 
 ## Identity
 
@@ -244,7 +303,7 @@ A run started by hand acts as whoever started it. Runs started by a schedule, we
 
 ## Scripts
 
-**Scripts** is a library of PowerShell 7, Python 3 and JavaScript scripts. Like a workflow, a script has a draft and published, numbered versions: **Save draft** keeps changes without affecting any step, and **Publish** makes the saved draft the version steps run ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)). Earlier versions open read-only from **Versions**. Every script has a JSON Schema of its parameters, which a step running it will ask for. A library at an organization is shared with the organizations below it.
+**Scripts** is a library of PowerShell 7, Python 3 and JavaScript scripts. Like a workflow, a script has a draft and published, numbered versions: **Save Draft** keeps changes without affecting any step, and **Publish** makes the saved draft the version steps run ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)). Earlier versions open read-only from **Versions**. Every script has a JSON Schema of its parameters, which a step running it will ask for. A library at an organization is shared with the organizations below it.
 
 A script's editor is laid out like the workflow editor. The code editor is where the canvas would be: **Source** and **Parameters** switch between the script and its parameters schema. It highlights the language, completes the parameters as the script receives them (`$Name` in PowerShell, `inputs["name"]` in Python), and checks the schema as you type. The side panel shows the form a step will ask for and how to run the script from a workflow. The pencil by its name renames it or changes its description, at once and without a version (`PATCH /api/v1/scripts/{id}`).
 

@@ -12968,7 +12968,7 @@
 		"/api/v1/engine-projects": {
 			"get": {
 				"tags": ["engine-projects"],
-				"summary": "The engine projects the caller can see, by organization and name.\nArchived ones only with `?archived=true`.",
+				"summary": "The engine projects the caller can see, by organization and name, with\ntheir item counts and tags. Archived ones only with `?archived=true`.",
 				"operationId": "list_engine_projects",
 				"parameters": [
 					{
@@ -12998,7 +12998,7 @@
 								"schema": {
 									"type": "array",
 									"items": {
-										"$ref": "#/components/schemas/EngineProject"
+										"$ref": "#/components/schemas/EngineProjectSummary"
 									}
 								}
 							}
@@ -18788,6 +18788,71 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/{id}/actions/{key}/detect-pagination": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Guesses how an action pages (ADR-128): from its parameters and response\nschema, or, given a connection, from one real response (its body and\n`Link` header). Nothing is saved.",
+				"operationId": "detect_pagination",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "key",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DetectPaginationRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PaginationDetection"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -38046,7 +38111,7 @@
 						"oneOf": [
 							{
 								"$ref": "#/components/schemas/Pagination",
-								"description": "How it pages through results (from the overlay)."
+								"description": "How it pages through results: from the overlay, or guessed from\nthe spec when the guess is confident (see [`detect`])."
 							},
 							{
 								"type": "null"
@@ -38263,7 +38328,7 @@
 						"oneOf": [
 							{
 								"$ref": "#/components/schemas/Pagination",
-								"description": "How the action pages through results, for `all_pages`."
+								"description": "How the action pages through results, for `all_pages` and\n`each_page` (replaces any guessed from the spec)."
 							},
 							{
 								"type": "null"
@@ -45560,6 +45625,11 @@
 					}
 				}
 			},
+			"Confidence": {
+				"type": "string",
+				"description": "How sure a guess is.",
+				"enum": ["low", "medium", "high"]
+			},
 			"ConfirmPasswordResetRequest": {
 				"type": "object",
 				"required": ["token", "newPassword"],
@@ -46490,6 +46560,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					}
 				},
 				"additionalProperties": false
@@ -46542,6 +46617,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					},
 					"publish": {
 						"type": "boolean",
@@ -46746,6 +46826,11 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
+					},
 					"publish": {
 						"type": "boolean",
 						"description": "Publish it as version 1 at once (default: it starts as a draft)."
@@ -46775,6 +46860,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					},
 					"publish": {
 						"type": "boolean",
@@ -46875,6 +46965,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					}
 				}
 			},
@@ -47577,6 +47672,25 @@
 					}
 				}
 			},
+			"DetectPaginationRequest": {
+				"type": "object",
+				"properties": {
+					"connectionId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Make one call through this connection and read the response (Try\nIt). Only for GET actions; needs `connection:manage` where the\nconnection is. Without it, the guess comes from the spec alone."
+					},
+					"inputs": {
+						"type": ["object", "null"],
+						"description": "The action's inputs for that call: its required parameters.",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
 			"DeviceStatus": {
 				"type": "string",
 				"enum": ["pending", "active", "quarantined", "revoked"]
@@ -48068,6 +48182,31 @@
 						}
 					}
 				}
+			},
+			"EngineProjectSummary": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/EngineProject"
+					},
+					{
+						"type": "object",
+						"required": ["counts", "tagIds"],
+						"properties": {
+							"counts": {
+								"$ref": "#/components/schemas/ItemCounts"
+							},
+							"tagIds": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"format": "uuid"
+								},
+								"description": "The ids of its tags (names and colors are at `/api/v1/tags`)."
+							}
+						}
+					}
+				],
+				"description": "A project in the list: with how many items of each kind it holds and\nits tags."
 			},
 			"EngineStats": {
 				"type": "object",
@@ -56181,86 +56320,129 @@
 					}
 				}
 			},
+			"PageStyle": {
+				"type": "string",
+				"description": "How the next page is asked for.",
+				"enum": ["next_url", "cursor", "link_header", "offset", "page", "relay"]
+			},
 			"Pagination": {
-				"oneOf": [
-					{
+				"type": "object",
+				"description": "How a list pages through its results.",
+				"required": ["style"],
+				"properties": {
+					"body_field": {
+						"type": ["string", "null"],
+						"description": "`cursor`, `relay`: send the cursor in the JSON request body at this\ndotted path instead of a query parameter, e.g. `variables.after`."
+					},
+					"cursor": {
+						"type": ["string", "null"],
+						"description": "`cursor`: the path to the next page's cursor."
+					},
+					"has_more": {
+						"type": ["string", "null"],
+						"description": "Any style: go on only while the value here is true (e.g. `has_more`)."
+					},
+					"headers": {
 						"type": "object",
-						"description": "The body says where the next page is, e.g. `@odata.nextLink`.",
-						"required": ["next", "style"],
-						"properties": {
-							"items": {
-								"type": ["string", "null"]
-							},
-							"next": {
-								"type": "string"
-							},
-							"style": {
-								"type": "string",
-								"enum": ["next_url"]
-							}
+						"description": "Any style: headers sent with every page's request, e.g.\n`pagination-type: forward-only` for `ConnectWise` PSA.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
 						}
 					},
-					{
-						"type": "object",
-						"description": "The body gives a cursor, sent back as the query parameter `param`.",
-						"required": ["cursor", "param", "style"],
-						"properties": {
-							"cursor": {
-								"type": "string"
-							},
-							"items": {
-								"type": ["string", "null"]
-							},
-							"param": {
-								"type": "string"
-							},
-							"style": {
-								"type": "string",
-								"enum": ["cursor"]
-							}
-						}
+					"items": {
+						"type": ["string", "null"],
+						"description": "Where each page's list is (default: the body itself)."
 					},
-					{
-						"type": "object",
-						"description": "A `Link: <…>; rel=\"next\"` header.",
-						"required": ["style"],
-						"properties": {
-							"items": {
-								"type": ["string", "null"]
-							},
-							"style": {
-								"type": "string",
-								"enum": ["link_header"]
-							}
-						}
+					"limit_param": {
+						"type": ["string", "null"],
+						"description": "`offset`: the query parameter that carries `page_size`."
 					},
-					{
-						"type": "object",
-						"description": "The query parameter `param` counts items to skip; pages hold\n`page_size` items (sent as `limit_param` if given).",
-						"required": ["param", "page_size", "style"],
-						"properties": {
-							"items": {
-								"type": ["string", "null"]
-							},
-							"limit_param": {
-								"type": ["string", "null"]
-							},
-							"page_size": {
-								"type": "integer",
-								"format": "int32",
-								"minimum": 0
-							},
-							"param": {
-								"type": "string"
-							},
-							"style": {
-								"type": "string",
-								"enum": ["offset"]
-							}
-						}
+					"next": {
+						"type": ["string", "null"],
+						"description": "`next_url`: the path to the next page's URL."
+					},
+					"page_info": {
+						"type": ["string", "null"],
+						"description": "`relay`: the path to the `pageInfo` object."
+					},
+					"page_size": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "`offset`, `page`: items a page holds (1–1000).",
+						"minimum": 0
+					},
+					"param": {
+						"type": ["string", "null"],
+						"description": "The query parameter that carries the cursor (`cursor`, `relay`), the\noffset (`offset`) or the page number (`page`)."
+					},
+					"size_param": {
+						"type": ["string", "null"],
+						"description": "`page`: the query parameter that carries `page_size`."
+					},
+					"start": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "`page`: the first page's number (default 1).",
+						"minimum": 0
+					},
+					"stop_when": {
+						"type": ["string", "null"],
+						"description": "Any style: stop once the value here is true (e.g. `last_page`)."
+					},
+					"style": {
+						"$ref": "#/components/schemas/PageStyle"
+					},
+					"total": {
+						"type": ["string", "null"],
+						"description": "`offset`: the path to how many items there are in all."
+					},
+					"total_pages": {
+						"type": ["string", "null"],
+						"description": "`page`: the path to how many pages there are in all."
 					}
-				],
-				"description": "How a list action pages through its results. Paths are dot-separated\npaths in the response body; `items` is where each page's list is\n(default: the body itself)."
+				},
+				"additionalProperties": false
+			},
+			"PaginationDetection": {
+				"type": "object",
+				"description": "A guess at how an action pages, for a person to confirm or adjust.",
+				"required": ["confidence", "reasons", "source"],
+				"properties": {
+					"confidence": {
+						"$ref": "#/components/schemas/Confidence"
+					},
+					"pagination": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/Pagination",
+								"description": "`None` when nothing suggests the action pages."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"reasons": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "What the guess is based on."
+					},
+					"source": {
+						"type": "string",
+						"description": "`spec`, or `response` when a call was made."
+					},
+					"status": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The call's HTTP status, when one was made.",
+						"minimum": 0
+					}
+				}
 			},
 			"ParamLocation": {
 				"type": "string",

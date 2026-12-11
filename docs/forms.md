@@ -6,7 +6,7 @@ A form is a set of questions people answer to start workflows (design doc §6.8)
 
 A form's editor is laid out like the workflow editor. The form is drawn on a canvas, as people will see it, with a side panel on the right.
 
-- **Add a field:** click **Add a field** at the bottom, or a **+** between two fields. The side panel lists the kinds of answer to pick from: text, long text, email, secret, number, whole number, date, date and time, checkbox, choice, or multiple choice.
+- **Add a field:** click **Add a Field** at the bottom, or a **+** between two fields. The side panel lists the kinds of answer to pick from: text, long text, email, secret, number, whole number, date, date and time, checkbox, choice, or multiple choice.
 - **Edit a field:** click it. The side panel shows its label, type, whether it's required, help text and a placeholder, its choices (fixed, or from an integration), and when it's shown.
 - **Move a field:** drag it, or select it and use its arrows. Its tools also **Duplicate** and remove it.
 - **Form settings:** with nothing selected (or after clicking the form's title on the canvas), the side panel shows its details and any fields that need fixing.
@@ -16,13 +16,13 @@ Each field has a **name in workflows**, which a workflow reads as `inputs.<name>
 
 **JSON** shows the definition behind the fields, with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
 
-**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill it in**, **Archive** and **Restore**.
+**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive** and **Restore**.
 
 ### Drafts and versions
 
 The fields are a **draft** until they're published, like a workflow ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)):
 
-- **Save draft** keeps the fields without changing what people fill in.
+- **Save Draft** keeps the fields without changing what people fill in.
 - **Publish** makes the saved fields the next version, with optional release notes. That version is what's filled in: on the Forms page, as an Action, in the client portal and through public links. Each submission records the version it answered.
 - A new form can't be filled in, or offered as an Action or in the portal, until it's published.
 - Its name, description, and where it's offered (**Details**, in the side panel when no field is selected) change at once, without a version.
@@ -65,7 +65,7 @@ Run from a ticket, the contact is its requester, and the ticket's history record
 
 ## In the client portal
 
-Tick **Offer in the client portal** in the editor (or `"portal": true`, with an optional `"portalCategory"`, in a pack's form JSON) to list the form under **Request something** in the client portal. Contacts of the form's organization and those below it can fill it in. The runs act as each workflow's run-as account, and get the contact and their company as `trigger.context`. Such forms can't look choices up through an integration. See [the client portal](portal.md#requests).
+Tick **Offer in the client portal** in the editor (or `"portal": true`, with an optional `"portalCategory"`, in a pack's form JSON) to list the form under **Request Something** in the client portal. Contacts of the form's organization and those below it can fill it in. The runs act as each workflow's run-as account, and get the contact and their company as `trigger.context`. Such forms can't look choices up through an integration. See [the client portal](portal.md#requests).
 
 ## Secret answers
 
@@ -102,7 +102,7 @@ The choices are looked up for the organization the form is being filled in for, 
 
 In a form's editor, open **Public links** from the **…** menu, and make a link that anyone can use to fill the form in **without signing in**, for example on a client's intranet or website.
 
-- **One organization:** each link is for one organization, the form's or one below it, and can have an expiry. The link (`/f/hxf_…`) is shown once; only a hash of it is kept. **Turn off** stops it at once.
+- **One organization:** each link is for one organization, the form's or one below it, and can have an expiry. The link (`/f/hxf_…`) is shown once; only a hash of it is kept. **Turn Off** stops it at once.
 - **Who the runs act as:** each workflow's **run-as service account** (or no one), as webhooks do, never a person. A workflow whose run-as account is disabled doesn't start.
 - **What submitters see:** only that their answers were sent, nothing about the runs. Submissions record the link they came through.
 - **Rate limit:** 30 requests a minute per client address.

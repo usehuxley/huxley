@@ -42,7 +42,7 @@
 	<header>
 		<p class="text-sm">
 			<a class="text-accent hover:underline" href={resolve('/(app)/settings/agents')}>
-				Huxley agent
+				Huxley Agent
 			</a>
 		</p>
 		<h2 class="text-xl font-semibold text-fg">Ad-hoc scripts</h2>
@@ -145,7 +145,7 @@
 				<p class="text-sm text-danger md:col-span-2" role="alert">{form.message}</p>
 			{/if}
 			<div class="md:col-span-2">
-				<Button type="submit" disabled={chosen.length === 0}>Ask for approval</Button>
+				<Button type="submit" disabled={chosen.length === 0}>Ask for Approval</Button>
 			</div>
 		</form>
 	</Card>

@@ -47,10 +47,10 @@
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{#if open}
 				<form method="POST" action="?/suggest" use:enhance={toasted()}>
-					<Button type="submit"><Sparkles size={14} /> Suggest answers</Button>
+					<Button type="submit"><Sparkles size={14} /> Suggest Answers</Button>
 				</form>
 				<form method="POST" action="?/submit" use:enhance={toasted()}>
-					<Button type="submit">Mark submitted</Button>
+					<Button type="submit">Mark Submitted</Button>
 				</form>
 			{/if}
 		</div>
@@ -100,6 +100,6 @@
 				{/each}
 			</ol>
 		</Card>
-		{#if open}<div><Button type="submit" variant="primary">Save answers</Button></div>{/if}
+		{#if open}<div><Button type="submit" variant="primary">Save Answers</Button></div>{/if}
 	</form>
 </div>

@@ -31,7 +31,7 @@
 		{#if data.canManage}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (importing = true)}>
-					<Upload size={16} /> Import a framework
+					<Upload size={16} /> Import a Framework
 				</Button>
 			</div>
 		{/if}

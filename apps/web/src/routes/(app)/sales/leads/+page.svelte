@@ -30,7 +30,7 @@
 		{#if data.canWrite}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (adding = true)}>
-					<Plus size={16} /> New lead
+					<Plus size={16} /> New Lead
 				</Button>
 			</div>
 		{/if}
@@ -132,6 +132,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (adding = false)}>Cancel</Button>
-		<Button type="submit" form="lead-form" variant="primary">Add lead</Button>
+		<Button type="submit" form="lead-form" variant="primary">Add Lead</Button>
 	{/snippet}
 </Dialog>

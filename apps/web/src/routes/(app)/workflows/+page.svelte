@@ -3,7 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Button, Dialog, Field, FilterMenu, Select, type FilterOption } from '@usehuxley/ui';
+	import { Button, Dialog, FilterMenu, type FilterOption } from '@usehuxley/ui';
 	import {
 		Bot,
 		CircleDot,
@@ -18,6 +18,8 @@
 	} from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
+	import OrgProjectFields from '#lib/lists/OrgProjectFields.svelte';
+	import { openFromAddress } from '#lib/lists/newDialog.svelte.ts';
 	import VersionCell from '#lib/lists/VersionCell.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -87,6 +89,7 @@
 
 	// New workflow.
 	let creating = $state(false);
+	openFromAddress(() => (creating = true));
 	$effect(() => {
 		if (form && 'message' in form && form.message) creating = true;
 	});
@@ -94,7 +97,6 @@
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
-	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 	let folderId = $derived(page.url.searchParams.get('folder') ?? '');
 </script>
 
@@ -146,13 +148,13 @@
 		{n === 1 ? 'workflow' : 'workflows'}{folderId ? ' here and in subfolders' : ''} · {scope.filter(
 			(w) => live(w).length
 		).length} with live triggers ·
-		<a href={resolve('/(app)/runs')} class="text-accent hover:underline">All runs</a>
+		<a href={resolve('/(app)/runs')} class="text-accent hover:underline">All Runs</a>
 	{/snippet}
 
 	{#snippet actions()}
 		{#if canWrite}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New workflow
+				<Plus size={15} /> New Workflow
 			</Button>
 		{/if}
 	{/snippet}
@@ -248,19 +250,18 @@
 >
 	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>
 		<NameKeyFields />
-		{#if data.orgs.length > 1}
-			<Field label="Organization" for="orgId">
-				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-			</Field>
-		{:else}
-			<input type="hidden" name="orgId" value={orgId} />
-		{/if}
+		<OrgProjectFields
+			orgs={data.orgs}
+			projects={data.projects}
+			canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
+			bind:orgId
+		/>
 		{#if form && 'message' in form && form.message}
 			<p class="text-sm text-danger" role="alert">{form.message}</p>
 		{/if}
 		<div class="flex items-center justify-between gap-2">
 			<a href={resolve('/(app)/workflows/templates')} class="text-sm text-accent hover:underline">
-				Start from a template instead
+				Start From a Template Instead
 			</a>
 			<div class="flex gap-2">
 				<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>

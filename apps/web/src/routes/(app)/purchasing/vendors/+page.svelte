@@ -43,7 +43,7 @@
 		{#if data.canWrite}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => ((editing = null), (open = true))}>
-					<Plus size={16} /> New vendor
+					<Plus size={16} /> New Vendor
 				</Button>
 			</div>
 		{/if}

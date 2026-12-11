@@ -14,7 +14,7 @@ A location that has held stock can't be removed, so its history stays readable. 
 
 ## Items
 
-**Business → Inventory** lists what's stocked, with what's on hand, allocated (set aside for jobs) and available. **Stock a product** picks a catalog product (a *product*, not a service or bundle) and how it's tracked:
+**Business → Inventory** lists what's stocked, with what's on hand, allocated (set aside for jobs) and available. **Stock a Product** picks a catalog product (a *product*, not a service or bundle) and how it's tracked:
 
 - **By quantity:** just a count, for things like cables and screws.
 - **By serial number:** each unit by its serial. Movements name the serials, and the count follows from them.
@@ -38,9 +38,9 @@ The ledger keeps every movement, and none of them change afterwards.
 
 ## Parts on tickets and projects
 
-Tickets and projects have a **Parts** card. **Add part** takes an item from a location in one of two ways:
+Tickets and projects have a **Parts** card. **Add Part** takes an item from a location in one of two ways:
 
-- **Set aside** (allocated): the parts stay on hand but are no longer available. When the work is done, mark them **Used**, or **Put back** if they weren't needed.
+- **Set aside** (allocated): the parts stay on hand but are no longer available. When the work is done, mark them **Used**, or **Put Back** if they weren't needed.
 - **Used already:** they leave stock straight away.
 
 Used parts record the last cost paid, so job costing and billing can pick them up. A serial number's page entry shows which ticket it went to.

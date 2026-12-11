@@ -241,7 +241,7 @@
 		{:else}
 			<p class="mb-2 text-sm">
 				<a class="underline" href={resolve('/(portal)/agent/runs.csv')} download>
-					Export for audits (CSV)
+					Export for Audits (CSV)
 				</a>
 			</p>
 			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Runs">
@@ -287,7 +287,7 @@
 						/>
 					</label>
 					<Button type="submit" size="sm" disabled={busy !== ''}>
-						{busy === 'enrol' ? 'Waiting for your passkey…' : 'Enrol with my passkey'}
+						{busy === 'enrol' ? 'Waiting for Your Passkey…' : 'Enrol with My Passkey'}
 					</Button>
 				</form>
 			{:else if data.approvals.scripts.length === 0}
@@ -306,7 +306,7 @@
 							{:else}
 								<Button size="sm" disabled={busy !== ''} onclick={() => approve(script)}>
 									{busy === `${script.scriptId}:${script.version}`
-										? 'Waiting for your passkey…'
+										? 'Waiting for Your Passkey…'
 										: 'Approve'}
 								</Button>
 							{/if}
@@ -347,7 +347,7 @@
 									<Badge tone="success">Approved by you</Badge>
 								{:else}
 									<Button size="sm" disabled={busy !== ''} onclick={() => approveAdhoc(run)}>
-										{busy === `adhoc:${run.id}` ? 'Waiting for your passkey…' : 'Approve this run'}
+										{busy === `adhoc:${run.id}` ? 'Waiting for Your Passkey…' : 'Approve This Run'}
 									</Button>
 								{/if}
 							</div>

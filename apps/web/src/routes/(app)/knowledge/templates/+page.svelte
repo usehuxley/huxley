@@ -44,7 +44,7 @@
 		</div>
 		{#if data.canPublish}
 			<Button href={resolve('/(app)/knowledge/templates/new')} variant="primary">
-				<Plus size={16} /> New template
+				<Plus size={16} /> New Template
 			</Button>
 		{/if}
 	</header>
@@ -129,7 +129,7 @@
 						<Select id="starters-org" name="orgId" options={data.orgs} />
 					</Field>
 				</div>
-				<Button type="submit">Add starter templates</Button>
+				<Button type="submit">Add Starter Templates</Button>
 			</form>
 		</Card>
 	{/if}

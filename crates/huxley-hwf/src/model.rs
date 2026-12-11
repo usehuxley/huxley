@@ -743,11 +743,38 @@ step!(SetVarStep {
 step!(HttpRequestStep {
     #[serde(rename = "with")]
     pub request: HttpRequest,
+    /// Follow the response's pages (ADR-128): the output is
+    /// `{items, pages, truncated}`, or with `each_page`
+    /// `{pages, items_seen, truncated}`. Next-page URLs must stay on the
+    /// first request's server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paginate: Option<crate::Pagination>,
+    /// The most pages followed (default 20, at most 100; with `each_page`
+    /// default 1000, at most 10000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_pages: Option<u32>,
+    /// Steps run once per page, with `page` (`items`, `number`) in scope;
+    /// pages aren't kept. Needs `paginate`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub each_page: Vec<Step>,
 });
 
 step!(GraphqlRequestStep {
     #[serde(rename = "with")]
     pub request: GraphqlRequest,
+    /// Follow the response's pages, e.g. `{ style: relay, page_info:
+    /// data.repository.issues.pageInfo, items: data.repository.issues.nodes }`
+    /// (ADR-128). Paths start at the response body (`data.…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paginate: Option<crate::Pagination>,
+    /// The most pages followed (default 20, at most 100; with `each_page`
+    /// default 1000, at most 10000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_pages: Option<u32>,
+    /// Steps run once per page, with `page` (`items`, `number`) in scope.
+    /// Needs `paginate`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub each_page: Vec<Step>,
 });
 
 step!(IfStep {
@@ -817,9 +844,15 @@ step!(IntegrationActionStep {
     /// overlay): the output is `{items, pages, truncated}`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_pages: bool,
-    /// The most pages followed with `all_pages` (default 20, at most 100).
+    /// The most pages followed (default 20, at most 100; with `each_page`
+    /// default 1000, at most 10000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_pages: Option<u32>,
+    /// Steps run once per page of the action's pagination, with `page`
+    /// (`items`, `number`) in scope; pages aren't kept, and the output is
+    /// `{pages, items_seen, truncated}` (ADR-128).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub each_page: Vec<Step>,
 });
 
 step!(WaitForCallbackStep {
@@ -1478,6 +1511,16 @@ impl Step {
         }
     }
 
+    /// The steps run once per page (`each_page`), if it has any.
+    pub fn each_page(&self) -> &[Step] {
+        match self {
+            Self::HttpRequest(s) => &s.each_page,
+            Self::GraphqlRequest(s) => &s.each_page,
+            Self::IntegrationAction(s) => &s.each_page,
+            _ => &[],
+        }
+    }
+
     /// Nested step lists, labelled by field (`then`, `cases[0]`, `branches[1]`…).
     pub fn blocks(&self) -> Vec<(String, &[Step])> {
         match self {
@@ -1496,6 +1539,15 @@ impl Step {
                 blocks
             }
             Self::Foreach(s) => vec![("steps".into(), &s.steps[..])],
+            Self::HttpRequest(s) if !s.each_page.is_empty() => {
+                vec![("each_page".into(), &s.each_page[..])]
+            }
+            Self::GraphqlRequest(s) if !s.each_page.is_empty() => {
+                vec![("each_page".into(), &s.each_page[..])]
+            }
+            Self::IntegrationAction(s) if !s.each_page.is_empty() => {
+                vec![("each_page".into(), &s.each_page[..])]
+            }
             Self::Parallel(s) => s
                 .branches
                 .iter()

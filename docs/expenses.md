@@ -32,17 +32,17 @@ You can change or delete your expenses while they're drafts, or after they've be
 
 With the **Receipt reading** pack installed (from **Packs**), adding a receipt has your AI provider read it (ADR-080). It reads the total, the tax, the currency, the date and the vendor.
 
-What it read shows under the entry. **Use these** takes it into your draft, and nothing changes until you do. Anything it couldn't read is left as you entered it. When a receipt can't be read, the entry says so.
+What it read shows under the entry. **Use These** takes it into your draft, and nothing changes until you do. Anything it couldn't read is left as you entered it. When a receipt can't be read, the entry says so.
 
 The `expense.receipt_added` event triggers the reading, and the `core.expense.read_receipt` step does it.
 
 ## Reports and approval
 
-On **Business → Expenses**, **Submit for approval** bundles your drafts, and any expenses sent back to you, into an **expense report** (ADR-081). One report covers one MSP.
+On **Business → Expenses**, **Submit for Approval** bundles your drafts, and any expenses sent back to you, into an **expense report** (ADR-081). One report covers one MSP.
 
 With the **Expense approval** pack installed, the report goes to the leads of your teams (administrators, if your teams have no lead). They see the totals, what's to be paid back, and any policy flags, and decide on the report's page:
 - **Approve** locks its expenses.
-- **Ask for changes** sends them back to you to change and submit again.
+- **Ask for Changes** sends them back to you to change and submit again.
 - **Reject** sends them back too, and closes the report.
 
 You're told either way. Comments on a report reach whoever submitted it, and anyone @mentioned.
@@ -68,13 +68,13 @@ On an approved report's page, someone with `expense:approve` can do either (ADR-
   - Expenses in more than one currency, or an unmatched person or category, stop it with the reason.
 - **Mark paid back.** This marks the report and its expenses as paid back.
 
-**Expense reports → Export approved expenses (CSV)** downloads everything to be paid back from approved reports, for payroll or a bank upload.
+**Expense reports → Export Approved Expenses (CSV)** downloads everything to be paid back from approved reports, for payroll or a bank upload.
 
 The events are `expense_report.sync_requested` (for the sync packs), `expense_report.synced`, `expense_report.sync_failed` and `expense_report.reimbursed`. Sync packs report back with `core.expense.sync_result`.
 
 ## Card charges
 
-**Expenses → Card charges** lists company card charges (ADR-084).
+**Expenses → Card Charges** lists company card charges (ADR-084).
 
 Someone with `expense:approve` imports them from the bank's CSV file:
 - Required columns: date, description and amount.
@@ -84,7 +84,7 @@ Charges imported before (by their transaction id) are skipped. Imports can also 
 
 Each new charge is matched to the cardholder's expense when one expense has the same amount and currency within three days and no charge yet.
 
-Cardholders see their own charges. **Log as my expense** turns an unmatched charge into an expense that isn't to be paid back, since the company paid. A charge can also be **ignored**, and a match can be undone. The `card_transactions.imported` event carries how many were imported and matched.
+Cardholders see their own charges. **Log as My Expense** turns an unmatched charge into an expense that isn't to be paid back, since the company paid. A charge can also be **ignored**, and a match can be undone. The `card_transactions.imported` event carries how many were imported and matched.
 
 ## Reporting
 

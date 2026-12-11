@@ -70,7 +70,7 @@
 		<div class="mt-4">
 			{#if u.enabled}
 				<form method="POST" action="?/check" use:enhance={checked}>
-					<Button type="submit" disabled={checking}>{checking ? 'Checking…' : 'Check now'}</Button>
+					<Button type="submit" disabled={checking}>{checking ? 'Checking…' : 'Check Now'}</Button>
 				</form>
 			{:else}
 				<p class="text-sm text-fg-muted">

@@ -95,7 +95,7 @@
 <Card title="Activity">
 	{#snippet actions()}
 		{#if canWrite && !adding}
-			<Button size="sm" onclick={() => (adding = true)}>Log or plan something</Button>
+			<Button size="sm" onclick={() => (adding = true)}>Log or Plan Something</Button>
 		{/if}
 	{/snippet}
 	<div class="flex flex-col gap-4">

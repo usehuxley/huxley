@@ -6,6 +6,8 @@
 //! `engine_project:manage` and the items' own permission to change them
 //! (as for moving them between folders, see `folder_routes`).
 
+use std::collections::HashMap;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -84,35 +86,92 @@ pub struct ListProjectsQuery {
     pub archived: bool,
 }
 
-/// The engine projects the caller can see, by organization and name.
-/// Archived ones only with `?archived=true`.
+/// A project in the list: with how many items of each kind it holds and
+/// its tags.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineProjectSummary {
+    #[serde(flatten)]
+    pub project: EngineProject,
+    pub counts: ItemCounts,
+    /// The ids of its tags (names and colors are at `/api/v1/tags`).
+    pub tag_ids: Vec<Uuid>,
+}
+
+/// The engine projects the caller can see, by organization and name, with
+/// their item counts and tags. Archived ones only with `?archived=true`.
 #[utoipa::path(get, path = "/api/v1/engine-projects", operation_id = "list_engine_projects",
     tag = "engine-projects", params(ListProjectsQuery),
-    responses((status = 200, body = Vec<EngineProject>)))]
+    responses((status = 200, body = Vec<EngineProjectSummary>)))]
 pub async fn list_projects(
     State(state): State<AppState>,
     authed: Authed,
     Query(query): Query<ListProjectsQuery>,
-) -> ApiResult<Json<Vec<EngineProject>>> {
+) -> ApiResult<Json<Vec<EngineProjectSummary>>> {
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
     let all = engine_projects::list(&mut tx, query.org_id, query.archived)
         .await
         .map_err(map_err)?;
-    tx.commit().await.map_err(db_err)?;
     let paths = org_paths(&state, all.iter().map(|p| p.org_id).collect()).await?;
+    let visible: Vec<EngineProject> = all
+        .into_iter()
+        .filter(|p| {
+            paths.get(&p.org_id).is_some_and(|path| {
+                authed
+                    .principal
+                    .can_at_path(permissions::ENGINE_PROJECT_READ, path)
+            })
+        })
+        .collect();
+    let ids: Vec<Uuid> = visible.iter().map(|p| p.id).collect();
+    let mut counts = engine_projects::counts_of(&mut tx, &ids)
+        .await
+        .map_err(map_err)?;
+    let mut tags: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for applied in huxley_entity::tags::applied(&mut tx, huxley_entity::ENGINE_PROJECT)
+        .await
+        .map_err(crate::entity_routes::map_entity)?
+    {
+        tags.entry(applied.entity_id)
+            .or_default()
+            .push(applied.tag_id);
+    }
+    tx.commit().await.map_err(db_err)?;
     Ok(Json(
-        all.into_iter()
-            .filter(|p| {
-                paths.get(&p.org_id).is_some_and(|path| {
-                    authed
-                        .principal
-                        .can_at_path(permissions::ENGINE_PROJECT_READ, path)
-                })
+        visible
+            .into_iter()
+            .map(|project| EngineProjectSummary {
+                counts: counts.remove(&project.id).unwrap_or_default(),
+                tag_ids: tags.remove(&project.id).unwrap_or_default(),
+                project,
             })
             .collect(),
     ))
+}
+
+/// Puts a newly made item of `kind` (in organization `org_id`) in
+/// `project`, for the create endpoints' `projectId`, in their transaction.
+/// Checked as `POST /engine-projects/items` checks it (the caller has
+/// already been checked for the kind's own permission): the caller manages
+/// engine projects at the organization, and the project is of the same
+/// organization and not archived.
+pub(crate) async fn join_new(
+    state: &AppState,
+    authed: &Authed,
+    conn: &mut sqlx::PgConnection,
+    kind: FolderKind,
+    org_id: Uuid,
+    item_id: Uuid,
+    project: Uuid,
+) -> ApiResult<()> {
+    authed
+        .require_at(state, permissions::ENGINE_PROJECT_MANAGE, org_id)
+        .await?;
+    engine_projects::set_items(conn, &authed.user.ctx, kind, &[item_id], Some(project))
+        .await
+        .map_err(map_err)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

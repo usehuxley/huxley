@@ -56,7 +56,7 @@ test.describe('portal access', () => {
 		await page.goto(`/contacts/${contact}`);
 		await expect(page.getByText('No portal access yet.')).toBeVisible();
 		await page.getByLabel('Portal role').selectOption('client_admin');
-		await page.getByRole('button', { name: 'Invite to the portal' }).click();
+		await page.getByRole('button', { name: 'Invite to the Portal' }).click();
 		// Emailed when email and the portal's address are set up; otherwise not.
 		await expect(
 			page.getByText(/Invited: a sign-in link is on its way|They have portal access/)
@@ -66,7 +66,7 @@ test.describe('portal access', () => {
 			page.getByText(`Signs in as pat-${stamp}@example.com`, { exact: false })
 		).toBeVisible();
 
-		await page.getByRole('button', { name: 'Disable portal access' }).click();
+		await page.getByRole('button', { name: 'Disable Portal Access' }).click();
 		await expect(page.getByText('Portal access disabled.')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Re-enable' })).toBeVisible();
 	});
@@ -79,7 +79,7 @@ test.describe('portal access', () => {
 		await expect(
 			page.getByText('None: contacts sign in with emailed links or passwords.')
 		).toBeVisible();
-		await page.getByRole('button', { name: 'Add a provider' }).click();
+		await page.getByRole('button', { name: 'Add a Provider' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Provider name').fill('Portal (Microsoft)');
 		await dialog.getByLabel('Tenant ID').fill('00000000-0000-0000-0000-000000000001');

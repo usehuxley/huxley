@@ -32,7 +32,7 @@ Like every setting, these apply to the organization and everything below it, so 
 
 ## Giving contacts access
 
-- **Inviting:** on a contact's page, under **Portal access**, choose a **portal role** and press **Invite to the portal**. They get an email with a sign-in link. The contact needs an email address, and each address can have portal access only once.
+- **Inviting:** on a contact's page, under **Portal access**, choose a **portal role** and press **Invite to the Portal**. They get an email with a sign-in link. The contact needs an email address, and each address can have portal access only once.
 - **Statuses:** a contact shows as **Invited** until they first sign in, then **Active**.
 - **Other changes:** you can change their role, **email a new sign-in link**, or **disable** portal access. Disabling ends their sessions at once, and **Re-enable** gives access back.
 - **Who can:** seeing who has access needs `crm:read` at the client. Inviting and changing access needs `crm:manage`.
@@ -44,7 +44,7 @@ Client admins manage their own organization's portal access under **People**: no
 
 - **The list** shows their company's contacts, and who can sign in (invited, has access, or no longer has access).
 - **Add someone** creates a contact at their company and, if they ask, gives them access with a role. An invitation is emailed.
-- **Give access** to a colleague who's already a contact, or **change** what they can do. **Remove access** signs them out everywhere. **Restore access** brings it back.
+- **Give Access** to a colleague who's already a contact, or **change** what they can do. **Remove Access** signs them out everywhere. **Restore Access** brings it back.
 - **Limits:** only their own company's contacts, and never their own access (another admin, or the service desk, changes that). Staff see and change the same accounts on the contact's page.
 
 ## Portal roles
@@ -66,7 +66,7 @@ Client admins manage their own organization's portal access under **People**: no
 
 ## Signing in
 
-- **A sign-in link**, emailed when they enter their address. It works once, for 15 minutes. Opening the link shows a **Sign in** button rather than signing in straight away, because email security scanners open links too.
+- **A sign-in link**, emailed when they enter their address. It works once, for 15 minutes. Opening the link shows a **Sign In** button rather than signing in straight away, because email security scanners open links too.
 - **Their organization's account**, when the client has a sign-in provider (below). They enter their email, and the portal sends them to their company's sign-in page and back.
 - **A password**, once they've set one in the portal. Five wrong passwords in a row lock the account for a minute. The wait doubles with each further miss, up to about an hour.
 - **Not revealing accounts:** asking for a link answers the same whether or not the address has access, so nobody can find out who your clients are.
@@ -75,7 +75,7 @@ Client admins manage their own organization's portal access under **People**: no
 
 ## Requests
 
-**Request something** in the portal lists the forms you offer there. Contacts fill one in, and its workflows run, the same as when staff fill it in.
+**Request Something** in the portal lists the forms you offer there. Contacts fill one in, and its workflows run, the same as when staff fill it in.
 
 - **Offering a form:** in the form's editor, tick **Offer in the client portal**. Optionally give a **Portal category**, such as *Accounts* or *Hardware*, to group forms. A form is offered to contacts of its organization and of the organizations below it, so an MSP's form reaches every client.
 - **What the workflows get:** the answers as inputs, and `trigger.context` with `client` (the contact's company), `contact` (name, email, phone…) and `portal` (their portal account and role). The runs happen for the contact's company.
@@ -85,7 +85,7 @@ Client admins manage their own organization's portal access under **People**: no
 
 ## Help articles
 
-**Help articles** in the portal shows knowledge base articles meant for clients: published, with the visibility **Clients** or **Public**. Contacts see those of their company and of the organizations above it, so an MSP's articles reach every client, and a client's own documentation reaches only that client.
+**Help Articles** in the portal shows knowledge base articles meant for clients: published, with the visibility **Clients** or **Public**. Contacts see those of their company and of the organizations above it, so an MSP's articles reach every client, and a client's own documentation reaches only that client.
 
 - **Only the published revision** shows. Drafts, reviews and history stay with staff.
 - **Search** matches titles and text, best match first, and categories with articles are listed for browsing.
@@ -102,7 +102,7 @@ Client admins manage their own organization's portal access under **People**: no
 
 ## Huxley agent
 
-When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley agent** page:
+When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley Agent** page:
 - Which of their company's devices have the agent, each one's status, version and last check-in.
 - Each device's **capability ceiling**: inventory only (no code can run), approved scripts, or approved and one-off scripts. The ceiling is set on the device: their provider can lower it, but can't raise it.
 - The SHA-384 fingerprints of the CA the agent pins. On any device, `huxley-agent status` prints the pinned CA, so a client can check it out of band.
@@ -135,7 +135,7 @@ Workflow **approval** steps can ask client contacts, who decide in the portal's 
 
 ## Compliance
 
-**Compliance** in the portal shows client approvers and admins their company's active compliance programs, with each framework's score, when the `grc` module is on (see [Compliance](./compliance.md)). **Who does what** shows the program's shared responsibility matrix: each control, whose responsibility it is, and how far along it is.
+**Compliance** in the portal shows client approvers and admins their company's active compliance programs, with each framework's score, when the `grc` module is on (see [Compliance](./compliance.md)). **Who Does What** shows the program's shared responsibility matrix: each control, whose responsibility it is, and how far along it is.
 
 When you ask them to sign off the matrix, they see **Your sign-off is needed**. They sign by typing their full name and agreeing.
 
@@ -145,11 +145,11 @@ When you ask the company for evidence, it shows at the top of **Compliance** as 
 
 ## Technology plan
 
-**Technology plan** shows approvers and admins their company's roadmap and the recommendations their advisor has proposed, when the `advisory` module is on. They approve, put off or decline each one, with a note. See [Advisory](./advisory.md#plans-recommendations-initiatives-and-the-roadmap).
+**Technology Plan** shows approvers and admins their company's roadmap and the recommendations their advisor has proposed, when the `advisory` module is on. They approve, put off or decline each one, with a note. See [Advisory](./advisory.md#plans-recommendations-initiatives-and-the-roadmap).
 
 ## Business reviews
 
-**Business reviews** shows approvers and admins the reviews their advisor has delivered, with the summary, each section and the agreed action items, and a PDF. Staff talking points and notes aren't shown. See [Advisory](./advisory.md#business-reviews-qbr-ebr-and-security-reviews).
+**Business Reviews** shows approvers and admins the reviews their advisor has delivered, with the summary, each section and the agreed action items, and a PDF. Staff talking points and notes aren't shown. See [Advisory](./advisory.md#business-reviews-qbr-ebr-and-security-reviews).
 
 ## Policies
 
@@ -157,19 +157,19 @@ When you ask the company for evidence, it shows at the top of **Compliance** as 
 
 ## Two-factor sign-in
 
-Signing in with a link or password always needs a second step (ADR-124). Contacts choose a **passkey** (their fingerprint, face, device PIN or a security key) or an **authenticator app** (Microsoft Authenticator, Google Authenticator, 1Password and others), or both: **Profile**, **Manage two-factor sign-in**.
+Signing in with a link or password always needs a second step (ADR-124). Contacts choose a **passkey** (their fingerprint, face, device PIN or a security key) or an **authenticator app** (Microsoft Authenticator, Google Authenticator, 1Password and others), or both: **Profile**, **Manage Two-Factor Sign-In**.
 
 - **The first sign-in** goes straight to that page. Nothing else in the portal works until one is set up.
 - **Recovery codes:** ten, shown once with the first second step. Each signs in once without the device. They can replace them from the same page.
 - **Passkeys** are bound to the portal's address (`HUXLEY_HTTP__PORTAL_PUBLIC_URL`), so they need it set.
 - **Signing in with their organization's account** isn't asked for a second step: their organization's sign-in decides that.
-- **A lost device:** on the contact's page, **Reset two-factor sign-in**. It removes their passkeys and app, their sessions end, and they set one up again at their next sign-in.
+- **A lost device:** on the contact's page, **Reset Two-Factor Sign-In**. It removes their passkeys and app, their sessions end, and they set one up again at their next sign-in.
 - **Wrong codes** count toward the same lockout as wrong passwords. A sign-in allows five tries within five minutes.
 - **The last second step** can't be removed: add another first. Removing the app needs a current code.
 
 ## Signing in with their organization
 
-Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra tenant. Add it on the client's page, **Portal** tab, **Add a provider** (needs `crm:manage`).
+Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra tenant. Add it on the client's page, **Portal** tab, **Add a Provider** (needs `crm:manage`).
 
 - **Microsoft Entra ID:** register an app in the client's tenant with the redirect URI `https://<portal address>/auth/sso/callback` (the client's portal domain, or `HUXLEY_HTTP__PORTAL_PUBLIC_URL`), and create a client secret. Enter the tenant ID, client ID and secret. Any other OpenID Connect provider works with its issuer URL.
 - **Email domains:** the addresses it signs in, e.g. `contoso.com`. A domain belongs to one provider. When someone enters an address at that domain, the portal goes to their organization's sign-in page instead of emailing a link.

@@ -17,20 +17,20 @@ test.describe('custom roles', () => {
 		);
 
 		await page.goto('/settings/roles');
-		await page.getByRole('button', { name: 'New role' }).click();
+		await page.getByRole('button', { name: 'New Role' }).click();
 		await page.locator('#roleName').fill(name);
 		await page.getByLabel('View organizations').check();
 		await page.getByLabel('View the audit log').check();
-		await page.getByRole('button', { name: 'Create role' }).click();
+		await page.getByRole('button', { name: 'Create Role' }).click();
 		await expect(page.getByRole('heading', { name })).toBeVisible();
 
 		await page.locator('#roleDescription').fill('Routes tickets');
 		await page.getByLabel('View the audit log').uncheck();
-		await page.getByRole('button', { name: 'Save role' }).click();
+		await page.getByRole('button', { name: 'Save Role' }).click();
 		await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
 
 		page.once('dialog', (d) => void d.accept());
-		await page.getByRole('button', { name: 'Delete role' }).click();
+		await page.getByRole('button', { name: 'Delete Role' }).click();
 		await expect(page).toHaveURL(/\/settings\/roles$/);
 		await expect(page.getByRole('link', { name })).toHaveCount(0);
 

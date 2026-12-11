@@ -36,7 +36,7 @@
 		href={resolve('/(app)/settings/service-accounts')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All service accounts
+		<ArrowLeft size={16} /> All Service Accounts
 	</a>
 
 	<Card
@@ -82,7 +82,7 @@
 					href={resolve('/(app)/settings/users/[id]', { id: data.account.id })}
 					class="text-sm text-accent hover:underline"
 				>
-					Manage roles
+					Manage Roles
 				</a>
 			</div>
 		</div>

@@ -126,7 +126,7 @@
 			<label class="flex items-center gap-2 text-sm text-fg">
 				<input type="checkbox" name="required" /> Required
 			</label>
-			<div><Button type="submit" variant="primary">Add field</Button></div>
+			<div><Button type="submit" variant="primary">Add Field</Button></div>
 		</form>
 	</Card>
 
@@ -167,7 +167,7 @@
 				<Field label="Color" for="tagColor">
 					<Select id="tagColor" name="color" value="neutral" options={colors} />
 				</Field>
-				<Button type="submit" variant="primary">Add tag</Button>
+				<Button type="submit" variant="primary">Add Tag</Button>
 			</form>
 		{/if}
 	</Card>

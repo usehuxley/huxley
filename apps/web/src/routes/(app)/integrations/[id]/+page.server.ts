@@ -2,9 +2,33 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { connectionFromForm } from '#lib/integrations/connections.ts';
 import { specFrom } from '#lib/integrations/spec.ts';
+import { paginationFromForm, samePagination } from '#lib/integrations/pagination.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
+
+/** Asks the API for a pagination guess for action `key`. */
+async function detect(
+	event: RequestEvent,
+	key: string,
+	body: { connectionId?: string; inputs?: Record<string, unknown> }
+) {
+	const {
+		data,
+		error: problem,
+		response
+	} = await api(event).POST('/api/v1/integrations/{id}/actions/{key}/detect-pagination', {
+		params: { path: { id: event.params.id, key } },
+		body
+	});
+	if (!data) {
+		return fail(response.status, {
+			detectKey: key,
+			detectMessage: problemMessage(problem, 'Could not make a guess.')
+		});
+	}
+	return { detected: { key, ...data } };
+}
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
@@ -131,11 +155,18 @@ export const actions: Actions = {
 		if (!current.data) return fail(404, { message: 'Integration not found.' });
 		const actions = { ...(current.data.overlay.actions ?? {}) };
 		const rateLimit = current.data.overlay.rateLimit ?? null;
+		// Pagination the spec already gives isn't repeated in the overlay, so
+		// a newer spec's can still apply.
+		const fromSpec = actions[key]?.pagination
+			? null
+			: current.data.definition.actions.find((a) => a.key === key)?.pagination;
+		const pagination = paginationFromForm(form);
 		actions[key] = {
 			name: formString(form, 'name') || null,
 			group: formString(form, 'group') || null,
 			description: formString(form, 'description') || null,
-			hidden: form.get('hidden') === 'on'
+			hidden: form.get('hidden') === 'on',
+			pagination: fromSpec && samePagination(pagination, fromSpec) ? null : pagination
 		};
 		const {
 			data,
@@ -149,6 +180,30 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
 		}
 		return { message: `Saved your changes to ${key}.` };
+	},
+	/** Guesses the action's pagination from the spec; nothing is saved. */
+	detectPagination: async (event) => {
+		const key = formString(await event.request.formData(), 'key');
+		return detect(event, key, {});
+	},
+	/** Guesses it from one real call through a connection (GET actions). */
+	tryPagination: async (event) => {
+		const form = await event.request.formData();
+		const key = formString(form, 'key');
+		const connectionId = formString(form, 'tryConnection');
+		const text = formString(form, 'tryInputs').trim();
+		let inputs: Record<string, unknown> | undefined;
+		if (text) {
+			try {
+				inputs = JSON.parse(text) as Record<string, unknown>;
+			} catch {
+				return fail(400, { detectKey: key, detectMessage: 'Inputs must be JSON.' });
+			}
+		}
+		if (!connectionId) {
+			return fail(400, { detectKey: key, detectMessage: 'Choose a connection.' });
+		}
+		return detect(event, key, { connectionId, inputs });
 	},
 	rateLimit: async (event) => {
 		const form = await event.request.formData();

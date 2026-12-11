@@ -26,7 +26,7 @@ pub(crate) async fn request(egress: &Egress, input: &Json) -> Result<Json, Json>
 }
 
 /// The `http.request` input that carries it.
-fn http_request(spec: GraphqlRequest) -> Result<Json, Json> {
+pub(crate) fn http_request(spec: GraphqlRequest) -> Result<Json, Json> {
     if spec.query.trim().is_empty() {
         return Err(error("definition", "the query is empty"));
     }
@@ -54,7 +54,7 @@ fn http_request(spec: GraphqlRequest) -> Result<Json, Json> {
 }
 
 /// The step's output from an `http.request` result, or its failure.
-fn interpret(response: &Json, allow_errors: bool) -> Result<Json, Json> {
+pub(crate) fn interpret(response: &Json, allow_errors: bool) -> Result<Json, Json> {
     let status = response["status"].as_u64().unwrap_or_default();
     let body = &response["body"];
     let graphql = body

@@ -94,6 +94,10 @@ pub async fn list(State(state): State<AppState>, authed: Authed) -> ApiResult<Js
 pub struct CreateDatasetRequest {
     pub org_id: Uuid,
     pub dataset: DatasetInput,
+    /// An engine project to put it in at once: of the same organization,
+    /// not archived, and the caller manages engine projects there.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 /// Creates a dataset and its table.
@@ -112,9 +116,23 @@ pub async fn create(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let dataset = huxley_datasets::create(&mut tx, &authed.user.ctx, body.org_id, &body.dataset)
-        .await
-        .map_err(map_err)?;
+    let mut dataset =
+        huxley_datasets::create(&mut tx, &authed.user.ctx, body.org_id, &body.dataset)
+            .await
+            .map_err(map_err)?;
+    if let Some(project) = body.project_id {
+        crate::engine_project_routes::join_new(
+            &state,
+            &authed,
+            &mut tx,
+            huxley_db::folders::FolderKind::Dataset,
+            body.org_id,
+            dataset.id,
+            project,
+        )
+        .await?;
+        dataset.project_id = Some(project);
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(dataset)))
 }

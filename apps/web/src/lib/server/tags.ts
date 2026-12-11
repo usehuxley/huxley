@@ -4,7 +4,8 @@ import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 
 /** Record types that take tags: entity types as the API names them. */
-export type TaggedType = 'organization' | 'workflow' | 'form' | 'script' | 'snippet' | 'dataset';
+export type TaggedType =
+	'organization' | 'workflow' | 'form' | 'script' | 'snippet' | 'dataset' | 'engine_project';
 
 /** The colors a new tag may be given. */
 const TONES = new Set(['neutral', 'accent', 'success', 'warning', 'danger', 'info']);

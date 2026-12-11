@@ -111,7 +111,7 @@
 	description="Kinds of asset, each with its own fields. Built-in types can be extended, not removed."
 >
 	{#snippet actions()}
-		<Button onclick={() => edit(null)}><Plus size={16} /> New type</Button>
+		<Button onclick={() => edit(null)}><Plus size={16} /> New Type</Button>
 	{/snippet}
 	<ul class="flex flex-col divide-y divide-border" aria-label="Asset types">
 		{#each data.types as t (t.id)}
@@ -220,7 +220,7 @@
 							{ key: '', label: '', help: '', fieldType: 'text', options: '', required: false }
 						])}
 				>
-					<Plus size={14} /> Add a field
+					<Plus size={14} /> Add a Field
 				</Button>
 			</div>
 		</fieldset>

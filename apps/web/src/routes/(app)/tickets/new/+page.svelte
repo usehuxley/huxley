@@ -173,7 +173,7 @@
 					</Field>
 					<div class="flex justify-end gap-2 sm:col-span-2">
 						<Button href={resolve('/(app)/tickets')}>Cancel</Button>
-						<Button type="submit" variant="primary" disabled={submitting}>Create ticket</Button>
+						<Button type="submit" variant="primary" disabled={submitting}>Create Ticket</Button>
 					</div>
 				{/key}
 			{/if}

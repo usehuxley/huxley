@@ -232,6 +232,8 @@ async fn spawn_api(
         ..state
     };
     let state = huxley_api::AppState {
+        // Calls the API makes itself follow the same egress policy as steps.
+        engine: state.engine.clone().with_egress(&config.engine.egress),
         runner_gateway_url: config.runners.public_url.clone(),
         agents: config.agents.enabled.then(|| {
             Arc::new(huxley_api::agent_routes::AgentsApi {

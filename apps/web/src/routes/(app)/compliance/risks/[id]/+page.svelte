@@ -60,7 +60,7 @@
 		{#if data.canManage}
 			<div class="ml-auto flex gap-2">
 				<form method="POST" action="?/review" use:enhance={toasted()}>
-					<Button type="submit">Mark reviewed</Button>
+					<Button type="submit">Mark Reviewed</Button>
 				</form>
 				<Button variant="danger" onclick={() => (removing = true)}>Delete</Button>
 			</div>
@@ -328,7 +328,7 @@
 							maxlength={4000}
 							class={textarea}></textarea>
 					</Field>
-					<div class="sm:col-span-2"><Button type="submit">Ask them to accept it</Button></div>
+					<div class="sm:col-span-2"><Button type="submit">Ask Them to Accept It</Button></div>
 				</form>
 			{/if}
 		{/if}
@@ -343,6 +343,6 @@
 	<form id="remove-form" method="POST" action="?/remove" use:enhance={toasted()}></form>
 	{#snippet footer()}
 		<Button onclick={() => (removing = false)}>Cancel</Button>
-		<Button type="submit" form="remove-form" variant="danger">Delete it</Button>
+		<Button type="submit" form="remove-form" variant="danger">Delete It</Button>
 	{/snippet}
 </Dialog>
