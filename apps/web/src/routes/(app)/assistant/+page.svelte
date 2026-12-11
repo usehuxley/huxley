@@ -19,7 +19,19 @@
 		create_workflow_draft: 'Create a workflow draft',
 		update_workflow_draft: 'Change a workflow draft',
 		test_workflow_document: 'Test-run a workflow (unsaved)',
-		test_run_workflow: 'Test-run a workflow'
+		test_run_workflow: 'Test-run a workflow',
+		create_script_draft: 'Create a script draft',
+		update_script_draft: 'Change a script draft',
+		create_snippet_draft: 'Create a snippet draft',
+		update_snippet_draft: 'Change a snippet draft',
+		create_form_draft: 'Create a form draft',
+		update_form_draft: 'Change a form draft',
+		create_engine_project: 'Create an engine project',
+		update_engine_project: 'Change an engine project',
+		add_project_items: 'Add items to a project',
+		remove_project_items: 'Remove items from a project',
+		write_project_page: 'Write a knowledge page',
+		delete_project_page: 'Delete a knowledge page'
 	};
 	const label = (name: string) => labels[name] ?? name.replaceAll('_', ' ');
 	// An answer as it streams in: the question, then text and tool calls in
