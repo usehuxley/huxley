@@ -489,7 +489,7 @@ fn action(
         body
     });
 
-    Action {
+    let mut action = Action {
         key,
         name: text(&op["summary"])
             .or_else(|| text(&op["operationId"]))
@@ -506,7 +506,31 @@ fn action(
         deprecated: op["deprecated"].as_bool() == Some(true),
         hidden: false,
         pagination: None,
+    };
+    // Pagination the spec makes certain (a next-page link, a Link header,
+    // a pageInfo) is set; likelier guesses wait for a person (ADR-128).
+    let guess = crate::detect::from_spec(&action, link_header(r, at, op));
+    if guess.confidence == crate::detect::Confidence::High {
+        action.pagination = guess.pagination;
     }
+    action
+}
+
+/// Whether a successful response declares a `Link` header.
+fn link_header(r: &mut Resolver<'_>, at: &str, op: &Json) -> bool {
+    let Some(responses) = op["responses"].as_object() else {
+        return false;
+    };
+    let codes: Vec<String> = responses
+        .keys()
+        .filter(|c| c.starts_with('2'))
+        .cloned()
+        .collect();
+    codes.iter().any(|code| {
+        r.deref(&responses[code], at)
+            .and_then(|response| response["headers"].as_object())
+            .is_some_and(|headers| headers.keys().any(|h| h.eq_ignore_ascii_case("link")))
+    })
 }
 
 /// The request body: its preferred content type (JSON, then forms, then

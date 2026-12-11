@@ -286,11 +286,19 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
             "<integration key>/<action key>, e.g. tickets-api/createTicket (not an expression)",
         );
     }
-    if s.max_pages.is_some_and(|n| !(1..=100).contains(&n)) {
-        c.error(format!("{path}.max_pages"), "from 1 to 100");
+    let each_page = !s.each_page.is_empty();
+    if s.all_pages && each_page {
+        c.error(
+            format!("{path}.all_pages"),
+            "each_page already follows every page: leave out all_pages",
+        );
     }
-    if s.max_pages.is_some() && !s.all_pages {
-        c.error(format!("{path}.max_pages"), "only with all_pages: true");
+    max_pages(c, path, s.max_pages, each_page);
+    if s.max_pages.is_some() && !s.all_pages && !each_page {
+        c.error(
+            format!("{path}.max_pages"),
+            "only with all_pages: true or each_page",
+        );
     }
     if s.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
         c.error(
@@ -298,6 +306,46 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
             "a connection key (not an expression)",
         );
     }
+}
+
+/// Most pages a step follows: collecting them all, or one at a time
+/// (`each_page`, where only one page is in memory at once).
+pub const MAX_PAGES: u32 = 100;
+pub const MAX_EACH_PAGE: u32 = 10_000;
+
+fn max_pages(c: &mut Checker, path: &str, max: Option<u32>, each_page: bool) {
+    let limit = if each_page { MAX_EACH_PAGE } else { MAX_PAGES };
+    if max.is_some_and(|n| !(1..=limit).contains(&n)) {
+        c.error(format!("{path}.max_pages"), format!("from 1 to {limit}"));
+    }
+}
+
+/// `paginate`, `max_pages` and `each_page` on `http.request` and
+/// `graphql.request`.
+fn paging(
+    c: &mut Checker,
+    path: &str,
+    paginate: Option<&crate::Pagination>,
+    max: Option<u32>,
+    step: &Step,
+) {
+    let each_page = !step.each_page().is_empty();
+    let Some(paginate) = paginate else {
+        if each_page {
+            c.error(
+                format!("{path}.each_page"),
+                "needs paginate: how to find the next page",
+            );
+        }
+        if max.is_some() {
+            c.error(format!("{path}.max_pages"), "only with paginate");
+        }
+        return;
+    };
+    if let Err((field, message)) = paginate.check() {
+        c.error(format!("{path}.paginate.{field}"), message);
+    }
+    max_pages(c, path, max, each_page);
 }
 
 /// An environment variable name a script may be given.
@@ -453,6 +501,8 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
             _ => c.error(path, "set exactly one of duration or until"),
         },
         Step::IntegrationAction(s) => integration_action(c, path, s),
+        Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
+        Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),
         Step::Script(s) => script(c, path, s),
         Step::Approval(s) => {

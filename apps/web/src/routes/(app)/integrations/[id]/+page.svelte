@@ -5,6 +5,8 @@
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
 	import { fieldsFor } from '#lib/integrations/connections.ts';
+	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
+	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -32,6 +34,16 @@
 	]);
 	let schemeFields = $derived(fieldsFor(definition.authSchemes.find((s) => s.key === schemeKey)));
 	let serverVariables = $derived(definition.servers[0]?.variables ?? []);
+	let connectionOptions = $derived(
+		data.connections.map((c) => ({
+			value: c.id,
+			label: `${c.name} (${orgName.get(c.orgId) ?? 'unknown organization'})`
+		}))
+	);
+	let detected = $derived(form && 'detected' in form ? form.detected : null);
+	let detectError = $derived(
+		form && 'detectKey' in form ? { key: form.detectKey, message: form.detectMessage } : null
+	);
 	const statusTone = (status: string) =>
 		status === 'ready' ? 'success' : status === 'needs_auth' ? 'warning' : 'danger';
 	const statusLabel = (status: string) =>
@@ -144,9 +156,18 @@
 								<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
 									{action.key} · {action.path}
 								</p>
+								{#if action.pagination}
+									<p class="mt-0.5 text-xs text-fg-muted">
+										Pages: {describePagination(action.pagination)}
+									</p>
+								{/if}
 								{#if canManage}
 									{@const edit = integration.overlay.actions?.[action.key]}
-									<details class="mt-1">
+									{@const guess = detected?.key === action.key ? detected : null}
+									<details
+										class="mt-1"
+										open={guess || detectError?.key === action.key ? true : undefined}
+									>
 										<summary class="cursor-pointer text-xs text-accent">Edit</summary>
 										<form
 											method="POST"
@@ -186,6 +207,20 @@
 												<input type="checkbox" name="hidden" checked={edit?.hidden ?? false} />
 												Hide it from the action picker (workflows using it keep working)
 											</label>
+											{#key guess}
+												<PaginationFields
+													actionKey={action.key}
+													initial={guess?.pagination ??
+														edit?.pagination ??
+														action.pagination ??
+														null}
+													origin={!guess && !edit?.pagination && action.pagination ? 'spec' : null}
+													detection={guess}
+													connections={connectionOptions}
+													canTry={action.method === 'GET'}
+													message={detectError?.key === action.key ? detectError.message : null}
+												/>
+											{/key}
 											<div><Button type="submit" size="sm">Save</Button></div>
 										</form>
 									</details>
