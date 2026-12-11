@@ -3,6 +3,12 @@ import { isApiProblem } from '@usehuxley/api-client';
 import { formString } from '#lib/forms.ts';
 import { KINDS, kindInfo, type ProjectKind } from '#lib/projects/kinds.ts';
 import { api } from '#lib/server/api.ts';
+import {
+	decideInConversation,
+	deleteConversation,
+	sayInConversation,
+	startConversation
+} from '#lib/server/assistant.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -231,6 +237,16 @@ export const actions: Actions = {
 		}
 		return { reordered: true };
 	},
+	// The Assistant tab, posting without JavaScript.
+	assistantStart: (event) =>
+		startConversation(
+			event,
+			(id) => `/engine/projects/${event.params.id}?tab=assistant&conversation=${id}`
+		),
+	assistantSay: sayInConversation,
+	assistantDecide: decideInConversation,
+	assistantDelete: (event) =>
+		deleteConversation(event, `/engine/projects/${event.params.id}?tab=assistant`),
 	tag: itemTagAction('engine_project'),
 	add: (event) => setItems(event, true),
 	remove: (event) => setItems(event, false),
