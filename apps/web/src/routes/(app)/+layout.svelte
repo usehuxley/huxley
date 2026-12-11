@@ -5,7 +5,8 @@
 		'/(app)/workflows/[id]',
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',
-		'/(app)/snippets/[id]'
+		'/(app)/snippets/[id]',
+		'/(app)/engine/projects/[id]'
 	];
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -256,6 +257,7 @@
 				href: '/workflows',
 				paths: [
 					'/engine',
+					'/engine/projects',
 					'/workflows',
 					'/runs',
 					'/forms',
@@ -271,6 +273,7 @@
 					{
 						items: [
 							...item(can('workflow:read'), '/engine', 'Dashboard'),
+							...item(can('engine_project:read'), '/engine/projects', 'Projects'),
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
 							...item(can('workflow:read'), '/runs', 'Runs'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),

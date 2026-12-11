@@ -12710,7 +12710,7 @@
 		"/api/v1/engine-projects": {
 			"get": {
 				"tags": ["engine-projects"],
-				"summary": "The engine projects the caller can see, by organization and name.\nArchived ones only with `?archived=true`.",
+				"summary": "The engine projects the caller can see, by organization and name, with\ntheir item counts and tags. Archived ones only with `?archived=true`.",
 				"operationId": "list_engine_projects",
 				"parameters": [
 					{
@@ -12740,7 +12740,7 @@
 								"schema": {
 									"type": "array",
 									"items": {
-										"$ref": "#/components/schemas/EngineProject"
+										"$ref": "#/components/schemas/EngineProjectSummary"
 									}
 								}
 							}
@@ -46207,6 +46207,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					}
 				},
 				"additionalProperties": false
@@ -46259,6 +46264,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					},
 					"publish": {
 						"type": "boolean",
@@ -46463,6 +46473,11 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
+					},
 					"publish": {
 						"type": "boolean",
 						"description": "Publish it as version 1 at once (default: it starts as a draft)."
@@ -46492,6 +46507,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					},
 					"publish": {
 						"type": "boolean",
@@ -46592,6 +46612,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once: of the same organization,\nnot archived, and the caller manages engine projects there."
 					}
 				}
 			},
@@ -47787,6 +47812,31 @@
 						}
 					}
 				}
+			},
+			"EngineProjectSummary": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/EngineProject"
+					},
+					{
+						"type": "object",
+						"required": ["counts", "tagIds"],
+						"properties": {
+							"counts": {
+								"$ref": "#/components/schemas/ItemCounts"
+							},
+							"tagIds": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"format": "uuid"
+								},
+								"description": "The ids of its tags (names and colors are at `/api/v1/tags`)."
+							}
+						}
+					}
+				],
+				"description": "A project in the list: with how many items of each kind it holds and\nits tags."
 			},
 			"EngineStats": {
 				"type": "object",

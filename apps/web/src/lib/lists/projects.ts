@@ -130,3 +130,20 @@ export function projectChoices(
 			.toSorted((a, b) => a.name.localeCompare(b.name))
 	};
 }
+
+/**
+ * `?new=1` on a list page opens its New … dialog (with `?project=`, for
+ * that project: see OrgProjectFields), e.g. from a project page's New
+ * Workflow.
+ */
+export const NEW_PARAM = 'new';
+
+/** Whether the address asks for the New … dialog. */
+export const wantsNew = (url: { searchParams: { get(name: string): string | null } }): boolean =>
+	url.searchParams.get(NEW_PARAM) === '1';
+
+/** A list page's address that opens its New … dialog for `projectId`. */
+export function newInProject(listPath: string, projectId: string): string {
+	const query = new URLSearchParams({ [NEW_PARAM]: '1', [PROJECT_PARAM]: projectId });
+	return `${listPath}?${query}`;
+}

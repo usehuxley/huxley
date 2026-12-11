@@ -160,6 +160,10 @@ pub struct CreateFormRequest {
     /// Publish it as version 1 at once (default: it starts as a draft).
     #[serde(default)]
     pub publish: bool,
+    /// An engine project to put it in at once: of the same organization,
+    /// not archived, and the caller manages engine projects there.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 #[utoipa::path(post, path = "/api/v1/forms", operation_id = "create_form", tag = "forms",
@@ -184,6 +188,19 @@ pub async fn create(
         form = huxley_forms::publish(&mut tx, &authed.user.ctx, form.id, None)
             .await
             .map_err(map_err)?;
+    }
+    if let Some(project) = body.project_id {
+        crate::engine_project_routes::join_new(
+            &state,
+            &authed,
+            &mut tx,
+            huxley_db::folders::FolderKind::Form,
+            body.org_id,
+            form.id,
+            project,
+        )
+        .await?;
+        form.project_id = Some(project);
     }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(form)))

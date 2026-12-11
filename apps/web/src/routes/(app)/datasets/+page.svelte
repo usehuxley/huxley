@@ -13,6 +13,8 @@
 	} from '@usehuxley/ui';
 	import { Building2, Clock, Database, Package, Plus } from '@lucide/svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
+	import OrgProjectFields from '#lib/lists/OrgProjectFields.svelte';
+	import { openFromAddress } from '#lib/lists/newDialog.svelte.ts';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -26,6 +28,7 @@
 	let columns = $state([{ name: '', type: 'text', key: true }]);
 
 	let creating = $state(false);
+	openFromAddress(() => (creating = true));
 	$effect(() => {
 		if (form?.message) creating = true;
 	});
@@ -33,7 +36,6 @@
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
-	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 
 	// Filters of this page (tags and search are the list's own).
 	let orgFilter: string[] = $state([]);
@@ -155,13 +157,12 @@
 <Dialog bind:open={creating} title="New dataset">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
-		{#if data.orgs.length > 1}
-			<Field label="Organization" for="orgId">
-				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-			</Field>
-		{:else}
-			<input type="hidden" name="orgId" value={orgId} />
-		{/if}
+		<OrgProjectFields
+			orgs={data.orgs}
+			projects={data.projects}
+			canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
+			bind:orgId
+		/>
 		<fieldset class="flex flex-col gap-2">
 			<legend class="text-sm font-medium text-fg">Columns</legend>
 			<p class="text-xs text-fg-muted">

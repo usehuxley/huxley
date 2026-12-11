@@ -19,6 +19,13 @@ export async function loadProjects(event: RequestEvent, orgId?: string): Promise
 }
 
 /**
+ * The project a list page's New … dialog put the item in (OrgProjectFields),
+ * for the create endpoints' `projectId`: none when it's empty.
+ */
+export const chosenProject = (form: FormData): string | undefined =>
+	formString(form, 'projectId') || undefined;
+
+/**
  * The form action behind ItemList's Add to Project… and Remove from
  * Project: puts the chosen items (`itemId`) in `projectId`, or takes them
  * out of theirs when it's empty. With `projectId=new`, first makes a project

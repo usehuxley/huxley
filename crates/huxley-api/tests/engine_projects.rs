@@ -602,3 +602,155 @@ async fn permissions_and_organizations_are_checked() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// A new item of `kind` to POST: its list's address and the body.
+fn new_item(kind: &str, org: Uuid, key: &str, project: Option<&str>) -> (&'static str, Value) {
+    let (uri, mut body) = match kind {
+        "workflow" => (
+            "/api/v1/workflows",
+            json!({ "orgId": org, "document": {
+                "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+                "metadata": { "key": key, "name": "Greeter" },
+                "spec": { "steps": [{ "id": "greet", "type": "transform", "output": "Hi" }] }
+            } }),
+        ),
+        "form" => (
+            "/api/v1/forms",
+            json!({ "orgId": org, "form": {
+                "key": key, "name": "Request", "schema": { "type": "object", "properties": {} }
+            } }),
+        ),
+        "script" => (
+            "/api/v1/scripts",
+            json!({ "orgId": org, "script": {
+                "key": key, "name": "Hello", "language": "pwsh", "source": "Write-Output hi"
+            } }),
+        ),
+        "snippet" => (
+            "/api/v1/snippets",
+            json!({ "orgId": org, "snippet": {
+                "key": key, "name": "Hello", "format": "text", "content": "hi"
+            } }),
+        ),
+        "dataset" => (
+            "/api/v1/datasets",
+            json!({ "orgId": org, "dataset": {
+                "key": key, "name": "Staff", "primaryKey": ["upn"],
+                "columns": [{ "name": "upn", "type": "text" }]
+            } }),
+        ),
+        _ => unreachable!(),
+    };
+    if let Some(p) = project {
+        body["projectId"] = json!(p);
+    }
+    (uri, body)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // each kind, each rule
+async fn items_can_be_made_in_a_project() {
+    let Some(s) = setup().await else { return };
+    let project = s.project(s.org, "made-here").await;
+    let theirs = s.project(s.other, "made-there").await;
+    let shelved = s.project(s.org, "shelved").await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PATCH",
+            &format!("/api/v1/engine-projects/{shelved}"),
+            Some(json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let kinds = [
+        (
+            "workflow",
+            "workflows",
+            &["workflow:read", "workflow:write"][..],
+        ),
+        ("form", "forms", &["form:submit", "form:manage"][..]),
+        ("script", "scripts", &["script:read", "script:manage"][..]),
+        (
+            "snippet",
+            "snippets",
+            &["snippet:read", "snippet:manage"][..],
+        ),
+        (
+            "dataset",
+            "datasets",
+            &["dataset:read", "dataset:manage"][..],
+        ),
+    ];
+    for (kind, plural, perms) in kinds {
+        let key = |n: &str| format!("{kind}-{n}");
+
+        // Made in the project at once.
+        let (uri, body) = new_item(kind, s.org, &key("joined"), Some(&project));
+        let (status, made) = s.call(&s.owner, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {made}");
+        assert_eq!(made["projectId"], json!(project), "{kind}");
+        let (_, items) = s
+            .call(
+                &s.owner,
+                "GET",
+                &format!("/api/v1/engine-projects/{project}/items"),
+                None,
+            )
+            .await;
+        assert!(
+            items[plural]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["id"] == made["id"]),
+            "{kind}: {items}"
+        );
+
+        // Another organization's project, or an archived one: refused, and
+        // nothing is made (the key stays free, below).
+        for (refused, why) in [(&theirs, "another organization's"), (&shelved, "archived")] {
+            let (uri, body) = new_item(kind, s.org, &key("refused"), Some(refused));
+            let (status, problem) = s.call(&s.owner, "POST", uri, Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{kind} in {why}: {problem}");
+        }
+
+        // Without engine_project:manage: refused; with it, made.
+        let mut without = vec!["org:read", "engine_project:read"];
+        without.extend_from_slice(perms);
+        let writer = s.sign_in_as(&without, s.org).await;
+        let (uri, body) = new_item(kind, s.org, &key("refused"), Some(&project));
+        let (status, _) = s.call(&writer, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{kind}");
+        let mut with = without.clone();
+        with.push("engine_project:manage");
+        let manager = s.sign_in_as(&with, s.org).await;
+        let (uri, body) = new_item(kind, s.org, &key("managed"), Some(&project));
+        let (status, made) = s.call(&manager, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {made}");
+        assert_eq!(made["projectId"], json!(project), "{kind}");
+
+        // The refused key was never taken.
+        let (uri, body) = new_item(kind, s.org, &key("refused"), None);
+        let (status, made) = s.call(&s.owner, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {made}");
+        assert_eq!(made["projectId"], Value::Null, "{kind}");
+    }
+
+    // The list counts each project's items and gives its tags.
+    let (status, all) = s
+        .call(&s.owner, "GET", "/api/v1/engine-projects", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    let row = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == project.as_str())
+        .unwrap();
+    assert_eq!(
+        row["counts"],
+        json!({ "workflows": 2, "forms": 2, "scripts": 2, "snippets": 2, "datasets": 2 })
+    );
+    assert_eq!(row["tagIds"], json!([]));
+}
