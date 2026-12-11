@@ -93,7 +93,7 @@
 								kind: n.kind,
 								title: n.title,
 								detail: n.detail,
-								failure: n.id === 'on_error',
+								handler: n.handler,
 								direction
 							}
 						: { kind: n.kind, direction, loop: 'loop' in n && n.loop === true }

@@ -45,8 +45,9 @@ pub(crate) fn integration_keys(workflow: &Workflow) -> BTreeSet<String> {
         }
     }
     let mut out = BTreeSet::new();
-    visit(&workflow.spec.steps, &mut out);
-    visit(&workflow.spec.on_error, &mut out);
+    for (_, steps) in workflow.spec.blocks() {
+        visit(steps, &mut out);
+    }
     out
 }
 

@@ -123,3 +123,26 @@ fn names_and_syntax_are_checked() {
         ],
     );
 }
+
+#[test]
+fn completion_handlers_see_their_own_names() {
+    assert_problems(
+        r#"  steps:
+    - { id: main, type: transform, output: 1 }
+  outputs: { x: "{{ steps.main.output }}" }
+  on_error:
+    - { id: report, type: transform, output: "{{ error.message }} {{ outputs.x }}" }
+  on_success:
+    - { id: celebrate, type: transform, output: "{{ outputs.x }} {{ steps.main.output }} {{ steps.report.output }}" }
+  on_cancel:
+    - { id: undo, type: transform, output: "{{ outcome }}" }
+  finally:
+    - { id: last, type: transform, output: "{{ outcome }} {{ outputs.x }} {{ error.message }} {{ steps.celebrate.output }}" }
+"#,
+        &[
+            "spec.on_error[0].output: \"outputs\" isn't available here",
+            "spec.on_success[0].output: step \"report\" is in spec.on_error, which won't have run",
+            "spec.on_cancel[0].output: \"outcome\" isn't available here",
+        ],
+    );
+}

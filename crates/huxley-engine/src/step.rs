@@ -44,7 +44,9 @@ fn find<'a>(spec: &'a Spec, id: &str) -> Option<&'a Step> {
                 .find_map(|(_, block)| search(block, id))
         })
     }
-    search(&spec.steps, id).or_else(|| search(&spec.on_error, id))
+    spec.blocks()
+        .into_iter()
+        .find_map(|(_, steps)| search(steps, id))
 }
 
 /// What executing a step came to.

@@ -97,8 +97,9 @@ pub fn outputs(document: &Json) -> BTreeSet<String> {
         .map(|o| o.keys().cloned().collect())
         .unwrap_or_default();
     if let Ok(workflow) = serde_json::from_value::<Workflow>(document.clone()) {
-        visit(&workflow.spec.steps, &mut out);
-        visit(&workflow.spec.on_error, &mut out);
+        for (_, steps) in workflow.spec.blocks() {
+            visit(steps, &mut out);
+        }
     }
     out
 }
@@ -276,8 +277,9 @@ pub fn calls(document: &Json, key: &str) -> Vec<Call> {
     }
     let mut out = Vec::new();
     if let Ok(workflow) = serde_json::from_value::<Workflow>(document.clone()) {
-        visit(&workflow.spec.steps, key, &mut out);
-        visit(&workflow.spec.on_error, key, &mut out);
+        for (_, steps) in workflow.spec.blocks() {
+            visit(steps, key, &mut out);
+        }
     }
     out
 }

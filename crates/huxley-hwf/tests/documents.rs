@@ -294,3 +294,39 @@ fn script_environment_names_are_checked() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn completion_handlers_are_checked_like_steps() {
+    let ok = with_steps(
+        "    - { id: a, type: transform, output: 1 }\n  on_error:\n    - { id: b, type: return }\n  \
+         on_success:\n    - { id: c, type: transform, output: 1 }\n  on_cancel:\n    - { id: d, type: transform, output: 1 }\n  \
+         finally:\n    - { id: e, type: transform, output: 1 }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.finally[0].id(), "e");
+    // Back out in the conventional key order.
+    let yaml = huxley_hwf::yaml::to_yaml(&serde_json::to_value(&workflow).unwrap()).unwrap();
+    let order: Vec<usize> = ["on_error:", "on_success:", "on_cancel:", "finally:"]
+        .iter()
+        .map(|k| yaml.find(k).unwrap())
+        .collect();
+    assert!(order.is_sorted(), "{yaml}");
+
+    let bad = with_steps(
+        "    - { id: a, type: transform, output: 1 }\n  on_success:\n    - { id: a, type: transform, output: 1 }\n  \
+         on_cancel:\n    - { id: b, type: return }\n  finally:\n    - { id: c, type: if, condition: x, then: [ { id: d, type: return } ] }\n",
+    );
+    let found = diagnostics(&bad);
+    let expected = [
+        "spec.on_success[0].id: another step is already \"a\"",
+        "spec.on_cancel[0]: return isn't allowed here",
+        "spec.finally[0].then[0]: return isn't allowed here",
+    ];
+    for want in expected {
+        assert!(
+            found.iter().any(|f| f.starts_with(want)),
+            "missing {want:?} in {found:#?}"
+        );
+    }
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
+}
