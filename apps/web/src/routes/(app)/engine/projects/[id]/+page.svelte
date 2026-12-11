@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { DropdownMenu } from 'bits-ui';
 	import { tick } from 'svelte';
@@ -21,6 +22,7 @@
 	import Chip from '#lib/lists/Chip.svelte';
 	import { newInProject } from '#lib/lists/projects.ts';
 	import { KINDS, type ProjectKind } from '#lib/projects/kinds.ts';
+	import AssistantTab from '#lib/projects/AssistantTab.svelte';
 	import KnowledgeTab from '#lib/projects/KnowledgeTab.svelte';
 	import PackTab from '#lib/projects/PackTab.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
@@ -113,7 +115,8 @@
 		removeForm?.requestSubmit();
 	}
 
-	// The open tab is in the address (`?tab=knowledge&page=…`).
+	// The open tab is in the address (`?tab=knowledge&page=…`,
+	// `?tab=assistant&conversation=…`).
 	let tab = $derived(data.tab);
 	function openTab(value: string) {
 		if (value === tab) return;
@@ -211,7 +214,7 @@
 			items={[
 				{ value: 'overview', label: 'Overview' },
 				{ value: 'knowledge', label: 'Knowledge' },
-				{ value: 'assistant', label: 'Assistant', disabled: true },
+				{ value: 'assistant', label: 'Assistant' },
 				{ value: 'pack', label: 'Pack' }
 			]}
 		>
@@ -229,6 +232,14 @@
 							: canManage
 								? null
 								: "You can read this project's pages but not change them."}
+					/>
+				{:else if value === 'assistant' && tab === 'assistant'}
+					<AssistantTab
+						{project}
+						assistant={data.assistant}
+						open={page.url.searchParams.get('conversation')}
+						canSetUp={can('ai:manage')}
+						error={form && 'assistant' in form ? form.message : null}
 					/>
 				{:else if value === 'pack' && tab === 'pack'}
 					{#key data.packPlan}

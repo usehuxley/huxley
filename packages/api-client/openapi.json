@@ -8213,11 +8213,70 @@
 				}
 			}
 		},
+		"/api/v1/assistant/availability": {
+			"get": {
+				"tags": ["assistant"],
+				"summary": "Whether the assistant can answer at an organization (an AI provider is\nset up there or above), so a page can say so before you ask. Needs\n`ai:use` there.",
+				"operationId": "get_assistant_availability",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AssistantAvailability"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/assistant/conversations": {
 			"get": {
 				"tags": ["assistant"],
-				"summary": "Your conversations, newest first.",
+				"summary": "Your conversations, newest first. With `contextKind` and `contextId`,\nonly those opened from that ticket, client or engine project.",
 				"operationId": "list_assistant_conversations",
+				"parameters": [
+					{
+						"name": "contextKind",
+						"in": "query",
+						"description": "Only conversations about this kind of thing (`ticket`, `client` or\n`engine_project`), with `contextId`.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "contextId",
+						"in": "query",
+						"description": "Only conversations about this ticket, client or engine project.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
 				"responses": {
 					"200": {
 						"content": {
@@ -8227,6 +8286,15 @@
 									"items": {
 										"$ref": "#/components/schemas/ConversationSummary"
 									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -42405,6 +42473,17 @@
 				},
 				"additionalProperties": false
 			},
+			"AssistantAvailability": {
+				"type": "object",
+				"description": "Whether the assistant can answer at an organization.",
+				"required": ["provider"],
+				"properties": {
+					"provider": {
+						"type": "boolean",
+						"description": "An AI provider is set up there or above."
+					}
+				}
+			},
 			"Attachment": {
 				"type": "object",
 				"required": [
@@ -46558,7 +46637,7 @@
 			},
 			"ContextRef": {
 				"type": "object",
-				"description": "A ticket or client a conversation is about.",
+				"description": "A ticket, client or engine project a conversation is about.",
 				"required": ["kind", "id"],
 				"properties": {
 					"id": {
@@ -46567,7 +46646,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "`ticket` or `client`."
+						"description": "`ticket`, `client` or `engine_project`."
 					}
 				},
 				"additionalProperties": false
@@ -46727,6 +46806,17 @@
 				"type": "object",
 				"required": ["id", "orgId", "title", "messages", "pending"],
 				"properties": {
+					"context": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConversationContext",
+								"description": "What it's about, when opened from a ticket, a client or an engine\nproject: `{ kind, id, label }`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"id": {
 						"type": "string",
 						"format": "uuid"
@@ -46753,10 +46843,40 @@
 					}
 				}
 			},
+			"ConversationContext": {
+				"type": "object",
+				"description": "What a conversation is about (as stored).",
+				"required": ["kind", "id", "label"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"type": "string",
+						"description": "`ticket`, `client` or `engine_project`."
+					},
+					"label": {
+						"type": "string",
+						"description": "Its name when the conversation started."
+					}
+				}
+			},
 			"ConversationSummary": {
 				"type": "object",
 				"required": ["id", "orgId", "title", "updatedAt", "locked"],
 				"properties": {
+					"context": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConversationContext",
+								"description": "What it's about, when opened from a ticket, a client or an engine\nproject."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"id": {
 						"type": "string",
 						"format": "uuid"

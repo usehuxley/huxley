@@ -3196,6 +3196,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/assistant/availability': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether the assistant can answer at an organization (an AI provider is
+		 *     set up there or above), so a page can say so before you ask. Needs
+		 *     `ai:use` there.
+		 */
+		get: operations['get_assistant_availability'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/assistant/conversations': {
 		parameters: {
 			query?: never;
@@ -3203,7 +3224,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Your conversations, newest first. */
+		/**
+		 * Your conversations, newest first. With `contextKind` and `contextId`,
+		 *     only those opened from that ticket, client or engine project.
+		 */
 		get: operations['list_assistant_conversations'];
 		put?: never;
 		/**
@@ -15845,6 +15869,11 @@ export interface components {
 			 */
 			policyId?: string | null;
 		};
+		/** @description Whether the assistant can answer at an organization. */
+		AssistantAvailability: {
+			/** @description An AI provider is set up there or above. */
+			provider: boolean;
+		};
 		Attachment: {
 			contentType: string;
 			/** Format: date-time */
@@ -17495,11 +17524,11 @@ export interface components {
 			templates?: string[];
 			workflows?: string[];
 		};
-		/** @description A ticket or client a conversation is about. */
+		/** @description A ticket, client or engine project a conversation is about. */
 		ContextRef: {
 			/** Format: uuid */
 			id: string;
-			/** @description `ticket` or `client`. */
+			/** @description `ticket`, `client` or `engine_project`. */
 			kind: string;
 		};
 		/** @description How many requirements a control maps to, per framework. */
@@ -17560,6 +17589,7 @@ export interface components {
 			workflowId?: string | null;
 		};
 		Conversation: {
+			context?: components['schemas']['ConversationContext'] | null;
 			/** Format: uuid */
 			id: string;
 			messages: components['schemas']['ShownMessage'][];
@@ -17569,7 +17599,17 @@ export interface components {
 			pending: components['schemas']['ShownCall'][];
 			title: string;
 		};
+		/** @description What a conversation is about (as stored). */
+		ConversationContext: {
+			/** Format: uuid */
+			id: string;
+			/** @description `ticket`, `client` or `engine_project`. */
+			kind: string;
+			/** @description Its name when the conversation started. */
+			label: string;
+		};
 		ConversationSummary: {
+			context?: components['schemas']['ConversationContext'] | null;
 			/** Format: uuid */
 			id: string;
 			/** @description It drew on access the user no longer has: it can only be deleted. */
@@ -34193,9 +34233,46 @@ export interface operations {
 			};
 		};
 	};
+	get_assistant_availability: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantAvailability'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_assistant_conversations: {
 		parameters: {
-			query?: never;
+			query?: {
+				/**
+				 * @description Only conversations about this kind of thing (`ticket`, `client` or
+				 *     `engine_project`), with `contextId`.
+				 */
+				contextKind?: string;
+				/** @description Only conversations about this ticket, client or engine project. */
+				contextId?: string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -34208,6 +34285,14 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ConversationSummary'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

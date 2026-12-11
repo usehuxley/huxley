@@ -1,7 +1,10 @@
-import { fail, redirect } from '@sveltejs/kit';
-import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
-import { problemMessage } from '#lib/server/problems.ts';
+import {
+	decideInConversation,
+	deleteConversation,
+	sayInConversation,
+	startConversation
+} from '#lib/server/assistant.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -45,71 +48,8 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
-	start: async (event) => {
-		const form = await event.request.formData();
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/assistant/conversations', {
-			body: {
-				orgId: formString(form, 'orgId'),
-				text: formString(form, 'text'),
-				...(formString(form, 'contextId')
-					? {
-							context: { kind: formString(form, 'contextKind'), id: formString(form, 'contextId') }
-						}
-					: {})
-			}
-		});
-		if (!data) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'The assistant could not answer.')
-			});
-		}
-		redirect(303, `/assistant?c=${data.id}`);
-	},
-	say: async (event) => {
-		const form = await event.request.formData();
-		const id = formString(form, 'id');
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/assistant/conversations/{id}/messages', {
-			params: { path: { id } },
-			body: { text: formString(form, 'text') }
-		});
-		if (!data) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'The assistant could not answer.')
-			});
-		}
-		return { sent: true };
-	},
-	decide: async (event) => {
-		const form = await event.request.formData();
-		const id = formString(form, 'id');
-		const decisions: Record<string, boolean> = {};
-		for (const [key, value] of form.entries()) {
-			if (key.startsWith('call:')) decisions[key.slice(5)] = value === 'approve';
-		}
-		const {
-			data,
-			error: problem,
-			response
-		} = await api(event).POST('/api/v1/assistant/conversations/{id}/decisions', {
-			params: { path: { id } },
-			body: { decisions }
-		});
-		if (!data) {
-			return fail(response.status, { message: problemMessage(problem, 'That did not work.') });
-		}
-		return { sent: true };
-	},
-	delete: async (event) => {
-		const id = formString(await event.request.formData(), 'id');
-		await api(event).DELETE('/api/v1/assistant/conversations/{id}', { params: { path: { id } } });
-		redirect(303, '/assistant');
-	}
+	start: (event) => startConversation(event, (id) => `/assistant?c=${id}`),
+	say: sayInConversation,
+	decide: decideInConversation,
+	delete: (event) => deleteConversation(event, '/assistant')
 };

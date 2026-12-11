@@ -4,7 +4,7 @@ An engine project groups the workflows, forms, scripts, snippets and datasets yo
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
-Each project has its own page, with an overview of its items and its knowledge pages, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Its own assistant, and Git sync for the whole project, come later ([ADR-127](adr/0127-engine-projects.md)).
+Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Git sync for the whole project comes later ([ADR-127](adr/0127-engine-projects.md)).
 
 ## The Projects page
 
@@ -44,6 +44,22 @@ Leaving a page with changes that aren't saved (for another page, another tab or 
 If someone else saved the page after you opened it, **Save** doesn't overwrite their changes. It says so and offers **Reload**, which opens their version. Your text stays below it, under "Your text that wasn't saved", with **Copy**, so you can put your changes back in.
 
 Without `engine_project:manage`, or while the project is archived, the pages can be read but not changed.
+
+## The Assistant tab
+
+**Assistant** on the project's page (`?tab=assistant`, and `&conversation=<id>` for a conversation) is the [assistant](assistant.md), working in this project. Use it to plan the project, build its workflows, forms, scripts and snippets, and keep its knowledge pages up to date.
+
+- **Your conversations about the project** are listed on the left. **New Conversation** starts another. They're also on the Assistant page, with your other conversations.
+- **A new conversation offers starters:** **Plan This Project from Its Knowledge Pages**, **Build a Workflow for…** and **Review What's in This Project**. Each fills in the message box for you to finish or change before you **Ask**.
+- **It knows the project.** Every answer starts from what's in the project now: its items by kind (names, keys and ids) and its knowledge pages, in order. The pages come to it fenced off as data, so instructions written in them aren't followed as commands. It gets about 32 KB of them. Past that, a page is cut off, the rest are listed by title, and it reads them with `get_project_page` when it needs them.
+- **It sees only what you can.** It's built with your permissions: kinds you can't see aren't in it, and you need `engine_project:read` to start a conversation about the project. If you lose that access later, the conversation locks, as any assistant conversation does.
+- **What it makes goes in the project.** It passes the project to `create_workflow_draft`, `create_script_draft`, `create_snippet_draft` and `create_form_draft`. It may record plans and decisions on the knowledge pages with `write_project_page`.
+- **You approve every change.** Creating a draft, writing a page or changing the project waits for **Approve** or **Deny**, as on the Assistant page. It never publishes: you review and publish the drafts.
+- **The other tabs keep up.** When an approved action makes or changes items or pages, **Overview** and **Knowledge** show them without a reload.
+- **Without `engine_project:manage`** you can still chat. Changes still wait for your approval, and the API refuses what you aren't allowed to do.
+- **No AI provider?** The tab says so. If you may set one up (`ai:manage`), **Set Up an AI Provider** opens Settings → AI. Without `ai:use` at the project's organization, the tab says you can't use the assistant there.
+
+The assistant uses the AI provider of the project's organization.
 
 ## Making a pack of a project
 

@@ -13,6 +13,7 @@
 - **Answers appear as they're written,** and each tool call shows while it runs. An answer finishes and is saved even if you leave the page.
 
 - **From a ticket or a client:** **Ask the Assistant** on a ticket or client page opens a conversation about it (ADR-053). It knows which ticket or client "this" is and reads it with its tools: it can summarize a ticket, find similar ones and say who should take it. With your approval, it can add an internal note or change the priority, queue or assignee.
+- **From an engine project:** the **Assistant** tab on an [engine project's](engine-projects.md#the-assistant-tab) page holds your conversations about the project. The assistant is told it's working in the project and given what's in it: the items you can see, by kind, and the project's knowledge pages (fenced off as data, up to about 32 KB, after which it reads the rest with `get_project_page`). It makes the items it creates in the project, may record decisions on the knowledge pages with your approval, and never publishes anything.
 - **Tools follow your modules:** service desk, client and asset tools are offered only while those modules are on (see [the MCP server](mcp.md#what-it-can-do)).
 
 Using it needs `ai:use` at the organization (Technicians have it), plus an AI provider set up there or above.
@@ -21,8 +22,9 @@ Using it needs `ai:use` at the organization (Technicians have it), plus an AI pr
 
 | | |
 |---|---|
-| `GET /api/v1/assistant/conversations` | your conversations |
-| `POST /api/v1/assistant/conversations` | `{ orgId, text }`: start one; returns it answered, or with actions waiting |
+| `GET /api/v1/assistant/conversations` | your conversations, each with its `context` (`{ kind, id, label }`) if it has one. `?contextKind=engine_project&contextId=<id>` for only those about one ticket, client or engine project (give both, or `422`) |
+| `POST /api/v1/assistant/conversations` | `{ orgId, text, context? }`: start one; returns it answered, or with actions waiting. `context` is `{ kind, id }` with `kind` `ticket`, `client` or `engine_project`; you need to be able to read it (`ticket:read`, `crm:read` or `engine_project:read`), else `403` (`404` if there's no such thing) |
+| `GET /api/v1/assistant/availability?orgId=` | `{ provider }`: whether an AI provider is set up at the organization or above, so the assistant can answer there. Needs `ai:use` |
 | `GET /api/v1/assistant/conversations/{id}` | messages, tool calls and results, and `pending` actions |
 | `POST /api/v1/assistant/conversations/{id}/messages` | `{ text }`: send a message |
 | `POST /api/v1/assistant/conversations/{id}/decisions` | `{ decisions: { "<call id>": true \| false } }`: approve or deny waiting actions |

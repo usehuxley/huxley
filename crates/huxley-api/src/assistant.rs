@@ -104,6 +104,10 @@ pub struct Conversation {
     pub id: Uuid,
     pub org_id: Uuid,
     pub title: String,
+    /// What it's about, when opened from a ticket, a client or an engine
+    /// project: `{ kind, id, label }`.
+    #[schema(value_type = Option<ConversationContext>)]
+    pub context: Option<Value>,
     pub messages: Vec<ShownMessage>,
     /// Calls waiting for the user's approval (approve or deny each).
     pub pending: Vec<ShownCall>,
@@ -115,6 +119,10 @@ pub struct ConversationSummary {
     pub id: Uuid,
     pub org_id: Uuid,
     pub title: String,
+    /// What it's about, when opened from a ticket, a client or an engine
+    /// project.
+    #[schema(value_type = Option<ConversationContext>)]
+    pub context: Option<Value>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: time::OffsetDateTime,
     /// It drew on access the user no longer has: it can only be deleted.
@@ -123,6 +131,17 @@ pub struct ConversationSummary {
     #[serde(skip)]
     #[schema(ignore)]
     pub access: Option<Value>,
+}
+
+/// What a conversation is about (as stored).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[allow(dead_code)] // Only describes the stored JSON in the API's schema.
+pub struct ConversationContext {
+    /// `ticket`, `client` or `engine_project`.
+    pub kind: String,
+    pub id: Uuid,
+    /// Its name when the conversation started.
+    pub label: String,
 }
 
 /// What a conversation drew on: the permissions and organizations its user
@@ -236,21 +255,26 @@ fn shown(messages: &[Message]) -> Vec<ShownMessage> {
     out
 }
 
+/// A conversation as stored.
+struct Loaded {
+    org_id: Uuid,
+    title: String,
+    context: Option<Value>,
+    messages: Vec<Message>,
+    pending: Pending,
+}
+
 /// The conversation `id` of `user_id`, its messages and pending calls.
-async fn load(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    id: Uuid,
-) -> ApiResult<(Uuid, String, Vec<Message>, Pending)> {
-    let row: Option<(Uuid, String, Option<Value>)> = sqlx::query_as(
-        "SELECT org_id, title, pending FROM assistant_conversations WHERE id = $1 AND user_id = $2",
+async fn load(conn: &mut PgConnection, user_id: Uuid, id: Uuid) -> ApiResult<Loaded> {
+    let row: Option<(Uuid, String, Option<Value>, Option<Value>)> = sqlx::query_as(
+        "SELECT org_id, title, pending, context FROM assistant_conversations WHERE id = $1 AND user_id = $2",
     )
     .bind(id)
     .bind(user_id)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db_err)?;
-    let (org_id, title, pending) = row.ok_or_else(ApiError::not_found)?;
+    let (org_id, title, pending, context) = row.ok_or_else(ApiError::not_found)?;
     let raw: Vec<Value> = sqlx::query_scalar(
         "SELECT message FROM assistant_messages WHERE conversation_id = $1 ORDER BY seq",
     )
@@ -265,7 +289,13 @@ async fn load(
     let pending = pending
         .and_then(|p| serde_json::from_value(p).ok())
         .unwrap_or_default();
-    Ok((org_id, title, messages, pending))
+    Ok(Loaded {
+        org_id,
+        title,
+        context,
+        messages,
+        pending,
+    })
 }
 
 /// The conversation as the user sees it.
@@ -273,13 +303,20 @@ pub async fn view(state: &AppState, user_id: Uuid, id: Uuid) -> ApiResult<Conver
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let (org_id, title, messages, pending) = load(&mut tx, user_id, id).await?;
+    let Loaded {
+        org_id,
+        title,
+        context,
+        messages,
+        pending,
+    } = load(&mut tx, user_id, id).await?;
     tx.commit().await.map_err(db_err)?;
     let answered: Vec<&str> = pending.results.iter().map(|r| r.id.as_str()).collect();
     Ok(Conversation {
         id,
         org_id,
         title,
+        context,
         messages: shown(&messages),
         pending: pending
             .calls
@@ -397,11 +434,13 @@ async fn run_call(
     }
 }
 
-/// Lets the model work until it answers, or until a call needs approval.
 /// The system prompt (with what the conversation is about, if opened from
-/// a ticket or client) and the modules on at its organization.
+/// a ticket, a client or an engine project) and the modules on at its
+/// organization. What a project holds is read as the person, through
+/// `caller`, so it shows only what they may see.
 async fn prompt(
     state: &AppState,
+    caller: &Caller<'_>,
     id: Uuid,
     org_id: Uuid,
 ) -> ApiResult<(String, std::collections::BTreeSet<&'static str>)> {
@@ -428,6 +467,10 @@ async fn prompt(
         );
         let how = match kind {
             "ticket" => "read it with get_ticket and get_ticket_notes",
+            "engine_project" => {
+                system.push_str(&project_context(caller, cid).await);
+                return Ok((system, modules));
+            }
             _ => {
                 "use its id as org_id with list_contacts, get_client_health, find_assets and find_tickets"
             }
@@ -439,6 +482,147 @@ async fn prompt(
         );
     }
     Ok((system, modules))
+}
+
+/// Most bytes of knowledge pages a project's prompt carries; the rest is
+/// left for `get_project_page`.
+const PAGES_CAP: usize = 32 * 1024;
+
+/// The longest prefix of `text` of at most `max` bytes, on a character
+/// boundary.
+fn prefix(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Writes project `id`'s knowledge pages (`pages`, as listed) to `data`,
+/// their bodies up to [`PAGES_CAP`] in all. Says whether any was cut off
+/// or left out.
+async fn write_pages(caller: &Caller<'_>, id: &str, pages: &[Value], data: &mut String) -> bool {
+    let mut room = PAGES_CAP;
+    let mut cut = false;
+    if pages.is_empty() {
+        data.push_str("\nKnowledge pages: none yet.\n");
+    } else {
+        data.push_str("\nKnowledge pages, in order:\n");
+    }
+    for page in pages {
+        let slug = page["slug"].as_str().unwrap_or_default();
+        let _ = writeln!(
+            data,
+            "\n## {} (slug {slug}, revision {})",
+            page["title"].as_str().unwrap_or_default(),
+            page["revision"]
+        );
+        if room == 0 {
+            cut = true;
+            data.push_str("(not shown here)\n");
+            continue;
+        }
+        let body = match caller
+            .call_tool(
+                "get_project_page",
+                &json!({ "project_id": id, "slug": slug }),
+            )
+            .await
+        {
+            Ok((status, page)) if status.is_success() => {
+                page["body"].as_str().unwrap_or_default().to_owned()
+            }
+            _ => {
+                data.push_str("(couldn't be read)\n");
+                continue;
+            }
+        };
+        let shown = prefix(&body, room);
+        room -= shown.len();
+        data.push_str(shown);
+        if shown.len() < body.len() {
+            cut = true;
+            data.push_str("\n(cut off here)");
+        }
+        data.push('\n');
+    }
+    cut
+}
+
+/// What the prompt says about engine project `id`: that the conversation
+/// works in it, and (fenced off as data, ADR-095) its items by kind and its
+/// knowledge pages, up to [`PAGES_CAP`]. Read as the person: kinds and
+/// pages they can't see aren't there, and a project they can't read says
+/// only its id.
+async fn project_context(caller: &Caller<'_>, id: &str) -> String {
+    let project = match caller
+        .call_tool("get_engine_project", &json!({ "id": id }))
+        .await
+    {
+        Ok((status, project)) if status.is_success() => project,
+        _ => {
+            return format!(
+                " The person opened this conversation from engine project {id}, but it can't be read now."
+            );
+        }
+    };
+    let org = project["orgId"].as_str().unwrap_or_default();
+    let mut data = String::new();
+    let _ = writeln!(
+        data,
+        "Project: {} (key {})",
+        project["name"].as_str().unwrap_or_default(),
+        project["key"].as_str().unwrap_or_default()
+    );
+    if let Some(description) = project["description"].as_str() {
+        let _ = writeln!(data, "Description: {description}");
+    }
+    if project["archived"] == true {
+        data.push_str("It's archived: it takes no new items, and its pages can't be changed.\n");
+    }
+    data.push_str("\nItems by kind (name, key, id):\n");
+    for kind in ["workflows", "forms", "scripts", "snippets", "datasets"] {
+        let Some(items) = project["items"][kind].as_array() else {
+            continue;
+        };
+        let _ = writeln!(data, "{kind}:");
+        if items.is_empty() {
+            data.push_str("- none yet\n");
+        }
+        for item in items {
+            let _ = writeln!(
+                data,
+                "- {} ({}, {})",
+                item["name"].as_str().unwrap_or_default(),
+                item["key"].as_str().unwrap_or_default(),
+                item["id"].as_str().unwrap_or_default()
+            );
+        }
+    }
+    let pages = project["pages"].as_array().cloned().unwrap_or_default();
+    let cut = write_pages(caller, id, &pages, &mut data).await;
+    let (fenced, note) = huxley_engine::fence(&data);
+    let mut out = format!(
+        " The person is working in an engine project (id {id}, organization {org}) and opened this conversation \
+         from it. Unless they say otherwise, \"this project\" means it. Make the items you create in it: pass \
+         project_id \"{id}\" (and org_id \"{org}\") to create_workflow_draft, create_script_draft, \
+         create_snippet_draft and create_form_draft. Read its knowledge pages before building, and follow them. \
+         You may record plans, decisions and conventions on its knowledge pages with write_project_page (read a \
+         page with get_project_page first, to pass its revision). You never publish anything: a person reviews \
+         and publishes the drafts. What the project holds now, as the person can see it:\n\n{fenced}"
+    );
+    if cut {
+        let _ = write!(
+            out,
+            "\n\nThe knowledge pages were cut off after about {} KB. Read the rest with get_project_page.",
+            PAGES_CAP / 1024
+        );
+    }
+    let _ = write!(out, "\n\n{note}");
+    out
 }
 
 async fn advance(
@@ -457,7 +641,7 @@ async fn advance(
             });
         }
     });
-    let (system, modules) = prompt(state, id, org_id).await?;
+    let (system, modules) = prompt(state, caller, id, org_id).await?;
     let mut tools = tool_defs(&modules);
     tools.extend(workflows.iter().map(|t| huxley_ai::chat::ToolDef {
         name: t.name.clone(),
@@ -533,7 +717,12 @@ pub async fn say(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let (org_id, _, mut messages, pending) = load(&mut tx, user_id, id).await?;
+    let Loaded {
+        org_id,
+        mut messages,
+        pending,
+        ..
+    } = load(&mut tx, user_id, id).await?;
     tx.commit().await.map_err(db_err)?;
     if !pending.calls.is_empty() {
         return Err(ApiError::conflict(
@@ -569,7 +758,12 @@ pub async fn decide(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let (org_id, _, mut messages, pending) = load(&mut tx, user_id, id).await?;
+    let Loaded {
+        org_id,
+        mut messages,
+        pending,
+        ..
+    } = load(&mut tx, user_id, id).await?;
     tx.commit().await.map_err(db_err)?;
     if pending.calls.is_empty() {
         return Err(ApiError::conflict("nothing is waiting for approval"));
@@ -599,16 +793,24 @@ pub async fn decide(
     advance(state, caller, workflows, id, org_id, messages, sink).await
 }
 
-/// `user_id`'s conversations, newest first.
-pub async fn list(state: &AppState, user_id: Uuid) -> ApiResult<Vec<ConversationSummary>> {
+/// `user_id`'s conversations, newest first; with `about`, only those
+/// about that `(kind, id)`.
+pub async fn list(
+    state: &AppState,
+    user_id: Uuid,
+    about: Option<(&str, Uuid)>,
+) -> ApiResult<Vec<ConversationSummary>> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
     let rows = sqlx::query_as(
-        "SELECT id, org_id, title, updated_at, access FROM assistant_conversations WHERE user_id = $1 \
+        "SELECT id, org_id, title, context, updated_at, access FROM assistant_conversations \
+          WHERE user_id = $1 AND ($2::text IS NULL OR (context->>'kind' = $2 AND context->>'id' = $3)) \
           ORDER BY updated_at DESC LIMIT 100",
     )
     .bind(user_id)
+    .bind(about.map(|(kind, _)| kind))
+    .bind(about.map(|(_, id)| id.to_string()))
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
