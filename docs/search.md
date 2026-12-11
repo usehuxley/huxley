@@ -20,7 +20,7 @@ To find tickets by what they're about rather than their words, use [Tickets → 
 
 ## Keyboard shortcuts
 
-Press `?` anywhere (outside a text field), or pick **Keyboard shortcuts** in your account menu, for the list. Apart from `Ctrl+K` and `Ctrl+S`, none of them apply while you're typing in a field.
+Press `?` anywhere (outside a text field), or pick **Keyboard Shortcuts** in your account menu, for the list. Apart from `Ctrl+K` and `Ctrl+S`, none of them apply while you're typing in a field.
 
 | Keys | Does |
 |---|---|

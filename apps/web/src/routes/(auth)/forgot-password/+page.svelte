@@ -20,10 +20,10 @@
 			<Field label="Email" for="email">
 				<Input id="email" name="email" type="email" autocomplete="username" required />
 			</Field>
-			<Button type="submit" variant="primary" block>Send reset link</Button>
+			<Button type="submit" variant="primary" block>Send Reset Link</Button>
 		</form>
 	{/if}
 	<p class="mt-4 text-center text-sm">
-		<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Back to sign in</a>
+		<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Back to Sign In</a>
 	</p>
 </AuthShell>

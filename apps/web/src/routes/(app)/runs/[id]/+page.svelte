@@ -220,7 +220,7 @@
 								<form method="POST" action="?/rerunFrom" use:enhance class="mt-2">
 									<input type="hidden" name="workflowId" value={data.workflow.id} />
 									<input type="hidden" name="stepId" value={step.stepKey} />
-									<Button type="submit" size="sm" variant="secondary">Run again from here</Button>
+									<Button type="submit" size="sm" variant="secondary">Run Again From Here</Button>
 									<span class="ml-2 text-xs text-fg-muted">
 										A test run; the steps before keep this run's results.
 									</span>

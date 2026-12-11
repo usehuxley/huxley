@@ -21,7 +21,7 @@
 			<p class="mt-1 text-fg-muted">Support for {data.me.orgName}, in one place.</p>
 		</div>
 		<Button href={resolve('/(portal)/tickets/new')} variant="primary">
-			<Plus size={16} /> Raise a ticket
+			<Plus size={16} /> Raise a Ticket
 		</Button>
 	</div>
 
@@ -74,7 +74,7 @@
 			</ul>
 			<p class="mt-3 text-sm">
 				<a href={resolve('/(portal)/tickets')} class="text-accent hover:underline">
-					All your tickets
+					All Your Tickets
 				</a>
 			</p>
 		{/if}

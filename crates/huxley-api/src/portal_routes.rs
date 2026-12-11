@@ -346,7 +346,7 @@ pub(crate) async fn send_link(
         subject,
         "Hello,",
         body,
-        "Sign in",
+        "Sign In",
         &link,
         "If you didn't ask for this, you can ignore this email.",
     ));

@@ -40,7 +40,7 @@
 		href={resolve('/(app)/settings/teams')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All teams
+		<ArrowLeft size={16} /> All Teams
 	</a>
 
 	<Card title={data.team.name} description={data.team.description || undefined}>
@@ -98,7 +98,7 @@
 												? 'leading'
 												: 'a lead'}"
 										>
-											{member.lead ? 'Not lead' : 'Make lead'}
+											{member.lead ? 'Not Lead' : 'Make Lead'}
 										</Button>
 									</form>
 									<form method="POST" action="?/removeMember" use:enhance={notify}>
@@ -187,7 +187,7 @@
 					<label class="flex h-9 items-center gap-2 text-sm text-fg">
 						<input type="checkbox" name="inherit" checked /> And below
 					</label>
-					<Button type="submit" variant="primary" disabled={!roleId || !orgId}>Assign role</Button>
+					<Button type="submit" variant="primary" disabled={!roleId || !orgId}>Assign Role</Button>
 				</form>
 			{/if}
 		</div>
@@ -202,7 +202,7 @@
 					if (!confirm(`Delete ${data.team.name}?`)) cancel();
 				}}
 			>
-				<Button type="submit" variant="danger">Delete team</Button>
+				<Button type="submit" variant="danger">Delete Team</Button>
 			</form>
 		</Card>
 	{/if}

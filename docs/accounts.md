@@ -35,13 +35,13 @@ If someone loses every passkey and every recovery code, an administrator removes
 
 ### Password resets
 
-An administrator (`user:update`) can correct someone's name: **Settings → Users → (the user) → Edit name**, or `PATCH /api/v1/users/{id}` with `displayName`. If single sign-on or SCIM manages the user, their identity provider may set it back.
+An administrator (`user:update`) can correct someone's name: **Settings → Users → (the user) → Edit Name**, or `PATCH /api/v1/users/{id}` with `displayName`. If single sign-on or SCIM manages the user, their identity provider may set it back.
 
-People who forget their password can ask for a reset link on the sign-in page (**Forgot password?**). An administrator can also send one: **Settings → Users → (the user) → Send password reset** (`user:update`). The link works once, for 30 minutes, and their current password keeps working until they use it. Only an owner can send one to another owner, and nobody can send one to themselves: change your own password from your profile. Both need [email](operations.md#email) to be set up. In the API, it's `POST /api/v1/users/{id}/password-reset`.
+People who forget their password can ask for a reset link on the sign-in page (**Forgot Password?**). An administrator can also send one: **Settings → Users → (the user) → Send Password Reset** (`user:update`). The link works once, for 30 minutes, and their current password keeps working until they use it. Only an owner can send one to another owner, and nobody can send one to themselves: change your own password from your profile. Both need [email](operations.md#email) to be set up. In the API, it's `POST /api/v1/users/{id}/password-reset`.
 
 ### Single sign-on
 
-**Settings → Single sign-on** connects Microsoft Entra ID, Google, Okta, Authentik, Keycloak, or any OpenID Connect provider. For each one you can:
+**Settings → Single Sign-On** connects Microsoft Entra ID, Google, Okta, Authentik, Keycloak, or any OpenID Connect provider. For each one you can:
 
 - restrict it to your email domains;
 - create accounts the first time someone signs in;
@@ -56,7 +56,7 @@ Sessions end after a period without activity, and after a fixed time whatever ha
 ## API access
 
 - **Personal access tokens:** people create them on their profile, for their own scripts and tools. They're scoped and expire within a year.
-- **Service accounts:** administrators create them under **Settings → Service accounts**. They're identities for integrations rather than people: they hold roles like anyone else, and sign in with API tokens only. Making a token for one needs `service_account:manage` and, like granting roles, every permission the token would carry: narrow it with scopes to what you hold.
+- **Service accounts:** administrators create them under **Settings → Service Accounts**. They're identities for integrations rather than people: they hold roles like anyone else, and sign in with API tokens only. Making a token for one needs `service_account:manage` and, like granting roles, every permission the token would carry: narrow it with scopes to what you hold.
 
 Send a token as `Authorization: Bearer hxp_…`.
 

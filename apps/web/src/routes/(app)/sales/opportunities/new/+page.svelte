@@ -37,7 +37,7 @@
 			</div>
 			<OpportunityFields people={data.people} {errors} />
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
-			<div><Button type="submit" variant="primary">Create opportunity</Button></div>
+			<div><Button type="submit" variant="primary">Create Opportunity</Button></div>
 		</form>
 	</Card>
 </div>

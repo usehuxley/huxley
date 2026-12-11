@@ -42,7 +42,7 @@ test.describe('SCIM provisioning', () => {
 
 		await signIn(page);
 		await page.goto(`/settings/sso/${provider.id}`);
-		await page.getByRole('button', { name: 'Turn on provisioning' }).click();
+		await page.getByRole('button', { name: 'Turn on Provisioning' }).click();
 		const token = (await page.getByTestId('scim-token').textContent())!.trim();
 		expect(token).toMatch(/^hxscim_/);
 		await expect(page.getByTestId('scim-status')).toContainText('0 people and 0 teams provisioned');
@@ -85,7 +85,7 @@ test.describe('SCIM provisioning', () => {
 
 		// Turned off, the token stops working.
 		await page.goto(`/settings/sso/${provider.id}`);
-		await page.getByRole('button', { name: 'Turn off' }).click();
+		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('Provisioning is off.')).toBeVisible();
 		const refused = await (
 			await request.newContext({ baseURL: apiUrl })

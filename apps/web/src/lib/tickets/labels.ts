@@ -31,9 +31,9 @@ export const NOTE_KINDS = [
 
 /** The list's views: which tickets, by state and assignment. */
 export const VIEWS = [
-	{ value: 'mine', label: 'Assigned to me', query: { assignee: 'me', state: 'open' } },
+	{ value: 'mine', label: 'Assigned to Me', query: { assignee: 'me', state: 'open' } },
 	{ value: 'unassigned', label: 'Unassigned', query: { assignee: 'none', state: 'open' } },
-	{ value: 'open', label: 'All open', query: { state: 'open' } },
+	{ value: 'open', label: 'All Open', query: { state: 'open' } },
 	{ value: 'resolved', label: 'Resolved', query: { state: 'resolved' } },
 	{ value: 'closed', label: 'Closed', query: { state: 'closed' } }
 ] as const;

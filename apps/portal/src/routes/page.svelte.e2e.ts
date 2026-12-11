@@ -10,13 +10,13 @@ test('sign-in asks for an email, or a password', async ({ page }) => {
 	await page.goto('/login');
 	await expect(page.getByLabel('Work email')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
-	await page.getByRole('button', { name: 'Sign in with a password' }).click();
+	await page.getByRole('button', { name: 'Sign in with a Password' }).click();
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
 
 test('opening a sign-in link asks before signing in', async ({ page }) => {
 	await page.goto('/auth/link?token=hxpl_example');
-	await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
 });
 
 test('responses carry a content security policy', async ({ request }) => {

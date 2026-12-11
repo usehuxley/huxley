@@ -323,7 +323,7 @@
 							aria-pressed={picking === fields.length}
 							onclick={() => pick(fields.length)}
 						>
-							<Plus size={15} /> Add a field
+							<Plus size={15} /> Add a Field
 						</button>
 					{/if}
 				</div>

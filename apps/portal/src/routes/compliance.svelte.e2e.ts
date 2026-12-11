@@ -139,14 +139,14 @@ test.describe('compliance in the portal', () => {
 		await portalLinkIn(page, link, email);
 		await page.getByRole('link', { name: 'Compliance' }).click();
 		await expect(page.getByText('Your sign-off is needed')).toBeVisible();
-		await page.getByRole('link', { name: 'Who does what' }).click();
+		await page.getByRole('link', { name: 'Who Does What' }).click();
 		const matrix = page.getByRole('table', { name: 'Who does what' });
 		await expect(matrix).toContainText(`Offsite backups ${stamp}`);
 		await expect(matrix).toContainText('Shared');
 
 		await page.getByLabel('Your full name').fill('Pat Patel');
 		await page.getByLabel(/I agree this is how responsibility/).check();
-		await page.getByRole('button', { name: 'Sign off' }).click();
+		await page.getByRole('button', { name: 'Sign Off' }).click();
 		await expect(page.getByText(/Signed off by Pat Patel/)).toBeVisible();
 
 		const state = await json<{ last: { signerName: string; current: boolean } }>(
@@ -316,7 +316,7 @@ test.describe('risk acceptance in the portal', () => {
 		await expect(decide).toContainText(`Unsupported point-of-sale PC ${stamp}`);
 		await expect(decide).toContainText('no longer gets security fixes');
 		await decide.getByLabel('Your full name').fill('Sky Baker');
-		await decide.getByRole('button', { name: 'Accept the risk' }).click();
+		await decide.getByRole('button', { name: 'Accept the Risk' }).click();
 		await expect(page.getByRole('list', { name: 'Accepted risks' })).toContainText('by Sky Baker');
 
 		const after = await json<{ status: string; treatment: string }>(
@@ -384,7 +384,7 @@ test.describe('policies in the portal', () => {
 			`Florist ${stamp}`
 		);
 		await page.getByLabel('Your full name').fill('Jo Fleur');
-		await page.getByRole('button', { name: "I've read it" }).click();
+		await page.getByRole('button', { name: "I've Read It" }).click();
 		await expect(page.getByText('Thank you, that’s recorded.')).toBeVisible();
 
 		const read = await json<{ attestedAt: string | null; signerName: string }[]>(

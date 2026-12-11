@@ -206,7 +206,7 @@
 				{#if data.canAdvise}
 					<form method="POST" action="?/replacements" class="mt-3" use:enhance={toasted()}>
 						<input type="hidden" name="years" value={data.years} />
-						<Button type="submit">Draft replacement recommendations</Button>
+						<Button type="submit">Draft Replacement Recommendations</Button>
 					</form>
 				{/if}
 			{/if}

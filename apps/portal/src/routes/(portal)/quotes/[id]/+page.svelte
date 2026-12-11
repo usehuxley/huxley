@@ -245,12 +245,12 @@
 				{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 				<div class="flex flex-wrap gap-2">
 					{#if declining}
-						<Button type="submit" variant="primary">Decline the quote</Button>
+						<Button type="submit" variant="primary">Decline the Quote</Button>
 						<Button type="button" variant="ghost" onclick={() => (declining = false)}>Back</Button>
 					{:else}
-						<Button type="submit" variant="primary" disabled={!signature}>Accept and sign</Button>
+						<Button type="submit" variant="primary" disabled={!signature}>Accept and Sign</Button>
 						<Button type="button" variant="ghost" onclick={() => (declining = true)}>
-							Decline instead
+							Decline Instead
 						</Button>
 					{/if}
 				</div>

@@ -49,7 +49,7 @@ test.describe('compliance', () => {
 
 		// Import a house framework from CSV.
 		await openFromMenu(page, 'Frameworks');
-		await page.getByRole('button', { name: 'Import a framework' }).click();
+		await page.getByRole('button', { name: 'Import a Framework' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Import a framework' });
 		await dialog.locator('#import-file').setInputFiles({
 			name: 'house.csv',
@@ -67,18 +67,18 @@ test.describe('compliance', () => {
 
 		// A control, mapped to both.
 		await openFromMenu(page, 'Controls');
-		await page.getByRole('button', { name: 'Add a control' }).click();
+		await page.getByRole('button', { name: 'Add a Control' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a control' });
 		await add.locator('#control-ref').fill(`IAM-${stamp}`);
 		await add.locator('#control-name').fill('MFA for every user');
-		await add.getByRole('button', { name: 'Add it' }).click();
+		await add.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(`IAM-${stamp}`);
 
 		await page.locator('#q').fill('PR.AA-03');
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		const matches = page.getByRole('list', { name: 'Matching requirements' });
 		await matches.getByRole('checkbox').first().check();
-		await page.getByRole('button', { name: 'Map the chosen ones' }).click();
+		await page.getByRole('button', { name: 'Map the Chosen Ones' }).click();
 		await expect(page.getByRole('region', { name: /NIST Cybersecurity Framework/ })).toContainText(
 			'PR.AA-03'
 		);
@@ -86,7 +86,7 @@ test.describe('compliance', () => {
 		await page.locator('#q').fill('every account uses MFA');
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		await matches.getByRole('checkbox').first().check();
-		await page.getByRole('button', { name: 'Map the chosen ones' }).click();
+		await page.getByRole('button', { name: 'Map the Chosen Ones' }).click();
 		await expect(
 			page.getByRole('region', { name: new RegExp(`House rules ${stamp}`) })
 		).toContainText('H-1');
@@ -163,12 +163,12 @@ test.describe('compliance programs', () => {
 
 		await signIn(page);
 		await openFromMenu(page, 'Programs');
-		await page.getByRole('button', { name: 'Start a program' }).click();
+		await page.getByRole('button', { name: 'Start a Program' }).click();
 		const start = page.getByRole('dialog', { name: 'Start a compliance program' });
 		await start.locator('#program-org').selectOption({ label: clinic });
 		await start.locator('#program-name').fill(`Clinic compliance ${stamp}`);
 		await start.locator('#program-version').selectOption({ label: `Clinic rules ${stamp} 1` });
-		await start.getByRole('button', { name: 'Start it' }).click();
+		await start.getByRole('button', { name: 'Start It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Clinic compliance ${stamp}`);
 		await expect(page.getByLabel('Score')).toHaveText('0%');
 
@@ -319,7 +319,7 @@ test.describe('compliance evidence', () => {
 		// A note, then a file that replaces it.
 		await page.locator('#evidence-title').fill('Checked in the admin center');
 		await page.locator('#evidence-body').fill('Every user is enrolled.');
-		await page.getByRole('button', { name: 'Keep it' }).click();
+		await page.getByRole('button', { name: 'Keep It' }).click();
 		await expect(evidence).toContainText('Checked in the admin center');
 		await page.getByRole('button', { name: 'Replace Checked in the admin center' }).click();
 		await page
@@ -332,7 +332,7 @@ test.describe('compliance evidence', () => {
 			mimeType: 'text/csv',
 			buffer: Buffer.from('user,mfa\nada,yes\n')
 		});
-		await page.getByRole('button', { name: 'Keep it' }).click();
+		await page.getByRole('button', { name: 'Keep It' }).click();
 		await expect(evidence.getByRole('link', { name: 'MFA report' })).toBeVisible();
 		await expect(evidence).toContainText('Replaced');
 
@@ -361,12 +361,12 @@ test.describe('risks', () => {
 
 		await signIn(page);
 		await openFromMenu(page, 'Risks');
-		await page.getByRole('button', { name: 'Add a risk' }).click();
+		await page.getByRole('button', { name: 'Add a Risk' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a risk' });
 		await add.locator('#risk-title').fill(`No offsite backups ${stamp}`);
 		await add.locator('#risk-likelihood').selectOption('4');
 		await add.locator('#risk-impact').selectOption('5');
-		await add.getByRole('button', { name: 'Add it' }).click();
+		await add.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`No offsite backups ${stamp}`);
 		await expect(page.getByText('Inherent Critical · 20')).toBeVisible();
 		await expect(page.getByText('Above appetite')).toBeVisible();
@@ -440,19 +440,19 @@ test.describe('assessments', () => {
 
 		await signIn(page);
 		await page.goto(`/compliance/programs/${program.id}?tab=assessments`);
-		await page.getByRole('button', { name: 'Start an assessment' }).click();
+		await page.getByRole('button', { name: 'Start an Assessment' }).click();
 		const start = page.getByRole('dialog', { name: 'Start an assessment' });
 		await start.locator('#as-name').fill(`Q4 check ${stamp}`);
-		await start.getByRole('button', { name: 'Start it' }).click();
+		await start.getByRole('button', { name: 'Start It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Q4 check ${stamp}`);
 
 		const results = page.getByRole('list', { name: 'Assessment results' });
 		await results.getByLabel('Result for A-1').selectOption('met');
 		await results.getByLabel('Result for A-2').selectOption('not_met');
 		await results.getByLabel('Notes for A-2').fill('Three servers months behind.');
-		await page.getByRole('button', { name: 'Save results' }).click();
+		await page.getByRole('button', { name: 'Save Results' }).click();
 		await expect(page.getByText('1 met, 0 partially, 1 not met')).toBeVisible();
-		await page.getByRole('button', { name: 'Complete it' }).click();
+		await page.getByRole('button', { name: 'Complete It' }).click();
 		await expect(page.getByText('Completed · 50%')).toBeVisible();
 
 		await page.goto(`/compliance/programs/${program.id}?tab=findings`);
@@ -460,7 +460,7 @@ test.describe('assessments', () => {
 		await expect(findings).toContainText('A-2 not met: Patching');
 		await findings.getByRole('button', { name: /^Change A-2/ }).click();
 		const dialog = page.getByRole('dialog', { name: 'Change the finding' });
-		await dialog.getByRole('button', { name: 'Add a milestone' }).click();
+		await dialog.getByRole('button', { name: 'Add a Milestone' }).click();
 		await dialog.getByLabel('Milestone', { exact: true }).fill('Patch the file servers');
 		await dialog.locator('#f-status').selectOption('in_progress');
 		await dialog.getByRole('button', { name: 'Save' }).click();
@@ -515,7 +515,7 @@ test.describe('questionnaires', () => {
 
 		await signIn(page);
 		await openFromMenu(page, 'Questionnaires');
-		await page.getByRole('button', { name: 'Start a questionnaire' }).click();
+		await page.getByRole('button', { name: 'Start a Questionnaire' }).click();
 		const add = page.getByRole('dialog', { name: 'Start a questionnaire' });
 		await add.locator('#q-org').selectOption(root.id);
 		await add.locator('#q-program').selectOption(program.id);
@@ -523,16 +523,16 @@ test.describe('questionnaires', () => {
 		await add
 			.locator('#q-questions')
 			.fill(`Do you run endpoint detection and response (EDR ${stamp}) on every laptop?`);
-		await add.getByRole('button', { name: 'Start it' }).click();
+		await add.getByRole('button', { name: 'Start It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Cyber renewal ${stamp}`);
 
-		await page.getByRole('button', { name: 'Suggest answers' }).click();
+		await page.getByRole('button', { name: 'Suggest Answers' }).click();
 		const questions = page.getByRole('list', { name: 'Questions' });
 		await expect(questions).toContainText(`Yes. Endpoint detection and response ${stamp}`);
 		await questions.getByLabel('Use this').check();
-		await page.getByRole('button', { name: 'Save answers' }).click();
+		await page.getByRole('button', { name: 'Save Answers' }).click();
 		await expect(page.getByText('1 of 1 answered')).toBeVisible();
-		await page.getByRole('button', { name: 'Mark submitted' }).click();
+		await page.getByRole('button', { name: 'Mark Submitted' }).click();
 		await expect(page.getByText('Submitted', { exact: true })).toBeVisible();
 	});
 });
@@ -606,7 +606,7 @@ test.describe('auditor links', () => {
 		await signIn(page);
 		await page.goto(`/compliance/programs/${program.id}?tab=details`);
 		await page.locator('#audit-label').fill('Example Audit LLP');
-		await page.getByRole('button', { name: 'Make a link' }).click();
+		await page.getByRole('button', { name: 'Make a Link' }).click();
 		const shown = page.getByLabel('New audit link');
 		await expect(shown).toContainText('/audit/hxau_');
 		const url = (await shown.textContent())!.trim();
@@ -624,7 +624,7 @@ test.describe('auditor links', () => {
 		await expect(page.getByRole('list', { name: 'Audit links' })).toContainText(
 			'Example Audit LLP'
 		);
-		await page.getByRole('button', { name: 'Turn off' }).click();
+		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByRole('list', { name: 'Audit links' })).toContainText('Ended');
 		const after = await view.goto(url);
 		expect(after?.status()).toBe(404);
@@ -651,11 +651,11 @@ test.describe('policies', () => {
 
 		await signIn(page);
 		await openFromMenu(page, 'Policies');
-		await page.getByRole('button', { name: 'Start a policy' }).click();
+		await page.getByRole('button', { name: 'Start a Policy' }).click();
 		const add = page.getByRole('dialog', { name: 'Start a policy' });
 		await add.locator('#pol-template').selectOption('backup');
 		await add.locator('#pol-title').fill(`Backup policy ${stamp}`);
-		await add.getByRole('button', { name: 'Start it' }).click();
+		await add.getByRole('button', { name: 'Start It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Backup policy ${stamp}`);
 		await expect(page.locator('#body')).toHaveValue(/At least three copies of data/);
 
@@ -665,16 +665,16 @@ test.describe('policies', () => {
 		await expect(page.getByRole('document', { name: 'Policy' })).toContainText('Backup policy');
 
 		await page.getByLabel('Me', { exact: true }).check();
-		await page.getByRole('button', { name: 'Ask them to read it' }).click();
+		await page.getByRole('button', { name: 'Ask Them to Read It' }).click();
 		await expect(page.getByRole('list', { name: 'Attestations' })).toContainText('Not yet');
 
-		await openFromMenu(page, 'Policies to read');
+		await openFromMenu(page, 'Policies to Read');
 		const card = page
 			.locator('section, div')
 			.filter({ hasText: `Backup policy ${stamp}` })
 			.first();
 		await expect(card).toBeVisible();
-		await page.getByRole('button', { name: "I've read it" }).first().click();
+		await page.getByRole('button', { name: "I've Read It" }).first().click();
 		await expect(page.getByText('Recorded. Thank you.')).toBeVisible();
 	});
 });
@@ -697,13 +697,13 @@ test.describe('vendor risk', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await openFromMenu(page, 'Vendor risk');
-		await page.getByRole('button', { name: 'Add a vendor' }).click();
+		await openFromMenu(page, 'Vendor Risk');
+		await page.getByRole('button', { name: 'Add a Vendor' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a vendor' });
 		await add.locator('#vendor-name').fill(`Backups ${stamp}`);
 		await add.locator('#vendor-criticality').selectOption('critical');
 		await add.locator('#vendor-service').fill('Offsite backup');
-		await add.getByRole('button', { name: 'Add it' }).click();
+		await add.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Backups ${stamp}`);
 		const vendorUrl = page.url();
 
@@ -715,7 +715,7 @@ test.describe('vendor risk', () => {
 			mimeType: 'application/pdf',
 			buffer: Buffer.from('%PDF-1.4 soc2')
 		});
-		await page.getByRole('button', { name: 'Keep it' }).click();
+		await page.getByRole('button', { name: 'Keep It' }).click();
 		const docs = page.getByRole('list', { name: 'Documents' });
 		await expect(docs).toContainText('SOC 2 Type II');
 		await expect(docs).toContainText('Expired');
@@ -724,7 +724,7 @@ test.describe('vendor risk', () => {
 		const risk = page.getByRole('dialog', { name: 'Add a risk' });
 		await expect(risk.locator('#risk-vendor')).toHaveValue(/.+/);
 		await risk.locator('#risk-title').fill(`Backup vendor breach ${stamp}`);
-		await risk.getByRole('button', { name: 'Add it' }).click();
+		await risk.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.locator('#vendor')).toHaveValue(/.+/);
 		await page.goto(vendorUrl);
 		await expect(page.getByRole('list', { name: 'Vendor risks' })).toContainText(

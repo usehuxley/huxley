@@ -12,7 +12,7 @@ The **Installed** tab lists every integration you can see:
 - **Used by:** the active workflows whose steps or poll triggers call its actions (`<key>/<action>`), counted against the nearest integration with that key at or above each workflow's organization.
 - **Last used:** when a workflow last called through one of its connections (recorded to the minute).
 
-**Needs attention** lists the failing, signed-out and unconnected ones, and a bar above the tabs names them. Click a row for its connections, what it adds and who calls it, and **Manage** to open it. **Add integration** opens the **Catalog**: integration packs from your registries, and **Import an API** for your own spec. The API behind the list is `GET /api/v1/integrations/overview`, with `GET /api/v1/connections` (each connection's `status`, `statusMessage` and `lastUsedAt`).
+**Needs attention** lists the failing, signed-out and unconnected ones, and a bar above the tabs names them. Click a row for its connections, what it adds and who calls it, and **Manage** to open it. **Add Integration** opens the **Catalog**: integration packs from your registries, and **Import an API** for your own spec. The API behind the list is `GET /api/v1/integrations/overview`, with `GET /api/v1/connections` (each connection's `status`, `statusMessage` and `lastUsedAt`).
 
 ## What gets imported
 
@@ -118,7 +118,7 @@ Vendors change their APIs. To bring an integration up to date, import the newer 
 
 Applying adds the next version and makes it current. If someone else changed the integration after your review, applying is refused, so review again. The API equivalent is `POST /api/v1/integrations/{id}/preview` (`{ "spec" }`), then `PUT /api/v1/integrations/{id}/spec` (`{ "spec", "baseVersion" }`).
 
-Every version keeps the spec as it was given and what was imported from it. **Make current** on an earlier version rolls back (`PUT /api/v1/integrations/{id}/current`, `{ "version" }`). The next import still gets a new version number.
+Every version keeps the spec as it was given and what was imported from it. **Make Current** on an earlier version rolls back (`PUT /api/v1/integrations/{id}/current`, `{ "version" }`). The next import still gets a new version number.
 
 ## Connections
 
@@ -146,7 +146,7 @@ A connection holds credentials for one of an integration's auth schemes. Create 
 **OAuth 2.0:**
 
 - **Client credentials:** the connection fetches a token when one is needed, and reuses it until a minute before it expires.
-- **Authorization code:** the connection starts as **Needs sign-in**. Someone with `connection:manage` presses **Sign in**, signs in at the provider, and is sent back to `<auth.public_url>/integrations/oauth/callback`. That URL is the one to register with the provider, so `auth.public_url` must be set.
+- **Authorization code:** the connection starts as **Needs sign-in**. Someone with `connection:manage` presses **Sign In**, signs in at the provider, and is sent back to `<auth.public_url>/integrations/oauth/callback`. That URL is the one to register with the provider, so `auth.public_url` must be set.
   - The sign-in uses PKCE (S256) and a single-use `state` that only the person who started it can complete, within ten minutes.
   - Tokens are encrypted, kept apart from the credentials you entered, and refreshed before they expire. A rotated refresh token is kept.
   - If the provider revokes the sign-in, the connection goes back to **Needs sign-in**, with the reason shown.

@@ -56,7 +56,7 @@
 					class="font-semibold text-accent hover:underline"
 					href={resolve('/(app)/settings/agents/adhoc')}
 				>
-					Ad-hoc scripts
+					Ad-Hoc Scripts
 				</a>
 			</p>
 		{/if}
@@ -183,7 +183,7 @@
 						<Input id="token-pattern" name="hostnamePattern" maxlength={200} />
 					</Field>
 					<div class="md:col-span-2">
-						<Button type="submit">Create token</Button>
+						<Button type="submit">Create Token</Button>
 					</div>
 				</form>
 			{/if}
@@ -256,7 +256,7 @@
 								</div>
 							</fieldset>
 						{/if}
-						<Button type="submit" variant="secondary" size="sm">Save for the next policy</Button>
+						<Button type="submit" variant="secondary" size="sm">Save for the Next Policy</Button>
 						<p class="w-full text-xs text-fg-subtle">
 							This changes the draft only. Devices follow once the org root signs a policy that says
 							so. Ad-hoc scripts also need devices installed with the <code>scripts+adhoc</code>

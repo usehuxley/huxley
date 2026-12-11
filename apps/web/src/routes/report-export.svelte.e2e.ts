@@ -35,7 +35,7 @@ test.describe('report export', () => {
 		for await (const chunk of stream) chunks.push(chunk as Buffer);
 		expect(Buffer.concat(chunks).subarray(0, 8).toString()).toBe('%PDF-1.4');
 
-		await page.getByRole('button', { name: 'Email regularly' }).click();
+		await page.getByRole('button', { name: 'Email Regularly' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Email this regularly' });
 		await dialog.getByLabel('As').selectOption('xlsx');
 		await dialog.getByRole('button', { name: 'Schedule' }).click();

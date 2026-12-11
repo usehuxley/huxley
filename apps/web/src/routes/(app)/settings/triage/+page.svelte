@@ -67,7 +67,7 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<form method="POST" action={act('evaluate')} use:enhance>
 				<Button type="submit" variant="primary" disabled={data.samples.length === 0}>
-					Run evaluation
+					Run Evaluation
 				</Button>
 			</form>
 			{#if latest?.pending}
@@ -146,7 +146,7 @@
 	<Card title="Labeled samples" description="Examples with the queue and priority they should get.">
 		<div class="flex flex-col gap-4">
 			<form method="POST" action={act('fromTickets')} use:enhance>
-				<Button type="submit">Add recently resolved tickets</Button>
+				<Button type="submit">Add Recently Resolved Tickets</Button>
 			</form>
 			<form
 				method="POST"
@@ -183,7 +183,7 @@
 						]}
 					/>
 				</Field>
-				<Button type="submit">Add sample</Button>
+				<Button type="submit">Add Sample</Button>
 			</form>
 			{#if form && 'sample' in form}<p class="text-sm text-fg-muted" role="status">
 					{form.sample}

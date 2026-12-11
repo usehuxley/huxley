@@ -57,11 +57,11 @@ test.describe('problems', () => {
 			.fill('The access point firmware leaks memory.');
 		await page.getByLabel('Workaround', { exact: true }).fill('Reboot the access point.');
 		await page.getByLabel('Known error', { exact: false }).check();
-		await page.getByRole('button', { name: 'Save problem' }).click();
+		await page.getByRole('button', { name: 'Save Problem' }).click();
 		await expect(page.getByText('Problem saved.')).toBeVisible();
 		await expect(page.getByText('Known error', { exact: true })).toBeVisible();
 		await page
-			.getByRole('button', { name: 'Draft a knowledge article from the workaround' })
+			.getByRole('button', { name: 'Draft a Knowledge Article From the Workaround' })
 			.click();
 		await expect(page.getByText('Article drafted and sent for review.')).toBeVisible();
 		await expect(page.getByRole('link', { name: 'The known-error article' })).toBeVisible();

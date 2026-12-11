@@ -133,7 +133,7 @@
 					{/each}
 					{#if replacing}
 						<Button size="sm" variant="ghost" onclick={() => (replacing = '')}>
-							Cancel replacing
+							Cancel Replacing
 						</Button>
 					{/if}
 				</div>
@@ -177,7 +177,7 @@
 						<Input id="evidence-valid" name="validUntil" type="date" />
 					</Field>
 					<div class="flex items-end sm:col-span-2">
-						<Button type="submit" variant="primary">Keep it</Button>
+						<Button type="submit" variant="primary">Keep It</Button>
 					</div>
 				</form>
 			</div>
@@ -273,7 +273,7 @@
 						/>
 					</Field>
 				{/if}
-				<div class="sm:col-span-3"><Button type="submit">Add the test</Button></div>
+				<div class="sm:col-span-3"><Button type="submit">Add the Test</Button></div>
 			</form>
 		{/if}
 	</Card>

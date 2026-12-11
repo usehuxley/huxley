@@ -35,11 +35,11 @@
 				required
 			/>
 		</Field>
-		<Button type="submit" variant="primary" block>Set password</Button>
+		<Button type="submit" variant="primary" block>Set Password</Button>
 	</form>
 	<p class="mt-4 text-center text-sm">
 		<a href={resolve('/(auth)/forgot-password')} class="text-accent hover:underline">
-			Need a new link?
+			Need a New Link?
 		</a>
 	</p>
 </AuthShell>

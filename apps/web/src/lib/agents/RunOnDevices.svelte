@@ -125,7 +125,7 @@
 			<div>
 				<Button size="sm" type="submit" disabled={chosen.length === 0 || busy}>
 					Run on {chosen.length || ''}
-					{chosen.length === 1 ? 'device' : 'devices'}
+					{chosen.length === 1 ? 'Device' : 'Devices'}
 				</Button>
 			</div>
 			<p class="text-[12px] text-fg-subtle">

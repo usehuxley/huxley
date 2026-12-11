@@ -127,7 +127,7 @@ test.describe('quotes in the portal', () => {
 		}
 		await page.mouse.up();
 		await page.getByLabel(/I accept this quote/).check();
-		await page.getByRole('button', { name: 'Accept and sign' }).click();
+		await page.getByRole('button', { name: 'Accept and Sign' }).click();
 		await expect(page.getByText(/Accepted by Sam Signer/)).toBeVisible();
 
 		// Staff see the signature; the deal is won.

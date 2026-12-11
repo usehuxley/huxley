@@ -103,11 +103,11 @@ test.describe('credential vault', () => {
 		await signIn(page);
 		await page.goto(`/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('tabpanel').getByText('No documentation yet.')).toBeVisible();
-		await page.getByRole('link', { name: 'New document' }).click();
+		await page.getByRole('link', { name: 'New Document' }).click();
 		await page.getByLabel('Title').fill(`Network ${stamp}`);
 		// Written for this client.
 		await expect(page.getByLabel('Organization', { exact: true })).toHaveValue(client);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Network ${stamp}`);
 		await page.goto(`/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('list', { name: 'Documentation' })).toContainText(

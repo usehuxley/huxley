@@ -333,7 +333,7 @@
 							{#if canConnect && connection.status === 'needs_auth'}
 								<form method="POST" action="?/signIn">
 									<input type="hidden" name="connectionId" value={connection.id} />
-									<Button type="submit" size="sm">Sign in</Button>
+									<Button type="submit" size="sm">Sign In</Button>
 								</form>
 							{/if}
 							{#if canConnect}
@@ -418,7 +418,7 @@
 				<label class="flex items-center gap-2 text-sm text-fg">
 					<input type="checkbox" name="shared" /> Share with the organizations below
 				</label>
-				<div><Button type="submit">Create connection</Button></div>
+				<div><Button type="submit">Create Connection</Button></div>
 			</form>
 			{#if form && 'connectMessage' in form && form.connectMessage}
 				<p class="mt-2 text-sm text-danger" role="alert">{form.connectMessage}</p>
@@ -531,7 +531,7 @@
 					<input type="hidden" name="baseVersion" value={preview.baseVersion} />
 					<textarea name="spec" hidden>{form.spec}</textarea>
 					<Button type="submit" variant={diff.breaking ? 'danger' : 'primary'}>
-						Apply as a new version
+						Apply as a New Version
 					</Button>
 					<a
 						href={resolve('/(app)/integrations/[id]', { id: integration.id })}
@@ -564,7 +564,7 @@
 					{:else if canManage}
 						<form method="POST" action="?/setCurrent" use:enhance>
 							<input type="hidden" name="version" value={version.version} />
-							<Button type="submit" variant="ghost" size="sm">Make current</Button>
+							<Button type="submit" variant="ghost" size="sm">Make Current</Button>
 						</form>
 					{/if}
 				</li>
@@ -589,7 +589,7 @@
 				<CodeEditor name="spec" label="Or paste the newer spec" language="yaml" lines={6} />
 				<div>
 					<Button type="submit" variant="secondary" disabled={updating}>
-						{updating ? 'Reading…' : 'Review changes'}
+						{updating ? 'Reading…' : 'Review Changes'}
 					</Button>
 				</div>
 			</form>

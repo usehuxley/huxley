@@ -96,9 +96,9 @@ test.describe('timesheets', () => {
 		await tech.goto(`/time?week=${monday}`);
 		await expect(tech.getByText('Open', { exact: true })).toBeVisible();
 		await tech.getByLabel('Note for your lead').fill('Migration week');
-		await tech.getByRole('button', { name: 'Submit timesheet' }).click();
+		await tech.getByRole('button', { name: 'Submit Timesheet' }).click();
 		await expect(tech.getByText('Timesheet submitted.')).toBeVisible();
-		await expect(tech.getByRole('button', { name: 'Withdraw to change it' })).toBeVisible();
+		await expect(tech.getByRole('button', { name: 'Withdraw to Change It' })).toBeVisible();
 
 		// The workforce manager reviews it (Tim has no team lead).
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);

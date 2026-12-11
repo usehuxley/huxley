@@ -62,7 +62,7 @@
 					/>
 				</Field>
 			{/each}
-			<div><Button type="submit" variant="primary">Create draft</Button></div>
+			<div><Button type="submit" variant="primary">Create Draft</Button></div>
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 		</form>
 	</Card>

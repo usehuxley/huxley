@@ -44,7 +44,7 @@ test.describe('snippets', () => {
 		await editor.click();
 		await page.keyboard.press('ControlOrMeta+a');
 		await page.keyboard.type('<p>Hi {{ inputs.name }}, welcome aboard.</p>');
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		await expect(page.getByText('Draft not published')).toBeVisible();
 		await publishVersion(page, 2, 'Friendlier');
@@ -58,7 +58,7 @@ test.describe('snippets', () => {
 		await versions.getByRole('link', { name: 'Version 1' }).click();
 		await expect(page.getByText('Version 1 (read-only)')).toBeVisible();
 
-		await page.getByRole('link', { name: 'Back to the draft' }).click();
+		await page.getByRole('link', { name: 'Back to the Draft' }).click();
 		await expect(page.getByRole('textbox', { name: 'Snippet content' })).toContainText(
 			'welcome aboard'
 		);

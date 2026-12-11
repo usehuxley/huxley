@@ -200,7 +200,7 @@
 							{#if passkeyError}<p role="alert" class="text-sm text-danger">{passkeyError}</p>{/if}
 							<div class="flex justify-end">
 								<Button type="submit" disabled={busy}>
-									{busy ? 'Waiting for your device…' : 'Add a passkey'}
+									{busy ? 'Waiting for Your Device…' : 'Add a Passkey'}
 								</Button>
 							</div>
 						</form>
@@ -294,7 +294,7 @@
 					testTo={data.user.email}
 					saveAction="?step=email&/email"
 					testAction="?step=email&/emailTest"
-					saveLabel="Save and continue"
+					saveLabel="Save and Continue"
 				>
 					{#snippet before()}
 						<Button variant="ghost" href="?step=company">Back</Button>

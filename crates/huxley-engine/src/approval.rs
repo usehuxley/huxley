@@ -564,7 +564,7 @@ impl Engine {
                 &format!("Approval needed: {title}"),
                 "Hello,",
                 &text,
-                "Review it",
+                "Review It",
                 &link,
                 "You're getting this because you approve requests for your organization.",
             ));

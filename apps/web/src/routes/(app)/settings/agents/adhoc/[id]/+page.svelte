@@ -74,7 +74,7 @@
 	<header>
 		<p class="text-sm">
 			<a class="text-accent hover:underline" href={resolve('/(app)/settings/agents/adhoc')}>
-				Ad-hoc scripts
+				Ad-Hoc Scripts
 			</a>
 		</p>
 		<h2 class="flex items-center gap-2 text-xl font-semibold text-fg">
@@ -164,7 +164,7 @@
 					<div>
 						<Button size="sm" onclick={approve} disabled={busy}>
 							<ShieldCheck size={15} />
-							{busy ? 'Waiting for your passkey…' : 'Approve this run'}
+							{busy ? 'Waiting for Your Passkey…' : 'Approve This Run'}
 						</Button>
 					</div>
 					<p class="text-[12px] text-fg-subtle">
@@ -176,7 +176,7 @@
 			{#if message}<p class="text-danger" role="alert">{message}</p>{/if}
 			{#if run.status === 'awaiting_approval'}
 				<form method="POST" action="?/cancel" use:enhance>
-					<Button type="submit" variant="secondary" size="sm">Cancel the run</Button>
+					<Button type="submit" variant="secondary" size="sm">Cancel the Run</Button>
 				</form>
 			{/if}
 		</section>

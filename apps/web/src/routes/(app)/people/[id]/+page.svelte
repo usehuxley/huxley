@@ -203,7 +203,7 @@
 										rel="noopener noreferrer"
 										class="inline-flex items-center gap-0.5 text-accent hover:underline"
 									>
-										Check it <ExternalLink size={11} />
+										Check It <ExternalLink size={11} />
 									</a>
 								{/if}
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -257,9 +257,9 @@
 				</Field>
 				<HoursFields hours={data.schedule?.hours ?? null} label="Hours" error={errors.hours} />
 				<div class="flex gap-2">
-					<Button type="submit" variant="primary">Save hours</Button>
+					<Button type="submit" variant="primary">Save Hours</Button>
 					{#if data.schedule}
-						<Button type="submit" name="clear" value="true" variant="ghost">Remove hours</Button>
+						<Button type="submit" name="clear" value="true" variant="ghost">Remove Hours</Button>
 					{/if}
 				</div>
 			</form>

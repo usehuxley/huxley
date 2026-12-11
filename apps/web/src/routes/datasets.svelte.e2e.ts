@@ -26,7 +26,7 @@ test.describe('datasets', () => {
 		await openNew(page, 'dataset');
 		await page.getByLabel('Name', { exact: true }).fill(name);
 		await page.getByLabel('Column 1').fill('upn');
-		await page.getByRole('button', { name: 'Add column' }).click();
+		await page.getByRole('button', { name: 'Add Column' }).click();
 		await page.getByLabel('Column 2').fill('seats');
 		await page.getByLabel('Type').nth(1).selectOption('integer');
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -41,7 +41,7 @@ test.describe('datasets', () => {
 		await page.getByRole('checkbox', { name: /^Built-in/ }).check();
 		await page.keyboard.press('Escape');
 		await expect(listed).toHaveCount(0);
-		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		await page.getByRole('button', { name: 'Updated', exact: true }).click();
 		await page.getByRole('checkbox', { name: /^Last 24 hours/ }).check();
 		await page.keyboard.press('Escape');
@@ -52,7 +52,7 @@ test.describe('datasets', () => {
 		await page
 			.getByLabel('Rows (a JSON object or list)')
 			.fill('[{"upn":"ada@x.test","seats":2},{"upn":"bob@x.test","seats":5}]');
-		await page.getByRole('button', { name: 'Write rows' }).click();
+		await page.getByRole('button', { name: 'Write Rows' }).click();
 		await expect(page.getByText('2 row(s) written.')).toBeVisible();
 		const table = page.getByRole('table', { name: 'Dataset rows' });
 		await expect(table).toContainText('ada@x.test');
@@ -68,14 +68,14 @@ test.describe('datasets', () => {
 		// Sync settings are checked, then saved with their next run.
 		const sync = page.getByLabel('Sync settings (JSON; empty stops syncing)');
 		await sync.fill('{"action":"nope","map":{"upn":"userPrincipalName"}}');
-		await page.getByRole('button', { name: 'Save sync' }).click();
+		await page.getByRole('button', { name: 'Save Sync' }).click();
 		await expect(page.getByRole('status').filter({ hasText: 'integration' })).toBeVisible();
 		await sync.fill(
 			'{"action":"msgraph/listUsers","map":{"upn":"userPrincipalName"},"schedule":{"interval":"6h"}}'
 		);
-		await page.getByRole('button', { name: 'Save sync' }).click();
+		await page.getByRole('button', { name: 'Save Sync' }).click();
 		await expect(page.getByText('Sync saved.')).toBeVisible();
 		await expect(page.getByText(/^Next: (?!never)/)).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Sync now' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Sync Now' })).toBeVisible();
 	});
 });

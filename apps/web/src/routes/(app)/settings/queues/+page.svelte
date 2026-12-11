@@ -189,7 +189,7 @@
 			{@render dispatchField('queue-dispatch', 'manual')}
 			{@render members(null)}
 			<div class="flex justify-end">
-				<Button type="submit" variant="primary">Create queue</Button>
+				<Button type="submit" variant="primary">Create Queue</Button>
 			</div>
 		</form>
 	</Card>

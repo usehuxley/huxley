@@ -122,12 +122,12 @@
 				{#if open}{@render act('fulfil', 'Deliver what’s ready', PackageCheck, 'primary')}{/if}
 				{#if open && recurring && !o.agreementId && data.can.agreement}
 					<Button onclick={() => (agreementOpen = true)}>
-						<FileSignature size={16} /> Make the agreement
+						<FileSignature size={16} /> Make the Agreement
 					</Button>
 				{/if}
 				{#if data.can.write && data.can.project && !o.projectId && (o.status === 'open' || o.status === 'fulfilled')}
 					<Button onclick={() => (projectOpen = true)}>
-						<FolderKanban size={16} /> Start a project
+						<FolderKanban size={16} /> Start a Project
 					</Button>
 				{/if}
 				{#if o.status === 'fulfilled' && data.can.write}
@@ -138,7 +138,7 @@
 					</form>
 				{/if}
 				{#if open}
-					<Button variant="ghost" onclick={() => (cancelOpen = true)}>Cancel order</Button>
+					<Button variant="ghost" onclick={() => (cancelOpen = true)}>Cancel Order</Button>
 				{/if}
 			</div>
 		</div>
@@ -228,7 +228,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (agreementOpen = false)}>Cancel</Button>
-		<Button type="submit" form="agreement-form" variant="primary">Make it</Button>
+		<Button type="submit" form="agreement-form" variant="primary">Make It</Button>
 	{/snippet}
 </Dialog>
 
@@ -256,7 +256,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (projectOpen = false)}>Cancel</Button>
-		<Button type="submit" form="project-form" variant="primary">Start it</Button>
+		<Button type="submit" form="project-form" variant="primary">Start It</Button>
 	{/snippet}
 </Dialog>
 
@@ -278,7 +278,7 @@
 		</Field>
 	</form>
 	{#snippet footer()}
-		<Button onclick={() => (cancelOpen = false)}>Keep it</Button>
-		<Button type="submit" form="cancel-form" variant="danger">Cancel order</Button>
+		<Button onclick={() => (cancelOpen = false)}>Keep It</Button>
+		<Button type="submit" form="cancel-form" variant="danger">Cancel Order</Button>
 	{/snippet}
 </Dialog>

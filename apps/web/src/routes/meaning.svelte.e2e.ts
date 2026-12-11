@@ -166,7 +166,7 @@ test.describe('tickets by meaning', () => {
 			// Searching as the client (its embeddings provider reads the words).
 			await signIn(page);
 			await page.goto(`/tickets?view=open&org=${client.id}`);
-			await page.getByRole('link', { name: 'By meaning' }).click();
+			await page.getByRole('link', { name: 'By Meaning' }).click();
 			await page.getByLabel("Describe what you're looking for").fill('the printer is out of paper');
 			await page.getByRole('button', { name: 'Search', exact: true }).click();
 			const found = page.getByRole('list', { name: 'Tickets by meaning' }).getByRole('listitem');

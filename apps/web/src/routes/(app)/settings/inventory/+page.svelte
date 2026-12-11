@@ -52,7 +52,7 @@
 		description="Where stock is kept: warehouses and the bins in them, technicians' vehicles, and stock held at client sites."
 	>
 		{#snippet actions()}
-			<Button onclick={() => edit(null)}><Plus size={16} /> New location</Button>
+			<Button onclick={() => edit(null)}><Plus size={16} /> New Location</Button>
 		{/snippet}
 		{#if data.locations.length === 0}
 			<p class="text-sm text-fg-muted">No locations yet. Add a warehouse to receive stock into.</p>

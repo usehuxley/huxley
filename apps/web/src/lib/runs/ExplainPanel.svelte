@@ -37,7 +37,7 @@
 			</p>
 		{:else if asked.failure}
 			<p class="mt-3 text-sm text-danger" role="alert">{asked.failure}</p>
-			<Button size="sm" class="mt-3" onclick={() => explanations.retry(runId)}>Try again</Button>
+			<Button size="sm" class="mt-3" onclick={() => explanations.retry(runId)}>Try Again</Button>
 		{:else if asked.answer}
 			<p class="mt-3 text-sm text-fg">{asked.answer.summary}</p>
 			<p class="mt-3 text-xs font-semibold tracking-wide text-fg-subtle uppercase">Likely cause</p>

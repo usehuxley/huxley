@@ -67,7 +67,7 @@ test.describe('inventory', () => {
 		await signIn(page);
 		// A warehouse to keep it in.
 		await page.goto('/settings/inventory');
-		await page.getByRole('button', { name: 'New location' }).click();
+		await page.getByRole('button', { name: 'New Location' }).click();
 		const loc = page.getByRole('dialog', { name: 'New location' });
 		await loc.getByLabel('Name').fill(`Main ${stamp}`);
 		await loc.getByRole('button', { name: 'Save' }).click();
@@ -75,10 +75,10 @@ test.describe('inventory', () => {
 
 		await openFromMenu(page, 'Inventory');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inventory');
-		await page.getByRole('button', { name: 'Stock a product' }).click();
+		await page.getByRole('button', { name: 'Stock a Product' }).click();
 		const stock = page.getByRole('dialog', { name: 'Stock a product' });
 		await stock.getByLabel('Product').selectOption({ label: `SSD ${stamp} · SSD-${stamp}` });
-		await stock.getByRole('button', { name: 'Stock it' }).click();
+		await stock.getByRole('button', { name: 'Stock It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`SSD ${stamp}`);
 
 		await page.getByRole('button', { name: 'Receive' }).click();
@@ -91,7 +91,7 @@ test.describe('inventory', () => {
 		await expect(where).toContainText(`Main ${stamp}`);
 		await expect(where).toContainText('10');
 
-		await where.getByRole('button', { name: 'Reorder point' }).click();
+		await where.getByRole('button', { name: 'Reorder Point' }).click();
 		const reorder = page.getByRole('dialog', { name: 'Reorder point' });
 		await reorder.getByLabel('Reorder when available falls to').fill('5');
 		await reorder.getByRole('button', { name: 'Save' }).click();
@@ -99,7 +99,7 @@ test.describe('inventory', () => {
 
 		// Used on a ticket.
 		await page.goto(`/tickets/${ticket.id}`);
-		await page.getByRole('button', { name: 'Add part' }).click();
+		await page.getByRole('button', { name: 'Add Part' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a part' });
 		await add
 			.getByLabel('Item')
@@ -159,17 +159,17 @@ test.describe('inventory', () => {
 		await openFromMenu(page, 'Purchasing');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
 		await page.getByRole('link', { name: 'Vendors' }).click();
-		await page.getByRole('button', { name: 'New vendor' }).click();
+		await page.getByRole('button', { name: 'New Vendor' }).click();
 		const vendor = page.getByRole('dialog', { name: 'New vendor' });
 		await vendor.getByLabel('Name').fill(`Ingram ${stamp}`);
 		await vendor.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByRole('list', { name: 'Vendors' })).toContainText(`Ingram ${stamp}`);
 
 		await page.getByRole('link', { name: '← Purchasing' }).click();
-		await page.getByRole('button', { name: 'New order' }).click();
+		await page.getByRole('button', { name: 'New Order' }).click();
 		const start = page.getByRole('dialog', { name: 'New purchase order' });
 		await start.getByLabel('Vendor').selectOption({ label: `Ingram ${stamp}` });
-		await start.getByRole('button', { name: 'Start the order' }).click();
+		await start.getByRole('button', { name: 'Start the Order' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
 
 		await page
@@ -184,10 +184,10 @@ test.describe('inventory', () => {
 
 		await page.getByRole('button', { name: 'Submit' }).click();
 		await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-		await page.getByRole('button', { name: 'Mark ordered' }).click();
+		await page.getByRole('button', { name: 'Mark Ordered' }).click();
 		const order = page.getByRole('dialog', { name: 'Mark ordered' });
 		await order.getByLabel('Their order reference').fill(`SO-${stamp}`);
-		await order.getByRole('button', { name: 'Mark ordered' }).click();
+		await order.getByRole('button', { name: 'Mark Ordered' }).click();
 		await expect(page.getByText('Ordered', { exact: true })).toBeVisible();
 
 		await page.getByRole('button', { name: 'Receive' }).click();

@@ -6,8 +6,8 @@ Provisioning belongs to a sign-in provider (Settings → Single sign-on). People
 
 ## Turning it on
 
-1. Open **Settings → Single sign-on**, then the provider.
-2. Under **Provisioning (SCIM)**, choose **Turn on provisioning**.
+1. Open **Settings → Single Sign-On**, then the provider.
+2. Under **Provisioning (SCIM)**, choose **Turn on Provisioning**.
 3. Copy the **Tenant URL** and the **secret token**. The token is shown once. Making a new one replaces it, and the old one stops working straight away.
 
 The tenant URL is your Huxley address followed by `/scim/v2`, for example `https://huxley.example.com/scim/v2`. It's built from `auth.public_url`. If you run your own reverse proxy, send `/scim/*` to the API, as you do for `/api/*` (the bundled Caddyfile already does).
@@ -56,4 +56,4 @@ Everything provisioning does is in the audit log (`user.provisioned`, `user.depr
 
 ## Turning it off
 
-**Turn off** on the provider's Provisioning card removes the token. What was provisioned stays as it is, and you manage it by hand from then on.
+**Turn Off** on the provider's Provisioning card removes the token. What was provisioned stays as it is, and you manage it by hand from then on.

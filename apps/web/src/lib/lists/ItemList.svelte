@@ -679,18 +679,18 @@
 					{#snippet child({ props })}
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href() is resolved by the page -->
 						<a {...props} href={href(item)} target="_blank" rel="noopener">
-							<ExternalLink size={15} class="text-fg-subtle" /> Open in new tab
+							<ExternalLink size={15} class="text-fg-subtle" /> Open in New Tab
 						</a>
 					{/snippet}
 				</DropdownMenu.Item>
 				<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => copyLink(item)}>
-					<Link size={15} class="text-fg-subtle" /> Copy link
+					<Link size={15} class="text-fg-subtle" /> Copy Link
 				</DropdownMenu.Item>
 				{#if canWrite && (!item.system || tagging)}
 					<DropdownMenu.Separator class="my-1 h-px bg-border" />
 					{#if !item.system}
 						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startMove([item.id])}>
-							<FolderInput size={15} class="text-fg-subtle" /> Move to…
+							<FolderInput size={15} class="text-fg-subtle" /> Move To…
 						</DropdownMenu.Item>
 					{/if}
 					{#if tagging}
@@ -825,14 +825,14 @@
 		<div class="ml-auto flex flex-wrap items-center gap-2">
 			{#if canWrite && current && !current.system && !virtual}
 				<Button size="sm" variant="ghost" onclick={startEditing}>
-					<Pencil size={14} /> Rename or move
+					<Pencil size={14} /> Rename or Move
 				</Button>
 				<Button size="sm" variant="ghost" onclick={deleteFolder}>
-					<Trash2 size={14} /> Delete folder
+					<Trash2 size={14} /> Delete Folder
 				</Button>
 			{/if}
 			{#if canWrite && !current?.system && !virtual}
-				<Button onclick={startCreating}><FolderPlus size={15} /> New folder</Button>
+				<Button onclick={startCreating}><FolderPlus size={15} /> New Folder</Button>
 			{/if}
 			{@render actions?.()}
 		</div>
@@ -866,7 +866,7 @@
 				class="text-[13px] font-semibold text-accent hover:underline"
 				onclick={clearFilters}
 			>
-				Clear filters
+				Clear Filters
 			</button>
 		{/if}
 		<div
@@ -1148,7 +1148,7 @@
 		>
 			<b>{chosen.length} selected</b>
 			<button type="button" class="bulk-btn" onclick={() => startMove(chosen.map((i) => i.id))}>
-				<FolderIcon size={14} /> Move to…
+				<FolderIcon size={14} /> Move To…
 			</button>
 			{#if tagging}
 				<button type="button" class="bulk-btn" onclick={() => startTags(chosen.map((i) => i.id))}>
@@ -1195,7 +1195,7 @@
 				: ''}"
 			onclick={() => move(moveTargets, undefined)}
 		>
-			<FolderIcon size={15} aria-hidden="true" /> No folder
+			<FolderIcon size={15} aria-hidden="true" /> No Folder
 			{#if isCurrent(null)}<small class="ml-auto text-xs text-fg-subtle">Current</small>{/if}
 		</button>
 		{#each moveChoices as { folder, depth } (folder.id)}

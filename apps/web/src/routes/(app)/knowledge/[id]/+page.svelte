@@ -82,7 +82,7 @@
 				</Button>
 				{#if a.canPublish}
 					<Button href="{resolve('/(app)/knowledge/templates/new')}?from={a.id}" variant="ghost">
-						<FileText size={16} /> Save as template
+						<FileText size={16} /> Save as Template
 					</Button>
 				{/if}
 			</div>
@@ -108,13 +108,13 @@
 				<div class="flex flex-wrap gap-2">
 					{#if a.status === 'draft'}
 						<form method="POST" action="?/submit" use:enhance={done}>
-							<Button type="submit">Submit for review</Button>
+							<Button type="submit">Submit for Review</Button>
 						</form>
 					{/if}
 					{#if a.canPublish && (a.status === 'draft' || a.status === 'in_review')}
 						<form method="POST" action="?/publish" use:enhance={done}>
 							<Button type="submit" variant="primary">
-								{a.status === 'in_review' ? 'Approve and publish' : 'Publish'}
+								{a.status === 'in_review' ? 'Approve and Publish' : 'Publish'}
 							</Button>
 						</form>
 					{/if}
@@ -147,7 +147,7 @@
 					: 'text-fg-muted'}"
 				onclick={() => (showing = 'draft')}
 			>
-				Draft (revision {a.revision})
+				Draft (Revision {a.revision})
 			</button>
 			<button
 				type="button"
@@ -158,7 +158,7 @@
 					: 'text-fg-muted'}"
 				onclick={() => (showing = 'published')}
 			>
-				Published (revision {a.published?.revision})
+				Published (Revision {a.published?.revision})
 			</button>
 		</div>
 	{/if}
@@ -250,7 +250,7 @@
 		</Field>
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (rejecting = false)}>Cancel</Button>
-			<Button type="submit" variant="danger">Send back</Button>
+			<Button type="submit" variant="danger">Send Back</Button>
 		</div>
 	</form>
 </Dialog>

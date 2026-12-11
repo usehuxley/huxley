@@ -225,6 +225,6 @@
 		</fieldset>
 	{/each}
 	<div>
-		<Button type="button" onclick={add}><Plus size={14} /> Add field</Button>
+		<Button type="button" onclick={add}><Plus size={14} /> Add Field</Button>
 	</div>
 </div>

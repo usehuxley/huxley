@@ -36,7 +36,7 @@
 	onclick={show}
 	disabled={previewing}
 >
-	{previewing ? 'Previewing…' : 'Preview with the last run'}
+	{previewing ? 'Previewing…' : 'Preview with the Last Run'}
 </button>
 {#if previewed}
 	{#if previewed.error}

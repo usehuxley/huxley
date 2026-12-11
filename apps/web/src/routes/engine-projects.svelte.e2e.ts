@@ -77,7 +77,7 @@ test.describe('engine projects', () => {
 		await expect(crumbs.getByRole('button', { name: 'Projects' })).toBeVisible();
 		await expect(table.getByRole('link', { name })).toBeVisible();
 		// No folders are made here.
-		await expect(page.getByRole('button', { name: 'New folder' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'New Folder' })).toHaveCount(0);
 
 		// Remove from Project takes it out.
 		await row.getByRole('button', { name: `Actions for ${name}` }).click();
