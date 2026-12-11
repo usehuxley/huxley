@@ -434,10 +434,11 @@ async fn run_call(
     }
 }
 
-/// The system prompt (with what the conversation is about, if opened from
-/// a ticket, a client or an engine project) and the modules on at its
-/// organization. What a project holds is read as the person, through
-/// `caller`, so it shows only what they may see.
+/// The conversation's system prompt and the modules on at its
+/// organization. The prompt is built at the first turn and saved; later
+/// turns send the saved one unchanged, since Anthropic rejects earlier
+/// thinking blocks once the prompt they were written under has changed
+/// (sc-89). The assistant reads anything newer with its tools.
 async fn prompt(
     state: &AppState,
     caller: &Caller<'_>,
@@ -447,17 +448,42 @@ async fn prompt(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let context: Option<Value> =
-        sqlx::query_scalar("SELECT context FROM assistant_conversations WHERE id = $1")
+    let (context, saved): (Option<Value>, Option<String>) =
+        sqlx::query_as("SELECT context, system_prompt FROM assistant_conversations WHERE id = $1")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db_err)?
-            .flatten();
+            .unwrap_or_default();
     let modules = huxley_modules::enabled_set_at(&mut tx, org_id)
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    if let Some(saved) = saved {
+        return Ok((saved, modules));
+    }
+    let built = first_prompt(caller, context).await;
+    // Two first turns at once keep whichever was saved first.
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let system: String = sqlx::query_scalar(
+        "UPDATE assistant_conversations SET system_prompt = COALESCE(system_prompt, $2) \
+         WHERE id = $1 RETURNING system_prompt",
+    )
+    .bind(id)
+    .bind(&built)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((system, modules))
+}
+
+/// The system prompt, with what the conversation is about if opened from a
+/// ticket, a client or an engine project. What a project holds is read as
+/// the person, through `caller`, so it shows only what they may see.
+async fn first_prompt(caller: &Caller<'_>, context: Option<Value>) -> String {
     let mut system = SYSTEM.to_owned();
     if let Some(c) = context {
         let (kind, cid, label) = (
@@ -469,7 +495,7 @@ async fn prompt(
             "ticket" => "read it with get_ticket and get_ticket_notes",
             "engine_project" => {
                 system.push_str(&project_context(caller, cid).await);
-                return Ok((system, modules));
+                return system;
             }
             _ => {
                 "use its id as org_id with list_contacts, get_client_health, find_assets and find_tickets"
@@ -481,7 +507,7 @@ async fn prompt(
              \"this {kind}\" means it: {how}."
         );
     }
-    Ok((system, modules))
+    system
 }
 
 /// Most bytes of knowledge pages a project's prompt carries; the rest is
@@ -612,7 +638,9 @@ async fn project_context(caller: &Caller<'_>, id: &str) -> String {
          create_snippet_draft and create_form_draft. Read its knowledge pages before building, and follow them. \
          You may record plans, decisions and conventions on its knowledge pages with write_project_page (read a \
          page with get_project_page first, to pass its revision). You never publish anything: a person reviews \
-         and publishes the drafts. What the project holds now, as the person can see it:\n\n{fenced}"
+         and publishes the drafts. What the project held when this conversation started, as the person can see \
+         it (it may have changed since: read the current items and pages with get_engine_project and \
+         get_project_page):\n\n{fenced}"
     );
     if cut {
         let _ = write!(

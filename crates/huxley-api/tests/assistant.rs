@@ -920,6 +920,13 @@ async fn an_engine_project_conversation_works_in_the_project() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{done}");
+    // The turn after the approval sends the prompt the conversation
+    // started with, though the project now holds the new script: Anthropic
+    // rejects earlier thinking blocks once the prompt changes (sc-89).
+    let (after, _) = seen.lock().unwrap().clone().unwrap();
+    assert_eq!(after, system, "the system prompt stays as it was");
+    assert!(!after.contains("from-project-chat"), "{after}");
+    assert!(after.contains("get_engine_project"), "{after}");
     let (_, items) = s
         .call(
             &s.owner,
