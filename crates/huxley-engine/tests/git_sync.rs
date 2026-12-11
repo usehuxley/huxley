@@ -1050,3 +1050,122 @@ async fn every_kind_is_committed_in_its_folder() {
         "{message}"
     );
 }
+
+/// A project with two knowledge pages, holding the workflow `alpha`.
+const PROJECT: &str = "INSERT INTO engine_projects (id, org_id, key, name, description) VALUES
+           ('00000000-0000-7000-8000-0000000000e1', $ORG, 'new-starters', 'New starters', 'Onboarding');
+         INSERT INTO engine_project_pages (id, project_id, org_id, slug, title, body, position) VALUES
+           ('00000000-0000-7000-8000-0000000000e2', '00000000-0000-7000-8000-0000000000e1', $ORG,
+            'overview', 'Overview', E'# New starters\\n', 0),
+           ('00000000-0000-7000-8000-0000000000e3', '00000000-0000-7000-8000-0000000000e1', $ORG,
+            'conventions', 'Conventions: ours', E'- kebab-case keys\\n', 1);
+         UPDATE workflows SET project_id = '00000000-0000-7000-8000-0000000000e1' WHERE key = 'alpha';";
+
+#[tokio::test]
+async fn engine_projects_are_committed_with_their_pages() {
+    let Some(db) = isolated("git_sync_projects").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let org = ensure_root(&pools).await;
+    let engine = engine(&pools);
+    let ctx = RequestContext::system(Via::System);
+    let repo = repo_with_readme();
+    let base = serve(github(repo.clone())).await;
+    publish(&pools, org, "alpha", "one").await;
+    run(&pools, org, PROJECT).await;
+    engine
+        .save_git_connection(&ctx, org, &github_input(&base))
+        .await
+        .unwrap();
+    assert_eq!(engine.sync_git().await.unwrap(), 2);
+    {
+        let repo = repo.lock().unwrap();
+        let files = repo.files("main");
+        assert_eq!(
+            files["huxley/engine-projects/new-starters/project.yaml"],
+            "name: New starters\ndescription: Onboarding\narchived: false\n"
+        );
+        assert_eq!(
+            files["huxley/engine-projects/new-starters/knowledge/01-overview.md"],
+            "---\ntitle: Overview\n---\n# New starters\n"
+        );
+        assert_eq!(
+            files["huxley/engine-projects/new-starters/knowledge/02-conventions.md"],
+            "---\ntitle: \"Conventions: ours\"\n---\n- kebab-case keys\n"
+        );
+        let workflow: Value =
+            serde_saphyr::from_str(&files["huxley/workflows/alpha.yaml"]).unwrap();
+        assert_eq!(workflow["metadata"]["project"], "new-starters");
+        assert!(
+            repo.message("main")
+                .contains("- Update engine project new-starters")
+        );
+    }
+
+    // Reordered, one page deleted and the other changed: the numbers follow
+    // the order, and the deleted page's file goes.
+    run(
+        &pools,
+        org,
+        "UPDATE engine_project_pages SET position = 5, body = E'# New starters\\n\\nUpdated.\\n', \
+                revision = revision + 1 WHERE slug = 'overview';
+         INSERT INTO engine_project_pages (id, project_id, org_id, slug, title, body, position) VALUES
+           ('00000000-0000-7000-8000-0000000000e4', '00000000-0000-7000-8000-0000000000e1', $ORG,
+            'glossary', 'Glossary', E'HR: people\\n', 2);
+         DELETE FROM engine_project_pages WHERE slug = 'conventions';",
+    )
+    .await;
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+    {
+        let repo = repo.lock().unwrap();
+        let files = repo.files("main");
+        let pages: Vec<&str> = files
+            .keys()
+            .filter(|p| p.contains("/knowledge/"))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            pages,
+            [
+                "huxley/engine-projects/new-starters/knowledge/01-glossary.md",
+                "huxley/engine-projects/new-starters/knowledge/02-overview.md",
+            ]
+        );
+        assert!(
+            files["huxley/engine-projects/new-starters/knowledge/02-overview.md"]
+                .ends_with("Updated.\n")
+        );
+    }
+
+    // Taking the workflow out of the project commits it again, without it.
+    run(
+        &pools,
+        org,
+        "UPDATE workflows SET project_id = NULL WHERE key = 'alpha';",
+    )
+    .await;
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+    assert_eq!(
+        repo.lock().unwrap().files("main")["huxley/workflows/alpha.yaml"],
+        file("alpha", "one")
+    );
+
+    // Deleting the project removes its files.
+    run(
+        &pools,
+        org,
+        "DELETE FROM engine_projects WHERE key = 'new-starters';",
+    )
+    .await;
+    assert_eq!(engine.sync_git().await.unwrap(), 1);
+    let repo = repo.lock().unwrap();
+    assert!(
+        !repo
+            .files("main")
+            .keys()
+            .any(|p| p.contains("engine-projects/")),
+        "{:?}",
+        repo.files("main").keys()
+    );
+}

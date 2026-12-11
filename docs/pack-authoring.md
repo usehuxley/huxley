@@ -220,6 +220,8 @@ The app registration needs the permission for each resource (`User.Read.All`, `G
 
 If the pack's items are an [engine project](engine-projects.md), open the project's **Pack** tab. It lists the project's items and everything they need (the scripts they run, the workflows they call, their forms, snippets, datasets, integrations and knowledge templates), ticks what this organization has of them, and says what the installer will need: built-in packs, items it can't bring, and the variables to set. Fill in the pack's key, name and version and **Download Pack**. See [making a pack of a project](engine-projects.md#making-a-pack-of-a-project).
 
+**Include project and knowledge pages** (ticked to start with) puts the project in the pack too: its key, name and description in the manifest's `project`, and its knowledge pages as `knowledge/<NN>-<slug>.md`. Installers then get the project, with the items in it and its pages as the context for their assistant. Keep the pages about the automation (what it's for, its conventions, what to watch out for), not about one customer: they go to everyone who installs the pack. In a pack's source folder, add the `project` block to `pack.yaml` and the pages under `knowledge/` (see [the format](packs.md#the-format)).
+
 **Settings → Packs → Export a pack** does the same for items you pick one by one. Either way, datasets go in as their columns and primary key, never their rows.
 
 ## Make it safe to review
@@ -245,6 +247,8 @@ Installing a newer version upgrades in place:
 - **Integration specs** are updated. The overlay is the installer's choice: theirs stays unless they pick yours (see above).
 - **Datasets** gain columns, and their rows are kept.
 - **Knowledge templates** are updated, keeping the category the installer chose.
+- **Knowledge pages** your pack wrote are updated, unless the installer changed them since: then theirs stays. New pages are added. A page you drop stays where it is, as removed items do. Keep a page's slug (its file name, after the number) once it's published: it's how upgrades find the page.
+- **The project** keeps the name and description the installer has. Items join it when they're in no project; one the installer moved to another project stays there.
 - **Removed items** (in the old version, not the new one) are never deleted. Installers see them listed and can archive them; say in your release notes what should go.
 - **Tags** your new version no longer gives an item come off it.
 - **What installers changed is theirs:** unpublished drafts aren't overwritten, and a form's or snippet's name, description and placement stay, unless they choose yours. Don't rely on renaming things in an upgrade.

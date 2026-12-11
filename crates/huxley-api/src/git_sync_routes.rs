@@ -190,6 +190,7 @@ const READ: &[(&str, &str)] = &[
     ("snippet", permissions::SNIPPET_READ),
     ("integration", permissions::INTEGRATION_READ),
     ("kb_template", permissions::KB_WRITE),
+    ("engine_project", permissions::ENGINE_PROJECT_READ),
 ];
 
 /// The organization's published items as the files Git sync writes,

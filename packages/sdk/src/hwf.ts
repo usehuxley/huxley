@@ -3125,6 +3125,13 @@ export interface Metadata {
 	key: string;
 	name: string;
 	/**
+	 * The key of the engine project the workflow is in, as Git sync and
+	 * `huxley workflows pull` write it. Pushing the file puts the workflow
+	 * in that project (or takes it out of its own); it isn't kept in its
+	 * versions.
+	 */
+	project?: string | null;
+	/**
 	 * The workflow's shared tags, by name, as Git sync and `huxley
 	 * workflows pull` write them. Pushing the file sets the workflow's tags
 	 * to these (new names become tags for callers who may manage tags);

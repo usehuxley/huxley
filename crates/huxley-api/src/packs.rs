@@ -8,8 +8,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use huxley_core::RequestContext;
+use huxley_db::engine_project_pages;
+use huxley_db::engine_projects::{self, EngineProject};
 use huxley_db::folders::{self, FolderKind};
 use huxley_db::origin::{PackOrigin, Versioned};
+use huxley_packs::knowledge::PageFile;
 use huxley_packs::{Pack, Trust};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
@@ -145,31 +148,33 @@ fn item_files(pack: &Pack, kind: &str, key: &str) -> Vec<ReviewFile> {
     pack.files()
         .iter()
         .filter(|(path, _)| path.starts_with(&prefix))
-        .filter_map(|(path, bytes)| {
-            let text = std::str::from_utf8(bytes).ok()?;
-            let language = match path.rsplit('.').next().unwrap_or_default() {
-                "yaml" | "yml" => "yaml",
-                "json" => "json",
-                "ps1" => "powershell",
-                "py" => "python",
-                "js" => "javascript",
-                "md" => "markdown",
-                "html" => "html",
-                _ => "text",
-            };
-            let truncated = text.len() > MAX_REVIEW_TEXT;
-            let mut end = text.len().min(MAX_REVIEW_TEXT);
-            while !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            Some(ReviewFile {
-                path: path.clone(),
-                language: language.to_owned(),
-                text: text[..end].to_owned(),
-                truncated,
-            })
-        })
+        .filter_map(|(path, bytes)| Some(review_file(path, std::str::from_utf8(bytes).ok()?)))
         .collect()
+}
+
+/// A file, as a review shows it.
+fn review_file(path: &str, text: &str) -> ReviewFile {
+    let language = match path.rsplit('.').next().unwrap_or_default() {
+        "yaml" | "yml" => "yaml",
+        "json" => "json",
+        "ps1" => "powershell",
+        "py" => "python",
+        "js" => "javascript",
+        "md" => "markdown",
+        "html" => "html",
+        _ => "text",
+    };
+    let truncated = text.len() > MAX_REVIEW_TEXT;
+    let mut end = text.len().min(MAX_REVIEW_TEXT);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    ReviewFile {
+        path: path.to_owned(),
+        language: language.to_owned(),
+        text: text[..end].to_owned(),
+        truncated,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -204,6 +209,44 @@ pub struct Review {
     /// Hosts its integrations and HTTP steps call.
     pub egress: Vec<String>,
     pub scripts: Vec<ReviewScript>,
+    /// The engine project its items go in, and its knowledge pages.
+    pub project: Option<ReviewProject>,
+}
+
+/// What installing does with a pack's engine project (ADR-127).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewProject {
+    pub key: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// `add` (the organization has no project with this key: installing
+    /// makes it), `join` (it has one: the items go in it) or `archived` (it
+    /// has one, archived: restore it to install the pack).
+    pub action: String,
+    /// The name of the organization's project with this key, if it has one.
+    pub existing_name: Option<String>,
+    pub pages: Vec<ReviewPage>,
+}
+
+/// What installing does with one knowledge page.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPage {
+    pub slug: String,
+    pub title: String,
+    /// `add`; `update` (the pack installed it and it wasn't changed here:
+    /// the pack's replaces it); `same` (no change); `kept_edited` (the pack
+    /// installed it, but it was changed here since: yours stays);
+    /// `kept_existing` (a page here with its slug that the pack didn't
+    /// install: it stays); or `removed` (the installed version had it, this
+    /// one doesn't: it stays).
+    pub action: String,
+    /// The page's file in the pack (none when it's `removed`).
+    pub files: Vec<ReviewFile>,
+    /// For an `update`, `kept_edited` or `kept_existing` page that differs:
+    /// the page here and the pack's, side by side.
+    pub changes: Vec<FileChange>,
 }
 
 /// What an install created or updated, by kind then key.
@@ -215,6 +258,8 @@ pub enum InstallError {
     Content(String),
     #[error("{kind} {key:?} already exists here and wasn't installed by this pack")]
     Conflict { kind: String, key: String },
+    #[error("the engine project {0:?} is archived here: restore it to install this pack")]
+    ArchivedProject(String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -555,6 +600,7 @@ pub async fn review(
         removed,
         egress: egress(pack),
         scripts,
+        project: review_project(&mut *conn, pack, org_id).await?,
     })
 }
 
@@ -1085,6 +1131,13 @@ pub async fn install(
     let previous_tags = before.map(|b| b.item_tags).unwrap_or_default();
     let mut item_tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let current = current_ids(&mut *conn, pack, org_id, &previous).await?;
+    // Its engine project: an archived one refuses the install. Built-in
+    // items can't join projects.
+    let project = if matches!(trust, Trust::BuiltIn { .. }) {
+        None
+    } else {
+        ensure_project(&mut *conn, ctx, pack, org_id).await?
+    };
     let id_of = |kind: &str, key: &str| current.get(kind).and_then(|m| m.get(key)).copied();
     let mut items = previous.clone();
     items.remove("templates");
@@ -1259,6 +1312,9 @@ pub async fn install(
     if !templates.is_empty() {
         items.insert("templates".to_owned(), templates);
     }
+    if let Some(project) = &project {
+        install_project(&mut *conn, ctx, pack, project, &items, &origin).await?;
+    }
 
     let m = &pack.manifest;
     let (trust_label, signer) = trust_record(trust);
@@ -1329,6 +1385,12 @@ pub struct ExportRequest {
     /// rows or sync settings.
     #[serde(default)]
     pub datasets: Vec<Uuid>,
+    /// An engine project of the organization (ADR-127): its key, name and
+    /// description go in the manifest, and its knowledge pages as
+    /// `knowledge/<NN>-<slug>.md`. Installing puts the items in a project
+    /// with its key.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 fn json_bytes(value: &impl Serialize) -> Vec<u8> {
@@ -1494,6 +1556,34 @@ pub async fn export(
         files.insert(format!("workflows/{key}.yaml"), json_bytes(&draft));
         contents.workflows.push(key);
     }
+    let mut project = None;
+    if let Some(id) = request.project_id {
+        let p = engine_projects::get(&mut *conn, id)
+            .await
+            .map_err(|_| elsewhere("project"))?;
+        if p.org_id != request.org_id {
+            return Err(elsewhere("project"));
+        }
+        let pages: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT slug, title, body FROM engine_project_pages WHERE project_id = $1 \
+              ORDER BY position, slug",
+        )
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (n, (slug, title, body)) in pages.iter().enumerate() {
+            let name = huxley_packs::knowledge::file_name(n, pages.len(), slug);
+            files.insert(
+                format!("knowledge/{name}"),
+                huxley_packs::knowledge::render(title, body).into_bytes(),
+            );
+        }
+        project = Some(huxley_packs::ManifestProject {
+            key: p.key,
+            name: p.name,
+            description: p.description,
+        });
+    }
     let manifest = huxley_packs::Manifest {
         api_version: "usehuxley.io/v1".into(),
         kind: "Pack".into(),
@@ -1503,6 +1593,7 @@ pub async fn export(
         description: request.description.clone(),
         publisher: request.publisher.clone(),
         contents,
+        project,
         files: BTreeMap::new(),
     };
     huxley_packs::build(manifest, &files, None).map_err(|e| InstallError::Content(e.to_string()))
@@ -1936,6 +2027,7 @@ async fn installed_files(
         snippets: Vec::new(),
         kb_templates: Vec::new(),
         datasets: Vec::new(),
+        project_id: None,
     };
     match kind {
         "integrations" => request.integrations.push(id),
@@ -2050,6 +2142,288 @@ async fn upgrade_preview(
         workflow,
         integration,
     })
+}
+
+// ---- engine projects (ADR-127) ----
+
+/// A pack's knowledge pages, from `knowledge/<NN>-<slug>.md`, in order.
+fn pack_pages(pack: &Pack) -> Result<Vec<(String, PageFile)>, InstallError> {
+    let files: Vec<(&str, &str)> = pack
+        .files()
+        .iter()
+        .filter_map(|(path, bytes)| {
+            let name = path.strip_prefix("knowledge/")?;
+            Some((name, std::str::from_utf8(bytes).unwrap_or_default()))
+        })
+        .collect();
+    let pages = huxley_packs::knowledge::parse_all(files.iter().copied())
+        .map_err(|e| InstallError::Content(format!("knowledge/{e}")))?;
+    let count = pages.len();
+    Ok(pages
+        .into_iter()
+        .enumerate()
+        .map(|(n, page)| {
+            let path = format!(
+                "knowledge/{}",
+                huxley_packs::knowledge::file_name(n, count, &page.slug)
+            );
+            (path, page)
+        })
+        .collect())
+}
+
+/// What installing does with one of the pack's pages (or one the
+/// installed version had).
+struct PagePlan {
+    action: &'static str,
+    slug: String,
+    title: String,
+    /// The pack's file (none for a page it no longer has).
+    file: Option<(String, PageFile)>,
+    /// The page here, if there is one.
+    here: Option<engine_project_pages::PackedPage>,
+}
+
+/// What installing `pack` does with its project's pages in `project` (none:
+/// the project is made, so every page is added).
+async fn plan_pages(
+    conn: &mut PgConnection,
+    pack: &Pack,
+    project: Option<Uuid>,
+) -> Result<Vec<PagePlan>, InstallError> {
+    let pack_key = &pack.manifest.key;
+    let mut here = match project {
+        Some(id) => engine_project_pages::packed(&mut *conn, id)
+            .await
+            .map_err(|e| InstallError::Content(e.to_string()))?,
+        None => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for (path, page) in pack_pages(pack)? {
+        // The page with its slug, or the one the pack gave it (renamed here).
+        let at = here.iter().position(|p| p.slug == page.slug).or_else(|| {
+            here.iter().position(|p| {
+                p.pack_key.as_deref() == Some(pack_key)
+                    && p.pack_slug.as_deref() == Some(&page.slug)
+            })
+        });
+        let existing = at.map(|n| here.remove(n));
+        let action = match &existing {
+            None => "add",
+            Some(p) if p.untouched_from(pack_key) => {
+                if p.title == page.title && p.body == page.body && p.slug == page.slug {
+                    "same"
+                } else {
+                    "update"
+                }
+            }
+            Some(p) if p.pack_key.as_deref() == Some(pack_key) => "kept_edited",
+            Some(_) => "kept_existing",
+        };
+        out.push(PagePlan {
+            action,
+            slug: page.slug.clone(),
+            title: page.title.clone(),
+            file: Some((path, page)),
+            here: existing,
+        });
+    }
+    // The pack's pages that this version doesn't have stay.
+    for p in here
+        .into_iter()
+        .filter(|p| p.pack_key.as_deref() == Some(pack_key))
+    {
+        out.push(PagePlan {
+            action: "removed",
+            slug: p.slug.clone(),
+            title: p.title.clone(),
+            file: None,
+            here: Some(p),
+        });
+    }
+    Ok(out)
+}
+
+/// The organization's project with the pack's project's key, if any.
+async fn pack_project(
+    conn: &mut PgConnection,
+    pack: &Pack,
+    org_id: Uuid,
+) -> Result<Option<EngineProject>, InstallError> {
+    let Some(project) = &pack.manifest.project else {
+        return Ok(None);
+    };
+    engine_projects::by_key(conn, org_id, &project.key)
+        .await
+        .map_err(|e| InstallError::Content(e.to_string()))
+}
+
+/// What installing does with the pack's project and its pages.
+async fn review_project(
+    conn: &mut PgConnection,
+    pack: &Pack,
+    org_id: Uuid,
+) -> Result<Option<ReviewProject>, InstallError> {
+    let Some(manifest) = &pack.manifest.project else {
+        return Ok(None);
+    };
+    let existing = pack_project(&mut *conn, pack, org_id).await?;
+    let action = match &existing {
+        None => "add",
+        Some(p) if p.archived => "archived",
+        Some(_) => "join",
+    };
+    let mut pages = Vec::new();
+    for plan in plan_pages(&mut *conn, pack, existing.as_ref().map(|p| p.id)).await? {
+        let files = plan
+            .file
+            .iter()
+            .map(|(path, page)| {
+                review_file(
+                    path,
+                    &huxley_packs::knowledge::render(&page.title, &page.body),
+                )
+            })
+            .collect();
+        let mut changes = Vec::new();
+        if let (Some((path, page)), Some(here)) = (&plan.file, &plan.here) {
+            let installed = huxley_packs::knowledge::render(&here.title, &here.body);
+            let theirs = huxley_packs::knowledge::render(&page.title, &page.body);
+            if installed != theirs {
+                changes.push(FileChange {
+                    path: path.clone(),
+                    language: "markdown".to_owned(),
+                    installed,
+                    pack: theirs,
+                });
+            }
+        }
+        pages.push(ReviewPage {
+            slug: plan.slug,
+            title: plan.title,
+            action: plan.action.to_owned(),
+            files,
+            changes,
+        });
+    }
+    Ok(Some(ReviewProject {
+        key: manifest.key.clone(),
+        name: manifest.name.clone(),
+        description: manifest.description.clone(),
+        action: action.to_owned(),
+        existing_name: existing.map(|p| p.name),
+        pages,
+    }))
+}
+
+/// The kinds of items that go in a project, and their folder kinds.
+const PROJECT_KINDS: [(&str, FolderKind); 5] = [
+    ("workflows", FolderKind::Workflow),
+    ("forms", FolderKind::Form),
+    ("scripts", FolderKind::Script),
+    ("snippets", FolderKind::Snippet),
+    ("datasets", FolderKind::Dataset),
+];
+
+/// The pack's project: made if the organization has none with its key
+/// (an archived one refuses the install). Checked before anything is
+/// installed.
+async fn ensure_project(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    pack: &Pack,
+    org_id: Uuid,
+) -> Result<Option<EngineProject>, InstallError> {
+    let Some(manifest) = &pack.manifest.project else {
+        return Ok(None);
+    };
+    let bad = |e: &dyn std::fmt::Display| InstallError::Content(format!("project: {e}"));
+    match pack_project(&mut *conn, pack, org_id).await? {
+        Some(p) if p.archived => Err(InstallError::ArchivedProject(p.key)),
+        Some(p) => Ok(Some(p)),
+        None => {
+            let input = engine_projects::NewEngineProject {
+                key: manifest.key.clone(),
+                name: manifest.name.clone(),
+                description: manifest.description.clone(),
+            };
+            engine_projects::create(&mut *conn, ctx, org_id, &input)
+                .await
+                .map(Some)
+                .map_err(|e| bad(&e))
+        }
+    }
+}
+
+/// Puts the pack's items in `project`: those in no project (one moved to
+/// another project here stays there), and writes its pages as
+/// [`plan_pages`] says.
+async fn install_project(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    pack: &Pack,
+    project: &EngineProject,
+    items: &Items,
+    origin: &PackOrigin,
+) -> Result<(), InstallError> {
+    let bad = |e: &dyn std::fmt::Display| InstallError::Content(format!("project: {e}"));
+    for (kind, folder_kind) in PROJECT_KINDS {
+        let mut joining = Vec::new();
+        for key in keys(pack, kind) {
+            let Some(id) = items.get(kind).and_then(|m| m.get(key)).copied() else {
+                continue;
+            };
+            let membership = engine_projects::membership(&mut *conn, folder_kind, id)
+                .await
+                .map_err(|e| bad(&e))?;
+            if membership.project_id.is_none() && !membership.system {
+                joining.push(id);
+            }
+        }
+        if !joining.is_empty() {
+            engine_projects::set_items(&mut *conn, ctx, folder_kind, &joining, Some(project.id))
+                .await
+                .map_err(|e| bad(&e))?;
+        }
+    }
+    for plan in plan_pages(&mut *conn, pack, Some(project.id)).await? {
+        let page_err = |e: engine_project_pages::PageError| {
+            InstallError::Content(format!("knowledge page {}: {e}", plan.slug))
+        };
+        let id = match (plan.action, &plan.file, &plan.here) {
+            ("add", Some((_, page)), _) => {
+                let input = engine_project_pages::NewPage {
+                    slug: page.slug.clone(),
+                    title: page.title.clone(),
+                    body: page.body.clone(),
+                };
+                engine_project_pages::create(&mut *conn, ctx, project.id, &input)
+                    .await
+                    .map_err(page_err)?
+                    .id
+            }
+            ("update", Some((_, page)), Some(here)) => {
+                let changes = engine_project_pages::PageChanges {
+                    revision: here.revision,
+                    title: Some(page.title.clone()),
+                    slug: None,
+                    body: Some(page.body.clone()),
+                };
+                engine_project_pages::update(&mut *conn, ctx, project.id, &here.slug, &changes)
+                    .await
+                    .map_err(page_err)?
+                    .id
+            }
+            // Still the pack's, as it was: now this version's.
+            ("same", _, Some(here)) => here.id,
+            // Changed here, someone else's, or gone from the pack: it stays.
+            _ => continue,
+        };
+        engine_project_pages::stamp(&mut *conn, id, origin)
+            .await
+            .map_err(page_err)?;
+    }
+    Ok(())
 }
 
 /// What identifies a trigger in a document: its `id`, or else its type.

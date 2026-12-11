@@ -10,10 +10,31 @@
 	let { data, form }: PageProps = $props();
 
 	let review = $derived(form && 'review' in form ? form.review : undefined);
+	// The organization the review is for (installing goes there).
+	let reviewOrg = $derived(form && 'orgId' in form && form.orgId ? form.orgId : data.orgId);
 	let conflicts = $derived(review?.items.filter((i) => i.action === 'conflict') ?? []);
 	// The item being read, before installing.
 	let viewing = $state<NonNullable<typeof review>['items'][number] | null>(null);
 	let viewerOpen = $state(false);
+	// The knowledge page being read.
+	type ReviewPage = NonNullable<NonNullable<typeof review>['project']>['pages'][number];
+	let viewingPage = $state<ReviewPage | null>(null);
+	let pageViewerOpen = $state(false);
+	let archivedProject = $derived(review?.project?.action === 'archived');
+	const pageActions: Record<string, string> = {
+		add: 'Adds',
+		update: 'Updates',
+		same: 'No changes',
+		kept_edited: 'Stays',
+		kept_existing: 'Stays',
+		removed: 'Stays'
+	};
+	const pageNotes: Record<string, string> = {
+		kept_edited:
+			"Changed here since the pack installed it: yours stays, and the pack's isn't written.",
+		kept_existing: "A page here already has this slug: it stays, and the pack's isn't written.",
+		removed: 'No longer in the pack: it stays as it is.'
+	};
 	const kinds: Record<string, string> = {
 		integrations: 'Integration',
 		workflows: 'Workflow (published, triggers off)',
@@ -243,6 +264,80 @@
 					</ul>
 				</div>
 
+				{#if review.project}
+					{@const project = review.project}
+					<div aria-label="Engine project" role="group">
+						<h3 class="font-medium text-fg">Engine project</h3>
+						{#if project.action === 'add'}
+							<p class="mt-1 text-fg-muted">
+								Makes the project <span class="font-medium text-fg">{project.name}</span>
+								<code class="font-mono text-xs">{project.key}</code> and puts the items in it.
+							</p>
+						{:else if project.action === 'join'}
+							<p class="mt-1 text-fg-muted">
+								Puts the items in the project
+								<span class="font-medium text-fg">{project.existingName ?? project.name}</span>
+								<code class="font-mono text-xs">{project.key}</code>, which is here already. Items
+								already in another project stay there.
+							</p>
+						{:else}
+							<p class="mt-1 rounded-control bg-warning-soft p-3 text-warning" role="alert">
+								The project {project.existingName ?? project.name}
+								<code class="font-mono text-xs">{project.key}</code> is archived here. Restore it to install
+								this pack.
+							</p>
+						{/if}
+						{#if project.pages.length}
+							<ul class="mt-1 flex flex-col divide-y divide-border" aria-label="Knowledge pages">
+								{#each project.pages as p (p.slug)}
+									<li class="flex items-center justify-between gap-4 py-2">
+										<span>
+											Knowledge page {p.title} <code class="font-mono text-xs">{p.slug}</code>
+											{#if pageNotes[p.action]}
+												<span
+													class="block text-xs {p.action === 'removed'
+														? 'text-fg-muted'
+														: 'text-warning'}"
+												>
+													{pageNotes[p.action]}
+												</span>
+											{/if}
+										</span>
+										<span class="flex shrink-0 items-center gap-2">
+											{#if p.action === 'update'}
+												<span class="text-xs text-fg-muted">Not changed here since installed</span>
+											{/if}
+											{#if p.files.length > 0}
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													aria-label="View knowledge page {p.slug}"
+													onclick={() => {
+														viewingPage = p;
+														pageViewerOpen = true;
+													}}
+												>
+													<Eye size={14} /> View
+												</Button>
+											{/if}
+											<Badge
+												tone={p.action === 'update'
+													? 'info'
+													: p.action === 'kept_edited' || p.action === 'kept_existing'
+														? 'warning'
+														: 'neutral'}
+											>
+												{pageActions[p.action] ?? p.action}
+											</Badge>
+										</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				{/if}
+
 				{#if review.removed.length > 0}
 					<div>
 						<h3 class="font-medium text-fg">No longer in the pack</h3>
@@ -314,11 +409,17 @@
 					</p>
 				{/if}
 
-				<form method="POST" action="?/install" id="install-form" use:enhance class="flex gap-2">
+				<form
+					method="POST"
+					action="?org={reviewOrg}&/install"
+					id="install-form"
+					use:enhance
+					class="flex gap-2"
+				>
 					<input type="hidden" name="uploadId" value={review.uploadId} />
-					<input type="hidden" name="orgId" value={data.orgId} />
+					<input type="hidden" name="orgId" value={reviewOrg} />
 					<input type="hidden" name="version" value={review.version} />
-					<Button type="submit" disabled={conflicts.length > 0}>
+					<Button type="submit" disabled={conflicts.length > 0 || archivedProject}>
 						{review.versionChange === 'downgrade'
 							? 'Roll Back'
 							: review.versionChange === 'same'
@@ -351,7 +452,7 @@
 						</div>
 						<span class="flex flex-wrap items-center justify-end gap-2">
 							{#each data.history.filter((h) => h.key === pack.key && h.version !== pack.version) as earlier (earlier.id)}
-								<form method="POST" action="?/rollback" use:enhance>
+								<form method="POST" action="?org={data.orgId}&/rollback" use:enhance>
 									<input type="hidden" name="historyId" value={earlier.id} />
 									<input type="hidden" name="orgId" value={data.orgId} />
 									<Button
@@ -386,7 +487,7 @@
 							<p class="font-medium text-fg">{pack.name} {pack.version}</p>
 							<p class="text-xs text-fg-muted">{pack.description}</p>
 						</div>
-						<form method="POST" action="?/reviewBuiltin" use:enhance>
+						<form method="POST" action="?org={data.orgId}&/reviewBuiltin" use:enhance>
 							<input type="hidden" name="orgId" value={data.orgId} />
 							<input type="hidden" name="key" value={pack.key} />
 							<Button type="submit" variant="secondary" size="sm" aria-label="Review {pack.name}">
@@ -450,7 +551,7 @@
 								</Badge>
 								<form
 									method="POST"
-									action="?/reviewRegistry"
+									action="?org={data.orgId}&/reviewRegistry"
 									use:enhance
 									class="flex items-center gap-2"
 								>
@@ -492,7 +593,7 @@
 	>
 		<form
 			method="POST"
-			action="?/upload"
+			action="?org={data.orgId}&/upload"
 			enctype="multipart/form-data"
 			use:enhance
 			class="flex flex-wrap items-end gap-3"
@@ -560,6 +661,17 @@
 		{/if}
 	</Card>
 </div>
+
+{#if viewingPage}
+	<Dialog
+		bind:open={pageViewerOpen}
+		title="Knowledge page: {viewingPage.title}"
+		description="As it is in the pack. Nothing is installed until you install the pack."
+		size="wide"
+	>
+		<PackItemViewer kind="knowledge" changes={viewingPage.changes} files={viewingPage.files} />
+	</Dialog>
+{/if}
 
 {#if viewing}
 	<Dialog

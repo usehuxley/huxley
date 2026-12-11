@@ -1068,6 +1068,7 @@ use crate::workforce_routes;
         crate::engine_project_routes::delete_project,
         crate::engine_project_routes::list_project_items,
         crate::engine_project_routes::set_project_items,
+        crate::engine_project_routes::set_project_tags,
         crate::engine_project_pack_routes::pack_plan,
         crate::engine_project_page_routes::list_pages,
         crate::engine_project_page_routes::create_page,

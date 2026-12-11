@@ -879,6 +879,13 @@
         "name": {
           "type": "string"
         },
+        "project": {
+          "description": "The key of the engine project the workflow is in, as Git sync and\n`huxley workflows pull` write it. Pushing the file puts the workflow\nin that project (or takes it out of its own); it isn't kept in its\nversions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "tags": {
           "description": "The workflow's shared tags, by name, as Git sync and `huxley\nworkflows pull` write them. Pushing the file sets the workflow's tags\nto these (new names become tags for callers who may manage tags);\nthey aren't kept in its versions.",
           "items": {

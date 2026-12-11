@@ -135,13 +135,9 @@ pub async fn run(command: WorkflowCommand) -> anyhow::Result<()> {
             publish,
             notes,
         } => {
-            push(
-                &Client::new(&server).await?,
-                &paths,
-                publish,
-                notes.as_deref(),
-            )
-            .await
+            let client = Client::new(&server).await?;
+            let projects = Projects::load(&client).await;
+            push(&client, &paths, publish, notes.as_deref(), &projects).await
         }
         WorkflowCommand::Test {
             server,
@@ -533,7 +529,7 @@ impl Client {
         Ok(true)
     }
 
-    async fn workflows(&self) -> anyhow::Result<BTreeMap<String, Json>> {
+    pub(crate) async fn workflows(&self) -> anyhow::Result<BTreeMap<String, Json>> {
         let all = self.get("/api/v1/workflows").await?;
         Ok(all
             .as_array()
@@ -586,6 +582,131 @@ fn with_tags(document: &Json, tags: Option<&Vec<String>>) -> Json {
     document
 }
 
+/// A workflow document as files carry it: with the key of the engine
+/// project it's in as `metadata.project` (left out when it's in none, or
+/// the token can't see that project).
+fn with_project(document: &Json, project: Option<&str>) -> Json {
+    let mut document = document.clone();
+    if let Some(metadata) = document.get_mut("metadata").and_then(Json::as_object_mut) {
+        match project {
+            Some(key) => {
+                metadata.insert("project".to_owned(), json!(key));
+            }
+            None => {
+                metadata.remove("project");
+            }
+        }
+    }
+    document
+}
+
+/// Takes `metadata.project` out of a document: it says which engine
+/// project the workflow is in, which isn't part of its versions.
+fn take_project(document: &mut Json) -> Option<String> {
+    document
+        .get_mut("metadata")
+        .and_then(Json::as_object_mut)
+        .and_then(|m| m.remove("project"))
+        .and_then(|p| p.as_str().map(str::to_owned))
+}
+
+/// The organization's engine projects (ADR-127) the token can see, to
+/// write and read the `project` an item's file names.
+#[derive(Debug, Default)]
+pub(crate) struct Projects {
+    by_key: BTreeMap<String, String>,
+    by_id: BTreeMap<String, String>,
+    /// The token can see them (`engine_project:read`).
+    visible: bool,
+}
+
+impl Projects {
+    /// The organization's projects, archived ones too. None when the token
+    /// can't see them.
+    pub(crate) async fn load(client: &Client) -> Self {
+        let mut out = Self::default();
+        let Ok(all) = client
+            .get(&format!(
+                "/api/v1/engine-projects?orgId={}&archived=true",
+                client.org_id
+            ))
+            .await
+        else {
+            return out;
+        };
+        out.visible = true;
+        for p in all.as_array().into_iter().flatten() {
+            if let (Some(id), Some(key)) = (p["id"].as_str(), p["key"].as_str()) {
+                out.add(key, id);
+            }
+        }
+        out
+    }
+
+    pub(crate) fn add(&mut self, key: &str, id: &str) {
+        self.by_key.insert(key.to_owned(), id.to_owned());
+        self.by_id.insert(id.to_owned(), key.to_owned());
+    }
+
+    pub(crate) fn id_of(&self, key: &str) -> Option<&str> {
+        self.by_key.get(key).map(String::as_str)
+    }
+
+    /// The key of the project with `id`, if the token can see it.
+    pub(crate) fn key_of(&self, id: Option<&str>) -> Option<&str> {
+        id.and_then(|id| self.by_id.get(id)).map(String::as_str)
+    }
+
+    /// Puts an item (`item` as its list has it, none if it was just made,
+    /// so it's in no project) in the project its file names, or takes it
+    /// out of its own when the file names none. A project this push didn't
+    /// make and the server doesn't have, or a change the server refuses,
+    /// is reported for that item, not fatal.
+    pub(crate) async fn place(
+        &self,
+        client: &Client,
+        kind: &str,
+        id: &str,
+        item: Option<&Json>,
+        key: &str,
+        wanted: Option<&str>,
+    ) {
+        let current_id = item.and_then(|i| i["projectId"].as_str());
+        let current = self.key_of(current_id);
+        if current == wanted || !self.visible {
+            return;
+        }
+        // In a project the token can't see: leave it.
+        if current_id.is_some() && current.is_none() && wanted.is_none() {
+            return;
+        }
+        let project_id = match wanted {
+            Some(project) => {
+                let Some(id) = self.id_of(project) else {
+                    println!(
+                        "  couldn't put {kind} {key} in project {project}: there's no project {project}, \
+                         and engine-projects/{project}/project.yaml isn't in these files"
+                    );
+                    return;
+                };
+                Some(id)
+            }
+            None => None,
+        };
+        let body = json!({ "kind": kind, "itemIds": [id], "projectId": project_id });
+        match client.post("/api/v1/engine-projects/items", &body).await {
+            Ok(_) => match wanted {
+                Some(project) => println!("put {kind} {key} in project {project}"),
+                None => println!(
+                    "took {kind} {key} out of project {}",
+                    current.unwrap_or("?")
+                ),
+            },
+            Err(e) => println!("  couldn't change {kind} {key}'s project: {e:#}"),
+        }
+    }
+}
+
 /// Takes `metadata.tags` out of a document: they're the workflow's shared
 /// tags, not part of its versions.
 fn take_tags(document: &mut Json) -> Vec<String> {
@@ -634,6 +755,7 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
     let workflows = client.workflows().await?;
     let folders = client.folders().await?;
     let tags = client.tags_of("workflow").await?;
+    let projects = Projects::load(client).await;
     // Files already here: a workflow that moved folder leaves its old file.
     let before = files_by_key(&found(&[dir.to_path_buf()])?);
     for key in keys {
@@ -654,7 +776,9 @@ async fn pull(client: &Client, dir: &Path, keys: &[String]) -> anyhow::Result<()
         }
         std::fs::create_dir_all(&path)?;
         path.push(format!("{key}.yaml"));
-        let text = huxley_hwf::yaml::to_file(&with_tags(&detail["draft"], tags.get(id)))?;
+        let document = with_tags(&detail["draft"], tags.get(id));
+        let project = projects.key_of(summary["projectId"].as_str());
+        let text = huxley_hwf::yaml::to_file(&with_project(&document, project))?;
         std::fs::write(&path, text)
             .with_context(|| format!("failed to write {}", path.display()))?;
         println!("pulled {}", path.display());
@@ -675,6 +799,7 @@ async fn diff(client: &Client, paths: &[PathBuf]) -> anyhow::Result<()> {
     let workflows = client.workflows().await?;
     let folders = client.folders().await?;
     let tags = client.tags_of("workflow").await?;
+    let projects = Projects::load(client).await;
     let mut differ = 0;
     for Found { path, folder } in found(paths)? {
         let document = load(&path)?;
@@ -699,7 +824,8 @@ async fn diff(client: &Client, paths: &[PathBuf]) -> anyhow::Result<()> {
         }
         let id = summary["id"].as_str().unwrap_or_default();
         let draft = &client.get(&format!("/api/v1/workflows/{id}")).await?["draft"];
-        let remote = to_yaml(&with_tags(draft, tags.get(id)))?;
+        let project = projects.key_of(summary["projectId"].as_str());
+        let remote = to_yaml(&with_project(&with_tags(draft, tags.get(id)), project))?;
         if remote == local {
             println!("same  {}", path.display());
         } else {
@@ -724,6 +850,7 @@ pub(crate) async fn push(
     paths: &[PathBuf],
     publish: bool,
     notes: Option<&str>,
+    projects: &Projects,
 ) -> anyhow::Result<()> {
     let workflows = client.workflows().await?;
     let mut folders = client.folders().await?;
@@ -737,6 +864,7 @@ pub(crate) async fn push(
         let mut document = load(&path)?;
         let key = key_of(&document, &path)?;
         let wanted = take_tags(&mut document);
+        let project = take_project(&mut document);
         let saved = match workflows.get(&key) {
             Some(summary) => {
                 let id = summary["id"].as_str().unwrap_or_default();
@@ -783,6 +911,16 @@ pub(crate) async fn push(
             Ok(false) => {}
             Err(e) => println!("  couldn't tag {key}: {e:#}"),
         }
+        projects
+            .place(
+                client,
+                "workflow",
+                &id,
+                workflows.get(&key),
+                &key,
+                project.as_deref(),
+            )
+            .await;
         if let Some(folder) = &folder {
             file_in(client, &mut folders, &saved, &key, folder).await?;
         }
@@ -1217,22 +1355,40 @@ pub(crate) mod folder_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("alpha.yaml");
         std::fs::write(&file, to_yaml(&workflow("alpha")).unwrap()).unwrap();
-        push(&client, std::slice::from_ref(&file), true, None)
-            .await
-            .unwrap();
+        push(
+            &client,
+            std::slice::from_ref(&file),
+            true,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(version(&client).await, 1);
         // The same file again (as CI does after a merge): no new version.
-        push(&client, std::slice::from_ref(&file), true, None)
-            .await
-            .unwrap();
+        push(
+            &client,
+            std::slice::from_ref(&file),
+            true,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(version(&client).await, 1);
         // A change is published.
         let mut changed = workflow("alpha");
         changed["metadata"]["description"] = json!("Now described");
         std::fs::write(&file, to_yaml(&changed).unwrap()).unwrap();
-        push(&client, std::slice::from_ref(&file), true, None)
-            .await
-            .unwrap();
+        push(
+            &client,
+            std::slice::from_ref(&file),
+            true,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(version(&client).await, 2);
     }
 
@@ -1277,16 +1433,28 @@ pub(crate) mod folder_tests {
         std::fs::rename(dir.join("beta.yaml"), dir.join("Ops/Daily/beta.yaml")).unwrap();
         std::fs::rename(dir.join("Ops/alpha.yaml"), dir.join("alpha.yaml")).unwrap();
         assert!(diff(&client, std::slice::from_ref(&dir)).await.is_err());
-        push(&client, std::slice::from_ref(&dir), false, None)
-            .await
-            .unwrap();
+        push(
+            &client,
+            std::slice::from_ref(&dir),
+            false,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(folder_of(&client, "beta").await, "Ops/Daily");
         assert_eq!(folder_of(&client, "alpha").await, "unfiled");
         diff(&client, std::slice::from_ref(&dir)).await.unwrap();
         // A file named on its own keeps its workflow where it is.
-        push(&client, &[dir.join("alpha.yaml")], false, None)
-            .await
-            .unwrap();
+        push(
+            &client,
+            &[dir.join("alpha.yaml")],
+            false,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(folder_of(&client, "beta").await, "Ops/Daily");
 
         // Moved on the server: pulling moves the file.
@@ -1304,9 +1472,15 @@ pub(crate) mod folder_tests {
 
         // The same workflow in two files is refused.
         std::fs::copy(dir.join("alpha.yaml"), dir.join("Ops/alpha.yaml")).unwrap();
-        let err = push(&client, std::slice::from_ref(&dir), false, None)
-            .await
-            .unwrap_err();
+        let err = push(
+            &client,
+            std::slice::from_ref(&dir),
+            false,
+            None,
+            &Projects::default(),
+        )
+        .await
+        .unwrap_err();
         assert!(err.to_string().contains("more than one file"), "{err}");
         std::fs::remove_dir_all(&dir).ok();
     }

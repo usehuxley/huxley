@@ -48,6 +48,12 @@ pub struct Metadata {
     /// they aren't kept in its versions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// The key of the engine project the workflow is in, as Git sync and
+    /// `huxley workflows pull` write it. Pushing the file puts the workflow
+    /// in that project (or takes it out of its own); it isn't kept in its
+    /// versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]

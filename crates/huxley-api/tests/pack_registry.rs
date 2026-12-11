@@ -59,6 +59,7 @@ fn pack(key: &str, version: &str, signer: &SigningKey) -> Vec<u8> {
             forms: vec![format!("{name}-form")],
             ..Contents::default()
         },
+        project: None,
         files: BTreeMap::new(),
     };
     let files: BTreeMap<String, Vec<u8>> = [(

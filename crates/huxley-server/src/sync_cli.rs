@@ -1,8 +1,8 @@
 //! `huxley sync`: an organization's published items as files, in the
 //! layout Git sync commits (ADR-116): `workflows/`, `forms/`, `scripts/`,
-//! `snippets/`, `integrations/` and `kb-templates/`. Pull them into a
-//! repository, see how it differs, and push its changes back, from CI or
-//! by hand.
+//! `snippets/`, `integrations/`, `kb-templates/` and `engine-projects/`
+//! (ADR-127). Pull them into a repository, see how it differs, and push its
+//! changes back, from CI or by hand.
 //!
 //! The server renders the files (the same code Git sync uses), so pulled
 //! files match committed ones byte for byte. Push compares parsed values,
@@ -15,7 +15,7 @@ use anyhow::{Context, bail};
 use clap::Subcommand;
 use serde_json::{Value as Json, json};
 
-use crate::workflow_cli::{Client, Connection, file_as, show_tags, tag_names};
+use crate::workflow_cli::{Client, Connection, Projects, file_as, show_tags, tag_names};
 
 #[derive(Debug, Subcommand)]
 pub enum SyncCommand {
@@ -156,8 +156,60 @@ fn key_of(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
 
+/// Where engine projects go: `engine-projects/<key>/project.yaml` and
+/// `engine-projects/<key>/knowledge/<NN>-<slug>.md`.
+const PROJECTS_DIR: &str = "engine-projects";
+
+/// Each engine project's files in `dir`: its `project.yaml` and knowledge
+/// pages. Anything else in its folder (a README) isn't Huxley's.
+fn local_projects(dir: &Path) -> anyhow::Result<Vec<Local>> {
+    let mut out = Vec::new();
+    let root = dir.join(PROJECTS_DIR);
+    if !root.is_dir() {
+        return Ok(out);
+    }
+    let mut projects: Vec<_> = std::fs::read_dir(&root)
+        .with_context(|| format!("failed to read {}", root.display()))?
+        .collect::<Result<_, _>>()?;
+    projects.sort_by_key(std::fs::DirEntry::file_name);
+    for project in projects {
+        let key = project.file_name().to_string_lossy().into_owned();
+        if key.starts_with('.') || !project.file_type()?.is_dir() {
+            continue;
+        }
+        let mut add = |rel: String, file: PathBuf| {
+            out.push(Local {
+                path: format!("{PROJECTS_DIR}/{key}/{rel}"),
+                kind: "engine_project",
+                key: key.clone(),
+                folder: Vec::new(),
+                file,
+            });
+        };
+        let main = project.path().join("project.yaml");
+        if main.is_file() {
+            add("project.yaml".to_owned(), main);
+        }
+        let pages = project.path().join(huxley_packs::knowledge::FOLDER);
+        if pages.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(&pages)
+                .with_context(|| format!("failed to read {}", pages.display()))?
+                .collect::<Result<_, _>>()?;
+            entries.sort_by_key(std::fs::DirEntry::file_name);
+            for entry in entries {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let markdown = entry.path().extension().is_some_and(|e| e == "md");
+                if !name.starts_with('.') && markdown && entry.file_type()?.is_file() {
+                    add(format!("knowledge/{name}"), entry.path());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Every file under the kinds' directories in `dir`, skipping hidden ones
-/// and workflow tests.
+/// and workflow tests, and each engine project's files.
 fn local(dir: &Path) -> anyhow::Result<Vec<Local>> {
     fn walk(
         root: &Path,
@@ -206,6 +258,7 @@ fn local(dir: &Path) -> anyhow::Result<Vec<Local>> {
             walk(dir, &at, kind, &mut Vec::new(), &mut out)?;
         }
     }
+    out.extend(local_projects(dir)?);
     Ok(out)
 }
 
@@ -270,8 +323,9 @@ async fn pull(client: &Client, dir: &Path, include_system: bool) -> anyhow::Resu
             println!("removed {} (it moved)", old.path);
         }
     }
+    let projects = items.iter().filter(|(k, _)| *k == "engine_project").count();
     println!(
-        "{} file(s) of {} item(s) pulled.",
+        "{} file(s) of {} item(s) pulled, {projects} of them engine projects.",
         remote.len(),
         items.len()
     );
@@ -374,20 +428,27 @@ fn differs(here: &Json, there: Option<&str>, fields: &[&str]) -> bool {
     fields.iter().any(|f| here[*f] != there[*f])
 }
 
+#[allow(clippy::too_many_lines)] // projects, workflows, then each kind of item, then archiving
 async fn push(
     client: &Client,
     dir: &Path,
     publish: bool,
     notes: Option<&str>,
 ) -> anyhow::Result<()> {
+    // Engine projects first, so items can go in the ones made here.
+    let mut projects = Projects::load(client).await;
+    let archiving = push_projects(client, dir, &mut projects).await?;
     let workflows = dir.join("workflows");
     if workflows.is_dir() {
-        crate::workflow_cli::push(client, &[workflows], publish, notes).await?;
+        crate::workflow_cli::push(client, &[workflows], publish, notes, &projects).await?;
     }
     let remote = remote(client, true).await?;
     let local = local(dir)?;
     let mut items: BTreeMap<(&'static str, &str), Vec<&Local>> = BTreeMap::new();
-    for l in local.iter().filter(|l| l.kind != "workflow") {
+    for l in local
+        .iter()
+        .filter(|l| l.kind != "workflow" && l.kind != "engine_project")
+    {
         items.entry((l.kind, l.key.as_str())).or_default().push(l);
     }
     let mut lists: BTreeMap<&str, BTreeMap<String, Json>> = BTreeMap::new();
@@ -469,9 +530,281 @@ async fn push(
             }
             let list = folders.get_mut(kind).expect("just loaded");
             file_as(client, kind, list, &saved, key, item.folder()).await?;
+            // The engine project, by key, when the file's differs.
+            if let Ok(here) = item.main().and_then(|m| load(&m.file))
+                && differs(&here, item.there(".yaml"), &["project"])
+            {
+                let id = saved["id"].as_str().unwrap_or_default();
+                let wanted = here["project"].as_str();
+                projects
+                    .place(client, kind, id, existing.as_ref(), key, wanted)
+                    .await;
+            }
         }
     }
-    println!("{saved_count} item(s) saved besides workflows.");
+    println!("{saved_count} item(s) saved besides workflows and engine projects.");
+    // Archived last: an archived project takes no new items.
+    for (key, id) in archiving {
+        let body = json!({ "archived": true });
+        let path = format!("/api/v1/engine-projects/{id}");
+        match client
+            .send(reqwest::Method::PATCH, &path, Some(&body))
+            .await
+        {
+            Ok(_) => println!("archived engine project {key}"),
+            Err(e) => println!("  couldn't archive engine project {key}: {e:#}"),
+        }
+    }
+    Ok(())
+}
+
+/// A knowledge page as files have it.
+type PageFile = huxley_packs::knowledge::PageFile;
+
+/// The pages among an engine project's files (path, text), in order.
+fn pages_of<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> anyhow::Result<Vec<PageFile>> {
+    let pages: Vec<(&str, &str)> = files
+        .filter_map(|(path, text)| Some((path.rsplit_once("/knowledge/")?.1, text)))
+        .collect();
+    huxley_packs::knowledge::parse_all(pages).map_err(|e| anyhow::anyhow!(e))
+}
+
+/// Saves the engine projects in `engine-projects/` that differ from the
+/// server's: made or changed (name, description, restored), their tags,
+/// and their knowledge pages added, saved over (a page has no drafts: the
+/// file wins, and its revision goes up), deleted when their files are gone,
+/// and put in the files' order. Projects with no folder here are left
+/// alone. Returns those to archive once their items are in them.
+async fn push_projects(
+    client: &Client,
+    dir: &Path,
+    projects: &mut Projects,
+) -> anyhow::Result<Vec<(String, String)>> {
+    let local = local_projects(dir)?;
+    if local.is_empty() {
+        return Ok(Vec::new());
+    }
+    let remote = remote(client, true).await?;
+    let mut by_key: BTreeMap<&str, Vec<&Local>> = BTreeMap::new();
+    for l in &local {
+        by_key.entry(l.key.as_str()).or_default().push(l);
+    }
+    let mut archiving = Vec::new();
+    let mut saved = 0;
+    for (key, files) in by_key {
+        let theirs: Vec<(&String, &Remote)> = remote
+            .iter()
+            .filter(|(_, r)| r.kind == "engine_project" && r.key == key)
+            .collect();
+        let unchanged = files.len() == theirs.len()
+            && files.iter().all(|l| {
+                theirs.iter().any(|(p, r)| {
+                    **p == l.path
+                        && std::fs::read_to_string(&l.file).is_ok_and(|t| same(p, &t, &r.content))
+                })
+            });
+        if unchanged {
+            continue;
+        }
+        match push_project(client, key, &files, &theirs, projects).await {
+            Ok(archive) => {
+                saved += 1;
+                archiving.extend(archive);
+            }
+            Err(e) => println!("couldn't save engine project {key}: {e:#}"),
+        }
+    }
+    println!("{saved} engine project(s) saved.");
+    Ok(archiving)
+}
+
+#[allow(clippy::too_many_lines)] // the project, its tags, then its pages
+async fn push_project(
+    client: &Client,
+    key: &str,
+    files: &[&Local],
+    theirs: &[(&String, &Remote)],
+    projects: &mut Projects,
+) -> anyhow::Result<Option<(String, String)>> {
+    let main = files
+        .iter()
+        .find(|l| l.path.ends_with("/project.yaml"))
+        .with_context(|| format!("{PROJECTS_DIR}/{key} has no project.yaml"))?;
+    let v = load(&main.file)?;
+    let name = v["name"]
+        .as_str()
+        .with_context(|| format!("{} has no name", main.path))?;
+    let description = v["description"].as_str();
+    let archived = v["archived"].as_bool().unwrap_or(false);
+    let texts: Vec<(String, String)> = files
+        .iter()
+        .filter(|l| l.path.contains("/knowledge/"))
+        .map(|l| Ok((l.path.clone(), std::fs::read_to_string(&l.file)?)))
+        .collect::<anyhow::Result<_>>()?;
+    let pages = pages_of(texts.iter().map(|(p, t)| (p.as_str(), t.as_str())))?;
+    let there: Json = theirs
+        .iter()
+        .find(|(p, _)| p.ends_with("/project.yaml"))
+        .and_then(|(_, r)| serde_saphyr::from_str(&r.content).ok())
+        .unwrap_or(Json::Null);
+    let their_pages =
+        pages_of(theirs.iter().map(|(p, r)| (p.as_str(), r.content.as_str()))).unwrap_or_default();
+    let was_archived = there["archived"].as_bool().unwrap_or(false);
+
+    let id = if let Some(id) = projects.id_of(key) {
+        let id = id.to_owned();
+        let mut changes = serde_json::Map::new();
+        if there["name"].as_str() != Some(name) {
+            changes.insert("name".into(), json!(name));
+        }
+        if there["description"].as_str() != description {
+            changes.insert("description".into(), json!(description.unwrap_or("")));
+        }
+        // Restored first, so its pages can change.
+        if was_archived && !archived {
+            changes.insert("archived".into(), json!(false));
+        }
+        if !changes.is_empty() {
+            client
+                .send(
+                    reqwest::Method::PATCH,
+                    &format!("/api/v1/engine-projects/{id}"),
+                    Some(&Json::Object(changes)),
+                )
+                .await?;
+            println!("saved engine project {key}");
+        }
+        id
+    } else {
+        let body = json!({ "orgId": client.org_id, "key": key, "name": name,
+                           "description": description });
+        let made = client.post("/api/v1/engine-projects", &body).await?;
+        let id = made["id"].as_str().unwrap_or_default().to_owned();
+        projects.add(key, &id);
+        println!("created engine project {key}");
+        id
+    };
+
+    // Tags, by name, when the file's differ from the server's.
+    let tags_of = |v: &Json| {
+        let mut names = tag_names(&v["tags"]);
+        crate::workflow_cli::sort_tags(&mut names);
+        names
+    };
+    let wanted = tags_of(&v);
+    if wanted != tags_of(&there) {
+        let path = format!("/api/v1/engine-projects/{id}/tags");
+        let body = json!({ "names": wanted });
+        match client.send(reqwest::Method::PUT, &path, Some(&body)).await {
+            Ok(_) => println!("tagged engine project {key}: {}", show_tags(&wanted)),
+            Err(e) => println!("  couldn't tag engine project {key}: {e:#}"),
+        }
+    }
+
+    // Knowledge pages.
+    let same_pages = pages.len() == their_pages.len()
+        && pages
+            .iter()
+            .zip(&their_pages)
+            .all(|(a, b)| a.slug == b.slug && a.title == b.title && a.body == b.body);
+    if !same_pages {
+        if was_archived && archived {
+            println!("  engine project {key} is archived: restore it to change its pages");
+        } else {
+            push_pages(client, key, &id, &pages, &their_pages).await?;
+        }
+    }
+    Ok((archived && !was_archived).then(|| (key.to_owned(), id)))
+}
+
+/// Makes the project's pages what the files say.
+async fn push_pages(
+    client: &Client,
+    key: &str,
+    id: &str,
+    pages: &[PageFile],
+    theirs: &[PageFile],
+) -> anyhow::Result<()> {
+    let base = format!("/api/v1/engine-projects/{id}/pages");
+    let listed = client.get(&base).await?;
+    let revisions: BTreeMap<&str, i64> = listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p["slug"].as_str()?, p["revision"].as_i64()?)))
+        .collect();
+    for page in pages {
+        let result = match theirs.iter().find(|t| t.slug == page.slug) {
+            None => {
+                let body = json!({ "slug": page.slug, "title": page.title, "body": page.body });
+                client
+                    .post(&base, &body)
+                    .await
+                    .map(|_| format!("added page {} to {key}", page.slug))
+            }
+            Some(t) if t.title != page.title || t.body != page.body => {
+                let revision = revisions.get(page.slug.as_str()).copied().unwrap_or(1);
+                let body = json!({ "revision": revision, "title": page.title, "body": page.body });
+                client
+                    .send(
+                        reqwest::Method::PATCH,
+                        &format!("{base}/{}", page.slug),
+                        Some(&body),
+                    )
+                    .await
+                    .map(|saved| {
+                        format!(
+                            "saved page {} of {key} (revision {revision} → {})",
+                            page.slug,
+                            saved["revision"].as_i64().unwrap_or(revision + 1)
+                        )
+                    })
+            }
+            Some(_) => continue,
+        };
+        match result {
+            Ok(done) => println!("{done}"),
+            Err(e) => println!("  couldn't save page {} of {key}: {e:#}", page.slug),
+        }
+    }
+    for gone in theirs
+        .iter()
+        .filter(|t| !pages.iter().any(|p| p.slug == t.slug))
+    {
+        match client
+            .send(
+                reqwest::Method::DELETE,
+                &format!("{base}/{}", gone.slug),
+                None,
+            )
+            .await
+        {
+            Ok(_) => println!("deleted page {} of {key} (its file is gone)", gone.slug),
+            Err(e) => println!("  couldn't delete page {} of {key}: {e:#}", gone.slug),
+        }
+    }
+    // The files' order, when the server's differs.
+    let now = client.get(&base).await?;
+    let order: Vec<&str> = now
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    let wanted: Vec<&str> = pages.iter().map(|p| p.slug.as_str()).collect();
+    if order != wanted && order.len() == wanted.len() {
+        match client
+            .send(
+                reqwest::Method::PUT,
+                &format!("{base}/order"),
+                Some(&json!({ "slugs": wanted })),
+            )
+            .await
+        {
+            Ok(_) => println!("put the pages of {key} in order"),
+            Err(e) => println!("  couldn't put the pages of {key} in order: {e:#}"),
+        }
+    }
     Ok(())
 }
 
@@ -945,5 +1278,196 @@ mod tests {
         let folders = client.folders_of("form").await.unwrap();
         let leavers = folders.iter().find(|f| f["name"] == "Leavers").unwrap();
         assert_eq!(forms["new-starter"]["folderId"], leavers["id"]);
+    }
+
+    /// The organization's project with `key`, archived ones too.
+    async fn project(client: &Client, key: &str) -> Json {
+        let all = client
+            .get(&format!(
+                "/api/v1/engine-projects?orgId={}&archived=true",
+                client.org_id
+            ))
+            .await
+            .unwrap();
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["key"] == key)
+            .cloned()
+            .unwrap_or(Json::Null)
+    }
+
+    /// A project's pages: (slug, title, revision), in order.
+    async fn pages(client: &Client, project: &Json) -> Vec<(String, String, i64)> {
+        let id = project["id"].as_str().unwrap();
+        let list = client
+            .get(&format!("/api/v1/engine-projects/{id}/pages"))
+            .await
+            .unwrap();
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p["slug"].as_str().unwrap().to_owned(),
+                    p["title"].as_str().unwrap().to_owned(),
+                    p["revision"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    const PAGES: &str = "engine-projects/new-starters/knowledge";
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)] // one scenario, start to finish
+    async fn engine_projects_round_trip_through_files() {
+        let Some((_db, connection)) = crate::workflow_cli::folder_tests::server().await else {
+            return;
+        };
+        let client = Client::new(&connection).await.unwrap();
+        let here = std::env::temp_dir().join(format!("huxley-sync-{}", uuid::Uuid::now_v7()));
+        write(
+            &here,
+            "engine-projects/new-starters/project.yaml",
+            "name: New starters\ndescription: Onboarding\ntags: [Onboarding]\n",
+        );
+        write(
+            &here,
+            &format!("{PAGES}/01-overview.md"),
+            "---\ntitle: Overview\n---\n# New starters\n",
+        );
+        write(
+            &here,
+            &format!("{PAGES}/02-conventions.md"),
+            "---\ntitle: 'Conventions: ours'\n---\n- kebab-case keys\n",
+        );
+        write(
+            &here,
+            "workflows/hello.yaml",
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: hello, name: Hello, project: new-starters }\nspec:\n  steps:\n    - { id: x, type: transform, output: hi }\n",
+        );
+        write(
+            &here,
+            "snippets/welcome.yaml",
+            "name: Welcome\nproject: new-starters\nformat: markdown\ncontent: |\n  # Welcome\n",
+        );
+        // A project that isn't here, nor in the files: the script is saved,
+        // in no project.
+        write(
+            &here,
+            "scripts/make-mailbox.yaml",
+            "name: Make a mailbox\nproject: nowhere\nlanguage: python\nparameters: { type: object, properties: {} }\n",
+        );
+        write(&here, "scripts/make-mailbox.py", "print('hello')\n");
+        push(&client, &here, true, None).await.unwrap();
+
+        let made = project(&client, "new-starters").await;
+        assert_eq!(made["name"], "New starters");
+        assert_eq!(made["description"], "Onboarding");
+        assert_eq!(made["counts"]["workflows"], 1);
+        assert_eq!(made["counts"]["snippets"], 1);
+        assert_eq!(made["counts"]["scripts"], 0);
+        assert!(project(&client, "nowhere").await.is_null());
+        assert_eq!(made["tagIds"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            pages(&client, &made).await,
+            [
+                ("overview".into(), "Overview".into(), 1),
+                ("conventions".into(), "Conventions: ours".into(), 1)
+            ]
+        );
+        let workflow = client
+            .get(&format!(
+                "/api/v1/workflows/{}",
+                client.workflows().await.unwrap()["hello"]["id"]
+                    .as_str()
+                    .unwrap()
+            ))
+            .await
+            .unwrap();
+        assert!(
+            workflow["draft"]["metadata"].get("project").is_none(),
+            "not in the document"
+        );
+
+        // Pulled elsewhere, the files say what was pushed.
+        let there = std::env::temp_dir().join(format!("huxley-sync-{}", uuid::Uuid::now_v7()));
+        pull(&client, &there, false).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(there.join(format!("{PAGES}/01-overview.md"))).unwrap(),
+            "---\ntitle: Overview\n---\n# New starters\n"
+        );
+        let file = load(&there.join("engine-projects/new-starters/project.yaml")).unwrap();
+        assert_eq!(
+            file,
+            json!({ "name": "New starters", "description": "Onboarding",
+                    "tags": ["Onboarding"], "archived": false })
+        );
+        assert_eq!(
+            load(&there.join("snippets/welcome.yaml")).unwrap()["project"],
+            "new-starters"
+        );
+        assert_eq!(
+            load(&there.join("workflows/hello.yaml")).unwrap()["metadata"]["project"],
+            "new-starters"
+        );
+        assert!(load(&there.join("scripts/make-mailbox.yaml")).unwrap()["project"].is_null());
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
+
+        // Reordered, with the overview changed: the files' order, and the
+        // page saved over (its revision goes up).
+        std::fs::remove_file(there.join(format!("{PAGES}/01-overview.md"))).unwrap();
+        std::fs::rename(
+            there.join(format!("{PAGES}/02-conventions.md")),
+            there.join(format!("{PAGES}/01-conventions.md")),
+        )
+        .unwrap();
+        write(
+            &there,
+            &format!("{PAGES}/02-overview.md"),
+            "---\ntitle: Overview\n---\n# New starters\n\nUpdated.\n",
+        );
+        push(&client, &there, false, None).await.unwrap();
+        assert_eq!(
+            pages(&client, &made).await,
+            [
+                ("conventions".into(), "Conventions: ours".into(), 1),
+                ("overview".into(), "Overview".into(), 2)
+            ]
+        );
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
+
+        // A page whose file is gone is deleted; the snippet leaves the
+        // project; the project is archived, after its items are saved.
+        std::fs::remove_file(there.join(format!("{PAGES}/01-conventions.md"))).unwrap();
+        write(
+            &there,
+            "snippets/welcome.yaml",
+            "name: Welcome\nformat: markdown\ncontent: |\n  # Welcome\n",
+        );
+        write(
+            &there,
+            "engine-projects/new-starters/project.yaml",
+            "name: New starters\ndescription: Onboarding\ntags: [Onboarding]\narchived: true\n",
+        );
+        push(&client, &there, false, None).await.unwrap();
+        let made = project(&client, "new-starters").await;
+        assert_eq!(made["archived"], true);
+        assert_eq!(made["counts"]["snippets"], 0);
+        assert_eq!(
+            pages(&client, &made).await,
+            [("overview".into(), "Overview".into(), 2)]
+        );
+        // Pulling numbers the pages again, and takes the old files away.
+        pull(&client, &there, false).await.unwrap();
+        assert!(there.join(format!("{PAGES}/01-overview.md")).is_file());
+        assert!(!there.join(format!("{PAGES}/02-overview.md")).exists());
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
+
+        // A project with no folder here is left alone.
+        std::fs::remove_dir_all(there.join("engine-projects")).unwrap();
+        push(&client, &there, false, None).await.unwrap();
+        assert_eq!(pages(&client, &made).await.len(), 1);
     }
 }

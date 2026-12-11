@@ -13,6 +13,7 @@ use utoipa::ToSchema;
 
 pub mod builtin;
 pub mod keys;
+pub mod knowledge;
 pub mod registry;
 
 use keys::Signed;
@@ -37,6 +38,7 @@ pub const FOLDERS: &[&str] = &[
     "frameworks/",
     "standards/",
     "docs/",
+    "knowledge/",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -124,9 +126,26 @@ pub struct Manifest {
     #[serde(default)]
     pub publisher: String,
     pub contents: Contents,
+    /// The engine project the pack's items go in (ADR-127), with its
+    /// knowledge pages as `knowledge/<NN>-<slug>.md`. Installing makes the
+    /// project if the organization has none with its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ManifestProject>,
     /// Every other file, with its SHA-256 (hex).
     #[serde(default)]
     pub files: BTreeMap<String, String>,
+}
+
+/// The engine project a pack's items go in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManifestProject {
+    /// `^[a-z][a-z0-9-]{0,63}$`: the project's key in the installing
+    /// organization.
+    pub key: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// `signature.json`.
@@ -242,6 +261,48 @@ impl Manifest {
         }
         if self.name.trim().is_empty() || self.name.chars().count() > 200 {
             return Err(PackError::Format("name is 1 to 200 characters".into()));
+        }
+        if let Some(project) = &self.project {
+            if !knowledge::valid_slug(&project.key) {
+                return Err(PackError::Format(
+                    "project.key is a lowercase letter, then lowercase letters, digits or dashes"
+                        .into(),
+                ));
+            }
+            if project.name.trim().is_empty() || project.name.chars().count() > 200 {
+                return Err(PackError::Format(
+                    "project.name is 1 to 200 characters".into(),
+                ));
+            }
+            if project
+                .description
+                .as_ref()
+                .is_some_and(|d| d.chars().count() > 2000)
+            {
+                return Err(PackError::Format(
+                    "project.description is up to 2000 characters".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Knowledge pages go with a project, one level down, named
+    /// `<NN>-<slug>.md`.
+    fn check_knowledge<'a>(&self, paths: impl Iterator<Item = &'a String>) -> PackResult<()> {
+        for path in paths {
+            let Some(name) = path.strip_prefix("knowledge/") else {
+                continue;
+            };
+            if self.project.is_none() {
+                return Err(PackError::Format(format!(
+                    "{path}: knowledge pages need the manifest's project"
+                )));
+            }
+            if name.contains('/') {
+                return Err(PackError::BadPath(path.clone()));
+            }
+            knowledge::parse_name(name).map_err(PackError::Format)?;
         }
         Ok(())
     }
@@ -386,6 +447,7 @@ impl Pack {
                 return Err(PackError::Missing(path));
             }
         }
+        manifest.check_knowledge(entries.keys())?;
         let pack = Self {
             manifest,
             signature,
@@ -534,6 +596,7 @@ pub fn build(
             return Err(PackError::Missing(path));
         }
     }
+    manifest.check_knowledge(files.keys())?;
     let manifest_bytes = serde_json::to_vec_pretty(&manifest).expect("manifests serialize");
     let mut out = Cursor::new(Vec::new());
     {
@@ -588,6 +651,7 @@ mod tests {
                 workflows: vec!["onboard".into()],
                 ..Contents::default()
             },
+            project: None,
             files: BTreeMap::new(),
         }
     }
@@ -700,6 +764,48 @@ mod tests {
         let with_manifest = rewrite(&bytes, MANIFEST, &forged_bytes);
         let both = rewrite(&with_manifest, "workflows/onboard.yaml", b"evil: true\n");
         assert!(matches!(Pack::read(&both), Err(PackError::BadSignature)));
+    }
+
+    #[test]
+    fn knowledge_pages_go_with_a_project_and_are_signed() {
+        let mut files = files();
+        files.insert(
+            "knowledge/01-overview.md".into(),
+            knowledge::render("Overview", "# Hi\n").into_bytes(),
+        );
+        // Pages need the manifest's project.
+        assert!(matches!(
+            build(manifest(), &files, None),
+            Err(PackError::Format(_))
+        ));
+        let mut m = manifest();
+        m.project = Some(ManifestProject {
+            key: "new-starters".into(),
+            name: "New starters".into(),
+            description: None,
+        });
+        let key = SigningKey::generate().unwrap();
+        let bytes = build(m.clone(), &files, Some((&key, "Contoso"))).unwrap();
+        let pack = Pack::read(&bytes).unwrap();
+        assert_eq!(pack.manifest.project.as_ref().unwrap().key, "new-starters");
+        assert!(matches!(
+            pack.trust(&[key.fingerprint()]),
+            Trust::Trusted { .. }
+        ));
+        // The signature covers the pages: changing one is caught.
+        let changed = rewrite(&bytes, "knowledge/01-overview.md", b"---\ntitle: X\n---\n");
+        assert!(matches!(Pack::read(&changed), Err(PackError::Tampered(_))));
+        let added = rewrite(&bytes, "knowledge/02-extra.md", b"---\ntitle: X\n---\n");
+        assert!(matches!(Pack::read(&added), Err(PackError::Unlisted(_))));
+        // Badly named pages, and pages in folders, aren't.
+        for bad in ["knowledge/overview.md", "knowledge/a/01-x.md"] {
+            let mut files = files.clone();
+            files.insert(bad.into(), b"x".to_vec());
+            assert!(build(m.clone(), &files, None).is_err(), "{bad}");
+        }
+        let mut bad_key = m;
+        bad_key.project.as_mut().unwrap().key = "New".into();
+        assert!(build(bad_key, &files, None).is_err());
     }
 
     #[test]

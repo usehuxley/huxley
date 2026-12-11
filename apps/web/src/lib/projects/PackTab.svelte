@@ -24,14 +24,23 @@
 		project,
 		plan,
 		orgName,
-		canExport
+		canExport,
+		pageCount = 0
 	}: {
-		project: { key: string; name: string; description?: string | null; orgId: string };
+		project: {
+			id: string;
+			key: string;
+			name: string;
+			description?: string | null;
+			orgId: string;
+		};
 		/** None when it couldn't be loaded. */
 		plan: Plan | null;
 		orgName: string | null;
 		/** Holds `pack:install`, which exporting needs. */
 		canExport: boolean;
+		/** How many knowledge pages the project has. */
+		pageCount?: number;
 	} = $props();
 
 	const KINDS: { kind: Kind; title: string; one: string }[] = [
@@ -172,6 +181,26 @@
 					/>
 				</Field>
 			</div>
+			<label class="mt-3 flex cursor-pointer items-start gap-2.5">
+				<input
+					type="checkbox"
+					class="mt-0.5 size-4 accent-accent"
+					name="projectId"
+					value={project.id}
+					checked
+				/>
+				<span>
+					<span class="block text-sm font-semibold text-fg">
+						Include project and knowledge pages
+					</span>
+					<span class="block text-[12.5px] text-fg-muted">
+						The pack carries the project ({project.key}) and its {pageCount}
+						{pageCount === 1 ? 'knowledge page' : 'knowledge pages'}. Installing puts its items in a
+						project with this key, made if the organization has none, and adds the pages it doesn't
+						have yet.
+					</span>
+				</span>
+			</label>
 		</section>
 
 		{#each groups as g (g.kind)}
