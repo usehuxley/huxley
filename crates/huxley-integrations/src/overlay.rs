@@ -27,7 +27,8 @@ pub struct ActionOverlay {
     /// Not offered when picking actions (still callable).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
-    /// How the action pages through results, for `all_pages`.
+    /// How the action pages through results, for `all_pages` and
+    /// `each_page` (replaces any guessed from the spec).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pagination: Option<crate::Pagination>,
 }
@@ -69,6 +70,11 @@ impl Overlay {
             trim(&mut edit.group);
             if edit.name.as_ref().is_some_and(|n| n.chars().count() > 200) {
                 return Err((format!("actions.{key}.name"), "at most 200 characters"));
+            }
+            if let Some(Err((field, message))) =
+                edit.pagination.as_ref().map(crate::Pagination::check)
+            {
+                return Err((format!("actions.{key}.pagination.{field}"), message));
             }
             if edit.group.as_ref().is_some_and(|n| n.chars().count() > 100) {
                 return Err((format!("actions.{key}.group"), "at most 100 characters"));

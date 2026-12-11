@@ -140,11 +140,22 @@ fn action_input(s: &huxley_hwf::IntegrationActionStep) -> Json {
     value
 }
 
-const fn is_container(step: &Step) -> bool {
+fn is_container(step: &Step) -> bool {
     matches!(
         step,
         Step::If(_) | Step::Switch(_) | Step::Foreach(_) | Step::Parallel(_) | Step::Try(_)
-    )
+    ) || !step.each_page().is_empty()
+}
+
+/// A paging step's input, before expressions: `http.request` and
+/// `graphql.request` with `paginate` carry it beside the request.
+fn paged_input(step: &Step) -> Option<Json> {
+    let (paginate, max_pages) = match step {
+        Step::HttpRequest(s) => (s.paginate.as_ref()?, s.max_pages),
+        Step::GraphqlRequest(s) => (s.paginate.as_ref()?, s.max_pages),
+        _ => return None,
+    };
+    Some(json!({ "request": with_block(step), "paginate": paginate, "max_pages": max_pages }))
 }
 
 pub struct Walker<'a> {
@@ -427,6 +438,11 @@ impl<'a> Walker<'a> {
         }
 
         match step {
+            _ if !step.each_page().is_empty() => self.each_page_step(step, frame),
+            Step::HttpRequest(_) | Step::GraphqlRequest(_) if paged_input(step).is_some() => {
+                let value = paged_input(step).unwrap_or_default();
+                self.external(step, &value, frame)
+            }
             Step::Transform(s) => {
                 let result = self.eval(&s.output, frame);
                 self.settle_new(step, frame, result)
@@ -868,6 +884,104 @@ impl<'a> Walker<'a> {
             None => Flow::Done(Json::Array(outputs), tainted),
         };
         self.finish(step, frame, flow)
+    }
+
+    /// A step with `each_page` (ADR-128): one journaled fetch per page,
+    /// each scheduled once the previous page's steps are done, with where
+    /// the next page is carried in the fetch's output. A page's items are
+    /// dropped from the journal once its steps are done, so only one page
+    /// is ever kept.
+    fn each_page_step(&mut self, step: &Step, frame: &Frame) -> Flow {
+        let key = step_key(step.id(), &frame.indices);
+        let base = if let Some(d) = self.decision(step, frame) {
+            d["request"].clone()
+        } else {
+            let value = match step {
+                Step::IntegrationAction(s) => action_input(s),
+                _ => paged_input(step).unwrap_or_default(),
+            };
+            match self.eval(&value, frame) {
+                Ok((input, tainted)) => {
+                    self.begin(step, frame, json!({ "request": input }));
+                    if let Some(record) = self.journal.get_mut(&key) {
+                        record.tainted = tainted;
+                    }
+                    input
+                }
+                Err(e) => return self.settle_new(step, frame, Err(e)),
+            }
+        };
+        let tainted = self.journal.get(&key).is_some_and(|r| r.tainted);
+        let max_pages = match step {
+            Step::HttpRequest(s) => s.max_pages,
+            Step::GraphqlRequest(s) => s.max_pages,
+            Step::IntegrationAction(s) => s.max_pages,
+            _ => None,
+        }
+        .map_or(crate::pages::DEFAULT_EACH_PAGE, u64::from)
+        .clamp(1, u64::from(huxley_hwf::MAX_EACH_PAGE));
+        let page_id = format!("{}{}", step.id(), crate::pages::PAGE_SUFFIX);
+        let (mut seen, mut next) = (0, Json::Null);
+        for number in 1..=max_pages {
+            let mut indices = frame.indices.clone();
+            indices.push(usize::try_from(number - 1).unwrap_or_default());
+            let page_key = step_key(&page_id, &indices);
+            let Some(record) = self.journal.get(&page_key) else {
+                // Fetch it: a step job of its own, retried as the step is.
+                let mut record =
+                    Record::new(&page_id, step.type_name(), &indices, StepStatus::Running);
+                let mut input = base.clone();
+                input["page"] = json!({ "number": number, "next": next });
+                record.input = Some(input);
+                record.tainted = tainted;
+                self.schedules.push(Schedule {
+                    step_key: page_key,
+                    run_at: None,
+                });
+                self.journal.put(record);
+                return Flow::Pending;
+            };
+            match record.status {
+                StepStatus::Running | StepStatus::Waiting => return Flow::Pending,
+                StepStatus::Failed | StepStatus::Cancelled => {
+                    let e = record
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| error("cancelled", "the page fetch was cancelled"));
+                    return self.finish(step, frame, Flow::Failed(e));
+                }
+                StepStatus::Succeeded | StepStatus::Skipped => {}
+            }
+            let output = record.output.clone().unwrap_or(Json::Null);
+            let count = output["count"].as_u64().unwrap_or(0);
+            seen += count;
+            let page = json!({
+                "items": output.get("items").cloned().unwrap_or_else(|| json!([])),
+                "number": number,
+                "count": count,
+            });
+            let mut inner = frame.with("page", page);
+            inner.indices = indices;
+            match self.block(step.each_page(), &inner) {
+                Flow::Done(..) => {}
+                Flow::Pending => return Flow::Pending,
+                Flow::Failed(e) => return self.finish(step, frame, Flow::Failed(e)),
+                Flow::Returned(o) => return self.finish(step, frame, Flow::Returned(o)),
+            }
+            // This page is done: keep where the next one is, not its items.
+            if output.get("items").is_some()
+                && let Some(record) = self.journal.get_mut(&page_key)
+            {
+                record.output = Some(json!({ "count": count, "next": output["next"] }));
+            }
+            next = output["next"].clone();
+            if next.is_null() {
+                let done = json!({ "pages": number, "items_seen": seen, "truncated": false });
+                return self.finish(step, frame, Flow::Done(done, false));
+            }
+        }
+        let done = json!({ "pages": max_pages, "items_seen": seen, "truncated": true });
+        self.finish(step, frame, Flow::Done(done, false))
     }
 
     fn parallel_step(&mut self, step: &Step, s: &ParallelStep, frame: &Frame) -> Flow {

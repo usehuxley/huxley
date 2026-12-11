@@ -13,7 +13,7 @@ use huxley_integrations::ImportError;
 use huxley_integrations::store::{
     self, IntegrationDetail, IntegrationSummary, IntegrationVersion, StoreError, UpdatePreview,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -34,6 +34,10 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/current", put(set_current))
         .route("/{id}/overlay", put(set_overlay))
         .route("/{id}/versions", get(versions))
+        .route(
+            "/{id}/actions/{key}/detect-pagination",
+            post(detect_pagination),
+        )
         .layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES))
 }
 
@@ -423,4 +427,129 @@ pub async fn actions(
     }
     tx.commit().await.map_err(db_err)?;
     Ok(Json(options))
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DetectPaginationRequest {
+    /// Make one call through this connection and read the response (Try
+    /// It). Only for GET actions; needs `connection:manage` where the
+    /// connection is. Without it, the guess comes from the spec alone.
+    #[serde(default)]
+    pub connection_id: Option<Uuid>,
+    /// The action's inputs for that call: its required parameters.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    pub inputs: Option<serde_json::Value>,
+}
+
+/// A guess at how an action pages, for a person to confirm or adjust.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PaginationDetection {
+    /// `None` when nothing suggests the action pages.
+    pub pagination: Option<huxley_integrations::Pagination>,
+    pub confidence: huxley_integrations::detect::Confidence,
+    /// What the guess is based on.
+    pub reasons: Vec<String>,
+    /// `spec`, or `response` when a call was made.
+    pub source: String,
+    /// The call's HTTP status, when one was made.
+    pub status: Option<u16>,
+}
+
+impl PaginationDetection {
+    fn new(guess: huxley_integrations::detect::Guess, source: &str, status: Option<u16>) -> Self {
+        Self {
+            pagination: guess.pagination,
+            confidence: guess.confidence,
+            reasons: guess.reasons,
+            source: source.into(),
+            status,
+        }
+    }
+}
+
+/// Guesses how an action pages (ADR-128): from its parameters and response
+/// schema, or, given a connection, from one real response (its body and
+/// `Link` header). Nothing is saved.
+#[utoipa::path(post, path = "/api/v1/integrations/{id}/actions/{key}/detect-pagination", operation_id = "detect_pagination", tag = "integrations",
+    params(("id" = Uuid, Path), ("key" = String, Path)), request_body = DetectPaginationRequest,
+    responses((status = 200, body = PaginationDetection),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn detect_pagination(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, key)): Path<(Uuid, String)>,
+    Json(body): Json<DetectPaginationRequest>,
+) -> ApiResult<Json<PaginationDetection>> {
+    let summary = authorize(&state, &authed, permissions::INTEGRATION_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let detail = store::get(&mut tx, id).await.map_err(map_store)?;
+    let connection = match body.connection_id {
+        Some(cid) => Some(
+            huxley_integrations::connections::get(&mut tx, cid)
+                .await
+                .map_err(|_| ApiError::not_found())?,
+        ),
+        None => None,
+    };
+    tx.commit().await.map_err(db_err)?;
+    let action = detail
+        .definition
+        .actions
+        .into_iter()
+        .find(|a| a.key == key)
+        .ok_or_else(ApiError::not_found)?;
+    let Some(connection) = connection else {
+        let guess = huxley_integrations::detect::from_spec(&action, false);
+        return Ok(Json(PaginationDetection::new(guess, "spec", None)));
+    };
+    if connection.integration_id != id {
+        return Err(ApiError::not_found());
+    }
+    authed
+        .require_at(&state, permissions::CONNECTION_MANAGE, connection.org_id)
+        .await?;
+    if !action.method.eq_ignore_ascii_case("get") {
+        return Err(ApiError::validation().with_field_error(
+            "connectionId",
+            "Try It only calls read-only (GET) actions; detect this one from the spec",
+        ));
+    }
+    let input = serde_json::json!({
+        "action": format!("{}/{}", summary.key, action.key),
+        "connection": connection.key,
+        "inputs": body.inputs.unwrap_or_else(|| serde_json::json!({})),
+    });
+    let response = state
+        .engine
+        .probe_action(connection.org_id, &input)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|failure| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "call-failed",
+                "The call didn't succeed",
+            )
+            .with_detail(
+                failure["message"]
+                    .as_str()
+                    .unwrap_or("the call failed")
+                    .to_owned(),
+            )
+        })?;
+    let guess = huxley_integrations::detect::from_response(
+        &action,
+        &response["body"],
+        &response["headers"],
+    );
+    let status = response["status"]
+        .as_u64()
+        .and_then(|s| u16::try_from(s).ok());
+    Ok(Json(PaginationDetection::new(guess, "response", status)))
 }
