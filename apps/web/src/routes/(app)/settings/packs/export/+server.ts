@@ -18,7 +18,10 @@ const KINDS = [
 export const POST: RequestHandler = async (event) => {
 	const form = await event.request.formData();
 	const ids = (kind: string) => form.getAll(kind).filter((v): v is string => typeof v === 'string');
+	// An engine project's Pack tab sends its project, unless unticked.
+	const projectId = formString(form, 'projectId').trim();
 	const body = {
+		...(projectId ? { projectId } : {}),
 		orgId: formString(form, 'orgId'),
 		key: formString(form, 'key').trim(),
 		name: formString(form, 'name').trim(),

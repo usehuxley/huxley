@@ -5232,6 +5232,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/engine-projects/{id}/tags': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Sets a project's tags by name: the ones listed, and no others. As Git
+		 *     sync files carry them (`huxley sync push` uses it). Names no tag has yet
+		 *     become new tags for callers with `tag:manage`, and are refused (422)
+		 *     otherwise.
+		 */
+		put: operations['set_engine_project_tags'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/entities/{entity_type}/{id}/attachments': {
 		parameters: {
 			query?: never;
@@ -18975,6 +18997,14 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project of the organization (ADR-127): its key, name and
+			 *     description go in the manifest, and its knowledge pages as
+			 *     `knowledge/<NN>-<slug>.md`. Installing puts the items in a project
+			 *     with its key.
+			 */
+			projectId?: string | null;
 			publisher?: string;
 			scripts?: string[];
 			snippets?: string[];
@@ -19618,7 +19648,10 @@ export interface components {
 		GitSyncFile: {
 			content: string;
 			key: string;
-			/** @description workflow, form, script, snippet, integration or `kb_template`. */
+			/**
+			 * @description workflow, form, script, snippet, integration, `kb_template` or
+			 *     `engine_project`.
+			 */
 			kind: string;
 			/** @description From the top of the layout: `workflows/Ops/onboard.yaml`. */
 			path: string;
@@ -24556,6 +24589,7 @@ export interface components {
 			items: components['schemas']['ReviewItem'][];
 			key: string;
 			name: string;
+			project?: components['schemas']['ReviewProject'] | null;
 			publisher: string;
 			/** @description What the installed version added that this one doesn't. */
 			removed: components['schemas']['RemovedItem'][];
@@ -24642,6 +24676,42 @@ export interface components {
 			overlayChoice?: components['schemas']['OverlayChoice'] | null;
 			settingsChoice?: components['schemas']['SettingsChoice'] | null;
 			workflowImpact?: components['schemas']['Impact'] | null;
+		};
+		/** @description What installing does with one knowledge page. */
+		ReviewPage: {
+			/**
+			 * @description `add`; `update` (the pack installed it and it wasn't changed here:
+			 *     the pack's replaces it); `same` (no change); `kept_edited` (the pack
+			 *     installed it, but it was changed here since: yours stays);
+			 *     `kept_existing` (a page here with its slug that the pack didn't
+			 *     install: it stays); or `removed` (the installed version had it, this
+			 *     one doesn't: it stays).
+			 */
+			action: string;
+			/**
+			 * @description For an `update`, `kept_edited` or `kept_existing` page that differs:
+			 *     the page here and the pack's, side by side.
+			 */
+			changes: components['schemas']['FileChange'][];
+			/** @description The page's file in the pack (none when it's `removed`). */
+			files: components['schemas']['ReviewFile'][];
+			slug: string;
+			title: string;
+		};
+		/** @description What installing does with a pack's engine project (ADR-127). */
+		ReviewProject: {
+			/**
+			 * @description `add` (the organization has no project with this key: installing
+			 *     makes it), `join` (it has one: the items go in it) or `archived` (it
+			 *     has one, archived: restore it to install the pack).
+			 */
+			action: string;
+			description?: string | null;
+			/** @description The name of the organization's project with this key, if it has one. */
+			existingName?: string | null;
+			key: string;
+			name: string;
+			pages: components['schemas']['ReviewPage'][];
 		};
 		ReviewRecord: {
 			comment?: string | null;
@@ -26005,6 +26075,10 @@ export interface components {
 		SetCurrentRequest: {
 			/** Format: int32 */
 			version: number;
+		};
+		SetEngineProjectTagsRequest: {
+			/** @description Tag names (matched ignoring case). Up to 50. */
+			names: string[];
 		};
 		SetItemTagsRequest: {
 			/** @description Tag names (matched ignoring case). Up to 50. */
@@ -38480,6 +38554,46 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_engine_project_tags: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetEngineProjectTagsRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description No tag has a name, and the caller can't make tags */
 			422: {
 				headers: {
 					[name: string]: unknown;

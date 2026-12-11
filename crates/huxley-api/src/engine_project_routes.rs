@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_project),
         )
         .route("/{id}/items", get(list_project_items))
+        .route("/{id}/tags", axum::routing::put(set_project_tags))
         .merge(crate::engine_project_page_routes::routes())
         .merge(crate::engine_project_pack_routes::routes())
 }
@@ -413,6 +414,52 @@ pub async fn set_project_items(
     )
     .await
     .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetEngineProjectTagsRequest {
+    /// Tag names (matched ignoring case). Up to 50.
+    pub names: Vec<String>,
+}
+
+/// Sets a project's tags by name: the ones listed, and no others. As Git
+/// sync files carry them (`huxley sync push` uses it). Names no tag has yet
+/// become new tags for callers with `tag:manage`, and are refused (422)
+/// otherwise.
+#[utoipa::path(put, path = "/api/v1/engine-projects/{id}/tags", operation_id = "set_engine_project_tags",
+    tag = "engine-projects", params(("id" = Uuid, Path)), request_body = SetEngineProjectTagsRequest,
+    responses(
+        (status = 204),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 422, description = "No tag has a name, and the caller can't make tags", body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn set_project_tags(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SetEngineProjectTagsRequest>,
+) -> ApiResult<StatusCode> {
+    if body.names.len() > 50 {
+        return Err(ApiError::validation().with_field_error("names", "Up to 50 tags."));
+    }
+    authorize(&state, &authed, permissions::ENGINE_PROJECT_MANAGE, id).await?;
+    let create = authed.require_instance(permissions::TAG_MANAGE).is_ok();
+    let mut tx = begin_scoped(&state.db, &huxley_db::OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_entity::tags::set_names(
+        &mut tx,
+        &authed.user.ctx,
+        huxley_entity::ENGINE_PROJECT,
+        id,
+        &body.names,
+        create,
+    )
+    .await
+    .map_err(crate::entity_routes::map_entity)?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
 }

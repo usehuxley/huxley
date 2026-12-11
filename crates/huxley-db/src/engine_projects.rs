@@ -181,6 +181,21 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> EngineProjectResult<Engin
     .ok_or(EngineProjectError::NotFound)
 }
 
+/// Organization `org_id`'s project with `key`, if it has one.
+pub async fn by_key(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    key: &str,
+) -> EngineProjectResult<Option<EngineProject>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM engine_projects WHERE org_id = $1 AND key = $2"
+    )))
+    .bind(org_id)
+    .bind(key)
+    .fetch_optional(conn)
+    .await?)
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,

@@ -1,6 +1,6 @@
 # Git sync
 
-Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates) to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
+Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates), and its [engine projects](engine-projects.md) with their knowledge pages, to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
 
 It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync takes what's published in Huxley to the repository, and `huxley sync push`, run by hand or by CI, takes changes made in the repository back to Huxley. Use either one, or both.
 
@@ -45,12 +45,45 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 | Snippets | `snippets/<folder>/<key>.yaml`: name, description, tags, format and text | A version is saved, or its tags change |
 | Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
 | Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
+| Engine projects | `engine-projects/<key>/project.yaml` (name, description, tags, archived) and `engine-projects/<key>/knowledge/<NN>-<slug>.md` for each knowledge page | The project or a page changes, or the pages are reordered |
 
 - For kinds with versions, only the newest published version is written, never a workflow's draft.
 - Text with line breaks, such as a snippet's text or a template's, is written as a YAML block, so changes diff line by line.
 - When an item moves to another folder, its files move. When it's archived, they're removed.
 - Built-in items are left out unless **Include built-in items** is on. These are the ones in a System folder, and integrations installed by a built-in pack.
 - Only an organization's own items are written, not those of organizations below it. A client organization can have its own connection.
+- A workflow, form, script or snippet in an engine project says so by the project's key: `project: new-starters` (a workflow's `metadata.project`), next to its tags. Like tags, it isn't versioned, so joining or leaving a project commits the file again.
+
+### Engine projects
+
+Each engine project is a folder, `engine-projects/<key>/`:
+
+```text
+engine-projects/new-starters/project.yaml
+engine-projects/new-starters/knowledge/01-overview.md
+engine-projects/new-starters/knowledge/02-conventions.md
+```
+
+`project.yaml` holds its name, description, tags and whether it's archived:
+
+```yaml
+name: New starters
+description: Onboarding automation
+tags:
+- Onboarding
+archived: false
+```
+
+Each knowledge page is a markdown file. `NN` keeps the project's order (two digits, more if there are more than 99 pages), and the rest of the name is the page's slug. The file starts with YAML frontmatter, the page's `title`, then the page as it is:
+
+```markdown
+---
+title: Conventions
+---
+- Keys are kebab-case.
+```
+
+A page whose slug can't be read from its file's name can say it in the frontmatter, as `slug: conventions`. Reordering pages renames their files; deleting one removes its file. Packs carry pages in the same format (see [Packs](packs.md#the-format)).
 
 Huxley only changes files it wrote itself. READMEs, tests, CI files and anything else in the repository stay as they are.
 
@@ -96,9 +129,13 @@ huxley sync push . --publish       # save what changed here back to Huxley
   - A file moved to another folder moves its item there.
   - [Tags](folders.md#tags) are set to the file's `tags` (a workflow's `metadata.tags`), by name: a file with none takes them all off. A name no tag has yet becomes a new tag if the token has `tag:manage`, and is reported otherwise. Tags aren't versioned, so changing only them saves no new version.
   - Workflows are saved as drafts, and published with `--publish` as `huxley workflows push` does. Other kinds take effect when they're saved.
+  - **Engine projects** go first. A project folder whose project isn't in Huxley yet makes it, and a changed `project.yaml` renames it, changes its description and tags, or restores it. Archiving one waits until the end, after its items have joined it.
+  - **Knowledge pages** are made, saved over and put in the files' order. Pages have no drafts: a changed file is saved over the page, and its revision goes up (push says so, for example `revision 3 → 4`). A page whose file is gone is deleted, but only in a project that has its folder here: projects without one are left alone. An archived project's pages can't change until the file restores it.
+  - **An item's `project`** puts it in that project, and a file with none takes it out of its own. A key that isn't a project yet works only if its folder, with `project.yaml`, is in the same push; otherwise that item is saved and reported, and stays where it was.
   - `--notes` labels the new versions.
   - A script's name, description and language can only be changed in Huxley.
-- **Permissions:** what the token can read decides which kinds `pull` and `diff` see. `push` needs each kind's permission: `workflow:write` (and `workflow:publish`), `form:manage`, `script:manage`, `snippet:manage`, `integration:manage` and `kb:write`.
+- **Permissions:** what the token can read decides which kinds `pull` and `diff` see: without `engine_project:read`, there are no project folders, and items don't say their project. `push` needs each kind's permission: `workflow:write` (and `workflow:publish`), `form:manage`, `script:manage`, `snippet:manage`, `integration:manage` and `kb:write`, and `engine_project:manage` for projects and their pages. Putting an item in a project, or taking it out, needs both `engine_project:manage` and that item's permission.
+- **What it says:** push reports each project made or saved, each page added, saved (with its new revision) or deleted, and each item put in a project or taken out, then counts the projects and items it saved. Pull counts the engine projects among what it wrote.
 
 Run these in the connection's folder if it has one, for example `huxley sync diff huxley/`.
 

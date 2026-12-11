@@ -597,7 +597,8 @@ impl Engine {
 #[serde(rename_all = "camelCase")]
 #[schema(as = GitSyncFile)]
 pub struct RepoFile {
-    /// workflow, form, script, snippet, integration or `kb_template`.
+    /// workflow, form, script, snippet, integration, `kb_template` or
+    /// `engine_project`.
     pub kind: String,
     pub key: String,
     /// From the top of the layout: `workflows/Ops/onboard.yaml`.
@@ -613,10 +614,13 @@ pub const KINDS: &[&str] = &[
     "snippet",
     "integration",
     "kb_template",
+    "engine_project",
 ];
 
 /// The organization's items of `kinds` as the files Git sync writes (no
-/// folder in front), for `huxley sync` to pull and compare with.
+/// folder in front), for `huxley sync` to pull and compare with. Items
+/// carry the key of the engine project they're in only when `kinds` has
+/// `engine_project` (the caller may see projects).
 pub async fn files(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -628,10 +632,14 @@ pub async fn files(
         include_system,
         folder: "",
     };
+    let projects = kinds.contains(&"engine_project");
     let mut out = Vec::new();
-    for item in items(&mut *conn, &scope).await? {
+    for mut item in items(&mut *conn, &scope).await? {
         if !kinds.contains(&item.kind) {
             continue;
+        }
+        if !projects {
+            item.project = None;
         }
         let file = render(&mut *conn, &item).await?;
         for (path, content) in item.paths.iter().zip(file.contents) {
@@ -1178,6 +1186,7 @@ mod tests {
             marker: format!("v{version}"),
             version: Some(version),
             tags: Vec::new(),
+            project: None,
         }
     }
 

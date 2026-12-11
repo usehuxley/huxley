@@ -4,7 +4,7 @@ An engine project groups the workflows, forms, scripts, snippets and datasets yo
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
-Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Git sync for the whole project comes later ([ADR-127](adr/0127-engine-projects.md)).
+Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. [Git sync and packs](#in-git-sync-and-packs) carry whole projects, knowledge pages included ([ADR-127](adr/0127-engine-projects.md)).
 
 ## The Projects page
 
@@ -93,7 +93,23 @@ An item a pack installed starts unticked: the installer can install that pack in
 
 **Before you download** lists what the installer will need: missing items, built-in packs, items of an organization above, items something ticked needs that you unticked, and the variables the workflows and snippets read (`vars.…` and `secrets.…`, names only, never their values), which the installing organization must set. Kinds you can't view aren't listed, only counted.
 
+**Include project and knowledge pages**, under the details, is ticked to start with: the pack then carries the project (its key, name and description) and its knowledge pages, and installing puts the items in a project with that key (see [In Git sync and packs](#in-git-sync-and-packs)). Untick it for a pack of the items alone.
+
 **Download Pack** exports what's ticked, as **Settings → Packs → Export a pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed: sign it with `huxley pack sign`. Exporting needs `pack:install` at the project's organization, and the permissions to read what goes in.
+
+## In Git sync and packs
+
+**[Git sync](git-sync.md#engine-projects)** writes each project as a folder, `engine-projects/<key>/`: `project.yaml` (name, description, tags, archived) and a file for each knowledge page, `knowledge/<NN>-<slug>.md`, numbered in the project's order. Each page file starts with frontmatter (its `title`), then its markdown. Workflows, forms, scripts and snippets say which project they're in, by key: `project: new-starters` (a workflow's `metadata.project`).
+
+**`huxley sync push`** applies them: it makes and changes projects, puts items in the projects their files name (or takes them out), and makes, saves over, reorders and deletes knowledge pages to match the files. A knowledge page has no drafts, so the file wins and the page's revision goes up. It only deletes pages of projects that have a folder in the files; others are left alone. An item can name a project that isn't in Huxley yet only if that project's folder is in the same push.
+
+**A [pack](packs.md#installing-a-pack)** can carry a project and its pages, in the same format, as the Pack tab makes it. Installing it:
+
+- makes the project if the organization has none with its key, or puts the items in the one it has (items already in another project stay there). A project archived there blocks the install until it's restored.
+- writes the pages the project doesn't have yet. A page it already has, with the same slug, stays as it is, and the review says so.
+- on an upgrade, updates the pages the pack wrote that weren't changed since. A page changed here (saved or renamed) keeps your version, and the review says that too. **View** shows a page's changes before you install.
+
+Pages a pack installed remember it, as items do, so an upgrade knows which are its own and untouched. Rolling a pack back is an install of the earlier version, with the same rules.
 
 ## Making items in a project
 
@@ -114,10 +130,10 @@ Each list's **New** dialog has a **Project** field when the organization has pro
 
 Checked at the project's organization:
 
-| Permission              | Lets you                                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine_project:read`   | See projects and what's in them, and read their knowledge pages. Technician and Read-only have it.                                                |
-| `engine_project:manage` | Make, change, archive and delete projects, put items in them or take items out, and write their knowledge pages. Owner and Administrator have it. |
+| Permission              | Lets you                                                                                                                                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine_project:read`   | See projects and what's in them, and read their knowledge pages. Technician and Read-only have it.                                                                                                                          |
+| `engine_project:manage` | Make, change, archive and delete projects, put items in them or take items out, and write their knowledge pages (by hand, with `huxley sync push` or by installing a pack with a project). Owner and Administrator have it. |
 
 Putting an item in a project or taking it out also needs the permission to change that item (`workflow:write`, `form:manage`, `script:manage`, `snippet:manage` or `dataset:manage`), the same as moving it between folders. A project's item list only shows the kinds you can see.
 
@@ -133,6 +149,7 @@ Putting an item in a project or taking it out also needs the permission to chang
 | `GET /api/v1/engine-projects/{id}/items`      | Its items by kind (`workflows`, `forms`, ...), each `{ id, key, name, folderId }`, for the kinds you can see                                                |
 | `POST /api/v1/engine-projects/items`          | `{ "kind": "workflow", "itemIds": [...], "projectId": ... }` puts 1 to 500 items in a project, all or none. `"projectId": null` takes them out              |
 | `POST /api/v1/engine-projects/{id}/pack-plan` | What a pack of the project would hold (see below)                                                                                                           |
+| `PUT /api/v1/engine-projects/{id}/tags`       | `{ "names": [...] }` sets its tags by name, as Git sync files carry them. New names become tags with `tag:manage`                                           |
 
 `pack-plan` needs `engine_project:read`. It gives `items`, each `{ kind, key, id, name, status, project, pack, archived, exportable, suggested, requiredBy }`: `kind` as the export names it (`workflows`, `forms`, `scripts`, `snippets`, `datasets`, `integrations`, `kbTemplates`), `status` one of `project`, `other_project`, `no_project`, `built_in`, `parent_org` and `missing`, `pack` the pack that installed it (`key`, `name`, `version`, `builtIn`), `suggested` whether the Pack tab ticks it to start with, and `requiredBy` the items (`{ kind, key }`) that need it. `variables` are `{ namespace, key, usedBy }`, and `hidden` counts the items needed of kinds you can't view (`{ kind, count }`). Post the ids you want to `POST /api/v1/packs/export`.
 

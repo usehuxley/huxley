@@ -16,6 +16,11 @@ Things to know about installing:
 
 - **Workflows arrive published, with their triggers switched off.** Only `manual` triggers stay on, so nothing runs on its own: switch a trigger on (select **Start** on the canvas, then **Starts runs**) and publish to put it to work. A workflow with problems, or one that calls an integration action the organization doesn't have, stays a draft to fix. Each version installed is noted "From pack …".
 - **Where they go:** a built-in pack's workflows go into a folder named after the pack inside the organization's System folder, and another pack's into a folder named after the pack inside a top-level **Packs** folder (see [Folders](folders.md)). Their forms, scripts, snippets and datasets are filed the same way, in each kind's own folders.
+- **Engine projects:** a pack can carry an [engine project](engine-projects.md) (its key, name and description) and the project's knowledge pages. The review's **Engine project** section says what happens:
+  - **Makes the project** when the organization has none with its key. The pack's items go in it, and its pages are written.
+  - **Puts the items in the project** when the organization has one with that key already. Its name and description stay as they are. Items already in another project stay there. Pages it doesn't have yet are added, and a page it has with the same slug stays as it is (**Stays**, "A page here already has this slug").
+  - An **archived** project with the key blocks the install until it's restored.
+  - Each page is listed with **Adds**, **Updates**, **No changes** or **Stays**, and **View** opens it as the pack has it (with **What changes** when it differs from the page here).
 - **Packs never overwrite** what they didn't install. A conflict blocks the install until you rename or remove the other item.
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
   - forms, scripts and snippets get a new published version, unless they're unchanged
@@ -27,13 +32,14 @@ Things to know about installing:
   - **unpublished changes are kept:** a workflow, form, script or snippet with a draft that isn't published is left as it is, draft and all, and not upgraded. Tick **Replace them with the pack's version** to upgrade it anyway (`replaceDrafts`); drafts keep no history, so that draft is gone
   - **your settings are kept:** a form's name, description and where it's offered (Action, portal), and a snippet's name and description, stay as you set them. Tick to take the pack's (`replaceSettings`); **View** shows both. A snippet's format always follows its content
   - tags the installed version gave an item and the new one doesn't come off; tags you added stay
+  - **knowledge pages the pack wrote** are updated, unless they were changed here since (any save, or a rename, counts). Those stay as they are and the review says so ("Changed here since the pack installed it"). Pages a newer version no longer has stay too, listed as "No longer in the pack". Pages never have drafts, so there's nothing to choose: the pack's page is written only over its own, untouched copy
   - the review marks items **changed here** since the pack installed them: published changes are replaced by a new version (yours stay in the history), and a knowledge template's changes are replaced
 - **What an upgrade changes:** each updated item says how many of its files change (or **No changes**), and **View** opens on **What changes**: every changed file as installed and as the pack has it, line by line (structured files are compared as YAML, so only real changes show; a workflow is compared as it'll be installed, triggers switched as they'll be). A workflow also shows what it changes in its inputs and outputs and the workflows that call it that would break; an integration, the actions added, removed, renamed or changed and the published workflows it would break. Items like that are marked **Breaking**. The API's review has these as each item's `changes`, `workflowImpact` and `integrationImpact`.
 - **Warnings before upgrading:** the review says when the version is **older** than the one installed or the **same** one, and when it's signed by **another key** than the installed version, or not signed when the installed one was (or isn't the built-in pack when the installed one was). Check with the publisher before going ahead.
 - **Newer versions:** an installed pack shows **Update available** when a built-in pack or a configured registry offers a newer version, and the built-in list's button says **Review the update to …**.
 - **Rolling back:** each version installed in an organization is kept (the five most recent). An installed pack offers **Roll Back to …** for the earlier ones: the earlier version is checked again and reviewed like any other (marked older than the one installed, with what would change), and **Roll Back** installs it. Items keep their own histories too. The API is `GET /api/v1/packs/history?orgId=` and `POST /api/v1/packs/history/{id}/review?orgId=`.
 - **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
-- **Permissions:** installing needs `pack:install` _and_ the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`). A pack never lets anyone do more than they could by hand.
+- **Permissions:** installing needs `pack:install` _and_ the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`, and `engine_project:manage` for a pack with a project). A pack never lets anyone do more than they could by hand.
 - Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.
 
 To trust your own or a partner's signing key, list it in the server config:
@@ -111,7 +117,7 @@ With the registry configured ([From a registry](#from-a-registry)), they're list
 
 **Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets, knowledge templates (without their category) and datasets (their columns and primary key, never their rows) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
 
-An [engine project's](engine-projects.md#making-a-pack-of-a-project) **Pack** tab exports the same way, with the project's items and everything they need found and ticked for you.
+An [engine project's](engine-projects.md#making-a-pack-of-a-project) **Pack** tab exports the same way, with the project's items and everything they need found and ticked for you. With **Include project and knowledge pages** ticked (it is to start with), the pack also carries the project and its knowledge pages (`projectId` in the API).
 
 To sign it, use your key:
 
@@ -138,12 +144,22 @@ templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }
 frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)
 standards/<key>.json       advisory standards: {"standards": [...]} (see Advisory)
+knowledge/<NN>-<slug>.md   the engine project's knowledge pages, in order (needs the manifest's project)
 docs/…                     anything you'd like to include for readers
+```
+
+The manifest's optional `project` is the engine project the items go in: `{ "key": "new-starters", "name": "New starters", "description": "…" }`. Its knowledge pages are `knowledge/<NN>-<slug>.md`, as [Git sync](git-sync.md#engine-projects) writes them: `NN` keeps their order (`01`, `02`, …), and each file starts with YAML frontmatter, the page's `title` (and its `slug`, if the file's name doesn't give it), then the page's markdown:
+
+```markdown
+---
+title: Conventions
+---
+- Keys are kebab-case.
 ```
 
 `tags` (and a workflow's `metadata.tags`) are optional [tag](folders.md#tags) names. Installing adds them to the item, making any tag the instance doesn't have yet, and leaves tags people added there alone. Exporting writes each item's tags.
 
-The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`), and its `version` is semver. Because the manifest lists every file's hash and the signature covers the manifest's exact bytes, any change to any file is caught.
+The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`), and its `version` is semver. Because the manifest lists every file's hash and the signature covers the manifest's exact bytes, any change to any file is caught, knowledge pages and the project block included.
 
 **Reading a pack is strict.** It must be at most 20 MB and 500 files. Every path must stay in those folders, every listed file must be there with its hash, and there can be no files the manifest doesn't list.
 
@@ -182,6 +198,9 @@ description: A greeting workflow and its form.
 contents:
   workflows: [hello]
   forms: [hello]
+project:              # optional: an engine project, with knowledge/<NN>-<slug>.md pages
+  key: hello
+  name: Hello
 ```
 
 ```sh

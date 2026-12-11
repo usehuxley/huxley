@@ -248,6 +248,7 @@
 							plan={data.packPlan?.plan ?? null}
 							orgName={data.packPlan?.orgName ?? null}
 							canExport={can('pack:install')}
+							pageCount={data.pages.length}
 						/>
 					{/key}
 				{:else if value === 'overview'}

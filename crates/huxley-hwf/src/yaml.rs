@@ -12,7 +12,7 @@ pub const SCHEMA_COMMENT: &str =
 // editor's YAML view (apps/web/src/lib/workflows/yaml.ts), so a draft
 // reads the same in both. Other keys are sorted.
 const TOP: &[&str] = &["apiVersion", "kind", "metadata", "spec", "ui"];
-const METADATA: &[&str] = &["key", "name", "description", "tags"];
+const METADATA: &[&str] = &["key", "name", "description", "tags", "project"];
 const SPEC: &[&str] = &[
     "inputs",
     "triggers",

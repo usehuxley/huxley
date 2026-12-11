@@ -61,7 +61,9 @@ fn pack_err(e: PackError) -> ApiError {
 
 fn install_err(e: InstallError) -> ApiError {
     match e {
-        InstallError::Conflict { .. } => ApiError::conflict(e.to_string()),
+        InstallError::Conflict { .. } | InstallError::ArchivedProject(_) => {
+            ApiError::conflict(e.to_string())
+        }
         InstallError::Content(message) => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid-pack",
@@ -96,6 +98,9 @@ fn needed(pack: &Pack) -> Vec<&'static str> {
     }
     if !c.datasets.is_empty() {
         out.push(permissions::DATASET_MANAGE);
+    }
+    if pack.manifest.project.is_some() {
+        out.push(permissions::ENGINE_PROJECT_MANAGE);
     }
     if !c.workflows.is_empty() || !c.templates.is_empty() {
         out.push(permissions::WORKFLOW_WRITE);
@@ -399,6 +404,9 @@ pub async fn export(
     }
     if !body.datasets.is_empty() {
         needed.push(permissions::DATASET_READ);
+    }
+    if body.project_id.is_some() {
+        needed.push(permissions::ENGINE_PROJECT_READ);
     }
     for permission in needed {
         authed.require_at(&state, permission, body.org_id).await?;

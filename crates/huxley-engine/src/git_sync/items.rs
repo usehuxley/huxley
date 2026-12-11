@@ -7,8 +7,13 @@
 //! exactly as `huxley workflows pull` writes them.
 //!
 //! Workflows, forms, scripts and snippets carry their shared tags by name
-//! (`metadata.tags` in a workflow, `tags` in the others). Tags aren't
-//! versioned, so a change to them is part of the item's marker.
+//! (`metadata.tags` in a workflow, `tags` in the others), and the key of
+//! the engine project they're in (`metadata.project`, `project`). Neither
+//! is versioned, so a change to them is part of the item's marker.
+//!
+//! Engine projects (ADR-127) are written as `engine-projects/<key>/`:
+//! `project.yaml` (name, description, tags, archived) and their knowledge
+//! pages as `knowledge/<NN>-<slug>.md` (`huxley_packs::knowledge`).
 
 use std::collections::HashMap;
 
@@ -53,6 +58,8 @@ pub(super) struct Item {
     pub version: Option<i32>,
     /// Its tags' names, sorted.
     pub tags: Vec<String>,
+    /// The key of the engine project it's in.
+    pub project: Option<String>,
 }
 
 /// What the connection last wrote for an item.
@@ -77,6 +84,7 @@ pub(super) struct File {
 pub(super) fn label(kind: &str) -> &str {
     match kind {
         "kb_template" => "knowledge template",
+        "engine_project" => "engine project",
         other => other,
     }
 }
@@ -113,6 +121,11 @@ const fn extension(language: &str) -> &'static str {
     }
 }
 
+/// The engine project as a file field: left out when it's in none.
+fn project_field(item: &Item) -> Value {
+    item.project.as_ref().map_or(Value::Null, |key| json!(key))
+}
+
 /// An item with published versions: its version is its marker.
 fn versioned(
     c: &Scope<'_>,
@@ -130,6 +143,7 @@ fn versioned(
         marker: format!("v{version}"),
         version: Some(version),
         tags: Vec::new(),
+        project: None,
     }
 }
 
@@ -151,14 +165,17 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
     snippets(conn, c, &folders, &mut out).await?;
     integrations(conn, c, &folders, &mut out).await?;
     kb_templates(conn, c, &folders, &mut out).await?;
+    engine_projects(conn, c, &mut out).await?;
     with_tags(conn, c, &mut out).await?;
+    with_projects(conn, c, &mut out).await?;
     Ok(out)
 }
 
 /// Adds each item's tags, and a digest of them to its marker.
 async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> EngineResult<()> {
     let rows: Vec<(String, Uuid, Vec<String>, String)> = sqlx::query_as(
-        "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 AND e.entity_type IN ('workflow', 'form', 'script', 'snippet')           GROUP BY e.entity_type, e.entity_id",
+        "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 \
+            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
     )
     .bind(c.org_id)
     .fetch_all(conn)
@@ -172,6 +189,81 @@ async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> 
             item.tags.clone_from(names);
             item.marker = format!("{}:tags:{}", item.marker, &digest[..12]);
         }
+    }
+    Ok(())
+}
+
+/// Adds the key of the engine project each workflow, form, script and
+/// snippet is in, and the key to its marker.
+async fn with_projects(
+    conn: &mut PgConnection,
+    c: &Scope<'_>,
+    out: &mut [Item],
+) -> EngineResult<()> {
+    let rows: Vec<(String, Uuid, String)> = sqlx::query_as(
+        "SELECT 'workflow', i.id, p.key FROM workflows i JOIN engine_projects p ON p.id = i.project_id \
+          WHERE i.org_id = $1 \
+         UNION ALL SELECT 'form', i.id, p.key FROM forms i JOIN engine_projects p ON p.id = i.project_id \
+          WHERE i.org_id = $1 \
+         UNION ALL SELECT 'script', i.id, p.key FROM scripts i JOIN engine_projects p ON p.id = i.project_id \
+          WHERE i.org_id = $1 \
+         UNION ALL SELECT 'snippet', i.id, p.key FROM snippets i JOIN engine_projects p ON p.id = i.project_id \
+          WHERE i.org_id = $1",
+    )
+    .bind(c.org_id)
+    .fetch_all(conn)
+    .await?;
+    let keys: HashMap<(String, Uuid), String> = rows
+        .into_iter()
+        .map(|(kind, id, key)| ((kind, id), key))
+        .collect();
+    for item in out {
+        if let Some(key) = keys.get(&(item.kind.to_owned(), item.id)) {
+            item.project = Some(key.clone());
+            item.marker = format!("{}:project:{key}", item.marker);
+        }
+    }
+    Ok(())
+}
+
+/// The organization's engine projects: `project.yaml` and a file for each
+/// knowledge page, in order. The marker changes with the project, and with
+/// any page's revision or place.
+async fn engine_projects(
+    conn: &mut PgConnection,
+    c: &Scope<'_>,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, String, Vec<String>)> = sqlx::query_as(
+        "SELECT p.id, p.key, \
+                md5(concat_ws('|', p.name, p.description, p.archived::text, p.updated_at::text, \
+                    (SELECT string_agg(g.slug || ':' || g.revision || ':' || g.position, ',' \
+                                       ORDER BY g.position, g.slug) \
+                       FROM engine_project_pages g WHERE g.project_id = p.id))), \
+                COALESCE((SELECT array_agg(g.slug ORDER BY g.position, g.slug) \
+                            FROM engine_project_pages g WHERE g.project_id = p.id), '{}') \
+           FROM engine_projects p WHERE p.org_id = $1 ORDER BY p.key",
+    )
+    .bind(c.org_id)
+    .fetch_all(conn)
+    .await?;
+    for (id, key, marker, slugs) in rows {
+        let dir = format!("engine-projects/{key}");
+        let mut paths = vec![c.path(&format!("{dir}/project.yaml"))];
+        for (n, slug) in slugs.iter().enumerate() {
+            let name = huxley_packs::knowledge::file_name(n, slugs.len(), slug);
+            paths.push(c.path(&format!("{dir}/knowledge/{name}")));
+        }
+        out.push(Item {
+            kind: "engine_project",
+            id,
+            key,
+            paths,
+            marker,
+            version: None,
+            tags: Vec::new(),
+            project: None,
+        });
     }
     Ok(())
 }
@@ -233,6 +325,7 @@ async fn forms(
             marker: changed,
             version: None,
             tags: Vec::new(),
+            project: None,
         });
     }
     Ok(())
@@ -378,7 +471,7 @@ fn yaml(item: &Item, value: &Value, first: &[&str]) -> EngineResult<String> {
         .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
 }
 
-const DESCRIBED: &[&str] = &["name", "description", "tags"];
+const DESCRIBED: &[&str] = &["name", "description", "tags", "project"];
 
 /// An item's files as they should be.
 pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
@@ -389,6 +482,7 @@ pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult
         "snippet" => render_snippet(conn, item).await,
         "integration" => render_integration(conn, item).await,
         "kb_template" => render_kb_template(conn, item).await,
+        "engine_project" => render_engine_project(conn, item).await,
         other => Err(EngineError::Document(format!(
             "git sync can't write {other}"
         ))),
@@ -413,6 +507,15 @@ async fn render_workflow(conn: &mut PgConnection, item: &Item) -> EngineResult<F
         } else {
             metadata.insert("tags".to_owned(), json!(item.tags));
         }
+        // And the project it's in now.
+        match &item.project {
+            Some(key) => {
+                metadata.insert("project".to_owned(), json!(key));
+            }
+            None => {
+                metadata.remove("project");
+            }
+        }
     }
     let content = huxley_hwf::yaml::to_file(&document)
         .map_err(|e| EngineError::Document(format!("workflow {}: {e}", item.key)))?;
@@ -433,7 +536,7 @@ async fn render_form(conn: &mut PgConnection, item: &Item) -> EngineResult<File>
     .fetch_one(conn)
     .await?;
     let file = json!({ "name": name, "description": description, "tags": tags_field(item),
-                       "schema": schema, "ui": ui });
+                       "project": project_field(item), "schema": schema, "ui": ui });
     Ok(File {
         contents: vec![yaml(item, &file, DESCRIBED)?],
         notes: None,
@@ -461,10 +564,15 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
     .fetch_one(conn)
     .await?;
     let meta = json!({ "name": name, "description": description, "tags": tags_field(item),
-                       "language": language, "parameters": parameters });
+                       "project": project_field(item), "language": language,
+                       "parameters": parameters });
     Ok(File {
         contents: vec![
-            yaml(item, &meta, &["name", "description", "tags", "language"])?,
+            yaml(
+                item,
+                &meta,
+                &["name", "description", "tags", "project", "language"],
+            )?,
             source,
         ],
         notes,
@@ -491,12 +599,12 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
     .fetch_one(conn)
     .await?;
     let file = json!({ "name": name, "description": description, "tags": tags_field(item),
-                       "format": format, "content": content });
+                       "project": project_field(item), "format": format, "content": content });
     Ok(File {
         contents: vec![yaml(
             item,
             &file,
-            &["name", "description", "tags", "format"],
+            &["name", "description", "tags", "project", "format"],
         )?],
         notes,
         by,
@@ -553,6 +661,40 @@ async fn render_kb_template(conn: &mut PgConnection, item: &Item) -> EngineResul
             &file,
             &["name", "description", "title", "visibility", "tags", "body"],
         )?],
+        notes: None,
+        by: None,
+    })
+}
+
+async fn render_engine_project(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (name, description, archived): (String, Option<String>, bool) =
+        sqlx::query_as("SELECT name, description, archived FROM engine_projects WHERE id = $1")
+            .bind(item.id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let pages: Vec<(String, String)> = sqlx::query_as(
+        "SELECT title, body FROM engine_project_pages WHERE project_id = $1 ORDER BY position, slug",
+    )
+    .bind(item.id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let file = json!({ "name": name, "description": description, "tags": tags_field(item),
+                       "archived": archived });
+    let mut contents = vec![yaml(
+        item,
+        &file,
+        &["name", "description", "tags", "archived"],
+    )?];
+    contents.extend(
+        pages
+            .iter()
+            .map(|(title, body)| huxley_packs::knowledge::render(title, body)),
+    );
+    // The pages were listed for the paths in the same transaction, so they
+    // line up.
+    contents.truncate(item.paths.len());
+    Ok(File {
+        contents,
         notes: None,
         by: None,
     })

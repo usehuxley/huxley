@@ -467,6 +467,62 @@ pub async fn reorder(
     list(conn, project_id).await
 }
 
+/// A page with the pack that installed it, for installing a pack over it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PackedPage {
+    pub id: Uuid,
+    pub slug: String,
+    pub title: String,
+    pub body: String,
+    pub revision: i32,
+    /// The pack that installed it (its key), if one did.
+    pub pack_key: Option<String>,
+    /// The slug the pack gave it (it may have been renamed since).
+    pub pack_slug: Option<String>,
+    /// Its revision when the pack wrote it: another one now means it was
+    /// changed here since.
+    pub pack_revision: Option<i32>,
+}
+
+impl PackedPage {
+    /// Installed by `pack_key` and not changed since.
+    pub fn untouched_from(&self, pack_key: &str) -> bool {
+        self.pack_key.as_deref() == Some(pack_key) && self.pack_revision == Some(self.revision)
+    }
+}
+
+/// Project `project_id`'s pages in order, with the packs that installed
+/// them.
+pub async fn packed(conn: &mut PgConnection, project_id: Uuid) -> PageResult<Vec<PackedPage>> {
+    Ok(sqlx::query_as(
+        "SELECT id, slug, title, body, revision, pack ->> 'key' AS pack_key, \
+                pack ->> 'slug' AS pack_slug, pack_revision \
+           FROM engine_project_pages WHERE project_id = $1 ORDER BY position, slug",
+    )
+    .bind(project_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Records that `origin` installed page `id` as it is now: its slug and
+/// revision, so a later change here is seen.
+pub async fn stamp(
+    conn: &mut PgConnection,
+    id: Uuid,
+    origin: &crate::origin::PackOrigin,
+) -> PageResult<()> {
+    sqlx::query(
+        "UPDATE engine_project_pages \
+            SET pack = $2::jsonb || jsonb_build_object('slug', slug), pack_revision = revision \
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(sqlx::types::Json(origin))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::valid_slug;

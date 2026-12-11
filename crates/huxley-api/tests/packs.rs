@@ -236,6 +236,7 @@ impl Setup {
                 snippets: vec!["greeting".into()],
                 kb_templates: vec!["widget-fix".into()],
             },
+            project: None,
             files: BTreeMap::new(),
         };
         let workflow = json!({
@@ -1709,4 +1710,358 @@ async fn versions_record_the_pack_they_came_from() {
     let (_, versions) = s.get(&format!("/api/v1/snippets/{snippet}/versions")).await;
     assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
     assert_eq!(versions[0]["pack"], from("1.0.0"));
+}
+
+impl Setup {
+    async fn json(&self, method: &str, uri: &str, body: &Value) -> (StatusCode, Value) {
+        self.send(
+            &self.owner,
+            method,
+            uri,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await
+    }
+
+    /// Installs an uploaded pack's `version` in `org`.
+    async fn install_in(&self, org: Uuid, review: &Value, version: &str) -> Value {
+        let uri = format!(
+            "/api/v1/packs/uploads/{}/install",
+            review["uploadId"].as_str().unwrap()
+        );
+        let (status, installed) = self
+            .json("POST", &uri, &json!({ "orgId": org, "version": version }))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{installed}");
+        installed
+    }
+
+    /// Organization `org`'s project with `key`.
+    async fn project_in(&self, org: Uuid, key: &str) -> Value {
+        let (_, all) = self
+            .get(&format!(
+                "/api/v1/engine-projects?orgId={org}&archived=true"
+            ))
+            .await;
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["key"] == key)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    /// A project's pages: slug, title and body, in order.
+    async fn pages_of(&self, project: &Value) -> Vec<(String, String, String)> {
+        let id = project["id"].as_str().unwrap();
+        let (_, list) = self
+            .get(&format!("/api/v1/engine-projects/{id}/pages"))
+            .await;
+        let mut out = Vec::new();
+        for p in list.as_array().unwrap() {
+            let slug = p["slug"].as_str().unwrap();
+            let (_, page) = self
+                .get(&format!("/api/v1/engine-projects/{id}/pages/{slug}"))
+                .await;
+            out.push((
+                slug.to_owned(),
+                page["title"].as_str().unwrap().to_owned(),
+                page["body"].as_str().unwrap().to_owned(),
+            ));
+        }
+        out
+    }
+
+    async fn write_page(&self, project: &Value, slug: &str, body: &str) {
+        let id = project["id"].as_str().unwrap();
+        let (_, page) = self
+            .get(&format!("/api/v1/engine-projects/{id}/pages/{slug}"))
+            .await;
+        let (status, saved) = self
+            .json(
+                "PATCH",
+                &format!("/api/v1/engine-projects/{id}/pages/{slug}"),
+                &json!({ "revision": page["revision"], "body": body }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    }
+}
+
+/// The review's page actions, by slug.
+fn page_actions(review: &Value) -> BTreeMap<String, String> {
+    review["project"]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["slug"].as_str().unwrap().to_owned(),
+                p["action"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn actions(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
+async fn engine_projects_and_their_knowledge_travel_in_packs() {
+    let Some(s) = setup().await else { return };
+    // A project with a workflow and two knowledge pages.
+    let (status, project) = s
+        .json(
+            "POST",
+            "/api/v1/engine-projects",
+            &json!({ "orgId": s.org, "key": "new-starters", "name": "New starters",
+                     "description": "Onboarding" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, workflow) = s
+        .json(
+            "POST",
+            "/api/v1/workflows",
+            &json!({ "orgId": s.org, "projectId": project_id, "document": {
+                "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+                "metadata": { "key": "onboard", "name": "Onboard" },
+                "spec": { "steps": [{ "id": "hi", "type": "transform", "output": "hi" }] } } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{workflow}");
+    let pages = format!("/api/v1/engine-projects/{project_id}/pages");
+    for (slug, title, body) in [
+        ("overview", "Overview", "# What it's for\n\nNew starters.\n"),
+        ("conventions", "Conventions", "- Keys are kebab-case\n"),
+    ] {
+        let (status, made) = s
+            .json(
+                "POST",
+                &pages,
+                &json!({ "slug": slug, "title": title, "body": body }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let export = |version: &str| {
+        json!({ "orgId": s.org, "key": "contoso/new-starters", "name": "New starters",
+                "version": version, "workflows": [workflow["id"]], "projectId": project_id })
+    };
+    let (status, v1) = s.export(&export("1.0.0")).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&v1));
+    let pack = huxley_packs::Pack::read(&v1).unwrap();
+    let manifest = pack.manifest.project.as_ref().unwrap();
+    assert_eq!(
+        (manifest.key.as_str(), manifest.name.as_str()),
+        ("new-starters", "New starters")
+    );
+    assert_eq!(manifest.description.as_deref(), Some("Onboarding"));
+    assert_eq!(
+        pack.text("knowledge/01-overview.md").unwrap(),
+        "---\ntitle: Overview\n---\n# What it's for\n\nNew starters.\n"
+    );
+    assert!(pack.text("knowledge/02-conventions.md").is_some());
+
+    // Into an organization without the project: it's made, with the
+    // workflow in it and the pages written.
+    let other = s.new_org().await;
+    let (status, review) = s.upload_to(&s.owner, other, v1.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    assert_eq!(review["project"]["action"], "add", "{review}");
+    assert_eq!(
+        page_actions(&review),
+        actions(&[("conventions", "add"), ("overview", "add")])
+    );
+    let installed = s.install_in(other, &review, "1.0.0").await;
+    let made = s.project_in(other, "new-starters").await;
+    assert_eq!(made["name"], "New starters");
+    assert_eq!(made["description"], "Onboarding");
+    assert_eq!(made["counts"]["workflows"], 1);
+    let (_, items) = s
+        .get(&format!(
+            "/api/v1/engine-projects/{}/items",
+            made["id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(
+        items["workflows"][0]["id"], installed["items"]["workflows"]["onboard"],
+        "{items}"
+    );
+    let written = s.pages_of(&made).await;
+    assert_eq!(
+        written
+            .iter()
+            .map(|(slug, title, _)| (slug.as_str(), title.as_str()))
+            .collect::<Vec<_>>(),
+        [("overview", "Overview"), ("conventions", "Conventions")]
+    );
+    assert_eq!(written[0].2, "# What it's for\n\nNew starters.\n");
+
+    // Into an organization that has the project already: the items join
+    // it, and its own page with the same slug isn't overwritten.
+    let third = s.new_org().await;
+    let (_, theirs) = s
+        .json(
+            "POST",
+            "/api/v1/engine-projects",
+            &json!({ "orgId": third, "key": "new-starters", "name": "Starters here" }),
+        )
+        .await;
+    let (status, _) = s
+        .json(
+            "POST",
+            &format!(
+                "/api/v1/engine-projects/{}/pages",
+                theirs["id"].as_str().unwrap()
+            ),
+            &json!({ "slug": "overview", "title": "Ours", "body": "Our own notes\n" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, review) = s.upload_to(&s.owner, third, v1.clone()).await;
+    assert_eq!(review["project"]["action"], "join", "{review}");
+    assert_eq!(review["project"]["existingName"], "Starters here");
+    assert_eq!(
+        page_actions(&review),
+        actions(&[("conventions", "add"), ("overview", "kept_existing")])
+    );
+    s.install_in(third, &review, "1.0.0").await;
+    let joined = s.project_in(third, "new-starters").await;
+    assert_eq!(joined["id"], theirs["id"]);
+    assert_eq!(joined["name"], "Starters here", "its name stays");
+    assert_eq!(joined["counts"]["workflows"], 1);
+    let written = s.pages_of(&joined).await;
+    assert_eq!(
+        written[0],
+        ("overview".into(), "Ours".into(), "Our own notes\n".into())
+    );
+    assert_eq!(written[1].0, "conventions");
+
+    // Version 2 changes both pages and adds one. In `other`, conventions
+    // was edited since the install: it's kept; overview is updated.
+    s.write_page(
+        &project,
+        "overview",
+        "# What it's for\n\nNew starters, v2.\n",
+    )
+    .await;
+    s.write_page(&project, "conventions", "- Keys are kebab-case\n- v2\n")
+        .await;
+    let (status, made_page) = s
+        .json(
+            "POST",
+            &pages,
+            &json!({ "slug": "glossary", "title": "Glossary", "body": "HR: people\n" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made_page}");
+    let (_, v2) = s.export(&export("2.0.0")).await;
+    s.write_page(&made, "conventions", "- Ours now\n").await;
+    let (_, review) = s.upload_to(&s.owner, other, v2).await;
+    assert_eq!(review["versionChange"], "upgrade");
+    assert_eq!(review["project"]["action"], "join");
+    assert_eq!(
+        page_actions(&review),
+        actions(&[
+            ("conventions", "kept_edited"),
+            ("glossary", "add"),
+            ("overview", "update")
+        ])
+    );
+    // The review shows what an update changes.
+    let overview = review["project"]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["slug"] == "overview")
+        .unwrap();
+    assert_eq!(overview["changes"][0]["path"], "knowledge/01-overview.md");
+    assert!(
+        overview["changes"][0]["installed"]
+            .as_str()
+            .unwrap()
+            .contains("New starters.\n")
+    );
+    assert!(
+        overview["changes"][0]["pack"]
+            .as_str()
+            .unwrap()
+            .contains("New starters, v2.")
+    );
+    s.install_in(other, &review, "2.0.0").await;
+    let written = s.pages_of(&made).await;
+    let body = |slug: &str| {
+        written
+            .iter()
+            .find(|(s, _, _)| s == slug)
+            .map(|(_, _, b)| b.clone())
+            .unwrap()
+    };
+    assert_eq!(body("overview"), "# What it's for\n\nNew starters, v2.\n");
+    assert_eq!(body("conventions"), "- Ours now\n", "edited here: kept");
+    assert_eq!(body("glossary"), "HR: people\n");
+
+    // Rolling back to 1.0.0 puts the pack's unedited pages back; the page
+    // only 2.0.0 had stays.
+    let (_, history) = s.get(&format!("/api/v1/packs/history?orgId={other}")).await;
+    let first = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["version"] == "1.0.0")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, review) = s
+        .send(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/packs/history/{first}/review?orgId={other}"),
+            "application/json",
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    assert_eq!(review["versionChange"], "downgrade");
+    assert_eq!(
+        page_actions(&review),
+        actions(&[
+            ("conventions", "kept_edited"),
+            ("glossary", "removed"),
+            ("overview", "update")
+        ])
+    );
+    s.install_in(other, &review, "1.0.0").await;
+    let written = s.pages_of(&made).await;
+    assert_eq!(written[0].2, "# What it's for\n\nNew starters.\n");
+    assert!(written.iter().any(|(slug, _, _)| slug == "glossary"));
+
+    // An archived project refuses the install.
+    let (status, _) = s
+        .json(
+            "PATCH",
+            &format!("/api/v1/engine-projects/{}", joined["id"].as_str().unwrap()),
+            &json!({ "archived": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, review) = s.upload_to(&s.owner, third, v1).await;
+    assert_eq!(review["project"]["action"], "archived");
+    let uri = format!(
+        "/api/v1/packs/uploads/{}/install",
+        review["uploadId"].as_str().unwrap()
+    );
+    let (status, refused) = s
+        .json("POST", &uri, &json!({ "orgId": third, "version": "1.0.0" }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
 }
