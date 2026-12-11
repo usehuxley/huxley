@@ -85,7 +85,8 @@ export default defineConfig({
 					{ text: 'Forms', link: '/forms' },
 					{ text: 'Scripts and runners', link: '/runners' },
 					{ text: 'Datasets', link: '/datasets' },
-					{ text: 'Snippets', link: '/snippets' }
+					{ text: 'Snippets', link: '/snippets' },
+					{ text: 'Engine projects', link: '/engine-projects' }
 				]
 			},
 			{

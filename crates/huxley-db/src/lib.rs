@@ -11,6 +11,7 @@
 //!   caller's transaction.
 
 pub mod audit;
+pub mod engine_projects;
 pub mod folders;
 pub mod origin;
 pub mod outbox;

@@ -3,20 +3,22 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { archiveActions } from '#lib/server/archive.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
+import { loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [forms, orgs, folders, tagging] = await Promise.all([
+	const [forms, orgs, folders, tagging, projects] = await Promise.all([
 		client.GET('/api/v1/forms'),
 		client.GET('/api/v1/orgs'),
 		loadFolders(event, 'form'),
-		loadTags(event, 'form')
+		loadTags(event, 'form'),
+		loadProjects(event)
 	]);
 	if (!forms.data) error(503, 'Could not load forms.');
-	return { forms: forms.data, orgs: orgs.data ?? [], folders, tagging };
+	return { forms: forms.data, orgs: orgs.data ?? [], folders, tagging, projects };
 };
 
 /** A form to start from: one required field. */
@@ -54,5 +56,6 @@ export const actions: Actions = {
 	},
 
 	...folderActions('form', 'forms'),
+	...projectActions('form', 'forms'),
 	...archiveActions('forms')
 };

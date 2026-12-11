@@ -321,6 +321,7 @@ mod tests {
             portal_category: None,
             archived: false,
             folder_id: None,
+            project_id: None,
             system: false,
             created_at: time::OffsetDateTime::UNIX_EPOCH,
             updated_at: time::OffsetDateTime::UNIX_EPOCH,

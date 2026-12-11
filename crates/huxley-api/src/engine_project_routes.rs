@@ -1,0 +1,357 @@
+//! `/api/v1/engine-projects`: engine projects (ADR-127), groups of
+//! workflows, forms, scripts, snippets and datasets worked on together (not
+//! the PSA's `/projects`). Checked at the project's organization:
+//! `engine_project:read` to see them, `engine_project:manage` to make and
+//! change them. Putting items in a project (or taking them out) needs
+//! `engine_project:manage` and the items' own permission to change them
+//! (as for moving them between folders, see `folder_routes`).
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use huxley_authz::permissions;
+use huxley_db::begin_scoped;
+use huxley_db::engine_projects::{
+    self, EngineProject, EngineProjectChanges, EngineProjectError, ItemCounts, NewEngineProject,
+    ProjectItem,
+};
+use huxley_db::folders::FolderKind;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::authz::Authed;
+use crate::folder_routes::{read_permission, write_permission};
+use crate::workflow_routes::org_paths;
+use crate::{ApiError, ApiResult, AppState};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list_projects).post(create_project))
+        .route("/items", post(set_project_items))
+        .route(
+            "/{id}",
+            get(get_project)
+                .patch(update_project)
+                .delete(delete_project),
+        )
+        .route("/{id}/items", get(list_project_items))
+}
+
+fn db_err(e: impl std::fmt::Display) -> ApiError {
+    ApiError::internal(&e)
+}
+
+fn map_err(e: EngineProjectError) -> ApiError {
+    match e {
+        EngineProjectError::NotFound | EngineProjectError::ItemNotFound => ApiError::not_found(),
+        EngineProjectError::KeyTaken(_) | EngineProjectError::Rule(_) => {
+            ApiError::conflict(e.to_string())
+        }
+        EngineProjectError::Invalid { field, message } => {
+            ApiError::validation().with_field_error(field, message)
+        }
+        EngineProjectError::Db(e) => ApiError::internal(&e),
+    }
+}
+
+/// The project, checking `permission` at its organization.
+async fn authorize(
+    state: &AppState,
+    authed: &Authed,
+    permission: &str,
+    id: Uuid,
+) -> ApiResult<EngineProject> {
+    let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
+        .await
+        .map_err(db_err)?;
+    let project = engine_projects::get(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed.require_at(state, permission, project.org_id).await?;
+    Ok(project)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct ListProjectsQuery {
+    /// Only this organization's projects.
+    #[serde(default)]
+    pub org_id: Option<Uuid>,
+    /// Include archived projects.
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// The engine projects the caller can see, by organization and name.
+/// Archived ones only with `?archived=true`.
+#[utoipa::path(get, path = "/api/v1/engine-projects", operation_id = "list_engine_projects",
+    tag = "engine-projects", params(ListProjectsQuery),
+    responses((status = 200, body = Vec<EngineProject>)))]
+pub async fn list_projects(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<ListProjectsQuery>,
+) -> ApiResult<Json<Vec<EngineProject>>> {
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let all = engine_projects::list(&mut tx, query.org_id, query.archived)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let paths = org_paths(&state, all.iter().map(|p| p.org_id).collect()).await?;
+    Ok(Json(
+        all.into_iter()
+            .filter(|p| {
+                paths.get(&p.org_id).is_some_and(|path| {
+                    authed
+                        .principal
+                        .can_at_path(permissions::ENGINE_PROJECT_READ, path)
+                })
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateEngineProjectRequest {
+    pub org_id: Uuid,
+    /// `^[a-z][a-z0-9-]{0,63}$`, unique in the organization.
+    pub key: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Makes an engine project.
+#[utoipa::path(post, path = "/api/v1/engine-projects", operation_id = "create_engine_project",
+    tag = "engine-projects", request_body = CreateEngineProjectRequest,
+    responses(
+        (status = 201, body = EngineProject),
+        (status = 409, description = "The key is taken in the organization", body = ApiError, content_type = "application/problem+json"),
+        (status = 422, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn create_project(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<CreateEngineProjectRequest>,
+) -> ApiResult<(StatusCode, Json<EngineProject>)> {
+    authed
+        .require_at(&state, permissions::ENGINE_PROJECT_MANAGE, body.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let input = NewEngineProject {
+        key: body.key,
+        name: body.name,
+        description: body.description,
+    };
+    let project = engine_projects::create(&mut tx, &authed.user.ctx, body.org_id, &input)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(project)))
+}
+
+/// A project with how many items of each kind it holds.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineProjectDetail {
+    #[serde(flatten)]
+    pub project: EngineProject,
+    pub counts: ItemCounts,
+}
+
+/// An engine project, with how many items of each kind are in it.
+#[utoipa::path(get, path = "/api/v1/engine-projects/{id}", operation_id = "get_engine_project",
+    tag = "engine-projects", params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, body = EngineProjectDetail),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn get_project(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<EngineProjectDetail>> {
+    let project = authorize(&state, &authed, permissions::ENGINE_PROJECT_READ, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let counts = engine_projects::counts(&mut tx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(EngineProjectDetail { project, counts }))
+}
+
+/// Renames a project, changes its description, or archives (or restores)
+/// it. Archiving hides it from lists and pickers; its items stay in it.
+#[utoipa::path(patch, path = "/api/v1/engine-projects/{id}", operation_id = "update_engine_project",
+    tag = "engine-projects", params(("id" = Uuid, Path)), request_body = EngineProjectChanges,
+    responses(
+        (status = 200, body = EngineProject),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 422, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn update_project(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<EngineProjectChanges>,
+) -> ApiResult<Json<EngineProject>> {
+    authorize(&state, &authed, permissions::ENGINE_PROJECT_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let project = engine_projects::update(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(project))
+}
+
+/// Deletes a project. Its items stay where they are, in no project.
+#[utoipa::path(delete, path = "/api/v1/engine-projects/{id}", operation_id = "delete_engine_project",
+    tag = "engine-projects", params(("id" = Uuid, Path)),
+    responses(
+        (status = 204),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn delete_project(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    authorize(&state, &authed, permissions::ENGINE_PROJECT_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    engine_projects::delete(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A project's items, by kind. A kind the caller can't view at the
+/// project's organization is left out.
+#[derive(Debug, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineProjectItems {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workflows: Option<Vec<ProjectItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forms: Option<Vec<ProjectItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<Vec<ProjectItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippets: Option<Vec<ProjectItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datasets: Option<Vec<ProjectItem>>,
+}
+
+/// What's in a project, grouped by kind: only the kinds the caller can view.
+#[utoipa::path(get, path = "/api/v1/engine-projects/{id}/items", operation_id = "list_engine_project_items",
+    tag = "engine-projects", params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, body = EngineProjectItems),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn list_project_items(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<EngineProjectItems>> {
+    let project = authorize(&state, &authed, permissions::ENGINE_PROJECT_READ, id).await?;
+    let paths = org_paths(&state, vec![project.org_id]).await?;
+    let path = paths.get(&project.org_id).ok_or_else(ApiError::not_found)?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let mut out = EngineProjectItems::default();
+    for kind in FolderKind::ALL {
+        if !authed.principal.can_at_path(read_permission(kind), path) {
+            continue;
+        }
+        let items = Some(
+            engine_projects::items(&mut tx, id, kind)
+                .await
+                .map_err(map_err)?,
+        );
+        match kind {
+            FolderKind::Workflow => out.workflows = items,
+            FolderKind::Form => out.forms = items,
+            FolderKind::Script => out.scripts = items,
+            FolderKind::Snippet => out.snippets = items,
+            FolderKind::Dataset => out.datasets = items,
+        }
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(out))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetProjectItemsRequest {
+    /// What's being added or taken out: workflows, forms, scripts, datasets
+    /// or snippets.
+    pub kind: FolderKind,
+    /// 1 to 500 items of that kind, all changed or none.
+    pub item_ids: Vec<Uuid>,
+    /// The project (of the items' organization) to put them in, or none to
+    /// take them out of theirs.
+    pub project_id: Option<Uuid>,
+}
+
+/// Puts items in an engine project, or takes them out of theirs. Their
+/// folders stay as they are. Built-in items can't join (409), nor items of
+/// another organization, nor an archived project.
+#[utoipa::path(post, path = "/api/v1/engine-projects/items", operation_id = "set_engine_project_items",
+    tag = "engine-projects", request_body = SetProjectItemsRequest,
+    responses(
+        (status = 204),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "A built-in item, an item of another organization, or an archived project", body = ApiError, content_type = "application/problem+json"),
+        (status = 422, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn set_project_items(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<SetProjectItemsRequest>,
+) -> ApiResult<StatusCode> {
+    if body.item_ids.is_empty() || body.item_ids.len() > 500 {
+        return Err(ApiError::validation().with_field_error("itemIds", "1 to 500 items"));
+    }
+    if let Some(project) = body.project_id {
+        authorize(&state, &authed, permissions::ENGINE_PROJECT_MANAGE, project).await?;
+    }
+    let write = write_permission(body.kind);
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    for id in &body.item_ids {
+        let item = engine_projects::membership(&mut tx, body.kind, *id)
+            .await
+            .map_err(map_err)?;
+        authed.require_at(&state, write, item.org_id).await?;
+        authed
+            .require_at(&state, permissions::ENGINE_PROJECT_MANAGE, item.org_id)
+            .await?;
+    }
+    engine_projects::set_items(
+        &mut tx,
+        &authed.user.ctx,
+        body.kind,
+        &body.item_ids,
+        body.project_id,
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -3,20 +3,22 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { archiveActions } from '#lib/server/archive.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
+import { loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [scripts, orgs, folders, tagging] = await Promise.all([
+	const [scripts, orgs, folders, tagging, projects] = await Promise.all([
 		client.GET('/api/v1/scripts'),
 		client.GET('/api/v1/orgs'),
 		loadFolders(event, 'script'),
-		loadTags(event, 'script')
+		loadTags(event, 'script'),
+		loadProjects(event)
 	]);
 	if (!scripts.data) error(503, 'Could not load scripts.');
-	return { scripts: scripts.data, orgs: orgs.data ?? [], folders, tagging };
+	return { scripts: scripts.data, orgs: orgs.data ?? [], folders, tagging, projects };
 };
 
 const STARTERS = {
@@ -62,5 +64,6 @@ export const actions: Actions = {
 	},
 
 	...folderActions('script', 'scripts'),
+	...projectActions('script', 'scripts'),
 	...archiveActions('scripts')
 };

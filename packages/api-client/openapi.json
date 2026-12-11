@@ -12707,6 +12707,300 @@
 				}
 			}
 		},
+		"/api/v1/engine-projects": {
+			"get": {
+				"tags": ["engine-projects"],
+				"summary": "The engine projects the caller can see, by organization and name.\nArchived ones only with `?archived=true`.",
+				"operationId": "list_engine_projects",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Only this organization's projects.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "archived",
+						"in": "query",
+						"description": "Include archived projects.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/EngineProject"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["engine-projects"],
+				"summary": "Makes an engine project.",
+				"operationId": "create_engine_project",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateEngineProjectRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProject"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "The key is taken in the organization",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/items": {
+			"post": {
+				"tags": ["engine-projects"],
+				"summary": "Puts items in an engine project, or takes them out of theirs. Their\nfolders stay as they are. Built-in items can't join (409), nor items of\nanother organization, nor an archived project.",
+				"operationId": "set_engine_project_items",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetProjectItemsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "A built-in item, an item of another organization, or an archived project",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/{id}": {
+			"get": {
+				"tags": ["engine-projects"],
+				"summary": "An engine project, with how many items of each kind are in it.",
+				"operationId": "get_engine_project",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["engine-projects"],
+				"summary": "Deletes a project. Its items stay where they are, in no project.",
+				"operationId": "delete_engine_project",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["engine-projects"],
+				"summary": "Renames a project, changes its description, or archives (or restores)\nit. Archiving hides it from lists and pickers; its items stay in it.",
+				"operationId": "update_engine_project",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EngineProjectChanges"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProject"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/engine-projects/{id}/items": {
+			"get": {
+				"tags": ["engine-projects"],
+				"summary": "What's in a project, grouped by kind: only the kinds the caller can view.",
+				"operationId": "list_engine_project_items",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EngineProjectItems"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/entities/{entity_type}/{id}/attachments": {
 			"get": {
 				"tags": ["fields"],
@@ -24403,6 +24697,52 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Swept"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/updates": {
+			"get": {
+				"tags": ["system"],
+				"summary": "The running version and what the last check found.",
+				"operationId": "get_updates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UpdateStatus"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/updates/check": {
+			"post": {
+				"tags": ["system"],
+				"summary": "Checks for a new release now. A failed lookup isn't an error here: it's\nin `lastError`.",
+				"operationId": "check_updates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UpdateStatus"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Update checks are off (`updates.check = false`)",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -45871,6 +46211,27 @@
 				},
 				"additionalProperties": false
 			},
+			"CreateEngineProjectRequest": {
+				"type": "object",
+				"required": ["orgId", "key", "name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": "string",
+						"description": "`^[a-z][a-z0-9-]{0,63}$`, unique in the organization."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"CreateFolderRequest": {
 				"type": "object",
 				"required": ["kind", "orgId", "folder"],
@@ -46654,6 +47015,11 @@
 							"type": "string"
 						}
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its engine project (none: in no project)."
+					},
 					"system": {
 						"type": "boolean",
 						"description": "Installed from a built-in pack: it stays in its System folder."
@@ -47311,6 +47677,116 @@
 			"EmailTransportKind": {
 				"type": "string",
 				"enum": ["smtp", "graph"]
+			},
+			"EngineProject": {
+				"type": "object",
+				"required": ["id", "orgId", "key", "name", "archived", "createdAt", "updatedAt"],
+				"properties": {
+					"archived": {
+						"type": "boolean",
+						"description": "Hidden from lists and pickers; its items stay in it."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "Unique in its organization: lowercase letters, digits and dashes."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"EngineProjectChanges": {
+				"type": "object",
+				"description": "Changes to a project: what's left out stays as it is.",
+				"properties": {
+					"archived": {
+						"type": ["boolean", "null"]
+					},
+					"description": {
+						"type": ["string", "null"],
+						"description": "Empty clears it."
+					},
+					"name": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"EngineProjectDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/EngineProject"
+					},
+					{
+						"type": "object",
+						"required": ["counts"],
+						"properties": {
+							"counts": {
+								"$ref": "#/components/schemas/ItemCounts"
+							}
+						}
+					}
+				],
+				"description": "A project with how many items of each kind it holds."
+			},
+			"EngineProjectItems": {
+				"type": "object",
+				"description": "A project's items, by kind. A kind the caller can't view at the\nproject's organization is left out.",
+				"properties": {
+					"datasets": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"forms": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"scripts": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"snippets": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"workflows": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					}
+				}
 			},
 			"EngineStats": {
 				"type": "object",
@@ -49222,6 +49698,11 @@
 					"portalCategory": {
 						"type": ["string", "null"],
 						"description": "Its group in the portal, e.g. \"Accounts\"."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its engine project (none: in no project)."
 					},
 					"revision": {
 						"type": "integer",
@@ -52059,6 +52540,33 @@
 					},
 					"target": {
 						"type": "string"
+					}
+				}
+			},
+			"ItemCounts": {
+				"type": "object",
+				"description": "How many items of each kind a project holds.",
+				"required": ["workflows", "forms", "scripts", "snippets", "datasets"],
+				"properties": {
+					"datasets": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"forms": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"scripts": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"snippets": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"workflows": {
+						"type": "integer",
+						"format": "int64"
 					}
 				}
 			},
@@ -58629,6 +59137,27 @@
 				},
 				"additionalProperties": false
 			},
+			"ProjectItem": {
+				"type": "object",
+				"description": "An item in a project.",
+				"required": ["id", "key", "name"],
+				"properties": {
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"ProjectPhase": {
 				"type": "object",
 				"required": ["id", "name", "position", "usedHours"],
@@ -64634,6 +65163,11 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its engine project (none: in no project)."
+					},
 					"revision": {
 						"type": "integer",
 						"format": "int32",
@@ -65022,6 +65556,30 @@
 						"description": "`false` turns it off here and below; `true` removes that."
 					}
 				}
+			},
+			"SetProjectItemsRequest": {
+				"type": "object",
+				"required": ["kind", "itemIds"],
+				"properties": {
+					"itemIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "1 to 500 items of that kind, all changed or none."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/FolderKind",
+						"description": "What's being added or taken out: workflows, forms, scripts, datasets\nor snippets."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project (of the items' organization) to put them in, or none to\ntake them out of theirs."
+					}
+				},
+				"additionalProperties": false
 			},
 			"SetRequirementRequest": {
 				"type": "object",
@@ -65932,6 +66490,11 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its engine project (none: in no project)."
 					},
 					"revision": {
 						"type": "integer",
@@ -69274,6 +69837,48 @@
 				},
 				"additionalProperties": false
 			},
+			"UpdateStatus": {
+				"type": "object",
+				"description": "What the last check found.",
+				"required": ["enabled", "current", "newer"],
+				"properties": {
+					"checkedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it last checked, successfully or not."
+					},
+					"current": {
+						"type": "string",
+						"description": "The running version."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether checks are on (`updates.check`)."
+					},
+					"lastError": {
+						"type": ["string", "null"],
+						"description": "Why the last check failed; empty after one that worked."
+					},
+					"latest": {
+						"type": ["string", "null"],
+						"description": "The latest release's version, if the last successful check found one."
+					},
+					"newer": {
+						"type": "boolean",
+						"description": "Whether `latest` is newer than `current`."
+					},
+					"publishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"releaseName": {
+						"type": ["string", "null"]
+					},
+					"releaseUrl": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"UpdateUserRequest": {
 				"type": "object",
 				"properties": {
@@ -70278,6 +70883,11 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its engine project (none: in no project)."
+					},
 					"revision": {
 						"type": "integer",
 						"format": "int32",
@@ -70558,6 +71168,10 @@
 		{
 			"name": "folders",
 			"description": "Folders that organize workflows, forms, scripts and datasets"
+		},
+		{
+			"name": "engine-projects",
+			"description": "Engine projects: groups of workflows, forms, scripts, snippets and datasets worked on together"
 		},
 		{
 			"name": "templates",

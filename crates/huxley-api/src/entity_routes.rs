@@ -71,6 +71,10 @@ fn guard(entity_type: &str) -> ApiResult<(&'static str, &'static str)> {
         huxley_entity::SCRIPT => Ok((permissions::SCRIPT_READ, permissions::SCRIPT_MANAGE)),
         huxley_entity::SNIPPET => Ok((permissions::SNIPPET_READ, permissions::SNIPPET_MANAGE)),
         huxley_entity::DATASET => Ok((permissions::DATASET_READ, permissions::DATASET_MANAGE)),
+        huxley_entity::ENGINE_PROJECT => Ok((
+            permissions::ENGINE_PROJECT_READ,
+            permissions::ENGINE_PROJECT_MANAGE,
+        )),
         _ => Err(ApiError::not_found()),
     }
 }

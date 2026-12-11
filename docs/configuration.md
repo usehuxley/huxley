@@ -111,6 +111,15 @@ See [Scripts and runners](runners.md).
 | `HUXLEY_PACKS__TRUSTED_KEYS` | `[]` | Fingerprints of publisher keys (`hxfp_…`) whose signed packs are trusted |
 | `HUXLEY_DATASETS__CONSOLE_URL` | (unset) | A connection URL for the datasets SQL console, as a login that's a member of `huxley_datasets_reader` and nothing else. Unset: no console. See [Datasets](datasets.md). |
 
+## Updates
+
+See [Updates](operations.md#updates).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HUXLEY_UPDATES__CHECK` | `true` | Check daily for a new Huxley release and tell owners. `false`: Huxley never calls out (air-gapped installs). |
+| `HUXLEY_UPDATES__URL` | `https://api.github.com/repos/usehuxley/huxley/releases/latest` | Where releases are looked up: a GitHub-style latest-release endpoint, e.g. a mirror |
+
 ## Telemetry
 
 See [Observability](observability.md).

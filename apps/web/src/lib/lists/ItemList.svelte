@@ -5,7 +5,14 @@
 	them) selecting items to move or tag together, "+ Tag" on each row, and
 	dragging items onto a folder row or the breadcrumb to file them. Each
 	row ends in a ⋮ menu: open it (here or in a new tab), copy its link,
-	move, tag, and archive or restore it where the page allows.
+	move, tag, add to an engine project, and archive or restore it where the
+	page allows.
+
+	With `projects`, a virtual Projects folder (after the System folder)
+	opens onto a row per engine project, each listing its items wherever
+	they're filed (`?project=`; see ./projects.ts). Projects come from
+	`loadProjects` and the `setProject` action from `projectActions`
+	(#lib/server/projects.ts).
 
 	The folder shown is in the address (`?folder=`); searching or filtering
 	lists every match below it, with where each one is. The page gives its
@@ -44,6 +51,8 @@
 		ExternalLink,
 		Folder as FolderIcon,
 		FolderInput,
+		FolderKanban,
+		FolderMinus,
 		FolderPlus,
 		Link,
 		Lock,
@@ -57,6 +66,19 @@
 	import type { FolderItem } from './types.ts';
 	import TagChip from './TagChip.svelte';
 	import { TAG_TONES } from './tags.ts';
+	import {
+		ALL_PROJECTS,
+		PROJECT_PARAM,
+		inProjects,
+		projectChoices,
+		projectRows,
+		projectTrail,
+		projectUrl,
+		projectView,
+		shownIn,
+		type ProjectRef
+	} from './projects.ts';
+	import { keyFromName } from '#lib/workflows/yaml.ts';
 
 	type Folder = components['schemas']['Folder'];
 	type Tag = components['schemas']['Tag'];
@@ -72,6 +94,10 @@
 		canWrite: boolean;
 		/** May make new tags (`tag:manage`). */
 		canManageTags?: boolean;
+		/** Engine projects, for the virtual Projects folder (none: no such folder). */
+		projects?: ProjectRef[];
+		/** May add items to projects and make projects (`engine_project:manage`). */
+		canManageProjects?: boolean;
 		tagging?: { tags: Tag[]; itemTags: ItemTag[] };
 		/** Where an item opens. */
 		href: (item: T) => string;
@@ -113,6 +139,8 @@
 		orgs,
 		canWrite,
 		canManageTags = false,
+		projects,
+		canManageProjects = false,
 		tagging,
 		href,
 		searchText = () => '',
@@ -137,7 +165,12 @@
 
 	// ---------- folders ----------
 	let byId = $derived(new Map(folders.map((f) => [f.id, f])));
-	let current = $derived(byId.get(page.url.searchParams.get('folder') ?? ''));
+	// The virtual Projects folder: while in it, no real folder is current.
+	let projectList = $derived(projects ?? []);
+	let projectById = $derived(new Map(projectList.map((p) => [p.id, p])));
+	let view = $derived(projectView(page.url.searchParams.get(PROJECT_PARAM), projectList));
+	let virtual = $derived(!!projects && inProjects(view));
+	let current = $derived(virtual ? undefined : byId.get(page.url.searchParams.get('folder') ?? ''));
 	let manyOrgs = $derived(new Set(folders.map((f) => f.orgId)).size > 1);
 	const kids = (parent: string | null) =>
 		folders
@@ -169,10 +202,17 @@
 	function open(folder: Folder | undefined) {
 		selected.clear();
 		const url = new URL(page.url.href);
+		url.searchParams.delete(PROJECT_PARAM);
 		if (folder) url.searchParams.set('folder', folder.id);
 		else url.searchParams.delete('folder');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page, another folder
 		void goto(url);
+	}
+	/** Opens the Projects folder (`ALL_PROJECTS`) or one project. */
+	function openProject(param: string) {
+		selected.clear();
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page, a project
+		void goto(projectUrl(page.url, param));
 	}
 
 	// ---------- tags ----------
@@ -235,13 +275,26 @@
 		return matches(item);
 	}
 
-	let flat = $derived(mode === 'list' || anyFilter);
-	let scope = $derived(items.filter((i) => inside(i, current)));
-	let subfolders = $derived(flat ? [] : kids(current?.id ?? null));
+	// In a project, its items are listed wherever they're filed.
+	let flat = $derived(mode === 'list' || anyFilter || (virtual && view.at !== 'all'));
+	let scope = $derived(items.filter((i) => (virtual ? shownIn(i, view) : inside(i, current))));
+	let subfolders = $derived(flat || virtual ? [] : kids(current?.id ?? null));
+	let pinned = $derived(subfolders.filter((f) => f.system).length);
+	/** The Projects folder's row, at the top level. */
+	let projectsRow = $derived(!flat && !virtual && !current && projectList.length > 0);
+	let projectCount = $derived(
+		items.filter((i) => i.projectId && projectById.has(i.projectId)).length
+	);
+	/** The projects' rows, in the Projects folder. */
+	let projectSubrows = $derived(
+		virtual && view.at === 'all' && !anyFilter ? projectRows(items, projectList) : []
+	);
 	let shown = $derived(
 		(flat
 			? scope.filter(found)
-			: items.filter((i) => (i.folderId ?? null) === (current?.id ?? null))
+			: virtual
+				? []
+				: items.filter((i) => (i.folderId ?? null) === (current?.id ?? null))
 		).toSorted((a, b) => a.name.localeCompare(b.name))
 	);
 
@@ -396,6 +449,64 @@
 		]);
 		if (ok) newTag = '';
 	}
+	// The Add to Project drawer.
+	let projecting = $state(false);
+	let projectTargets: string[] = $state([]);
+	let newProject = $state(false);
+	let projectName = $state('');
+	let projectKey = $state('');
+	let keyEdited = $state(false);
+	let projectFor = $derived(
+		projectChoices(
+			items.filter((i) => projectTargets.includes(i.id)),
+			projectList
+		)
+	);
+	const inProject = (id: string) =>
+		projectTargets.every((t) => items.find((i) => i.id === t)?.projectId === id);
+	function startProject(ids: string[]) {
+		const joinable = items.filter((i) => ids.includes(i.id) && !i.system).map((i) => i.id);
+		if (!joinable.length) {
+			toast.push({ title: `Built-in ${noun.many} can’t join projects.`, tone: 'danger' });
+			return;
+		}
+		projectTargets = joinable;
+		newProject = projectList.length === 0;
+		projectName = '';
+		projectKey = '';
+		keyEdited = false;
+		projecting = true;
+	}
+	async function setProject(ids: string[], projectId: string) {
+		const ok = await act('setProject', [
+			...ids.map((id): [string, string] => ['itemId', id]),
+			['projectId', projectId]
+		]);
+		if (ok) {
+			selected.clear();
+			projecting = false;
+		}
+	}
+	async function createProject() {
+		const name = projectName.trim();
+		if (!name || !projectFor.orgId) return;
+		const ok = await act('setProject', [
+			...projectTargets.map((id): [string, string] => ['itemId', id]),
+			['projectId', 'new'],
+			['projectName', name],
+			['projectKey', projectKey.trim() || keyFromName(name)],
+			['orgId', projectFor.orgId]
+		]);
+		if (ok) {
+			selected.clear();
+			projecting = false;
+		}
+	}
+	function removeFromProject(ids: string[]) {
+		const members = items.filter((i) => ids.includes(i.id) && i.projectId).map((i) => i.id);
+		if (members.length) void setProject(members, '');
+	}
+
 	let targetLabel = (ids: string[]) =>
 		ids.length === 1
 			? (items.find((i) => i.id === ids[0])?.name ?? '')
@@ -492,6 +603,43 @@
 	}
 </script>
 
+{#snippet folderRow(f: Folder)}
+	{@const n = countIn(f)}
+	{@const k = kids(f.id).length}
+	<tr
+		class="cursor-pointer border-b border-border hover:bg-surface-sunken {dropOn === f.id
+			? 'bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]'
+			: ''}"
+		onclick={() => open(f)}
+		ondragover={(e) => !f.system && dragOver(e, f.id)}
+		ondragleave={() => (dropOn = null)}
+		ondrop={(e) => drop(e, f)}
+	>
+		<td></td>
+		<td colspan={columns.length + 2} class="h-[46px] px-2.5">
+			<button
+				type="button"
+				class="flex w-full items-center gap-2.5 text-left"
+				onclick={() => open(f)}
+			>
+				{#if f.system}
+					<Lock size={18} class="text-fg-subtle" aria-hidden="true" />
+				{:else}
+					<FolderIcon size={18} class="text-warning" aria-hidden="true" />
+				{/if}
+				<b class="font-bold text-fg">{f.name}</b>
+				<small class="text-[12.5px] text-fg-subtle">
+					{n}
+					{n === 1 ? noun.one : noun.many}{k ? ` · ${k} folder${k === 1 ? '' : 's'}` : ''}{manyOrgs
+						? ` · ${orgName.get(f.orgId) ?? ''}`
+						: ''}
+				</small>
+				<ChevronRight size={15} class="ml-auto text-fg-subtle" aria-hidden="true" />
+			</button>
+		</td>
+	</tr>
+{/snippet}
+
 {#snippet tagChips(item: T)}
 	{#each tagsOf[item.id] ?? [] as tag (tag.id)}
 		<TagChip
@@ -550,6 +698,19 @@
 							<TagIcon size={15} class="text-fg-subtle" /> Tags…
 						</DropdownMenu.Item>
 					{/if}
+					{#if projects && canManageProjects && !item.system}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startProject([item.id])}>
+							<FolderKanban size={15} class="text-fg-subtle" /> Add to Project…
+						</DropdownMenu.Item>
+						{#if item.projectId}
+							<DropdownMenu.Item
+								class="{MENU_ITEM} text-fg"
+								onSelect={() => removeFromProject([item.id])}
+							>
+								<FolderMinus size={15} class="text-fg-subtle" /> Remove from Project
+							</DropdownMenu.Item>
+						{/if}
+					{/if}
 				{/if}
 				{#if canArchive && archiving}
 					<DropdownMenu.Separator class="my-1 h-px bg-border" />
@@ -572,7 +733,31 @@
 	<!-- Title, breadcrumb and summary. -->
 	<div class="mb-4 flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
-			{#if current}
+			{#if virtual}
+				<nav
+					class="mb-1 flex flex-wrap items-center gap-0.5 text-[13px] text-fg-subtle"
+					aria-label="Folders"
+				>
+					<button
+						type="button"
+						class="rounded px-1.5 py-0.5 font-semibold hover:bg-surface-sunken hover:text-accent"
+						onclick={() => open(undefined)}
+					>
+						All {noun.many}
+					</button>
+					{#each projectTrail(view).slice(0, -1) as crumb (crumb.param)}
+						<ChevronRight size={13} aria-hidden="true" />
+						<button
+							type="button"
+							class="rounded px-1.5 py-0.5 font-semibold hover:bg-surface-sunken hover:text-accent"
+							onclick={() => crumb.param && openProject(crumb.param)}
+						>
+							{crumb.label}
+						</button>
+					{/each}
+					<ChevronRight size={13} aria-hidden="true" />
+				</nav>
+			{:else if current}
 				<nav
 					class="mb-1 flex flex-wrap items-center gap-0.5 text-[13px] text-fg-subtle"
 					aria-label="Folders"
@@ -613,12 +798,22 @@
 				class="flex items-center gap-2 text-[26px] leading-tight font-extrabold tracking-tight text-fg"
 			>
 				{#if current?.system}<Lock size={20} class="text-fg-subtle" aria-hidden="true" />{/if}
-				{current?.name ?? Title(noun.many)}
+				{#if virtual}<FolderKanban size={20} class="text-fg-subtle" aria-hidden="true" />{/if}
+				{virtual
+					? (projectTrail(view).at(-1)?.label ?? 'Projects')
+					: (current?.name ?? Title(noun.many))}
 			</h1>
 			<div class="mt-1 text-[13.5px] text-fg-subtle">
 				{@render summary(scope)}
 				{#if current && manyOrgs}· {orgName.get(current.orgId)}{/if}
 			</div>
+			{#if virtual}
+				<p class="mt-1 text-[13px] text-fg-muted">
+					{view.at === 'all'
+						? `Engine projects group ${noun.many} and other items you work on together. Each ${noun.one} stays in its own folder too.`
+						: `${Title(noun.many)} in this project, wherever they’re filed.`}
+				</p>
+			{/if}
 			{#if current?.system}
 				<p class="mt-1 text-[13px] text-fg-muted">
 					{current.parentId
@@ -628,7 +823,7 @@
 			{/if}
 		</div>
 		<div class="ml-auto flex flex-wrap items-center gap-2">
-			{#if canWrite && current && !current.system}
+			{#if canWrite && current && !current.system && !virtual}
 				<Button size="sm" variant="ghost" onclick={startEditing}>
 					<Pencil size={14} /> Rename or move
 				</Button>
@@ -636,7 +831,7 @@
 					<Trash2 size={14} /> Delete folder
 				</Button>
 			{/if}
-			{#if canWrite && !current?.system}
+			{#if canWrite && !current?.system && !virtual}
 				<Button onclick={startCreating}><FolderPlus size={15} /> New folder</Button>
 			{/if}
 			{@render actions?.()}
@@ -696,13 +891,15 @@
 	{#if anyFilter}
 		<p class="mb-2.5 text-[12.5px] text-fg-subtle">
 			{shown.length}
-			{shown.length === 1 ? 'match' : 'matches'} across {current
-				? `${current.name} and its subfolders`
-				: 'all folders'}.
+			{shown.length === 1 ? 'match' : 'matches'} across {virtual
+				? (projectTrail(view).at(-1)?.label ?? 'Projects')
+				: current
+					? `${current.name} and its subfolders`
+					: 'all folders'}.
 		</p>
 	{/if}
 
-	{#if items.length === 0 && folders.length === 0 && !creating}
+	{#if items.length === 0 && folders.length === 0 && !creating && !virtual}
 		<div class="rounded-card border border-border bg-surface">
 			<EmptyState title="No {noun.many} yet" description={emptyDescription}>
 				{#snippet icon()}{@render emptyIcon()}{/snippet}
@@ -787,36 +984,55 @@
 							</td>
 						</tr>
 					{/if}
-					{#each subfolders as f (f.id)}
-						{@const n = countIn(f)}
-						{@const k = kids(f.id).length}
+					{#each subfolders.slice(0, pinned) as f (f.id)}
+						{@render folderRow(f)}
+					{/each}
+					{#if projectsRow}
 						<tr
-							class="cursor-pointer border-b border-border hover:bg-surface-sunken {dropOn === f.id
-								? 'bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]'
-								: ''}"
-							onclick={() => open(f)}
-							ondragover={(e) => !f.system && dragOver(e, f.id)}
-							ondragleave={() => (dropOn = null)}
-							ondrop={(e) => drop(e, f)}
+							class="cursor-pointer border-b border-border hover:bg-surface-sunken"
+							onclick={() => openProject(ALL_PROJECTS)}
 						>
 							<td></td>
 							<td colspan={columns.length + 2} class="h-[46px] px-2.5">
 								<button
 									type="button"
 									class="flex w-full items-center gap-2.5 text-left"
-									onclick={() => open(f)}
+									onclick={() => openProject(ALL_PROJECTS)}
 								>
-									{#if f.system}
-										<Lock size={18} class="text-fg-subtle" aria-hidden="true" />
-									{:else}
-										<FolderIcon size={18} class="text-warning" aria-hidden="true" />
-									{/if}
-									<b class="font-bold text-fg">{f.name}</b>
+									<FolderKanban size={18} class="text-accent" aria-hidden="true" />
+									<b class="font-bold text-fg">Projects</b>
 									<small class="text-[12.5px] text-fg-subtle">
-										{n}
-										{n === 1 ? noun.one : noun.many}{k
-											? ` · ${k} folder${k === 1 ? '' : 's'}`
-											: ''}{manyOrgs ? ` · ${orgName.get(f.orgId) ?? ''}` : ''}
+										{projectList.length}
+										{projectList.length === 1 ? 'project' : 'projects'} · {projectCount}
+										{projectCount === 1 ? noun.one : noun.many}
+									</small>
+									<ChevronRight size={15} class="ml-auto text-fg-subtle" aria-hidden="true" />
+								</button>
+							</td>
+						</tr>
+					{/if}
+					{#each subfolders.slice(pinned) as f (f.id)}
+						{@render folderRow(f)}
+					{/each}
+					{#each projectSubrows as { project, count } (project.id)}
+						<tr
+							class="cursor-pointer border-b border-border hover:bg-surface-sunken"
+							onclick={() => openProject(project.id)}
+						>
+							<td></td>
+							<td colspan={columns.length + 2} class="h-[46px] px-2.5">
+								<button
+									type="button"
+									class="flex w-full items-center gap-2.5 text-left"
+									onclick={() => openProject(project.id)}
+								>
+									<FolderKanban size={18} class="text-accent" aria-hidden="true" />
+									<b class="font-bold text-fg">{project.name}</b>
+									<small class="text-[12.5px] text-fg-subtle">
+										{count}
+										{count === 1 ? noun.one : noun.many}{manyOrgs && project.orgId
+											? ` · ${orgName.get(project.orgId) ?? ''}`
+											: ''}
 									</small>
 									<ChevronRight size={15} class="ml-auto text-fg-subtle" aria-hidden="true" />
 								</button>
@@ -831,7 +1047,7 @@
 							)
 								? 'bg-accent-soft'
 								: ''}"
-							draggable={canWrite && !item.system}
+							draggable={canWrite && !item.system && !virtual}
 							ondragstart={(e) => dragStart(e, item)}
 							ondragend={dragEnd}
 							onclick={(e) => rowClick(e, item)}
@@ -867,6 +1083,18 @@
 											{where ? pathOf(where) : 'No folder'}
 										</span>
 									{/if}
+									{#if item.projectId && projectById.get(item.projectId)}
+										{@const project = projectById.get(item.projectId)!}
+										<button
+											type="button"
+											class="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-[7px] text-[11.5px] font-semibold whitespace-nowrap text-accent hover:underline"
+											title="Show project {project.name}"
+											onclick={() => openProject(project.id)}
+										>
+											<FolderKanban size={12} aria-hidden="true" />
+											{project.name}
+										</button>
+									{/if}
 									{@render tagChips(item)}
 									{#if canWrite && tagging}
 										<button
@@ -883,7 +1111,7 @@
 							<td class="w-10 px-1.5 text-right">{@render rowMenu(item)}</td>
 						</tr>
 					{/each}
-					{#if !subfolders.length && !shown.length && !creating}
+					{#if !subfolders.length && !shown.length && !creating && !projectsRow && !projectSubrows.length}
 						<tr>
 							<td
 								colspan={columns.length + 3}
@@ -891,9 +1119,13 @@
 							>
 								{anyFilter
 									? `No ${noun.many} match these filters.`
-									: canWrite && !current?.system
-										? `This folder is empty. Drag ${noun.many} here to file them.`
-										: 'This folder is empty.'}
+									: view.at === 'all' && virtual
+										? `No projects yet. Use Add to Project… on a ${noun.one} to start one.`
+										: virtual
+											? `No ${noun.many} in this project yet.`
+											: canWrite && !current?.system
+												? `This folder is empty. Drag ${noun.many} here to file them.`
+												: 'This folder is empty.'}
 							</td>
 						</tr>
 					{/if}
@@ -922,6 +1154,24 @@
 				<button type="button" class="bulk-btn" onclick={() => startTags(chosen.map((i) => i.id))}>
 					<TagIcon size={14} /> Tags…
 				</button>
+			{/if}
+			{#if projects && canManageProjects}
+				<button
+					type="button"
+					class="bulk-btn"
+					onclick={() => startProject(chosen.map((i) => i.id))}
+				>
+					<FolderKanban size={14} /> Add to Project…
+				</button>
+				{#if chosen.some((i) => i.projectId)}
+					<button
+						type="button"
+						class="bulk-btn"
+						onclick={() => removeFromProject(chosen.map((i) => i.id))}
+					>
+						<FolderMinus size={14} /> Remove from Project
+					</button>
+				{/if}
 			{/if}
 			{@render bulk?.(chosen)}
 			<button type="button" class="bulk-btn" onclick={() => selected.clear()}>Clear</button>
@@ -1025,6 +1275,88 @@
 	{#snippet footer()}
 		<span class="ml-auto"></span>
 		<Button variant="primary" onclick={() => (tagging_ = false)}>Done</Button>
+	{/snippet}
+</Drawer>
+
+<Drawer bind:open={projecting} title="Add to project" description={targetLabel(projectTargets)}>
+	{#if !projectFor.orgId}
+		<p class="text-sm text-fg-muted">
+			These {noun.many} belong to different organizations. A project holds one organization’s items, so
+			add them a few at a time.
+		</p>
+	{:else}
+		<ul class="flex flex-col gap-0.5" aria-label="Projects">
+			{#each projectFor.projects as project (project.id)}
+				<li>
+					<button
+						type="button"
+						class="flex w-full items-center gap-2.5 rounded-control p-2 text-left hover:bg-accent-soft {inProject(
+							project.id
+						)
+							? 'bg-surface-sunken'
+							: ''}"
+						onclick={() => setProject(projectTargets, project.id)}
+					>
+						<FolderKanban size={15} aria-hidden="true" />
+						{project.name}
+						{#if inProject(project.id)}<small class="ml-auto text-xs text-fg-subtle">
+								Current
+							</small>{/if}
+					</button>
+				</li>
+			{:else}
+				<li class="text-sm text-fg-muted">
+					No projects in {orgName.get(projectFor.orgId) ?? 'this organization'} yet.
+				</li>
+			{/each}
+		</ul>
+		{#if newProject}
+			<form
+				class="flex flex-col gap-3 border-t border-border pt-3"
+				onsubmit={(e) => {
+					e.preventDefault();
+					void createProject();
+				}}
+			>
+				<Field label="Project name" for="list-project-name">
+					<Input
+						id="list-project-name"
+						placeholder="e.g. New starters"
+						maxlength={200}
+						required
+						bind:value={projectName}
+						oninput={(e: Event) => {
+							if (!keyEdited) projectKey = keyFromName((e.currentTarget as HTMLInputElement).value);
+						}}
+					/>
+				</Field>
+				<Field
+					label="Key"
+					for="list-project-key"
+					hint="Lowercase letters, digits and dashes. It can’t change later."
+				>
+					<Input
+						id="list-project-key"
+						maxlength={64}
+						bind:value={projectKey}
+						oninput={() => (keyEdited = true)}
+					/>
+				</Field>
+				<div class="flex justify-end">
+					<Button type="submit" variant="primary">Create and Add</Button>
+				</div>
+			</form>
+		{:else}
+			<div>
+				<Button variant="ghost" onclick={() => (newProject = true)}>
+					<FolderPlus size={14} /> New Project…
+				</Button>
+			</div>
+		{/if}
+	{/if}
+	{#snippet footer()}
+		<span class="ml-auto"></span>
+		<Button onclick={() => (projecting = false)}>Cancel</Button>
 	{/snippet}
 </Drawer>
 

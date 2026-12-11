@@ -4,6 +4,8 @@ export interface FolderItem {
 	name: string;
 	orgId: string;
 	folderId?: string | null;
+	/** The engine project it's in, if any. */
+	projectId?: string | null;
 	/** Installed from a built-in pack: it stays in its System folder. */
 	system?: boolean;
 }

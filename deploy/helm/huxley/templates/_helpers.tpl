@@ -160,6 +160,8 @@ app.kubernetes.io/component: {{ .component }}
     secretKeyRef: { name: {{ . }}, key: {{ $.Values.scan.metadefender.apiKeyKey }} }
 {{- end }}
 {{- end }}
+- name: HUXLEY_UPDATES__CHECK
+  value: {{ .Values.updates.check | quote }}
 {{- if .Values.api.runnerGateway }}
 - name: HUXLEY_RUNNERS__PUBLIC_URL
   value: {{ printf "https://%s-api:8443" (include "huxley.fullname" .) | quote }}

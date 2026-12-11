@@ -109,6 +109,11 @@ agents:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { memory: 512Mi }
 
+# Check daily for a new Huxley release and tell owners (Settings → Updates).
+# Only a User-Agent with the version is sent. false for air-gapped installs.
+updates:
+  check: true
+
 scan:
   # "off", "clamav" or "metadefender". Quote it: YAML reads a bare off as false.
   provider: "off"
