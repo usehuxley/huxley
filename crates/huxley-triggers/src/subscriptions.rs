@@ -198,6 +198,11 @@ async fn wanted(conn: &mut PgConnection) -> TriggerResult<WantedSubscriptions> {
 /// Returns how many rows it changed.
 pub async fn reconcile(engine: &Engine) -> TriggerResult<usize> {
     let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
+    // One at a time across servers: a pass that read the triggers before
+    // another pass's changes would otherwise undo them.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley.integration_subscriptions'))")
+        .execute(&mut *tx)
+        .await?;
     let wanted = wanted(&mut tx).await?;
     let existing: Vec<(Uuid, Uuid, String, Vec<String>, String)> = sqlx::query_as(
         "SELECT id, connection_id, scope, event_types, status FROM integration_subscriptions",
@@ -282,17 +287,39 @@ struct Row {
 
 /// Works on due rows. Returns how many it handled.
 pub async fn work(engine: &Engine, crypto: &Crypto) -> TriggerResult<usize> {
+    work_on(engine, crypto, None).await
+}
+
+/// [`work`], but only on one connection's rows. Lets tests that share a
+/// database work on their own rows without claiming each other's.
+#[doc(hidden)]
+pub async fn work_connection(
+    engine: &Engine,
+    crypto: &Crypto,
+    connection: Uuid,
+) -> TriggerResult<usize> {
+    work_on(engine, crypto, Some(connection)).await
+}
+
+async fn work_on(
+    engine: &Engine,
+    crypto: &Crypto,
+    connection: Option<Uuid>,
+) -> TriggerResult<usize> {
     let mut done = 0;
     for _ in 0..BATCH {
         let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
         let row: Option<Row> = sqlx::query_as(
             "UPDATE integration_subscriptions SET next_check_at = now() + make_interval(secs => $1) \
-              WHERE id = (SELECT id FROM integration_subscriptions WHERE next_check_at <= now() \
+              WHERE id = (SELECT id FROM integration_subscriptions \
+                           WHERE next_check_at <= now() \
+                             AND ($2::uuid IS NULL OR connection_id = $2) \
                            ORDER BY next_check_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
              RETURNING id, connection_id, scope, event_types, vendor_id, expires_at, status, \
                        attempts",
         )
         .bind(LEASE.as_secs_f64())
+        .bind(connection)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(row) = row else {
