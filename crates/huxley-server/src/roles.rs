@@ -131,6 +131,13 @@ fn spawn_scheduler(
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;
         Ok(())
     });
+    // Vendor subscriptions for integration events (ADR-129).
+    let (keeper_engine, keeper_crypto, keeper_stop) =
+        (engine.clone(), crypto.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_triggers::subscriptions::run_keeper(keeper_engine, keeper_crypto, keeper_stop).await;
+        Ok(())
+    });
     let stop = shutdown.clone();
     tasks.spawn(async move {
         huxley_triggers::run_scheduler(engine, stop).await;

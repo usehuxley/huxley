@@ -1,0 +1,75 @@
+{
+  "verify": { "type": "client_state", "path": "item.clientState", "secret": "generated" },
+  "handshake": { "query": "validationToken" },
+  "items": "body.value",
+  "type": "{{ item.lifecycleEvent or ((item.resource.split('/')[0] | lower) ~ '.' ~ item.changeType) }}",
+  "dedupe": "item.id",
+  "types": [
+    {
+      "name": "users.created",
+      "description": "A user was created.",
+      "params": { "resource": "users", "changeType": "created" }
+    },
+    {
+      "name": "users.updated",
+      "description": "A user was changed.",
+      "params": { "resource": "users", "changeType": "updated" }
+    },
+    {
+      "name": "users.deleted",
+      "description": "A user was deleted.",
+      "params": { "resource": "users", "changeType": "deleted" }
+    },
+    {
+      "name": "groups.updated",
+      "description": "A group or its members changed.",
+      "params": { "resource": "groups", "changeType": "updated" }
+    },
+    {
+      "name": "reauthorizationRequired",
+      "description": "Lifecycle: Graph needs the subscription renewed (Huxley renews it)."
+    },
+    {
+      "name": "subscriptionRemoved",
+      "description": "Lifecycle: Graph removed the subscription (Huxley subscribes again)."
+    },
+    {
+      "name": "missed",
+      "description": "Lifecycle: Graph dropped some notifications; resynchronize."
+    }
+  ],
+  "subscription": {
+    "per": "type",
+    "subscribe": {
+      "action": "createSubscription",
+      "with": {
+        "body": {
+          "changeType": "{{ params.changeType }}",
+          "notificationUrl": "{{ url }}",
+          "lifecycleNotificationUrl": "{{ url }}",
+          "resource": "{{ params.resource }}",
+          "expirationDateTime": "{{ expires_at }}",
+          "clientState": "{{ secret }}"
+        }
+      },
+      "id": "id",
+      "expiresAt": "expirationDateTime"
+    },
+    "renew": {
+      "action": "updateSubscription",
+      "with": {
+        "subscription-id": "{{ subscription.id }}",
+        "body": { "expirationDateTime": "{{ expires_at }}" }
+      },
+      "expiresAt": "expirationDateTime"
+    },
+    "unsubscribe": {
+      "action": "deleteSubscription",
+      "with": { "subscription-id": "{{ subscription.id }}" }
+    },
+    "lifetime": "2d",
+    "renewBefore": "12h",
+    "renewOn": ["reauthorizationRequired"],
+    "resubscribeOn": ["subscriptionRemoved"]
+  }
+}

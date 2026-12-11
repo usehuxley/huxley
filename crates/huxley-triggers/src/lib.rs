@@ -11,6 +11,7 @@ pub mod datasets;
 pub mod events;
 pub mod integration_events;
 pub mod poll;
+pub mod subscriptions;
 pub mod webhook;
 
 use std::time::Duration;

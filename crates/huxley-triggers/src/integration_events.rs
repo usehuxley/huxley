@@ -570,6 +570,7 @@ async fn record(
 ) -> TriggerResult<(usize, usize)> {
     let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
     let (mut received, mut duplicates) = (0, 0);
+    let mut recorded_types = Vec::new();
     for event in read {
         if let Some(key) = &event.dedupe_key {
             let seen: bool = sqlx::query_scalar(
@@ -611,10 +612,13 @@ async fn record(
         .rows_affected();
         if inserted == 1 {
             received += 1;
+            recorded_types.extend(event.event_type);
         } else {
             duplicates += 1;
         }
     }
+    // Lifecycle events renew, or subscribe again (Microsoft Graph's).
+    crate::subscriptions::on_events(&mut tx, endpoint, &recorded_types).await?;
     tx.commit().await?;
     Ok((received, duplicates))
 }
