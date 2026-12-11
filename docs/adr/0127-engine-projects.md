@@ -29,6 +29,8 @@ The PSA already has `projects` (client work with phases, budgets and `project:*`
 5. A pack tab: export a project as a pack.
 6. Git sync of a whole project.
 
+Slice 2 is done: Engine → Projects lists projects, and each project has a page with an overview of its items by kind, Add Existing… and New for each kind, archiving and deleting. The create endpoints take `projectId`.
+
 ## Consequences
 
 - Items gain `projectId` in their list and summary DTOs.

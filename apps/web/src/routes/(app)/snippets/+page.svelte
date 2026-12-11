@@ -6,6 +6,8 @@
 	import { CircleDot, FileType, Plus, TextQuote } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
+	import OrgProjectFields from '#lib/lists/OrgProjectFields.svelte';
+	import { openFromAddress } from '#lib/lists/newDialog.svelte.ts';
 	import VersionCell from '#lib/lists/VersionCell.svelte';
 	import { FORMATS, FORMAT_OPTIONS } from '#lib/snippets/formats.ts';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -33,6 +35,7 @@
 		(!statusFilter.length || statusFilter.includes(s.archived ? 'archived' : 'active'));
 
 	let creating = $state(false);
+	openFromAddress(() => (creating = true));
 	$effect(() => {
 		if (form?.message) creating = true;
 	});
@@ -40,7 +43,6 @@
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
-	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 </script>
 
 <svelte:head>
@@ -127,13 +129,12 @@
 		<Field label="Format" for="format">
 			<Select id="format" name="format" options={FORMAT_OPTIONS} value="text" />
 		</Field>
-		{#if data.orgs.length > 1}
-			<Field label="Organization" for="orgId">
-				<Select id="orgId" name="orgId" options={orgOptions} bind:value={orgId} />
-			</Field>
-		{:else}
-			<input type="hidden" name="orgId" value={orgId} />
-		{/if}
+		<OrgProjectFields
+			orgs={data.orgs}
+			projects={data.projects}
+			canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
+			bind:orgId
+		/>
 		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>

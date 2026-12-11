@@ -3,7 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { archiveActions } from '#lib/server/archive.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
-import { loadProjects, projectActions } from '#lib/server/projects.ts';
+import { chosenProject, loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { FORMATS, formatOf } from '#lib/snippets/formats.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
@@ -36,7 +36,11 @@ export const actions: Actions = {
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/snippets', {
-			body: { orgId, snippet: { key, name, format, content: FORMATS[format].starter } }
+			body: {
+				orgId,
+				projectId: chosenProject(form),
+				snippet: { key, name, format, content: FORMATS[format].starter }
+			}
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });

@@ -4935,8 +4935,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * The engine projects the caller can see, by organization and name.
-		 *     Archived ones only with `?archived=true`.
+		 * The engine projects the caller can see, by organization and name, with
+		 *     their item counts and tags. Archived ones only with `?archived=true`.
 		 */
 		get: operations['list_engine_projects'];
 		put?: never;
@@ -17447,6 +17447,12 @@ export interface components {
 			dataset: components['schemas']['DatasetInput'];
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 		};
 		CreateEngineProjectRequest: {
 			description?: string | null;
@@ -17466,6 +17472,12 @@ export interface components {
 			form: components['schemas']['FormInput'];
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 		};
@@ -17564,6 +17576,12 @@ export interface components {
 		CreateScriptRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 			script: components['schemas']['NewScript'];
@@ -17575,6 +17593,12 @@ export interface components {
 		CreateSnippetRequest: {
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 			snippet: components['schemas']['NewSnippet'];
@@ -17629,6 +17653,12 @@ export interface components {
 			};
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once: of the same organization,
+			 *     not archived, and the caller manages engine projects there.
+			 */
+			projectId?: string | null;
 		};
 		CreatedAgentToken: {
 			/** @description The CA certificates the agent pins for the gateway (PEM). */
@@ -18067,6 +18097,15 @@ export interface components {
 			scripts?: components['schemas']['ProjectItem'][] | null;
 			snippets?: components['schemas']['ProjectItem'][] | null;
 			workflows?: components['schemas']['ProjectItem'][] | null;
+		};
+		/**
+		 * @description A project in the list: with how many items of each kind it holds and
+		 *     its tags.
+		 */
+		EngineProjectSummary: components['schemas']['EngineProject'] & {
+			counts: components['schemas']['ItemCounts'];
+			/** @description The ids of its tags (names and colors are at `/api/v1/tags`). */
+			tagIds: string[];
 		};
 		/** @description The Engine dashboard. */
 		EngineStats: {
@@ -37036,7 +37075,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EngineProject'][];
+					'application/json': components['schemas']['EngineProjectSummary'][];
 				};
 			};
 		};

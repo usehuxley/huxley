@@ -338,6 +338,33 @@ pub async fn counts(conn: &mut PgConnection, id: Uuid) -> EngineProjectResult<It
     .await?)
 }
 
+/// How many items of each kind are in each of the projects `ids` (that are
+/// visible here), by project id.
+pub async fn counts_of(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> EngineProjectResult<std::collections::HashMap<Uuid, ItemCounts>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        #[sqlx(flatten)]
+        counts: ItemCounts,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT p.id, \
+                (SELECT count(*) FROM workflows WHERE project_id = p.id) AS workflows, \
+                (SELECT count(*) FROM forms WHERE project_id = p.id) AS forms, \
+                (SELECT count(*) FROM scripts WHERE project_id = p.id) AS scripts, \
+                (SELECT count(*) FROM snippets WHERE project_id = p.id) AS snippets, \
+                (SELECT count(*) FROM datasets WHERE project_id = p.id) AS datasets \
+           FROM engine_projects p WHERE p.id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.counts)).collect())
+}
+
 /// The items of `kind` in project `id`, by name.
 pub async fn items(
     conn: &mut PgConnection,

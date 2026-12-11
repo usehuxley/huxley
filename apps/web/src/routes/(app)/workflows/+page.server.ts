@@ -3,7 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { archiveActions } from '#lib/server/archive.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
-import { loadProjects, projectActions } from '#lib/server/projects.ts';
+import { chosenProject, loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName, starter } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -34,7 +34,7 @@ export const actions: Actions = {
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/workflows', {
-			body: { orgId, document: starter(key, name) }
+			body: { orgId, document: starter(key, name), projectId: chosenProject(form) }
 		});
 		if (!data) {
 			return fail(response.status, {

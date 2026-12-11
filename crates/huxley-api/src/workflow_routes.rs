@@ -224,6 +224,10 @@ pub struct CreateWorkflowRequest {
     /// `metadata.name`.
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub document: JsonValue,
+    /// An engine project to put it in at once: of the same organization,
+    /// not archived, and the caller manages engine projects there.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 /// Creates a workflow from a draft document.
@@ -245,7 +249,7 @@ pub async fn create(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let detail = huxley_workflows::create(
+    let mut detail = huxley_workflows::create(
         &mut tx,
         &authed.user.ctx,
         state.engine.expr(),
@@ -254,6 +258,19 @@ pub async fn create(
     )
     .await
     .map_err(map_workflow)?;
+    if let Some(project) = body.project_id {
+        crate::engine_project_routes::join_new(
+            &state,
+            &authed,
+            &mut tx,
+            huxley_db::folders::FolderKind::Workflow,
+            body.org_id,
+            detail.summary.id,
+            project,
+        )
+        .await?;
+        detail.summary.project_id = Some(project);
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((
         StatusCode::CREATED,

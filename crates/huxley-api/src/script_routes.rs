@@ -108,6 +108,10 @@ pub struct CreateScriptRequest {
     /// Publish it as version 1 at once (default: it starts as a draft).
     #[serde(default)]
     pub publish: bool,
+    /// An engine project to put it in at once: of the same organization,
+    /// not archived, and the caller manages engine projects there.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 #[utoipa::path(post, path = "/api/v1/scripts", operation_id = "create_script", tag = "scripts",
@@ -132,6 +136,19 @@ pub async fn create(
         script = huxley_scripts::publish(&mut tx, &authed.user.ctx, script.summary.id, None)
             .await
             .map_err(map_err)?;
+    }
+    if let Some(project) = body.project_id {
+        crate::engine_project_routes::join_new(
+            &state,
+            &authed,
+            &mut tx,
+            huxley_db::folders::FolderKind::Script,
+            body.org_id,
+            script.summary.id,
+            project,
+        )
+        .await?;
+        script.summary.project_id = Some(project);
     }
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(script)))
