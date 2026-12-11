@@ -6,15 +6,15 @@
 use std::convert::Infallible;
 use std::net::SocketAddr;
 
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use huxley_authz::permissions;
-use serde::Deserialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::assistant::{self, Conversation, ConversationSummary, Decisions, Progress};
@@ -25,6 +25,7 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/conversations", get(list).post(start))
+        .route("/availability", get(availability))
         .route("/conversations/{id}", get(detail).delete(remove))
         .route("/conversations/{id}/messages", post(message))
         .route("/conversations/{id}/decisions", post(decide))
@@ -228,15 +229,39 @@ fn check_text(text: &str) -> ApiResult<&str> {
     Ok(text)
 }
 
-/// Your conversations, newest first.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct ListQuery {
+    /// Only conversations about this kind of thing (`ticket`, `client` or
+    /// `engine_project`), with `contextId`.
+    #[serde(default)]
+    pub context_kind: Option<String>,
+    /// Only conversations about this ticket, client or engine project.
+    #[serde(default)]
+    pub context_id: Option<Uuid>,
+}
+
+/// Your conversations, newest first. With `contextKind` and `contextId`,
+/// only those opened from that ticket, client or engine project.
 #[utoipa::path(get, path = "/api/v1/assistant/conversations", operation_id = "list_assistant_conversations", tag = "assistant",
-    responses((status = 200, body = Vec<ConversationSummary>)))]
+    params(ListQuery),
+    responses((status = 200, body = Vec<ConversationSummary>), (status = 422, body = ApiError, content_type = "application/problem+json")))]
 pub async fn list(
     State(state): State<AppState>,
     authed: Authed,
+    Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<ConversationSummary>>> {
+    let about = match (&query.context_kind, query.context_id) {
+        (None, None) => None,
+        (Some(kind), Some(id)) => Some((kind.as_str(), id)),
+        _ => {
+            return Err(ApiError::validation()
+                .with_field_error("contextKind", "give contextKind and contextId together"));
+        }
+    };
     let now = current_access(&state, &authed).await?;
-    let mut list = assistant::list(&state, user(&authed)).await?;
+    let mut list = assistant::list(&state, user(&authed), about).await?;
     for c in &mut list {
         let before: assistant::Access = c
             .access
@@ -259,11 +284,11 @@ pub struct StartConversation {
     pub context: Option<ContextRef>,
 }
 
-/// A ticket or client a conversation is about.
+/// A ticket, client or engine project a conversation is about.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContextRef {
-    /// `ticket` or `client`.
+    /// `ticket`, `client` or `engine_project`.
     pub kind: String,
     pub id: Uuid,
 }
@@ -302,10 +327,22 @@ async fn context_of(
                     .map_err(|e| ApiError::internal(&e))?;
             (name.is_some().then_some(c.id), name, permissions::CRM_READ)
         }
+        "engine_project" => {
+            let row: Option<(Uuid, String)> =
+                sqlx::query_as("SELECT org_id, name FROM engine_projects WHERE id = $1")
+                    .bind(c.id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
+            (
+                row.as_ref().map(|r| r.0),
+                row.map(|r| r.1),
+                permissions::ENGINE_PROJECT_READ,
+            )
+        }
         _ => {
-            return Err(
-                ApiError::validation().with_field_error("/context/kind", "ticket or client")
-            );
+            return Err(ApiError::validation()
+                .with_field_error("/context/kind", "ticket, client or engine_project"));
         }
     };
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
@@ -341,14 +378,7 @@ pub async fn start(
         .await?;
     let text = check_text(&body.text)?;
     // Say so up front, rather than start a conversation that can't answer.
-    let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let provider = huxley_ai::store::effective(&mut tx, body.org_id, huxley_ai::store::Use::Chat)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
-    if provider.is_none() {
+    if !has_provider(&state, body.org_id).await? {
         return Err(ApiError::conflict(
             "Set up an AI provider first (Settings → AI): the assistant uses your own key.",
         ));
@@ -364,6 +394,52 @@ pub async fn start(
     let origin = Origin::new(internal, headers, peer);
     let work = Work::Say(text.to_owned());
     answer(state, origin, &authed, id, work, StatusCode::CREATED).await
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailabilityQuery {
+    pub org_id: Uuid,
+}
+
+/// Whether the assistant can answer at an organization.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantAvailability {
+    /// An AI provider is set up there or above.
+    pub provider: bool,
+}
+
+/// Whether the assistant can answer at an organization (an AI provider is
+/// set up there or above), so a page can say so before you ask. Needs
+/// `ai:use` there.
+#[utoipa::path(get, path = "/api/v1/assistant/availability", operation_id = "get_assistant_availability", tag = "assistant",
+    params(AvailabilityQuery),
+    responses((status = 200, body = AssistantAvailability), (status = 403, body = ApiError, content_type = "application/problem+json")))]
+pub async fn availability(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<AvailabilityQuery>,
+) -> ApiResult<Json<AssistantAvailability>> {
+    authed
+        .require_at(&state, permissions::AI_USE, query.org_id)
+        .await?;
+    Ok(Json(AssistantAvailability {
+        provider: has_provider(&state, query.org_id).await?,
+    }))
+}
+
+/// Whether an AI provider is set up at `org_id` or above.
+async fn has_provider(state: &AppState, org_id: Uuid) -> ApiResult<bool> {
+    let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let provider = huxley_ai::store::effective(&mut tx, org_id, huxley_ai::store::Use::Chat)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(provider.is_some())
 }
 
 /// One of your conversations.
