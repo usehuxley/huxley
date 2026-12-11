@@ -82,6 +82,7 @@ huxley-scan = { path = "crates/huxley-scan" }
 huxley-telemetry = { path = "crates/huxley-telemetry" }
 huxley-testkit = { path = "crates/huxley-testkit" }
 huxley-triggers = { path = "crates/huxley-triggers" }
+huxley-updates = { path = "crates/huxley-updates" }
 huxley-variables = { path = "crates/huxley-variables" }
 huxley-workflows = { path = "crates/huxley-workflows" }
 
@@ -108,6 +109,8 @@ tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "l
 http = "1.5"
 # Outbound HTTP (KMS providers). Same TLS stack object_store already uses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
+# Comparing release versions (huxley-updates).
+semver = "1"
 
 # Data
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "time", "json", "migrate", "macros", "rust_decimal"] }

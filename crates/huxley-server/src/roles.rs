@@ -137,6 +137,12 @@ fn spawn_scheduler(
             Ok(())
         });
     }
+    let (updates_db, updates_stop) = (db.clone(), shutdown.clone());
+    let checker = huxley_updates::Checker::new(&config.updates);
+    tasks.spawn(async move {
+        huxley_updates::run_checker(updates_db, checker, updates_stop).await;
+        Ok(())
+    });
     let (contracts_db, contracts_stop) = (db.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_contracts::renewals::run_sweeper(contracts_db, contracts_stop).await;
@@ -210,6 +216,7 @@ async fn spawn_api(
             .ok()
             .flatten()
             .map(Arc::new),
+        updates: Arc::new(huxley_updates::Checker::new(&config.updates)),
         ..state
     };
     spawn_runner_gateway(tasks, config, db, crypto, shutdown).await?;
