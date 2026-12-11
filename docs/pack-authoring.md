@@ -69,8 +69,87 @@ If the vendor can call back when something happens, declare its events in the ov
 - **`type`** (required): where the event's type is. **`types`** lists the ones the vendor sends, with a `description`, for the trigger picker and the connection's page; others are still recorded and dispatched.
 - **`dedupe`:** where the event's unique id is. Leave it out if the vendor has none: an id that repeats for different events (a ticket's id) would drop real events.
 - **`items`:** where a batch's events are, e.g. `body.value`.
+- **`subscription`:** how Huxley registers with the vendor, so installers have nothing to paste. Without it, the connection's page shows the URL and secret instead.
+  - `subscribe`, and optionally `unsubscribe` and `renew`: each an action of the integration (`action`, its key) with `with`, its inputs. `with` may use expressions that read `url` (the connection's URL), `secret` (the verification secret), `events` (the types the workflows want), `type` and `params` (per type), `expires_at` (now plus `lifetime`, RFC 3339), `subscription.id` and `subscription.expires_at`, and `connection` (`id`, `key`, `name`). `subscribe.id` says where the vendor's id is in the answer; `expiresAt` where the new expiry is.
+  - `per`: `connection` (default) for one subscription with every type, or `type` for one per distinct `params` of the types in use (give types that share a vendor subscription the same `params`).
+  - `lifetime` (e.g. `2d`) and `renewBefore` (default: a quarter of the lifetime) for subscriptions that expire.
+  - `renewOn` and `resubscribeOn`: event types that mean "renew now" and "the vendor dropped it".
 
-Keep paths short and prefer a vendor's own signature to anything else. A declaration that doesn't make sense against the spec is refused when the overlay is saved, and skipped with an import note when it's in the spec.
+Keep paths short and prefer a vendor's own signature to anything else.
+
+### Examples: ConnectWise Manage and Microsoft Graph
+
+These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have.
+
+**ConnectWise Manage** callbacks are registered with `POST /system/callbacks` (`url`, `objectId`, `type`, `level`, `description`) and removed with `DELETE /system/callbacks/{id}`. A callback is JSON with `Action` (`added`, `updated`, `deleted`), `Type`, `ID`, `Entity` (the record, as a JSON string) and `Metadata.key_url`. It's signed in `x-content-signature`: base64 of an HMAC-SHA256 of the body, keyed with the SHA-256 of the `signing_key` that `key_url` returns. Callbacks carry no delivery id, so there's no `dedupe`. One callback per record type covers every action, so the types of one record type share `params`:
+
+```json
+{
+  "verify": {
+    "type": "hmac", "header": "x-content-signature", "hashKey": true,
+    "secret": { "keyUrl": { "path": "body.Metadata.key_url", "field": "signing_key", "hosts": ["*.myconnectwise.net"] } }
+  },
+  "type": "{{ body.Type | lower }}.{{ body.Action | lower }}",
+  "types": [
+    { "name": "ticket.added", "params": { "type": "Ticket", "level": "Owner", "objectId": 1 } },
+    { "name": "ticket.updated", "params": { "type": "Ticket", "level": "Owner", "objectId": 1 } },
+    { "name": "company.updated", "params": { "type": "Company", "level": "Owner", "objectId": 1 } }
+  ],
+  "subscription": {
+    "per": "type",
+    "subscribe": {
+      "action": "postSystemCallbacks",
+      "with": { "body": { "url": "{{ url }}", "objectId": "{{ params.objectId }}", "type": "{{ params.type }}",
+                          "level": "{{ params.level }}", "description": "Huxley: {{ params.type }} ({{ connection.key }})" } },
+      "id": "id"
+    },
+    "unsubscribe": { "action": "deleteSystemCallbacksById", "with": { "id": "{{ subscription.id }}" } }
+  }
+}
+```
+
+`level` and `objectId` decide which records a callback covers: check them against ConnectWise's callback documentation before publishing a pack.
+
+**Microsoft Graph** change notifications are subscribed with `POST /subscriptions` (`changeType`, `notificationUrl`, `lifecycleNotificationUrl`, `resource`, `expirationDateTime`, `clientState`), renewed with `PATCH /subscriptions/{id}` (`expirationDateTime`) and removed with `DELETE /subscriptions/{id}`. While subscribing, Graph posts `?validationToken=…` to the URL and wants it back as `text/plain` within 10 seconds. Notifications come in batches under `value`, each with an `id`, the subscription's `clientState`, `changeType` and `resource`. Lifecycle notifications have `lifecycleEvent` instead: `reauthorizationRequired`, `subscriptionRemoved` or `missed`. Subscriptions expire (users and groups after at most 29 days), so they're renewed:
+
+```json
+{
+  "verify": { "type": "client_state", "path": "item.clientState", "secret": "generated" },
+  "handshake": { "query": "validationToken" },
+  "items": "body.value",
+  "type": "{{ item.lifecycleEvent or ((item.resource.split('/')[0] | lower) ~ '.' ~ item.changeType) }}",
+  "dedupe": "item.id",
+  "types": [
+    { "name": "users.updated", "params": { "resource": "users", "changeType": "updated" } },
+    { "name": "groups.updated", "params": { "resource": "groups", "changeType": "updated" } },
+    { "name": "reauthorizationRequired" },
+    { "name": "subscriptionRemoved" },
+    { "name": "missed" }
+  ],
+  "subscription": {
+    "per": "type",
+    "subscribe": {
+      "action": "createSubscription",
+      "with": { "body": { "changeType": "{{ params.changeType }}", "notificationUrl": "{{ url }}",
+                          "lifecycleNotificationUrl": "{{ url }}", "resource": "{{ params.resource }}",
+                          "expirationDateTime": "{{ expires_at }}", "clientState": "{{ secret }}" } },
+      "id": "id", "expiresAt": "expirationDateTime"
+    },
+    "renew": {
+      "action": "updateSubscription",
+      "with": { "subscription-id": "{{ subscription.id }}", "body": { "expirationDateTime": "{{ expires_at }}" } },
+      "expiresAt": "expirationDateTime"
+    },
+    "unsubscribe": { "action": "deleteSubscription", "with": { "subscription-id": "{{ subscription.id }}" } },
+    "lifetime": "2d",
+    "renewBefore": "12h",
+    "renewOn": ["reauthorizationRequired"],
+    "resubscribeOn": ["subscriptionRemoved"]
+  }
+}
+```
+
+The app registration needs the permission for each resource (`User.Read.All`, `Group.Read.All`) for Graph to accept the subscription. A declaration that doesn't make sense against the spec is refused when the overlay is saved, and skipped with an import note when it's in the spec.
 
 ## Make it safe to review
 

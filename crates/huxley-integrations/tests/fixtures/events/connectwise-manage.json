@@ -1,0 +1,69 @@
+{
+  "verify": {
+    "type": "hmac",
+    "algorithm": "sha256",
+    "header": "x-content-signature",
+    "hashKey": true,
+    "secret": {
+      "keyUrl": {
+        "path": "body.Metadata.key_url",
+        "field": "signing_key",
+        "hosts": ["*.myconnectwise.net"]
+      }
+    }
+  },
+  "type": "{{ body.Type | lower }}.{{ body.Action | lower }}",
+  "types": [
+    {
+      "name": "ticket.added",
+      "description": "A service ticket was created.",
+      "params": { "type": "Ticket", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "ticket.updated",
+      "description": "A service ticket changed.",
+      "params": { "type": "Ticket", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "ticket.deleted",
+      "description": "A service ticket was deleted.",
+      "params": { "type": "Ticket", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "company.added",
+      "description": "A company was created.",
+      "params": { "type": "Company", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "company.updated",
+      "description": "A company changed.",
+      "params": { "type": "Company", "level": "Owner", "objectId": 1 }
+    },
+    {
+      "name": "configuration.updated",
+      "description": "A configuration (device) changed.",
+      "params": { "type": "Configuration", "level": "Owner", "objectId": 1 }
+    }
+  ],
+  "subscription": {
+    "per": "type",
+    "subscribe": {
+      "action": "postSystemCallbacks",
+      "with": {
+        "body": {
+          "url": "{{ url }}",
+          "objectId": "{{ params.objectId }}",
+          "type": "{{ params.type }}",
+          "level": "{{ params.level }}",
+          "description": "Huxley: {{ params.type }} ({{ connection.key }})",
+          "inactiveFlag": false
+        }
+      },
+      "id": "id"
+    },
+    "unsubscribe": {
+      "action": "deleteSystemCallbacksById",
+      "with": { "id": "{{ subscription.id }}" }
+    }
+  }
+}

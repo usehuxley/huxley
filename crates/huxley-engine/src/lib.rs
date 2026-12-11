@@ -182,6 +182,11 @@ impl Engine {
         self
     }
 
+    /// `auth.public_url`, if it's set: where vendors reach Huxley.
+    pub fn public_url(&self) -> Option<&str> {
+        self.public_url.as_deref()
+    }
+
     /// Sets the address callback URLs point at (`auth.public_url`).
     #[must_use]
     pub fn with_public_url(mut self, public_url: Option<String>) -> Self {
