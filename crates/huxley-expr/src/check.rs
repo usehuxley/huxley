@@ -67,16 +67,20 @@ pub fn check_workflow(engine: &Engine, workflow: &Workflow) -> Vec<Diagnostic> {
         &mut index,
         &mut places,
     );
-    index_block(
-        &workflow.spec.on_error,
-        &mut vec![Frame {
-            owner: String::new(),
-            kind: "on_error",
-            block: "on_error".into(),
-        }],
-        &mut index,
-        &mut places,
-    );
+    // Handlers share an owner (the workflow) and differ by block, so a
+    // step in one can't read a step in another that won't have run.
+    for (key, steps) in workflow.spec.handlers() {
+        index_block(
+            steps,
+            &mut vec![Frame {
+                owner: String::new(),
+                kind: "handler",
+                block: key.into(),
+            }],
+            &mut index,
+            &mut places,
+        );
+    }
     let mut checker = Checker {
         engine,
         places,
@@ -88,9 +92,17 @@ pub fn check_workflow(engine: &Engine, workflow: &Workflow) -> Vec<Diagnostic> {
     }
     let base: Vec<String> = BASE_SCOPE.iter().map(|s| (*s).to_owned()).collect();
     checker.block("spec.steps", &workflow.spec.steps, &base);
-    let mut with_error = base.clone();
-    with_error.push("error".into());
-    checker.block("spec.on_error", &workflow.spec.on_error, &with_error);
+    for (key, steps) in workflow.spec.handlers() {
+        let extra: &[&str] = match key {
+            "on_error" => &["error"],
+            "on_success" => &["outputs"],
+            "finally" => &["outcome", "outputs", "error"],
+            _ => &[],
+        };
+        let mut names = base.clone();
+        names.extend(extra.iter().map(|s| (*s).to_owned()));
+        checker.block(&format!("spec.{key}"), steps, &names);
+    }
     if let Some(outputs) = &workflow.spec.outputs {
         // Outputs are evaluated after the last top-level step.
         let site = Site {
@@ -352,6 +364,12 @@ impl Checker<'_> {
                     "parallel" => Some(format!(
                         "step {id:?} is in another branch of {:?}, which runs at the same time",
                         theirs.owner
+                    )),
+                    // `finally` runs after whichever handler ran.
+                    "handler" if ours.block == "finally" => None,
+                    "handler" => Some(format!(
+                        "step {id:?} is in spec.{}, which won't have run",
+                        theirs.block
                     )),
                     _ => None,
                 };

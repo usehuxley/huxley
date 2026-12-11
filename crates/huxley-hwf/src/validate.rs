@@ -114,8 +114,15 @@ pub fn validate(workflow: &Workflow) -> Vec<Diagnostic> {
     if spec.steps.is_empty() {
         c.error("spec.steps", "a workflow needs at least one step");
     }
-    block(&mut c, "spec.steps", &spec.steps);
-    block(&mut c, "spec.on_error", &spec.on_error);
+    for (key, steps) in spec.blocks() {
+        let path = format!("spec.{key}");
+        block(&mut c, &path, steps);
+        // A `return` sets the run's outputs: past the steps (and `on_error`,
+        // where it just ends the block) there is nothing left to set.
+        if matches!(key, "on_success" | "on_cancel" | "finally") {
+            no_return(&mut c, &path, steps);
+        }
+    }
     if c.steps > MAX_STEPS {
         c.error(
             "spec.steps",
@@ -242,6 +249,22 @@ fn block(c: &mut Checker, path: &str, steps: &[Step]) {
             );
         }
         one(c, &here, step);
+    }
+}
+
+/// Flags every `return` in `steps`, nested ones included.
+fn no_return(c: &mut Checker, path: &str, steps: &[Step]) {
+    for (i, step) in steps.iter().enumerate() {
+        let here = format!("{path}[{i}]");
+        if matches!(step, Step::Return(_)) {
+            c.error(
+                &here,
+                "return isn't allowed here: the run's outputs are already set",
+            );
+        }
+        for (label, inner) in step.blocks() {
+            no_return(c, &format!("{here}.{label}"), inner);
+        }
     }
 }
 

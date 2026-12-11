@@ -8,7 +8,7 @@
 		type Edge,
 		type Node
 	} from '@xyflow/svelte';
-	import { ArrowDown, ArrowRight } from '@lucide/svelte';
+	import { ArrowDown, ArrowRight, Plus } from '@lucide/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import AddEdge from './AddEdge.svelte';
 	import LoopEdge from './LoopEdge.svelte';
@@ -17,11 +17,17 @@
 	import Opening from './Opening.svelte';
 	import StepNode from './StepNode.svelte';
 	import {
+		HANDLERS,
 		MARKER,
 		NODE_HEIGHT,
 		NODE_WIDTH,
+		addHandler,
 		layout,
+		removableHandler,
+		removeHandler,
+		shownHandlers,
 		type Direction,
+		type HandlerKey,
 		type Insert
 	} from './layout.ts';
 	import { pathKey } from './catalog.ts';
@@ -64,6 +70,22 @@
 		{ value: 'down', label: 'Top to bottom', Icon: ArrowDown },
 		{ value: 'right', label: 'Left to right', Icon: ArrowRight }
 	];
+
+	// Completion handlers the workflow doesn't have yet, to add.
+	let addable = $derived.by(() => {
+		const shown = shownHandlers(editor.document);
+		return HANDLERS.filter((h) => !shown.includes(h.key));
+	});
+	let adding = $state(false);
+	function add(key: HandlerKey) {
+		addHandler(editor.document, key);
+		editor.changed();
+		adding = false;
+	}
+	function remove(key: HandlerKey) {
+		removeHandler(editor.document, key);
+		editor.changed();
+	}
 
 	let selectedKey = $derived(editor.selected ? pathKey(editor.selected) : null);
 	let placed = $derived(layout(editor.document, selectedKey, editor.readonly, direction));
@@ -120,7 +142,11 @@
 								kind: 'start',
 								title: n.title,
 								detail: n.detail,
-								failure: n.id === 'on_error',
+								handler: n.handler,
+								onremove:
+									n.handler && !editor.readonly && removableHandler(editor.document, n.handler)
+										? () => remove(n.handler!)
+										: undefined,
 								direction,
 								// The workflow's start opens its triggers.
 								editor: n.id === 'start' ? editor : undefined
@@ -189,6 +215,44 @@
 		<MiniMap pannable zoomable />
 		<Opening {width} {height} {bounds} {direction} />
 		<Follow selected={selectedAt} {width} {height} {container} {direction} />
+		{#if !editor.readonly && addable.length > 0}
+			<Panel position="top-left">
+				<div class="relative">
+					<button
+						type="button"
+						class="flex h-8 items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 text-sm text-fg-muted shadow-sm hover:bg-surface-sunken hover:text-fg"
+						aria-expanded={adding}
+						aria-controls="add-handler"
+						onclick={() => (adding = !adding)}
+					>
+						<Plus size={14} /> Add handler
+					</button>
+					{#if adding}
+						<ul
+							id="add-handler"
+							class="absolute top-9 left-0 z-10 w-64 overflow-hidden rounded-control border border-border bg-surface py-1 shadow-md"
+							aria-label="Completion handlers"
+						>
+							{#each addable as handler (handler.key)}
+								<li>
+									<button
+										type="button"
+										class="block w-full px-3 py-1.5 text-left hover:bg-surface-sunken"
+										onclick={() => add(handler.key)}
+										onkeydown={(e) => {
+											if (e.key === 'Escape') adding = false;
+										}}
+									>
+										<span class="block text-sm text-fg">{handler.title}</span>
+										<span class="block text-xs text-fg-muted">Runs {handler.detail}</span>
+									</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			</Panel>
+		{/if}
 		<Panel position="top-right">
 			<div
 				class="flex overflow-hidden rounded-control border border-border bg-surface shadow-sm"

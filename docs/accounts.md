@@ -22,7 +22,7 @@ Organizations carry your own details too: **custom fields** (typed, optionally r
 
 Signing in with a password always needs a passkey too (ADR-124): a fingerprint, face, device PIN or security key. There's no way to turn this off.
 
-- **The first sign-in** with a password goes straight to the profile, to add a passkey. Nothing else works until one is added, the first-run setup included. The first passkey comes with ten single-use **recovery codes**, for signing in if a device is lost.
+- **The first sign-in** with a password goes straight to the profile, to add a passkey. Nothing else works until one is added. On a new instance the first owner adds theirs as the first step of the setup wizard instead. The first passkey comes with ten single-use **recovery codes**, for signing in if a device is lost.
 - **After that**, Huxley asks for the passkey after the password. A passkey also signs in on its own, without the password.
 - **Add a second passkey** (another device, or a security key) from the profile. The last one can't be removed while you sign in with a password.
 - Authenticator apps (six-digit codes) are only for [portal](portal.md) accounts.
@@ -34,6 +34,8 @@ People who sign in with [single sign-on](#single-sign-on) leave MFA to their ide
 If someone loses every passkey and every recovery code, an administrator removes them under **Settings → Users**, and the person adds a new passkey at their next sign-in. Only an owner can do that for another owner.
 
 ### Password resets
+
+An administrator (`user:update`) can correct someone's name: **Settings → Users → (the user) → Edit name**, or `PATCH /api/v1/users/{id}` with `displayName`. If single sign-on or SCIM manages the user, their identity provider may set it back.
 
 People who forget their password can ask for a reset link on the sign-in page (**Forgot password?**). An administrator can also send one: **Settings → Users → (the user) → Send password reset** (`user:update`). The link works once, for 30 minutes, and their current password keeps working until they use it. Only an owner can send one to another owner, and nobody can send one to themselves: change your own password from your profile. Both need [email](operations.md#email) to be set up. In the API, it's `POST /api/v1/users/{id}/password-reset`.
 

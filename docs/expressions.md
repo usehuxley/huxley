@@ -21,7 +21,9 @@ Reading a missing key gives an undefined value: `null` as a result, false in a c
 | `secrets.<name>` | Secret values; see below |
 | `org`, `actor`, `run`, `env`, `connections` | The running org, who started the run, run metadata, environment, connections |
 | `item`, `loop` | Inside a `foreach`: the current item (renamed with `as:`) and `loop.index` etc. |
-| `error` | Inside `catch` and `on_error`: the error being handled |
+| `error` | Inside `catch` and `on_error`: the error being handled. In `finally`: the run's error, or null |
+| `outputs` | Inside `on_success` and `finally`: the run's outputs (null in `finally` unless it succeeded) |
+| `outcome` | Inside `finally`: `succeeded`, `failed` or `cancelled` |
 
 Before a workflow is published, every expression is compiled and checked: unknown names, and `steps.<id>` references to steps that can't have run yet (later steps, the step's own ancestors, the other side of an `if`/`switch`/`parallel`, or steps inside a loop from outside it; read `steps.<loop>.output` instead) are reported with their location.
 

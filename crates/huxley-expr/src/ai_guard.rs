@@ -103,14 +103,9 @@ struct Node<'a> {
 /// Every step that acts on AI output without an approval.
 pub fn check(engine: &Engine, workflow: &Workflow) -> Vec<Diagnostic> {
     let mut nodes = Vec::new();
-    collect(engine, &workflow.spec.steps, "spec.steps", &[], &mut nodes);
-    collect(
-        engine,
-        &workflow.spec.on_error,
-        "spec.on_error",
-        &[],
-        &mut nodes,
-    );
+    for (key, steps) in workflow.spec.blocks() {
+        collect(engine, steps, &format!("spec.{key}"), &[], &mut nodes);
+    }
     if !nodes
         .iter()
         .any(|n| matches!(n.step.type_name(), "ai.prompt" | "ai.extract"))

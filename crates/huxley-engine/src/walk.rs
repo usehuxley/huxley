@@ -61,6 +61,8 @@ pub enum Outcome {
     Pending,
     Succeeded(Json),
     Failed(Json),
+    /// Cancelled, with the error a cancel handler failed with, if one did.
+    Cancelled(Option<Json>),
 }
 
 /// A step job to queue: now, or at a time (`wait`).
@@ -169,11 +171,12 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Walks the whole run.
+    /// Walks the whole run: its steps, then `on_success` or `on_error`, then
+    /// `finally`.
     pub fn run(&mut self, workflow: &Workflow) -> Outcome {
         let root = Frame::default();
-        match self.block(&workflow.spec.steps, &root) {
-            Flow::Pending => Outcome::Pending,
+        let outcome = match self.block(&workflow.spec.steps, &root) {
+            Flow::Pending => return Outcome::Pending,
             Flow::Returned(outputs) => Outcome::Succeeded(outputs),
             Flow::Done(..) => match &workflow.spec.outputs {
                 None => Outcome::Succeeded(json!({})),
@@ -185,7 +188,7 @@ impl<'a> Walker<'a> {
                             "outputs",
                             "the workflow's outputs include a secret",
                         )),
-                        Err(e) if is_lookup_pending(&e) => Outcome::Pending,
+                        Err(e) if is_lookup_pending(&e) => return Outcome::Pending,
                         Err(e) => Outcome::Failed(e),
                     }
                 }
@@ -194,10 +197,59 @@ impl<'a> Walker<'a> {
             Flow::Failed(e) => {
                 let frame = root.with("error", e.clone());
                 match self.block(&workflow.spec.on_error, &frame) {
-                    Flow::Pending => Outcome::Pending,
+                    Flow::Pending => return Outcome::Pending,
                     _ => Outcome::Failed(e),
                 }
             }
+        };
+        // On success: a failure here fails the run (and on_error doesn't run).
+        let outcome = match outcome {
+            Outcome::Succeeded(outputs) if !workflow.spec.on_success.is_empty() => {
+                let frame = root.with("outputs", outputs.clone());
+                match self.block(&workflow.spec.on_success, &frame) {
+                    Flow::Pending => return Outcome::Pending,
+                    Flow::Failed(e) => Outcome::Failed(e),
+                    Flow::Done(..) | Flow::Returned(_) => Outcome::Succeeded(outputs),
+                }
+            }
+            other => other,
+        };
+        self.finally(workflow, outcome)
+    }
+
+    /// Walks a cancelled run's `on_cancel`, then `finally`. Pending, or
+    /// [`Outcome::Cancelled`] with the first failure, if one failed.
+    pub fn cancelled(&mut self, workflow: &Workflow) -> Outcome {
+        let root = Frame::default();
+        let outcome = match self.block(&workflow.spec.on_cancel, &root) {
+            Flow::Pending => return Outcome::Pending,
+            Flow::Failed(e) => Outcome::Cancelled(Some(e)),
+            Flow::Done(..) | Flow::Returned(_) => Outcome::Cancelled(None),
+        };
+        self.finally(workflow, outcome)
+    }
+
+    /// Walks `finally` after a run came to `outcome`. A failure here fails a
+    /// run that succeeded; a failed or cancelled run stays as it was.
+    fn finally(&mut self, workflow: &Workflow, outcome: Outcome) -> Outcome {
+        if workflow.spec.finally.is_empty() {
+            return outcome;
+        }
+        let (name, outputs, failure) = match &outcome {
+            Outcome::Pending => return outcome,
+            Outcome::Succeeded(outputs) => ("succeeded", outputs.clone(), Json::Null),
+            Outcome::Failed(e) => ("failed", Json::Null, e.clone()),
+            Outcome::Cancelled(e) => ("cancelled", Json::Null, e.clone().unwrap_or(Json::Null)),
+        };
+        let frame = Frame::default()
+            .with("outcome", json!(name))
+            .with("outputs", outputs)
+            .with("error", failure);
+        match (self.block(&workflow.spec.finally, &frame), outcome) {
+            (Flow::Pending, _) => Outcome::Pending,
+            (Flow::Failed(e), Outcome::Succeeded(_)) => Outcome::Failed(e),
+            (Flow::Failed(e), Outcome::Cancelled(None)) => Outcome::Cancelled(Some(e)),
+            (_, outcome) => outcome,
         }
     }
 

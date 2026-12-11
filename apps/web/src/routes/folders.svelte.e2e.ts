@@ -183,15 +183,13 @@ test.describe('folders', () => {
 
 			// On the item's own page: the tag made above goes on and comes off.
 			await page.goto(kind.detail(id));
-			await page.getByRole('button', { name: 'Add a tag' }).click();
-			await page.getByLabel('Tag to add').selectOption({ label: tagName });
-			await page.getByRole('button', { name: 'Add', exact: true }).click();
-			await expect(page.getByText('Tag added.', { exact: true })).toBeVisible();
-			const tags = page.getByRole('list', { name: 'Tags', exact: true });
-			await expect(tags).toHaveText(tagName);
-			await page.getByRole('button', { name: `Remove tag ${tagName}` }).click();
-			await expect(page.getByText('Tag removed.', { exact: true })).toBeVisible();
-			await expect(tags.getByRole('listitem')).toHaveCount(0);
+			await page.getByRole('button', { name: 'Tags', exact: true }).click();
+			const box = drawer.getByRole('checkbox', { name: tagName });
+			await box.check();
+			await expect(page.getByRole('button', { name: 'Tags (1)' })).toBeAttached();
+			await box.uncheck();
+			await expect(page.getByRole('button', { name: 'Tags', exact: true })).toBeAttached();
+			await drawer.getByRole('button', { name: 'Done' }).click();
 		});
 	}
 });

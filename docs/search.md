@@ -20,7 +20,7 @@ To find tickets by what they're about rather than their words, use [Tickets → 
 
 ## Keyboard shortcuts
 
-Press `?` anywhere (outside a text field) for the list. None of them apply while you're typing in a field.
+Press `?` anywhere (outside a text field), or pick **Keyboard shortcuts** in your account menu, for the list. Apart from `Ctrl+K` and `Ctrl+S`, none of them apply while you're typing in a field.
 
 | Keys | Does |
 |---|---|
@@ -31,6 +31,7 @@ Press `?` anywhere (outside a text field) for the list. None of them apply while
 | `Alt+Shift+1` … | Go to that space in the rail (Home, Business, Engine, …) |
 | `Alt+↑` / `Alt+↓` | The previous / next item in the space's menu |
 | `Ctrl+K` / `⌘K` | Search or jump |
+| `Ctrl+S` / `⌘S` | Save the draft, in a workflow, form, script or snippet editor |
 
 On a Mac, `Alt` is `⌥ Option`. When more tabs are open than fit, the mouse wheel scrolls the tab bar sideways.
 

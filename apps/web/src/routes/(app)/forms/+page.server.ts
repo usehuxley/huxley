@@ -37,7 +37,15 @@ export const actions: Actions = {
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/forms', {
-			body: { orgId, form: { key: keyFromName(name), name, schema: STARTER, ui: {} } }
+			body: {
+				orgId,
+				form: {
+					key: formString(form, 'key').trim() || keyFromName(name),
+					name,
+					schema: STARTER,
+					ui: {}
+				}
+			}
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not create it.') });

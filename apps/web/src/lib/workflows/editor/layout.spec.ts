@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { GAP_X, GAP_Y, NODE_HEIGHT, NODE_WIDTH, layout, type CanvasNode } from './layout.ts';
+import {
+	GAP_X,
+	GAP_Y,
+	NODE_HEIGHT,
+	NODE_WIDTH,
+	addHandler,
+	layout,
+	removableHandler,
+	removeHandler,
+	shownHandlers,
+	type CanvasNode
+} from './layout.ts';
 
 const doc = (steps: unknown[], extra: Record<string, unknown> = {}) => ({
 	spec: { triggers: [{ type: 'manual' }], steps, ...extra }
@@ -244,6 +255,41 @@ describe('canvas layout', () => {
 		);
 		const readonly = layout(doc([{ id: 'greet', type: 'transform' }]), null, true);
 		expect(readonly.edges.every((e) => e.insert === undefined)).toBe(true);
+	});
+
+	it('shows "If the run fails" always and the other handlers once added', () => {
+		const ids = (l: ReturnType<typeof layout>) =>
+			l.nodes.filter((n) => n.kind === 'start').map((n) => n.id);
+		const plain = doc([{ id: 'a', type: 'transform' }]);
+		expect(shownHandlers(plain)).toEqual(['on_error']);
+		expect(ids(layout(plain, null))).toEqual(['start', 'on_error']);
+
+		addHandler(plain, 'finally');
+		addHandler(plain, 'on_success');
+		expect(shownHandlers(plain)).toEqual(['on_error', 'on_success', 'finally']);
+		const l = layout(plain, null);
+		expect(ids(l)).toEqual(['start', 'on_error', 'on_success', 'finally']);
+		// Each in a column of its own, left to right in run order.
+		const xs = ['on_error', 'on_success', 'finally'].map(
+			(id) => l.nodes.find((n) => n.id === id)!.x
+		);
+		expect(xs[1]).toBeGreaterThanOrEqual(xs[0] + NODE_WIDTH);
+		expect(xs[2]).toBeGreaterThanOrEqual(xs[1] + NODE_WIDTH);
+		expect(edge(l, 'finally', 'finally:end')?.insert).toEqual({
+			list: ['spec', 'finally'],
+			index: 0,
+			label: 'Add a step at the start of Always'
+		});
+
+		// Empty ones (not "If the run fails") can come off again.
+		expect(removableHandler(plain, 'on_error')).toBe(false);
+		expect(removableHandler(plain, 'finally')).toBe(true);
+		(plain.spec as Record<string, unknown>).on_success = [{ id: 'b', type: 'transform' }];
+		expect(removableHandler(plain, 'on_success')).toBe(false);
+		removeHandler(plain, 'on_success');
+		removeHandler(plain, 'finally');
+		expect(shownHandlers(plain)).toEqual(['on_error', 'on_success']);
+		expect('finally' in plain.spec).toBe(false);
 	});
 
 	it('gives empty lanes their own place, so their "+" never coincide', () => {

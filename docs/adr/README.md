@@ -128,4 +128,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [122](0122-drafts-for-forms-scripts-and-snippets.md) | Forms, scripts and snippets have drafts, like workflows | Accepted |
 | [123](0123-agent-before-1-0-and-its-cryptography.md) | The Huxley agent is built before 1.0, with CNSA 2.0 suites and hybrid approvals | Accepted |
 | [124](0124-local-sign-ins-require-mfa.md) | Local sign-ins require MFA; staff use passkeys | Accepted |
+| [125](0125-completion-handlers.md) | Workflow completion handlers: on success, on cancel and always | Accepted |
 | [126](0126-checking-for-new-releases.md) | Checking for new releases | Accepted |

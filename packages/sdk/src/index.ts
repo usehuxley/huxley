@@ -180,7 +180,12 @@ export interface WorkflowDefinition {
 	inputs?: Record<string, unknown>;
 	steps: Step[];
 	outputs?: Record<string, unknown>;
+	/** Shown as "On failure". */
 	onError?: Step[];
+	onSuccess?: Step[];
+	onCancel?: Step[];
+	/** Runs last, however the run ended. Shown as "Always". */
+	finally?: Step[];
 	settings?: Settings;
 }
 
@@ -199,6 +204,9 @@ export function workflow(def: WorkflowDefinition): Workflow {
 			steps: def.steps,
 			outputs: def.outputs,
 			on_error: def.onError,
+			on_success: def.onSuccess,
+			on_cancel: def.onCancel,
+			finally: def.finally,
 			settings: def.settings
 		}
 	}) as Workflow;

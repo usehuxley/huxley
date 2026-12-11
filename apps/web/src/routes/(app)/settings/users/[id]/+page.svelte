@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft } from '@lucide/svelte';
-	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
+	import { ArrowLeft, Pencil } from '@lucide/svelte';
+	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	let roleId = $state('');
+	let renaming = $state(false);
 	let orgId = $state('');
 
 	let isSelf = $derived(data.person.id === data.user.id);
@@ -18,6 +19,7 @@
 		return async ({ result, update }) => {
 			await update();
 			if (result.type === 'success') {
+				renaming = false;
 				toast.push({ title: String(result.data?.message ?? 'Saved'), tone: 'success' });
 			} else if (result.type === 'failure') {
 				toast.push({
@@ -43,6 +45,11 @@
 
 	<Card title={data.person.displayName} description={data.person.email}>
 		{#snippet actions()}
+			{#if canEdit}
+				<Button size="sm" variant="ghost" onclick={() => (renaming = true)}>
+					<Pencil size={14} /> Edit name
+				</Button>
+			{/if}
 			{#if data.person.kind === 'service'}
 				<Badge tone="info">Service account</Badge>
 			{:else}
@@ -250,3 +257,26 @@
 		</Card>
 	{/if}
 </div>
+
+<Dialog bind:open={renaming} title="Edit name" description={data.person.email}>
+	<form method="POST" action="?/rename" use:enhance={notify} class="flex flex-col gap-4">
+		<Field
+			label="Name"
+			for="displayName"
+			hint="Shown across Huxley. If single sign-on or SCIM manages this user, it may set it back."
+		>
+			<Input
+				id="displayName"
+				name="displayName"
+				required
+				maxlength={200}
+				autocomplete="off"
+				value={data.person.displayName}
+			/>
+		</Field>
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Save</Button>
+		</div>
+	</form>
+</Dialog>
