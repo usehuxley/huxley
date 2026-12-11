@@ -83,7 +83,7 @@ test.describe('integration pagination', () => {
 			await openFromMenu(page, 'Integrations');
 			const title = `Paging ${Date.now().toString(36)}`;
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-			await page.getByRole('button', { name: 'Add integration' }).click();
+			await page.getByRole('button', { name: 'Add Integration' }).click();
 			await page.getByRole('button', { name: 'Import', exact: true }).click();
 			const importing = page.getByRole('dialog', { name: 'Import an API' });
 			await importing.getByLabel('Or paste the spec').fill(spec(title, base));
@@ -119,7 +119,7 @@ test.describe('integration pagination', () => {
 			const connections = page.getByRole('form', { name: 'New connection' });
 			await connections.getByLabel('Connection name').fill('Mock tickets');
 			await connections.getByLabel('Token').fill('t0ken');
-			await connections.getByRole('button', { name: 'Create connection' }).click();
+			await connections.getByRole('button', { name: 'Create Connection' }).click();
 			await expect(page.getByText('Connection Mock tickets created.')).toBeVisible();
 			await openEdit();
 			await pagination.getByRole('button', { name: 'Try It' }).click();
