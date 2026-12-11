@@ -468,3 +468,419 @@ async fn published_workflows_with_an_mcp_tool_trigger_are_tools() {
         .await;
     assert!(!limited.to_string().contains(&name), "{limited}");
 }
+
+/// A tool's structured result, asserting it succeeded.
+async fn ok(s: &Setup, token: &str, name: &str, arguments: Value) -> Value {
+    let result = s.tool(token, name, arguments).await;
+    assert_eq!(result["isError"], false, "{name}: {result}");
+    result["structuredContent"].clone()
+}
+
+/// A tool's error text, asserting it failed.
+async fn refused(s: &Setup, token: &str, name: &str, arguments: Value) -> String {
+    let result = s.tool(token, name, arguments).await;
+    assert_eq!(result["isError"], true, "{name}: {result}");
+    result["content"][0]["text"].as_str().unwrap().to_owned()
+}
+
+const PARAMETERS: &str =
+    r#"{ "type": "object", "required": ["upn"], "properties": { "upn": { "type": "string" } } }"#;
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario, start to finish
+async fn an_mcp_client_builds_drafts_in_an_engine_project() {
+    let Some(s) = setup().await else { return };
+    let token = s.token(&["*"]).await;
+
+    // A project, its key made from its name.
+    let project = ok(
+        &s,
+        &token,
+        "create_engine_project",
+        json!({ "org_id": s.org, "name": "New starters" }),
+    )
+    .await;
+    assert_eq!(project["key"], "new-starters", "{project}");
+    let pid = project["id"].as_str().unwrap().to_owned();
+    let listed = ok(
+        &s,
+        &token,
+        "list_engine_projects",
+        json!({ "org_id": s.org }),
+    )
+    .await;
+    assert!(listed["items"].to_string().contains(&pid), "{listed}");
+    let changed = ok(
+        &s,
+        &token,
+        "update_engine_project",
+        json!({ "id": pid, "description": "Onboarding automation" }),
+    )
+    .await;
+    assert_eq!(changed["description"], "Onboarding automation");
+    assert_eq!(changed["name"], "New starters");
+
+    // Each kind is made as a draft in the project.
+    let workflow = ok(
+        &s,
+        &token,
+        "create_workflow_draft",
+        json!({ "org_id": s.org, "document": WORKFLOW, "project_id": pid }),
+    )
+    .await;
+    assert_eq!(workflow["projectId"], pid.as_str(), "{workflow}");
+    let parameters: Value = serde_json::from_str(PARAMETERS).unwrap();
+    let script = ok(
+        &s,
+        &token,
+        "create_script_draft",
+        json!({ "org_id": s.org, "key": "make-mailbox", "name": "Make mailbox", "language": "python",
+                "source": "print('hi')", "parameters": parameters, "project_id": pid }),
+    )
+    .await;
+    assert_eq!(script["projectId"], pid.as_str(), "{script}");
+    assert_eq!(
+        script["currentVersion"],
+        Value::Null,
+        "a draft, not published"
+    );
+    let script_id = script["id"].as_str().unwrap().to_owned();
+    let script = ok(
+        &s,
+        &token,
+        "update_script_draft",
+        json!({ "id": script_id, "source": "print('hello')" }),
+    )
+    .await;
+    assert_eq!(script["draft"]["source"], "print('hello')");
+    assert_eq!(
+        script["draft"]["parameters"], parameters,
+        "left out: the parameters stay"
+    );
+    assert_eq!(
+        ok(&s, &token, "get_script", json!({ "id": script_id })).await["draft"]["source"],
+        "print('hello')"
+    );
+
+    let snippet = ok(
+        &s,
+        &token,
+        "create_snippet_draft",
+        json!({ "org_id": s.org, "key": "welcome", "name": "Welcome", "format": "markdown",
+                "content": "Hi {{ name }}", "project_id": pid }),
+    )
+    .await;
+    assert_eq!(snippet["projectId"], pid.as_str(), "{snippet}");
+    let snippet_id = snippet["id"].as_str().unwrap().to_owned();
+    ok(
+        &s,
+        &token,
+        "update_snippet_draft",
+        json!({ "id": snippet_id, "content": "Welcome, {{ name }}" }),
+    )
+    .await;
+    let snippet = ok(&s, &token, "get_snippet", json!({ "id": snippet_id })).await;
+    assert_eq!(snippet["draft"], "Welcome, {{ name }}", "{snippet}");
+    assert_eq!(snippet["currentVersion"], Value::Null);
+    let snippets = ok(&s, &token, "list_snippets", json!({})).await;
+    assert!(snippets.to_string().contains(&snippet_id));
+
+    let schema = json!({ "type": "object", "required": ["email"],
+        "properties": { "email": { "type": "string", "title": "Email" } } });
+    let form = ok(
+        &s,
+        &token,
+        "create_form_draft",
+        json!({ "org_id": s.org, "key": "starter", "name": "New starter", "schema": schema,
+                "ui": { "email": { "help": "Their work address" } }, "project_id": pid }),
+    )
+    .await;
+    assert_eq!(form["projectId"], pid.as_str(), "{form}");
+    let form_id = form["id"].as_str().unwrap().to_owned();
+    let mut wider = schema.clone();
+    wider["properties"]["manager"] = json!({ "type": "string", "title": "Manager" });
+    let form = ok(
+        &s,
+        &token,
+        "update_form_draft",
+        json!({ "id": form_id, "schema": wider }),
+    )
+    .await;
+    assert!(
+        form["draftSchema"]["properties"]["manager"].is_object(),
+        "{form}"
+    );
+    assert_eq!(
+        form["draftUi"]["email"]["help"], "Their work address",
+        "left out: the hints stay"
+    );
+    assert_eq!(form["currentVersion"], Value::Null);
+    let got = ok(&s, &token, "get_form", json!({ "id": form_id })).await;
+    assert!(got["draftSchema"]["properties"]["manager"].is_object());
+
+    // A schema that doesn't fit comes back by field, readably.
+    let bad = refused(
+        &s,
+        &token,
+        "create_form_draft",
+        json!({ "org_id": s.org, "key": "broken", "name": "Broken",
+                "schema": { "type": "object", "properties": { "photo": { "type": "object" } } } }),
+    )
+    .await;
+    assert!(
+        bad.starts_with("422") && bad.contains("schema.properties.photo: fields are strings"),
+        "{bad}"
+    );
+    let bad = refused(
+        &s,
+        &token,
+        "update_form_draft",
+        json!({ "id": form_id, "schema": { "type": "array" } }),
+    )
+    .await;
+    assert!(bad.contains("schema.type:"), "{bad}");
+
+    // Knowledge pages: made, not overwritten without a revision, and a
+    // stale revision is a conflict that says where the page is.
+    let page = ok(
+        &s,
+        &token,
+        "write_project_page",
+        json!({ "project_id": pid, "slug": "conventions", "title": "Conventions", "body": "# Keys\nkebab-case" }),
+    )
+    .await;
+    let first = page["revision"].as_i64().unwrap();
+    let exists = refused(
+        &s,
+        &token,
+        "write_project_page",
+        json!({ "project_id": pid, "slug": "conventions", "body": "overwritten" }),
+    )
+    .await;
+    assert!(
+        exists.contains("already exists") && exists.contains(&format!("revision {first}")),
+        "{exists}"
+    );
+    let page = ok(
+        &s,
+        &token,
+        "write_project_page",
+        json!({ "project_id": pid, "slug": "conventions", "body": "# Keys\nkebab-case, always", "revision": first }),
+    )
+    .await;
+    let second = page["revision"].as_i64().unwrap();
+    assert!(second > first);
+    assert_eq!(page["title"], "Conventions", "left out: the title stays");
+    let stale = refused(
+        &s,
+        &token,
+        "write_project_page",
+        json!({ "project_id": pid, "slug": "conventions", "body": "lost", "revision": first }),
+    )
+    .await;
+    assert!(
+        stale.starts_with("409")
+            && stale.contains(&format!("revision {second} now"))
+            && stale.contains("Nothing was saved"),
+        "{stale}"
+    );
+    let read = ok(
+        &s,
+        &token,
+        "get_project_page",
+        json!({ "project_id": pid, "slug": "conventions" }),
+    )
+    .await;
+    assert_eq!(read["body"], "# Keys\nkebab-case, always");
+    let pages = ok(
+        &s,
+        &token,
+        "list_project_pages",
+        json!({ "project_id": pid }),
+    )
+    .await;
+    assert_eq!(pages["items"][0]["slug"], "conventions", "{pages}");
+
+    // The project, with its items by kind and its pages.
+    let got = ok(&s, &token, "get_engine_project", json!({ "id": pid })).await;
+    for kind in ["workflows", "scripts", "snippets", "forms"] {
+        assert_eq!(
+            got["items"][kind].as_array().unwrap().len(),
+            1,
+            "{kind}: {got}"
+        );
+    }
+    assert_eq!(got["pages"][0]["slug"], "conventions", "{got}");
+    assert_eq!(got["pages"][0]["revision"], second);
+    assert!(got["pages"][0].get("body").is_none(), "no bodies: {got}");
+
+    // Items leave and rejoin; one not in the project isn't touched.
+    ok(
+        &s,
+        &token,
+        "remove_project_items",
+        json!({ "project_id": pid, "kind": "script", "item_ids": [script_id] }),
+    )
+    .await;
+    let got = ok(&s, &token, "get_engine_project", json!({ "id": pid })).await;
+    assert_eq!(got["items"]["scripts"], json!([]), "{got}");
+    let stray = refused(
+        &s,
+        &token,
+        "remove_project_items",
+        json!({ "project_id": pid, "kind": "script", "item_ids": [script_id] }),
+    )
+    .await;
+    assert!(stray.contains("not scripts in this project"), "{stray}");
+    ok(
+        &s,
+        &token,
+        "add_project_items",
+        json!({ "project_id": pid, "kind": "script", "item_ids": [script_id] }),
+    )
+    .await;
+    let got = ok(&s, &token, "get_engine_project", json!({ "id": pid })).await;
+    assert_eq!(got["items"]["scripts"][0]["id"], script_id.as_str());
+
+    ok(
+        &s,
+        &token,
+        "delete_project_page",
+        json!({ "project_id": pid, "slug": "conventions" }),
+    )
+    .await;
+    let pages = ok(
+        &s,
+        &token,
+        "list_project_pages",
+        json!({ "project_id": pid }),
+    )
+    .await;
+    assert_eq!(pages["items"], json!([]));
+
+    // Archived: hidden from the list unless asked for.
+    ok(
+        &s,
+        &token,
+        "update_engine_project",
+        json!({ "id": pid, "archived": true }),
+    )
+    .await;
+    let listed = ok(
+        &s,
+        &token,
+        "list_engine_projects",
+        json!({ "org_id": s.org }),
+    )
+    .await;
+    assert!(!listed.to_string().contains(&pid), "{listed}");
+    let listed = ok(
+        &s,
+        &token,
+        "list_engine_projects",
+        json!({ "org_id": s.org, "archived": true }),
+    )
+    .await;
+    assert!(listed.to_string().contains(&pid), "{listed}");
+
+    // Audited as done through MCP.
+    let via: String = sqlx::query_scalar(
+        "SELECT via FROM audit_events WHERE action = 'engine_project.created' AND target_id = $1",
+    )
+    .bind(Uuid::parse_str(&pid).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(via, "mcp");
+}
+
+#[tokio::test]
+async fn engine_project_tools_get_the_users_own_permissions() {
+    let Some(s) = setup().await else { return };
+    let (status, project) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/engine-projects",
+            Some(json!({ "orgId": s.org, "key": "perms", "name": "Perms" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let pid = project["id"].as_str().unwrap().to_owned();
+
+    // Reading projects, and managing scripts, but not managing projects.
+    let reader = s
+        .token(&[
+            "engine_project:read",
+            "org:read",
+            "script:read",
+            "script:manage",
+        ])
+        .await;
+    let got = ok(&s, &reader, "get_engine_project", json!({ "id": pid })).await;
+    assert_eq!(got["key"], "perms");
+    assert!(
+        got["items"].get("scripts").is_some() && got["items"].get("forms").is_none(),
+        "{got}"
+    );
+    for (name, arguments) in [
+        (
+            "create_engine_project",
+            json!({ "org_id": s.org, "name": "Nope" }),
+        ),
+        (
+            "update_engine_project",
+            json!({ "id": pid, "name": "Renamed" }),
+        ),
+        (
+            "write_project_page",
+            json!({ "project_id": pid, "slug": "notes", "body": "x" }),
+        ),
+        (
+            "create_script_draft",
+            json!({ "org_id": s.org, "key": "in-project", "name": "In project", "language": "pwsh",
+                    "source": "Write-Output 1", "project_id": pid }),
+        ),
+    ] {
+        let text = refused(&s, &reader, name, arguments).await;
+        assert!(text.starts_with("403"), "{name}: {text}");
+    }
+    // Nothing was made when the project was refused.
+    let scripts = ok(&s, &reader, "list_scripts", json!({})).await;
+    assert!(!scripts.to_string().contains("in-project"), "{scripts}");
+    // Without the project, the script is made.
+    ok(
+        &s,
+        &reader,
+        "create_script_draft",
+        json!({ "org_id": s.org, "key": "loose", "name": "Loose", "language": "pwsh", "source": "Write-Output 1" }),
+    )
+    .await;
+
+    // Without engine_project:read, projects can't be read.
+    let other = s.token(&["workflow:read", "org:read"]).await;
+    let text = refused(&s, &other, "get_engine_project", json!({ "id": pid })).await;
+    assert!(text.starts_with("403"), "{text}");
+    let text = refused(
+        &s,
+        &other,
+        "list_project_pages",
+        json!({ "project_id": pid }),
+    )
+    .await;
+    assert!(text.starts_with("403"), "{text}");
+    // Without snippet:manage or form:manage, no drafts of them.
+    for (name, arguments) in [
+        (
+            "create_snippet_draft",
+            json!({ "org_id": s.org, "key": "s", "name": "S", "format": "text", "content": "x" }),
+        ),
+        (
+            "create_form_draft",
+            json!({ "org_id": s.org, "key": "f", "name": "F", "schema": { "type": "object", "properties": {} } }),
+        ),
+    ] {
+        let text = refused(&s, &other, name, arguments).await;
+        assert!(text.starts_with("403"), "{name}: {text}");
+    }
+}

@@ -4,7 +4,7 @@ An engine project groups the workflows, forms, scripts, snippets and datasets yo
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
-Each project has its own page, with an overview of its items and its knowledge pages. Its own assistant and MCP tools, and packing and Git sync for the whole project, come later ([ADR-127](adr/0127-engine-projects.md)).
+Each project has its own page, with an overview of its items and its knowledge pages. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. Its own assistant, and packing and Git sync for the whole project, come later ([ADR-127](adr/0127-engine-projects.md)).
 
 ## The Projects page
 

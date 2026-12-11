@@ -33,6 +33,8 @@ Slice 2 is done: Engine → Projects lists projects, and each project has a page
 
 Slice 3 is done: knowledge pages (`engine_project_pages`). Each page has a slug unique in its project, a title, a markdown body of up to 256 KB and a place in the project's order. Every save bumps its `revision`, and a save made on an older revision gets 409 with `currentRevision`, so editors (people now, the assistant and MCP tools later) don't overwrite each other. Pages go with their project. An archived project's pages can be read but not changed. Changes are audited against the project with the body's length, never the body. The project page's Knowledge tab edits them.
 
+Slice 4 is done: MCP tools (`docs/mcp.md`). Projects are listed, read (with their items by kind and their pages' titles and revisions), made, changed and archived, and items are put in or taken out. Knowledge pages are listed, read, written by slug and deleted. `write_project_page` creates a missing page, won't overwrite an existing one without its revision, and on a stale revision says the current one. Scripts, snippets and forms got draft tools like workflows' (`create_…_draft`, `update_…_draft`, plus `get_script`, `list_snippets`, `get_snippet` and `get_form` to read them), and every create tool takes `project_id`. Nothing publishes: workflows have no publish tool either, and a person still publishes what an AI built. Every changing tool waits for approval in the assistant. They're core tools, like the engine items, not a module's.
+
 ## Consequences
 
 - Items gain `projectId` in their list and summary DTOs.
