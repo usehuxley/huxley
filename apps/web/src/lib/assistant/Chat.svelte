@@ -12,6 +12,7 @@
 	import { Badge, Button, Card } from '@usehuxley/ui';
 	import { formString } from '#lib/forms.ts';
 	import { readEvents } from '#lib/sse.ts';
+	import CallInput from './CallInput.svelte';
 	import {
 		applyEvent,
 		decisionsOf,
@@ -212,11 +213,9 @@
 									{toolLabel(call.name)}
 									{#if call.needsApproval}<Badge tone="warning">needs approval</Badge>{/if}
 								</summary>
-								<pre class="mt-1 overflow-x-auto font-mono">{JSON.stringify(
-										call.input,
-										null,
-										2
-									)}</pre>
+								<div class="mt-1 flex flex-col gap-1">
+									<CallInput {call} idPrefix="said" />
+								</div>
 							</details>
 						{/each}
 					</li>
@@ -246,12 +245,7 @@
 					{#each conversation.pending as call (call.id)}
 						<fieldset class="flex flex-col gap-1 text-sm" data-testid="pending-call">
 							<legend class="font-medium text-fg">{toolLabel(call.name)}</legend>
-							<pre
-								class="max-h-48 overflow-auto rounded-control bg-surface-sunken p-2 font-mono text-xs">{JSON.stringify(
-									call.input,
-									null,
-									2
-								)}</pre>
+							<CallInput {call} idPrefix="waiting" />
 							<div class="flex gap-4">
 								<label class="flex items-center gap-1.5">
 									<input type="radio" name="call:{call.id}" value="approve" required /> Approve
