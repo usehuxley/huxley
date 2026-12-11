@@ -29,7 +29,7 @@
 		tray
 	} from '@usehuxley/ui';
 	import { fromPack } from '#lib/packs/origin.ts';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import InterfaceChanges from '#lib/workflows/InterfaceChanges.svelte';
 	import { lintJson, lintWorkflowYaml } from '#lib/workflows/yaml-lint.ts';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
@@ -270,13 +270,6 @@
 						{problems} problem{problems === 1 ? '' : 's'}
 					</button>
 				{/if}
-				<ItemTags
-					tags={data.tagging.tags}
-					allTags={data.tagging.allTags}
-					canEdit={canWrite}
-					canManageTags={granted.includes('tag:manage')}
-					class=""
-				/>
 			</div>
 		</div>
 
@@ -306,6 +299,13 @@
 			<Button variant="secondary" size="sm" onclick={() => (runsOpen = true)}>
 				<Clock size={15} /> Runs
 			</Button>
+			<TagsButton
+				tags={data.tagging.tags}
+				allTags={data.tagging.allTags}
+				canEdit={canWrite}
+				canManageTags={granted.includes('tag:manage')}
+				noun="workflow"
+			/>
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
 				<History size={15} /> Versions
 			</Button>

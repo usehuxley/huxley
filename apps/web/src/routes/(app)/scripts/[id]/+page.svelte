@@ -9,7 +9,7 @@
 	import VersionsDrawer from '#lib/library/VersionsDrawer.svelte';
 	import { crumbsOf, toastMessages } from '#lib/library/editor.svelte.ts';
 	import { fromPack } from '#lib/packs/origin.ts';
-	import ItemTags from '#lib/tags/ItemTags.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import ScriptApprovals from '#lib/agents/ScriptApprovals.svelte';
 	import RunOnDevices from '#lib/agents/RunOnDevices.svelte';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
@@ -138,15 +138,6 @@
 				<Badge tone="warning">Draft not published</Badge>
 			{/if}
 		{/snippet}
-		{#snippet tags()}
-			<ItemTags
-				tags={data.tagging.tags}
-				allTags={data.tagging.allTags}
-				canEdit={canManage}
-				canManageTags={data.user.grantedPermissions.includes('tag:manage')}
-				class=""
-			/>
-		{/snippet}
 		{#snippet actions()}
 			<div
 				class="flex overflow-hidden rounded-control border border-border-strong"
@@ -168,6 +159,13 @@
 					</button>
 				{/each}
 			</div>
+			<TagsButton
+				tags={data.tagging.tags}
+				allTags={data.tagging.allTags}
+				canEdit={canManage}
+				canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+				noun="script"
+			/>
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
 				<History size={15} /> Versions
 			</Button>
