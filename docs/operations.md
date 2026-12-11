@@ -62,7 +62,7 @@ Email used to be set with `HUXLEY_EMAIL__*` environment variables. They're no lo
 
 ## Data retention
 
-Some data grows without end, so a daily sweep removes what's older than its retention (ADR-085). Set the retentions in **Settings → Data retention** (`platform:retention:manage`).
+Some data grows without end, so a daily sweep removes what's older than its retention (ADR-085). Set the retentions in **Settings → Data Retention** (`platform:retention:manage`).
 
 | What | Kept for (default) | Notes |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Some data grows without end, so a daily sweep removes what's older than its rete
 | Read notifications | 180 days | Unread ones stay. |
 | AI call records | 365 days | Usage and cost history. |
 
-The sweep runs in the scheduler role a few minutes after start, then daily. **Sweep now** runs it straight away, and the page shows what the last sweep removed. Run partitions the sweep empties are dropped.
+The sweep runs in the scheduler role a few minutes after start, then daily. **Sweep Now** runs it straight away, and the page shows what the last sweep removed. Run partitions the sweep empties are dropped.
 
 The **audit log** isn't swept. It's a hash chain (`huxley admin verify-audit` checks it), so export it to your SIEM or archive instead of deleting it.
 

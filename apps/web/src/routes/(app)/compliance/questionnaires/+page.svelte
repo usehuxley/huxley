@@ -33,7 +33,7 @@
 		{#if data.canAssess}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (adding = true)}>
-					<Plus size={16} /> Start a questionnaire
+					<Plus size={16} /> Start a Questionnaire
 				</Button>
 			</div>
 		{/if}
@@ -129,6 +129,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (adding = false)}>Cancel</Button>
-		<Button type="submit" form="questionnaire-form" variant="primary">Start it</Button>
+		<Button type="submit" form="questionnaire-form" variant="primary">Start It</Button>
 	{/snippet}
 </Dialog>

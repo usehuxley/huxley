@@ -91,7 +91,7 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
     - what's still owed and overdue now, by age;
     - billable hours, billed or not.
 
-  They're read-only: **Copy to change it** makes a personal copy.
+  They're read-only: **Copy to Change It** makes a personal copy.
 - **Shared** dashboards live at an organization. People with `dashboard:read` there see them (or only the teams and roles it's published to), and `dashboard:manage` changes them. **Personal** dashboards are yours alone; `dashboard:read` is enough to keep them.
 - **Range and organization:** pick a range (it's applied to each widget's source time field, unless the widget ignores the dashboard's range) and an organization (that client and those below it). Everyone sees the numbers their own access allows, so the same dashboard can show different numbers to different people.
 - **Building a widget:** pick the data, a measure ("how many", "total of", "average of"…), a grouping (with a time bucket for dates), an optional split, and conditions. Charts can switch to a table of the same numbers.
@@ -101,7 +101,7 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
 ### Download and email
 
 - **Download:** on a dashboard, **Download** gives a **PDF**, an **Excel** workbook (a sheet per widget) or a **CSV**, for the range and organization you're looking at, with the numbers you may see. Charts come out as their tables. `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…`.
-- **Email regularly** (with `workflow:write`, shared or prebuilt dashboards): pick how often (every day, every Monday or the 1st of the month), the hour, the format and who gets it (you, administrators, or a team).
+- **Email Regularly** (with `workflow:write`, shared or prebuilt dashboards): pick how often (every day, every Monday or the 1st of the month), the hour, the format and who gets it (you, administrators, or a team).
   - It's made as a workflow with a schedule trigger and the `core.report.send` step, so you can change, pause or follow it under Workflows.
   - Recipients get the numbers of your current organization and those below (ADR-052).
 
@@ -112,8 +112,8 @@ Anyone with `dashboard:read` can build a personal dashboard and ask for it to be
 1. **Submit:** on your dashboard, **Publish** asks who should see it: teams, roles (neither: everyone who sees dashboards there), and the client portal (its widgets must use tickets, time or assets). Add a note for the reviewer. What's submitted is the dashboard as it is then; later changes aren't part of it.
 2. **Review:** people with `dashboard:manage` there find it under **Waiting for your approval** on the Dashboards page. The review page shows it as submitted, with their own numbers. Someone else has to decide your own submission.
 3. **Decide:**
-   - **Approve and publish** shares it, as submitted, with that audience (and the portal), as publication 1, 2, ….
-   - **Send back** needs a comment; it stays personal and you see the comment on it. Change it and submit again.
+   - **Approve and Publish** shares it, as submitted, with that audience (and the portal), as publication 1, 2, ….
+   - **Send Back** needs a comment; it stays personal and you see the comment on it. Change it and submit again.
 
 You can withdraw a pending submission. Events: `dashboard.submitted`, `dashboard.published` and `dashboard.rejected` (with `name`, `submitted_by`, `comment`, `number`). The built-in **Dashboard publishing** pack tells administrators about submissions and authors about decisions.
 

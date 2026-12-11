@@ -146,12 +146,12 @@ test.describe('AI triage', () => {
 			await page.getByLabel('Ticket text').fill('I need a second monitor');
 			await page.getByLabel('Right queue').selectOption({ label: hardware.name });
 			await page.getByLabel('Right priority').selectOption({ label: 'P3' });
-			await page.getByRole('button', { name: 'Add sample' }).click();
+			await page.getByRole('button', { name: 'Add Sample' }).click();
 			await expect(page.getByRole('list', { name: 'Samples' }).getByRole('listitem')).toHaveCount(
 				4
 			);
 
-			await page.getByRole('button', { name: 'Run evaluation' }).click();
+			await page.getByRole('button', { name: 'Run Evaluation' }).click();
 			await expect(page.getByText('Running 4 samples through the workflow.')).toBeVisible();
 			const latest = page.getByRole('region', { name: 'Latest evaluation' });
 			await expect(async () => {

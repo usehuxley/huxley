@@ -60,7 +60,7 @@ test.describe('assets', () => {
 		await signIn(page);
 		await page.goto(`/clients/${client}?tab=assets`);
 		await expect(page.getByRole('list', { name: 'Client assets' })).toContainText(`VM ${stamp}`);
-		await page.getByRole('link', { name: 'New asset' }).click();
+		await page.getByRole('link', { name: 'New Asset' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			`New asset for Assets ${stamp}`
 		);
@@ -74,7 +74,7 @@ test.describe('assets', () => {
 		await page.getByLabel('Memory (GB)').fill('256');
 		await page.getByLabel('Virtual machine').uncheck();
 		await page.getByLabel('Serial number').fill(`SN-${stamp}`);
-		await page.getByRole('button', { name: 'Add asset' }).click();
+		await page.getByRole('button', { name: 'Add Asset' }).click();
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Host ${stamp}`);
 		const details = page.getByRole('definition');
@@ -140,15 +140,15 @@ test.describe('assets', () => {
 		await page.goto('/settings/asset-types');
 		await expect(page.getByRole('list', { name: 'Asset types' })).toContainText('Workstation');
 		await expect(async () => {
-			await page.getByRole('button', { name: 'New type' }).click();
+			await page.getByRole('button', { name: 'New Type' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 15_000 });
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name', { exact: true }).fill(`Door controller ${stamp}`);
-		await dialog.getByRole('button', { name: 'Add a field' }).click();
+		await dialog.getByRole('button', { name: 'Add a Field' }).click();
 		await dialog.getByRole('group', { name: 'Field 1' }).getByLabel('Label').fill('Zone');
 		await dialog.getByRole('group', { name: 'Field 1' }).getByLabel('Required').check();
-		await dialog.getByRole('button', { name: 'Add a field' }).click();
+		await dialog.getByRole('button', { name: 'Add a Field' }).click();
 		const mode = dialog.getByRole('group', { name: 'Field 2' });
 		await mode.getByLabel('Label').fill('Mode');
 		await mode.getByLabel('Kind').selectOption('select');
@@ -170,7 +170,7 @@ test.describe('assets', () => {
 		await page.getByLabel('Name', { exact: true }).fill(`Front door ${stamp}`);
 		await page.getByLabel('Zone').fill('Lobby');
 		await page.getByLabel('Mode', { exact: true }).selectOption({ label: 'Unlocked' });
-		await page.getByRole('button', { name: 'Add asset' }).click();
+		await page.getByRole('button', { name: 'Add Asset' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Front door ${stamp}`);
 		await expect(page.getByLabel('Details')).toContainText('Lobby');
 		await expect(page.getByLabel('Details')).toContainText('Unlocked');
@@ -215,7 +215,7 @@ test.describe('assets', () => {
 		await signIn(page);
 		await page.goto('/settings/asset-sync');
 		await expect(async () => {
-			await page.getByRole('button', { name: 'New mapping' }).click();
+			await page.getByRole('button', { name: 'New Mapping' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 15_000 });
 		const dialog = page.getByRole('dialog');
@@ -296,7 +296,7 @@ test.describe('assets', () => {
 		await signIn(page);
 		await page.goto('/settings/asset-sync');
 		await expect(async () => {
-			await page.getByRole('button', { name: 'New mapping' }).click();
+			await page.getByRole('button', { name: 'New Mapping' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 15_000 });
 		const dialog = page.getByRole('dialog');
@@ -334,7 +334,7 @@ test.describe('assets', () => {
 		await page.goto(`/assets/new?org=${client}`);
 		await page.getByLabel('Name', { exact: true }).fill(`Laptop ${stamp}`);
 		await page.getByLabel('Purchased on').fill('2025-03-01');
-		await page.getByRole('button', { name: 'Add asset' }).click();
+		await page.getByRole('button', { name: 'Add Asset' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Laptop ${stamp}`);
 		await expect(page.getByLabel('Details')).toContainText('2025-03-01');
 
@@ -342,7 +342,7 @@ test.describe('assets', () => {
 		await page.getByLabel('Provider').fill('Dell');
 		await page.getByLabel('Reference').fill(`SVC-${stamp}`);
 		await page.getByLabel('Ends', { exact: true }).fill(soon);
-		await page.getByRole('button', { name: 'Add warranty' }).click();
+		await page.getByRole('button', { name: 'Add Warranty' }).click();
 		await expect(warranties).toContainText('Manufacturer · Dell');
 		await expect(warranties).toContainText('(in 20 days)');
 		await expect(page.getByLabel('Details')).toContainText(soon);

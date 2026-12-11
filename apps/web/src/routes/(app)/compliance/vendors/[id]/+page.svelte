@@ -42,7 +42,7 @@
 		</div>
 		{#if data.canManage}
 			<form method="POST" action="?/review" class="ml-auto" use:enhance={toasted()}>
-				<Button type="submit">Mark reviewed</Button>
+				<Button type="submit">Mark Reviewed</Button>
 			</form>
 		{/if}
 	</div>
@@ -104,7 +104,7 @@
 				<Field label="File" for="doc-file">
 					<input id="doc-file" name="file" type="file" required class="text-sm text-fg" />
 				</Field>
-				<div class="sm:col-span-2"><Button type="submit">Keep it</Button></div>
+				<div class="sm:col-span-2"><Button type="submit">Keep It</Button></div>
 			</form>
 		{/if}
 	</Card>
@@ -135,7 +135,7 @@
 					href="{resolve('/(app)/compliance/risks')}?vendor={v.id}&org={v.orgId}"
 					class="text-accent hover:underline"
 				>
-					Add a risk about {v.name}
+					Add a Risk About {v.name}
 				</a>
 			</p>
 		{/if}

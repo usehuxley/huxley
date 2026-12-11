@@ -60,7 +60,7 @@ test.describe('product catalog', () => {
 
 		// A service, by hand.
 		const dialog = page.getByRole('dialog');
-		await page.getByRole('button', { name: 'New product' }).click();
+		await page.getByRole('button', { name: 'New Product' }).click();
 		await dialog.locator('#p-name').fill(`Setup ${stamp}`);
 		await dialog.locator('#p-sku').fill(`SETUP-${stamp}`);
 		await dialog.locator('#p-kind').selectOption('service');
@@ -73,16 +73,16 @@ test.describe('product catalog', () => {
 		await expect(page.getByText('Product added.')).toBeVisible();
 
 		// A bundle of both, priced by its components.
-		await page.getByRole('button', { name: 'New product' }).click();
+		await page.getByRole('button', { name: 'New Product' }).click();
 		await dialog.locator('#p-name').fill(`Kit ${stamp}`);
 		await dialog.locator('#p-sku').fill(`KIT-${stamp}`);
 		await dialog.locator('#p-kind').selectOption('bundle');
 		if (await dialog.locator('#p-org').count()) {
 			await dialog.locator('#p-org').selectOption({ label: msp.name });
 		}
-		await dialog.getByRole('button', { name: 'Add a product' }).click();
+		await dialog.getByRole('button', { name: 'Add a Product' }).click();
 		await dialog.locator('#part-0').selectOption({ label: `Laptop ${stamp} (LAT-${stamp})` });
-		await dialog.getByRole('button', { name: 'Add a product' }).click();
+		await dialog.getByRole('button', { name: 'Add a Product' }).click();
 		await dialog.locator('#part-1').selectOption({ label: `Setup ${stamp} (SETUP-${stamp})` });
 		await dialog.locator('#qty-1').fill('2');
 		await dialog.getByRole('button', { name: 'Save' }).click();

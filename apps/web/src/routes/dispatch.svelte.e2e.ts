@@ -82,7 +82,7 @@ test.describe('dispatch', () => {
 		await page.getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByLabel('Dispatch').selectOption('round_robin');
 		await page.getByRole('checkbox', { name: 'E2E User' }).check();
-		await page.getByRole('button', { name: 'Create queue' }).click();
+		await page.getByRole('button', { name: 'Create Queue' }).click();
 		const row = page.getByRole('listitem').filter({ hasText: queue });
 		await expect(row.getByText('Round-robin')).toBeVisible();
 
@@ -91,7 +91,7 @@ test.describe('dispatch', () => {
 		await page.getByLabel('Client').selectOption({ label: client });
 		await page.getByLabel('Title').fill(title);
 		await page.getByLabel('Queue').selectOption({ label: queue });
-		await page.getByRole('button', { name: 'Create ticket' }).click();
+		await page.getByRole('button', { name: 'Create Ticket' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 		await expect(async () => {
 			await page.reload();
@@ -101,7 +101,7 @@ test.describe('dispatch', () => {
 		}).toPass({ timeout: 20_000 });
 
 		// It's in My work, new, and the queue has nothing left waiting.
-		await openFromMenu(page, 'My work');
+		await openFromMenu(page, 'My Work');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My work');
 		const mine = page.getByRole('list', { name: 'Assigned to me' });
 		await expect(

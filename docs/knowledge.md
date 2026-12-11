@@ -27,8 +27,8 @@ draft → in review → published
 ```
 
 - **Draft.** Only writers see it. Every saved change of the title or text is a new **revision**, and all of them are kept (**Revisions**).
-- **Submit for review** when it's ready.
-- **Approve and publish**, or **Reject** with what needs changing. The comment shows in the article's history for its author.
+- **Submit for Review** when it's ready.
+- **Approve and Publish**, or **Reject** with what needs changing. The comment shows in the article's history for its author.
 - **Published.** Readers see the published revision.
 - **Editing a published article** makes a new draft beside it. Readers keep seeing the published revision until the draft is published in turn.
 - **Archive** hides an article from readers. **Restore** brings it back: published again if nothing changed since, else as a draft.
@@ -53,7 +53,7 @@ Technicians have `kb:read` and `kb:write`, and read-only users have `kb:read`. W
 
 ## Search by meaning
 
-**Knowledge → By meaning** finds published articles about the same thing as your words, even when they use other words: "a user can't sign in after changing their phone" finds *Reset MFA*. It uses the same setup as [searching tickets by meaning](servicedesk.md#search-by-meaning):
+**Knowledge → By Meaning** finds published articles about the same thing as your words, even when they use other words: "a user can't sign in after changing their phone" finds *Reset MFA*. It uses the same setup as [searching tickets by meaning](servicedesk.md#search-by-meaning):
 
 1. **pgvector** in the database.
 2. **An embeddings provider** under **Settings → AI**.
@@ -79,10 +79,10 @@ Publishers keep categories under **Knowledge → Categories**. A category belong
 
 A template is a starting point for new articles: a title to finish (such as `How to: `), the text's headings and prompts, and a category, who can see it, and tags. Writers find them under **Knowledge → Templates**.
 
-- **Using one:** **Use** on a template, or **Start from** on **New article**, fills in the form. Choosing another template, or **Blank article**, starts the form again. The article doesn't remember its template, so changing or deleting a template changes no articles.
+- **Using one:** **Use** on a template, or **Start from** on **New Article**, fills in the form. Choosing another template, or **Blank article**, starts the form again. The article doesn't remember its template, so changing or deleting a template changes no articles.
 - **Keeping them:** publishers add, change and delete templates. Like a category, a template belongs to an organization, and articles there and below can use it.
-- **From an article:** **Save as template** on an article starts a new template from its text, category, visibility and tags. Take out what's specific to that article before saving.
-- **Starter templates:** **Add starter templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name or key is already there.
+- **From an article:** **Save as Template** on an article starts a new template from its text, category, visibility and tags. Take out what's specific to that article before saving.
+- **Starter templates:** **Add Starter Templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name or key is already there.
 - **Keys:** each template has a key, unique at its organization, such as `known-issue`. It's made from the name unless you give one, and it can't change, because packs and workflows name the template by it. A workflow uses the nearest template with that key: at its organization, else the closest one above.
 
 ### In packs
@@ -148,4 +148,4 @@ An article read through the API has `bodyHtml` (the text rendered and made safe)
 
 ## Client documentation
 
-A client's articles are its documentation: how its network, backups and line-of-business apps are set up and run. A client's **Documentation** tab lists them, and **New document** starts an article at that client. They follow the same review flow and permissions as any article, and are seen only by those with access to that client. Keep the client's passwords beside them in the [credential vault](vault.md).
+A client's articles are its documentation: how its network, backups and line-of-business apps are set up and run. A client's **Documentation** tab lists them, and **New Document** starts an article at that client. They follow the same review flow and permissions as any article, and are seen only by those with access to that client. Keep the client's passwords beside them in the [credential vault](vault.md).

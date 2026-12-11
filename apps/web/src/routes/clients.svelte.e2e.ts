@@ -61,20 +61,20 @@ test.describe('clients and contacts', () => {
 		// Company details.
 		await page.getByLabel('Status').selectOption('onboarding');
 		await page.getByLabel('Website').fill('https://acme.example');
-		await page.getByRole('button', { name: 'Save details' }).click();
+		await page.getByRole('button', { name: 'Save Details' }).click();
 		await expect(page.getByText('Details saved.')).toBeVisible();
 		await expect(page.getByText('Onboarding', { exact: true }).first()).toBeVisible();
 
 		// A site, with its hours.
 		await page.getByRole('tab', { name: /Sites/ }).click();
-		await page.getByRole('button', { name: 'Add site' }).click();
+		await page.getByRole('button', { name: 'Add Site' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill('Head office');
 		await dialog.getByLabel('City').fill('London');
 		await dialog.getByLabel('Country').fill('GB');
 		await dialog.getByLabel('Timezone').fill('Europe/London');
 		await dialog.getByLabel('Friday closes').fill('16:00');
-		await dialog.getByRole('button', { name: 'Save site' }).click();
+		await dialog.getByRole('button', { name: 'Save Site' }).click();
 		const sites = page.getByRole('list', { name: 'Sites' });
 		await expect(sites).toContainText('Head office');
 		await expect(sites).toContainText('Primary');
@@ -82,18 +82,18 @@ test.describe('clients and contacts', () => {
 
 		// A contact, then their page.
 		await page.getByRole('tab', { name: /Contacts/ }).click();
-		await page.getByRole('button', { name: 'Add contact' }).click();
+		await page.getByRole('button', { name: 'Add Contact' }).click();
 		await dialog.getByLabel('First name').fill('Ada');
 		await dialog.getByLabel('Last name').fill('Lovelace');
 		await dialog.getByLabel('Email').fill('ada@acme.example');
 		await dialog.getByLabel('Job title').fill('CTO');
-		await dialog.getByRole('button', { name: 'Add contact' }).click();
+		await dialog.getByRole('button', { name: 'Add Contact' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ada Lovelace');
 		await expect(page.getByText('CTO').first()).toBeVisible();
 
 		await page.getByLabel('Mobile').fill('+44 7700 900000');
 		await page.getByLabel('Site').selectOption({ label: 'Head office' });
-		await page.getByRole('button', { name: 'Save contact' }).click();
+		await page.getByRole('button', { name: 'Save Contact' }).click();
 		await expect(page.getByText('Contact saved.')).toBeVisible();
 
 		// Back on the client, they're listed and found by search.

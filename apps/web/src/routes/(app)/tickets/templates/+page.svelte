@@ -55,7 +55,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New template
+				<Plus size={16} /> New Template
 			</Button>
 		{/snippet}
 		{#if data.templates.length === 0}

@@ -21,7 +21,7 @@
 	>
 		{#snippet actions()}
 			{#if !adding && !form?.errors}
-				<Button size="sm" variant="primary" onclick={() => (adding = true)}>Add provider</Button>
+				<Button size="sm" variant="primary" onclick={() => (adding = true)}>Add Provider</Button>
 			{/if}
 		{/snippet}
 		{#if data.providers.length === 0}
@@ -61,7 +61,7 @@
 				{/if}
 				<ProviderFields {errors} />
 				<div class="mt-6 flex gap-2">
-					<Button type="submit" variant="primary">Add provider</Button>
+					<Button type="submit" variant="primary">Add Provider</Button>
 					<Button type="button" onclick={() => (adding = false)}>Cancel</Button>
 				</div>
 			</form>

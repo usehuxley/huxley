@@ -42,13 +42,13 @@ A snippet the workflow names but that doesn't exist (or is archived) fails the s
 
 - **Shared down the tree.** A run uses the snippet with that key in its own organization, or else the nearest organization above it. A client can override an MSP-wide snippet by adding one with the same key.
 - **A run keeps what it read.** The first time a run reads a snippet, the version it got is recorded with the run. Its later steps and resumes see the same text, even if someone publishes a new version mid-run. New runs get the new version.
-- `snippet()` works while a workflow runs. In the editor's **Preview with the last run** it answers only with what that run recorded.
+- `snippet()` works while a workflow runs. In the editor's **Preview with the Last Run** it answers only with what that run recorded.
 
 ## Drafts and versions
 
 Like a workflow, a snippet has a **draft** and published **versions** ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)):
 
-- **Save draft** keeps your changes without affecting any workflow. If someone else saved the draft meanwhile, you're asked to reload rather than overwrite their work.
+- **Save Draft** keeps your changes without affecting any workflow. If someone else saved the draft meanwhile, you're asked to reload rather than overwrite their work.
 - **Publish** makes the saved draft the next immutable version, with optional release notes. Workflows read the published version: a new snippet isn't found by `snippet()` until it's published.
 - Open any earlier version from **Versions** to read it, in the editor's place. The list of snippets shows which have an unpublished draft.
 - Renaming a snippet or changing its description (the pencil by its name) or its format (in the side panel) applies at once, without a version.

@@ -13,7 +13,7 @@ On a change ticket's page:
 
 ## Submitting
 
-**Submit for approval** checks the change:
+**Submit for Approval** checks the change:
 
 - every risk question is answered and there's a window
 - normal and emergency changes have implementation and backout plans
@@ -32,7 +32,7 @@ Approval is an ordinary workflow, so change the policy there: by risk, type, cli
 
 ## After approval
 
-- **Mark implemented** with how it went: successful, failed or backed out.
+- **Mark Implemented** with how it went: successful, failed or backed out.
 - Then write the **post-implementation review**.
 
 ## Changes and freezes
@@ -46,7 +46,7 @@ A problem is a ticket of the **Problem** type, with a **Problem** card (ADR-055)
 - **Incidents:** link them from the problem as **Incident (caused by this)**, or from an incident as **Problem (its cause)**. Each side shows the other.
 - **Root cause and workaround.**
 - **Known error:** tick it once the cause is known and there's a workaround. It raises `problem.known_error` with the root cause, workaround and count of linked incidents, so a workflow can tell the incidents' assignees or reply to their requesters.
-- **Draft a knowledge article from the workaround** (with `kb:write`): a "Known error: …" article with the symptoms, cause and workaround, tagged `known-error`, linked to the problem and **submitted for review** in the [knowledge base](knowledge.md).
+- **Draft a Knowledge Article From the Workaround** (with `kb:write`): a "Known error: …" article with the symptoms, cause and workaround, tagged `known-error`, linked to the problem and **submitted for review** in the [knowledge base](knowledge.md).
 
 API: `GET`/`PUT /api/v1/tickets/{id}/problem` `{ rootCause, workaround, knownError }`, and `POST /api/v1/tickets/{id}/problem/article`. Link incidents with `POST /api/v1/tickets/{id}/links` `{ otherId, kind: "incident" }`.
 

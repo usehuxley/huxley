@@ -67,9 +67,9 @@
 					</Field>
 					<div class="flex flex-wrap gap-2">
 						<Button type="submit" formaction="?/approve" variant="primary">
-							Approve and publish
+							Approve and Publish
 						</Button>
-						<Button type="submit">Send back</Button>
+						<Button type="submit">Send Back</Button>
 					</div>
 				</form>
 				{#if form && 'message' in form}<p class="text-sm text-danger" role="alert">

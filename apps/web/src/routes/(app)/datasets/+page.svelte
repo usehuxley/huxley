@@ -98,7 +98,7 @@
 		{#if canQuery}
 			·
 			<a href={resolve('/(app)/datasets/sql')} class="text-accent hover:underline">
-				SQL console
+				SQL Console
 			</a>{/if}
 	{/snippet}
 
@@ -128,7 +128,7 @@
 	{#snippet actions()}
 		{#if canManage}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New dataset
+				<Plus size={15} /> New Dataset
 			</Button>
 		{/if}
 	{/snippet}
@@ -197,7 +197,7 @@
 					size="sm"
 					onclick={() => columns.push({ name: '', type: 'text', key: false })}
 				>
-					Add column
+					Add Column
 				</Button>
 			</div>
 		</fieldset>

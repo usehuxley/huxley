@@ -48,7 +48,7 @@
 		href={resolve('/(app)/settings/organizations')}
 		class="flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg"
 	>
-		<ArrowLeft size={16} /> All organizations
+		<ArrowLeft size={16} /> All Organizations
 	</a>
 
 	<Card title={data.org.name}>
@@ -184,7 +184,7 @@
 									size="sm"
 									aria-label="{m.enabledHere ? 'Turn off' : 'Turn on'} {m.name}"
 								>
-									{m.enabledHere ? 'Turn off here' : 'Turn back on'}
+									{m.enabledHere ? 'Turn Off Here' : 'Turn Back On'}
 								</Button>
 							</form>
 						{/if}
@@ -247,7 +247,7 @@
 						<FieldInput {field} disabled={!canEdit} error={fieldErrors[field.key]} />
 					{/each}
 				</div>
-				{#if canEdit}<div><Button type="submit" variant="primary">Save fields</Button></div>{/if}
+				{#if canEdit}<div><Button type="submit" variant="primary">Save Fields</Button></div>{/if}
 			</form>
 		{/if}
 	</Card>

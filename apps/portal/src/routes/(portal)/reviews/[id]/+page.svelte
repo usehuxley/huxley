@@ -16,7 +16,7 @@
 	<div class="flex flex-wrap items-end gap-3">
 		<div class="flex-1">
 			<a href={resolve('/(portal)/reviews')} class="text-sm text-fg-muted hover:text-fg">
-				Business reviews
+				Business Reviews
 			</a>
 			<h1 class="text-2xl font-semibold text-fg">{r.title}</h1>
 			<p class="text-sm text-fg-subtle">{r.periodStart} to {r.periodEnd}</p>

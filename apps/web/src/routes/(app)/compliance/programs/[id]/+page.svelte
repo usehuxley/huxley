@@ -99,7 +99,7 @@
 <div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/compliance/programs')} class="text-sm text-fg-muted hover:text-fg">
-			Compliance programs
+			Compliance Programs
 		</a>
 		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">{p.name}</h1>
 		<p class="mt-1 text-sm text-fg-subtle">
@@ -170,7 +170,7 @@
 							{#if data.canAssess}
 								<form method="POST" action="?/removeFramework" class="mt-3" use:enhance={toasted()}>
 									<input type="hidden" name="versionId" value={f.versionId} />
-									<Button size="sm" variant="ghost" type="submit">Remove from the program</Button>
+									<Button size="sm" variant="ghost" type="submit">Remove From the Program</Button>
 								</form>
 							{/if}
 						</Card>
@@ -285,7 +285,7 @@
 													onclick={() => decide(r)}
 													aria-label="Applicability of {r.ref}"
 												>
-													{r.applicable ? 'Applies' : "Doesn't apply"}
+													{r.applicable ? 'Applies' : "Doesn't Apply"}
 												</Button>
 											{/if}
 										</div>
@@ -327,7 +327,7 @@
 						{/if}
 						{#if data.canAssess}
 							<form method="POST" action="?/requestSignoff" class="ml-auto" use:enhance={toasted()}>
-								<Button size="sm" type="submit">Ask the client to sign off</Button>
+								<Button size="sm" type="submit">Ask the Client to Sign Off</Button>
 							</form>
 						{/if}
 					</div>
@@ -510,9 +510,9 @@
 													<Input id="note-{r.id}" name="note" maxlength={2000} />
 												</Field>
 												<Button type="submit" name="decision" value="accept" variant="primary">
-													Accept as evidence
+													Accept as Evidence
 												</Button>
-												<Button type="submit" name="decision" value="return">Send back</Button>
+												<Button type="submit" name="decision" value="return">Send Back</Button>
 											</form>
 										{/if}
 									{:else if r.status === 'open'}
@@ -529,7 +529,7 @@
 													name="decision"
 													value="cancel"
 												>
-													Cancel the request
+													Cancel the Request
 												</Button>
 											</form>
 										{/if}
@@ -546,7 +546,7 @@
 						completing one freezes its score and raises findings for what wasn't met.
 					</p>
 					{#if data.canAssess && p.frameworks.length > 0}
-						<Button variant="primary" onclick={() => (starting = true)}>Start an assessment</Button>
+						<Button variant="primary" onclick={() => (starting = true)}>Start an Assessment</Button>
 					{/if}
 				</div>
 				<Card>
@@ -604,7 +604,7 @@
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{#if data.canAssess}
 						<div class="ml-auto">
-							<Button onclick={() => editFinding(null)}>Add a finding</Button>
+							<Button onclick={() => editFinding(null)}>Add a Finding</Button>
 						</div>
 					{/if}
 				</div>
@@ -637,7 +637,7 @@
 									{:else if data.canAssess && data.canManageRisks}
 										<form method="POST" action="?/raiseRisk" use:enhance={toasted()}>
 											<input type="hidden" name="findingId" value={f.id} />
-											<Button size="sm" variant="ghost" type="submit">Raise a risk</Button>
+											<Button size="sm" variant="ghost" type="submit">Raise a Risk</Button>
 										</form>
 									{/if}
 									{#if data.canAssess}
@@ -678,7 +678,7 @@
 										{#if data.canAssess}
 											<form method="POST" action="?/revokeAuditLink" use:enhance={toasted()}>
 												<input type="hidden" name="linkId" value={l.id} />
-												<Button size="sm" variant="ghost" type="submit">Turn off</Button>
+												<Button size="sm" variant="ghost" type="submit">Turn Off</Button>
 											</form>
 										{/if}
 									{:else}
@@ -707,7 +707,7 @@
 							<Field label="Days" for="audit-days">
 								<Input id="audit-days" name="days" type="number" min="1" max="90" value="14" />
 							</Field>
-							<Button type="submit">Make a link</Button>
+							<Button type="submit">Make a Link</Button>
 						</form>
 					{/if}
 				</Card>
@@ -941,7 +941,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (starting = false)}>Cancel</Button>
-		<Button type="submit" form="assessment-form" variant="primary">Start it</Button>
+		<Button type="submit" form="assessment-form" variant="primary">Start It</Button>
 	{/snippet}
 </Dialog>
 
@@ -1026,7 +1026,7 @@
 				variant="ghost"
 				onclick={() => milestones.push({ title: '', dueOn: '', done: false })}
 			>
-				Add a milestone
+				Add a Milestone
 			</Button>
 		</fieldset>
 		<Field

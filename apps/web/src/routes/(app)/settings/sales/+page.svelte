@@ -70,7 +70,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New stage
+				<Plus size={16} /> New Stage
 			</Button>
 		{/snippet}
 		<ol class="flex flex-col divide-y divide-border" aria-label="Stages">
@@ -144,7 +144,7 @@
 					ruleOpen = true;
 				}}
 			>
-				<Plus size={16} /> New rule
+				<Plus size={16} /> New Rule
 			</Button>
 		{/snippet}
 		{#if data.rules.length === 0}

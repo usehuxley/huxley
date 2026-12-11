@@ -225,7 +225,7 @@
 						aria-controls="add-handler"
 						onclick={() => (adding = !adding)}
 					>
-						<Plus size={14} /> Add handler
+						<Plus size={14} /> Add Handler
 					</button>
 					{#if adding}
 						<ul

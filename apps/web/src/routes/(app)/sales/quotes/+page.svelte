@@ -23,7 +23,7 @@
 		{#if data.canWrite}
 			<div class="ml-auto">
 				<Button href={resolve('/(app)/sales/quotes/new')} variant="primary">
-					<Plus size={16} /> New quote
+					<Plus size={16} /> New Quote
 				</Button>
 			</div>
 		{/if}

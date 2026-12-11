@@ -78,7 +78,7 @@
 				categories={data.categories}
 				start={data.template ?? undefined}
 				errors={form?.errors ?? {}}
-				submitLabel="Save draft"
+				submitLabel="Save Draft"
 			/>
 		{/key}
 	</Card>

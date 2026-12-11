@@ -48,7 +48,7 @@
 					skillOpen = true;
 				}}
 			>
-				<Plus size={16} /> New skill
+				<Plus size={16} /> New Skill
 			</Button>
 		{/snippet}
 		{#if data.skills.length === 0}
@@ -109,7 +109,7 @@
 					certOpen = true;
 				}}
 			>
-				<Plus size={16} /> New certification
+				<Plus size={16} /> New Certification
 			</Button>
 		{/snippet}
 		{#if data.certifications.length === 0}

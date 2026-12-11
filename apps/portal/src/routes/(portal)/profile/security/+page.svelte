@@ -126,7 +126,7 @@
 						<Input id="passkeyName" bind:value={passkeyName} maxlength={100} required />
 					</Field>
 					<Button type="submit" variant="primary" disabled={adding}>
-						{adding ? 'Waiting for your device…' : 'Add a passkey'}
+						{adding ? 'Waiting for Your Device…' : 'Add a Passkey'}
 					</Button>
 				</form>
 			{/if}
@@ -144,7 +144,7 @@
 					<Field label="Code" for="off-code">
 						<Input id="off-code" name="code" autocomplete="one-time-code" required class="w-40" />
 					</Field>
-					<Button type="submit" variant="danger">Remove the app</Button>
+					<Button type="submit" variant="danger">Remove the App</Button>
 				</form>
 			{:else}
 				<p class="text-sm text-fg-muted">
@@ -177,7 +177,7 @@
 								class="w-40"
 							/>
 						</Field>
-						<Button type="submit" variant="primary">Turn on</Button>
+						<Button type="submit" variant="primary">Turn On</Button>
 					</form>
 				</div>
 			</div>
@@ -189,7 +189,7 @@
 		>
 			<form method="POST" action="?/begin" use:enhance>
 				<Button type="submit" variant={data.mfa.enabled ? 'secondary' : 'primary'}>
-					Set up an authenticator app
+					Set up an Authenticator App
 				</Button>
 			</form>
 		</Card>
@@ -199,7 +199,7 @@
 		<Card title="Recovery codes" description="Each signs you in once if you lose your device.">
 			<p class="text-sm text-fg-muted">{data.mfa.recoveryCodesLeft} recovery codes left.</p>
 			<form method="POST" action="?/regenerate" class="mt-3" use:enhance>
-				<Button type="submit" variant="secondary" size="sm">Replace recovery codes</Button>
+				<Button type="submit" variant="secondary" size="sm">Replace Recovery Codes</Button>
 			</form>
 		</Card>
 	{/if}

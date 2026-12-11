@@ -69,7 +69,7 @@
 					<Button type="submit" variant="primary">Save</Button>
 					{#if data.settings}
 						<Button type="submit" variant="ghost" formaction="?/clear">
-							Stop reading Microsoft 365
+							Stop Reading Microsoft 365
 						</Button>
 					{/if}
 				</div>

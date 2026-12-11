@@ -93,7 +93,7 @@ test.describe('portal help articles', () => {
 		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Di?');
 
-		await page.getByRole('link', { name: 'Help articles' }).first().click();
+		await page.getByRole('link', { name: 'Help Articles' }).first().click();
 		await page.getByRole('search').getByRole('textbox').fill(`Guest-${stamp}`);
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		const results = page.getByRole('list', { name: 'Articles' });

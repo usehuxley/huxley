@@ -77,7 +77,7 @@ test.describe('agreements', () => {
 		await signIn(page);
 		await page.goto(`/clients/${clientId}?tab=agreements`);
 		await expect(async () => {
-			await page.getByRole('button', { name: 'New agreement' }).click();
+			await page.getByRole('button', { name: 'New Agreement' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 15_000 });
 

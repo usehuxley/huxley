@@ -31,7 +31,7 @@
 		</div>
 		{#if data.me.modules.includes('servicedesk')}
 			<Button href="{resolve('/(portal)/tickets/new')}?asset={d.id}" variant="primary">
-				Raise a ticket about it
+				Raise a Ticket About It
 			</Button>
 		{/if}
 	</div>

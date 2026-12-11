@@ -41,14 +41,14 @@
 			title: 'Build a workflow',
 			description: 'Start from a template, or from scratch in the visual editor or as YAML.',
 			href: '/workflows',
-			action: 'New workflow'
+			action: 'New Workflow'
 		},
 		{
 			title: 'Connect your tools',
 			description:
 				'Install Microsoft 365, Slack and others from a pack registry, or import an API.',
 			href: '/integrations',
-			action: 'Add an integration'
+			action: 'Add an Integration'
 		},
 		{
 			title: 'Let AI help',
@@ -62,7 +62,7 @@
 			description:
 				'A ten-minute tutorial: your first workflow, from draft to a form that starts it.',
 			href: `${DOCS}/getting-started`,
-			action: 'Read the tutorial'
+			action: 'Read the Tutorial'
 		}
 	];
 </script>
@@ -89,7 +89,7 @@
 		</div>
 		{#if data.work}
 			<div class="ml-auto flex gap-2">
-				<Button href={resolve('/(app)/tickets')} variant="primary">Open the desk</Button>
+				<Button href={resolve('/(app)/tickets')} variant="primary">Open the Desk</Button>
 			</div>
 		{/if}
 	</div>
@@ -121,7 +121,7 @@
 							href={resolve('/(app)/my-work')}
 							class="text-sm font-semibold text-accent hover:underline"
 						>
-							All my work
+							All My Work
 						</a>
 					{/snippet}
 					{#if mine.length === 0}

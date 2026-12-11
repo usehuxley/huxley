@@ -180,7 +180,7 @@
 								</li>
 							{/each}
 						</ul>
-						<div><Button type="submit" variant="primary">Map the chosen ones</Button></div>
+						<div><Button type="submit" variant="primary">Map the Chosen Ones</Button></div>
 					</form>
 				{/if}
 			{/if}
@@ -196,6 +196,6 @@
 	<form id="remove-form" method="POST" action="?/remove" use:enhance={toasted()}></form>
 	{#snippet footer()}
 		<Button onclick={() => (removing = false)}>Cancel</Button>
-		<Button type="submit" form="remove-form" variant="danger">Delete it</Button>
+		<Button type="submit" form="remove-form" variant="danger">Delete It</Button>
 	{/snippet}
 </Dialog>

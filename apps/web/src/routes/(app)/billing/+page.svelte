@@ -128,8 +128,8 @@
 				<div class="mt-3 flex items-center gap-3">
 					<Button type="submit" variant="primary">
 						{picked.length
-							? `Bill ${picked.length} client${picked.length === 1 ? '' : 's'}`
-							: 'Bill everyone'}
+							? `Bill ${picked.length} Client${picked.length === 1 ? '' : 's'}`
+							: 'Bill Everyone'}
 					</Button>
 					<span class="text-sm text-fg-subtle">
 						Draft invoices are made for review; nothing is sent yet.

@@ -56,20 +56,20 @@ test.describe('service desk', () => {
 		// A queue to put it in.
 		await page.goto('/settings/queues');
 		await page.getByLabel('Name', { exact: true }).fill(queue);
-		await page.getByRole('button', { name: 'Create queue' }).click();
+		await page.getByRole('button', { name: 'Create Queue' }).click();
 		await expect(page.getByRole('link', { name: queue })).toBeVisible();
 
 		// Raise it from the Tickets page.
 		await openFromMenu(page, 'Tickets');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tickets');
-		await page.getByRole('link', { name: 'New ticket' }).click();
+		await page.getByRole('link', { name: 'New Ticket' }).click();
 		await page.getByLabel('Client').selectOption({ label: client });
 		await page.getByLabel('Title').fill(title);
 		await page.getByLabel('Description').fill('Red Swingline, last seen at my desk.');
 		await page.getByLabel('Impact').selectOption({ label: 'High' });
 		await page.getByLabel('Urgency').selectOption({ label: 'High' });
 		await page.getByLabel('Queue').selectOption({ label: queue });
-		await page.getByRole('button', { name: 'Create ticket' }).click();
+		await page.getByRole('button', { name: 'Create Ticket' }).click();
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 		// Priority from the matrix: high impact and urgency.
@@ -77,9 +77,9 @@ test.describe('service desk', () => {
 		await expect(page.getByText('Works out to P1 · Critical.')).toBeVisible();
 
 		// Work it: assign, reply, add an internal note.
-		await page.getByRole('button', { name: 'Assign to me' }).click();
+		await page.getByRole('button', { name: 'Assign to Me' }).click();
 		await expect(page.getByText('Assigned to you.')).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Assign to me' })).toBeHidden();
+		await expect(page.getByRole('button', { name: 'Assign to Me' })).toBeHidden();
 		await page.getByRole('textbox', { name: 'Reply' }).fill('Looking for it now.');
 		await page.getByRole('button', { name: 'Reply' }).click();
 		await expect(page.getByText('Looking for it now.')).toBeVisible();
@@ -92,21 +92,21 @@ test.describe('service desk', () => {
 		await expect(page.getByText('Not yet')).toBeHidden();
 		await page.getByRole('radio', { name: 'Internal note' }).check();
 		await page.getByRole('textbox', { name: 'Internal note' }).fill('Check the basement.');
-		await page.getByRole('button', { name: 'Add note' }).click();
+		await page.getByRole('button', { name: 'Add Note' }).click();
 		await expect(page.getByText('Check the basement.')).toBeVisible();
 		await expect(page.getByText('Internal', { exact: true })).toBeVisible();
 
 		// Resolving needs a resolution.
 		await page.getByLabel('Status').selectOption({ label: 'Resolved' });
 		await page.getByLabel('Resolution').fill('Found it in the basement.');
-		await page.getByRole('button', { name: 'Change status' }).click();
+		await page.getByRole('button', { name: 'Change Status' }).click();
 		await expect(page.getByText('Status changed.')).toBeVisible();
 		await expect(page.getByText('Found it in the basement.')).toBeVisible();
 		await expect(page.getByText(/changed the status from New to Resolved/)).toBeVisible();
 
 		// It's under Resolved now, not open.
 		await page.getByRole('link', { name: '← Tickets' }).click();
-		await page.getByRole('link', { name: 'All open' }).click();
+		await page.getByRole('link', { name: 'All Open' }).click();
 		await expect(page).toHaveURL(/view=open/);
 		await page.getByLabel('Search tickets').fill(stamp);
 		await page.getByLabel('Search tickets').press('Enter');
@@ -125,16 +125,16 @@ test.describe('service desk', () => {
 
 		// A round-the-clock policy with P3 targets.
 		await page.goto('/settings/sla');
-		await page.getByRole('button', { name: 'New policy' }).click();
+		await page.getByRole('button', { name: 'New Policy' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(policy);
 		await dialog.getByLabel('P3 first response').fill('soon');
 		await dialog.getByRole('radio', { name: /Around the clock/ }).check();
-		await dialog.getByRole('button', { name: 'Save policy' }).click();
+		await dialog.getByRole('button', { name: 'Save Policy' }).click();
 		await expect(page.getByText('Some targets are not durations.').first()).toBeVisible();
 		await dialog.getByLabel('P3 first response').fill('2h');
 		await dialog.getByLabel('P3 resolution').fill('1d');
-		await dialog.getByRole('button', { name: 'Save policy' }).click();
+		await dialog.getByRole('button', { name: 'Save Policy' }).click();
 		await expect(page.getByText('Policy saved.')).toBeVisible();
 		const targets = page.getByRole('table', { name: `${policy} targets` });
 		await expect(targets.getByRole('row', { name: /P3 2h 24h/ })).toBeVisible();
@@ -152,7 +152,7 @@ test.describe('service desk', () => {
 		// A new ticket there is opened under it.
 		await page.goto(`/tickets/new?org=${orgId}`);
 		await page.getByLabel('Title').fill(`Flair ${stamp}`);
-		await page.getByRole('button', { name: 'Create ticket' }).click();
+		await page.getByRole('button', { name: 'Create Ticket' }).click();
 		const sla = page
 			.locator('section')
 			.filter({ has: page.getByRole('heading', { name: 'SLA', exact: true }) });
@@ -164,11 +164,11 @@ test.describe('service desk', () => {
 		const policy = `Holidays ${Date.now().toString(36)}`;
 		await signIn(page);
 		await page.goto('/settings/sla');
-		await page.getByRole('button', { name: 'New policy' }).click();
+		await page.getByRole('button', { name: 'New Policy' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(policy);
 		await dialog.getByLabel('Holidays').fill('2099-12-26 Boxing Day\n2099-12-25 Christmas Day');
-		await dialog.getByRole('button', { name: 'Save policy' }).click();
+		await dialog.getByRole('button', { name: 'Save Policy' }).click();
 		await expect(page.getByText('Policy saved.')).toBeVisible();
 		const row = page.getByRole('listitem').filter({ hasText: policy });
 		await expect(row).toContainText('2 holidays');

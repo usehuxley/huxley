@@ -118,7 +118,7 @@
 			<Badge>{label(RELATIONSHIPS, company.relationship)}</Badge>
 			{#if data.user.grantedPermissions.includes('ai:use')}
 				<Button href="{resolve('/(app)/assistant')}?client={data.org.id}" variant="ghost">
-					<Sparkles size={16} /> Ask the assistant
+					<Sparkles size={16} /> Ask the Assistant
 				</Button>
 			{/if}
 		</div>
@@ -222,7 +222,7 @@
 							</Field>
 						</div>
 						{#if canManage}
-							<div><Button type="submit" variant="primary">Save details</Button></div>
+							<div><Button type="submit" variant="primary">Save Details</Button></div>
 						{/if}
 					</form>
 				</Card>
@@ -243,7 +243,7 @@
 						</form>
 						{#if canManage}
 							<Button variant="primary" onclick={() => (addingContact = true)}>
-								<UserPlus size={16} /> Add contact
+								<UserPlus size={16} /> Add Contact
 							</Button>
 						{/if}
 					</div>
@@ -296,7 +296,7 @@
 					{#if canManage}
 						<div>
 							<Button variant="primary" onclick={() => editSite('new')}>
-								<Plus size={16} /> Add site
+								<Plus size={16} /> Add Site
 							</Button>
 						</div>
 					{/if}
@@ -360,7 +360,7 @@
 					{#snippet actions()}
 						{#if data.canWriteAssets}
 							<Button href={`${resolve('/(app)/assets/new')}?org=${data.org.id}`}>
-								<Plus size={16} /> New asset
+								<Plus size={16} /> New Asset
 							</Button>
 						{/if}
 					{/snippet}
@@ -396,7 +396,7 @@
 					{#snippet actions()}
 						{#if data.canWriteDocs}
 							<Button href={`${resolve('/(app)/knowledge/new')}?org=${data.org.id}`}>
-								<Plus size={16} /> New document
+								<Plus size={16} /> New Document
 							</Button>
 						{/if}
 					{/snippet}
@@ -517,7 +517,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (addingContact = false)}>Cancel</Button>
-		<Button type="submit" form="add-contact" variant="primary">Add contact</Button>
+		<Button type="submit" form="add-contact" variant="primary">Add Contact</Button>
 	{/snippet}
 </Dialog>
 
@@ -538,6 +538,6 @@
 	{/if}
 	{#snippet footer()}
 		<Button onclick={() => (siteOpen = false)}>Cancel</Button>
-		<Button type="submit" form="site-form" variant="primary">Save site</Button>
+		<Button type="submit" form="site-form" variant="primary">Save Site</Button>
 	{/snippet}
 </Dialog>

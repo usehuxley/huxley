@@ -42,7 +42,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New work type
+				<Plus size={16} /> New Work Type
 			</Button>
 		{/snippet}
 		<ul class="flex flex-col divide-y divide-border" aria-label="Work types">

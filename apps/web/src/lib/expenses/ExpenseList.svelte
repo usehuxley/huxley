@@ -74,7 +74,7 @@
 						</span>
 						{#if r.amount || r.spentOn || r.vendor}
 							<button type="submit" class="font-semibold text-accent hover:underline">
-								Use these
+								Use These
 							</button>
 						{/if}
 					</form>

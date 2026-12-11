@@ -12,7 +12,7 @@ Turn it on under **Settings → Modules**. A provider organization can turn it o
 
 **Who else is here.** A ticket's page shows who else has it open, and who's writing a note or reply, so two people don't answer the same requester. It updates every few seconds while you're on the page.
 
-**Saved views.** **Save view** keeps the filters you have now under a name, as a tab after the built-in views. The filters are the view, priority, queue, client and search. A saved view is yours, unless you share it with everyone, which needs `servicedesk:configure` (shared views show a people icon). A view holds filters, not tickets, so each person sees the tickets they're allowed to. A ticket's page shows its conversation: replies, internal notes and every change, oldest first. Its status and properties are alongside.
+**Saved views.** **Save View** keeps the filters you have now under a name, as a tab after the built-in views. The filters are the view, priority, queue, client and search. A saved view is yours, unless you share it with everyone, which needs `servicedesk:configure` (shared views show a people icon). A view holds filters, not tickets, so each person sees the tickets they're allowed to. A ticket's page shows its conversation: replies, internal notes and every change, oldest first. Its status and properties are alongside.
 
 A ticket belongs to the organization it's for, usually a client, and is visible to the people who can see that organization. Each has:
 
@@ -28,7 +28,7 @@ A ticket belongs to the organization it's for, usually a client, and is visible 
 
 ## My work
 
-**My work** in the sidebar is a technician's start of the day:
+**My Work** in the sidebar is a technician's start of the day:
 
 - **Assigned to me:** your open tickets, with what needs attention first:
   1. **SLA missed:** a response or resolution target has passed.
@@ -134,16 +134,16 @@ The first public note from a person sets the ticket's **first response** time.
 
 **Logging time.** Log time on a ticket from its **Time** card. Give the time spent (`45m`, `1h 30m`), the day, a work type, whether it's billable, and notes. The card shows each entry and the total. Everyone logs their own time and can delete their own entries. Logging time on a ticket needs `ticket:write` on it.
 
-**Work types.** These say what kind of work the time was, and whether it's billable by default. Set them up under **Settings → Work types** (`servicedesk:configure`). Huxley starts with these:
+**Work types.** These say what kind of work the time was, and whether it's billable by default. Set them up under **Settings → Work Types** (`servicedesk:configure`). Huxley starts with these:
 
 - **On tickets:** Remote support, Onsite, Project work and Travel.
 - **Non-ticket time:** Admin, Internal meeting and Training.
 
 A work type can be archived; its entries keep it.
 
-**My time.** **My time** in the sidebar shows your week, day by day, with the total and how much is billable; the arrows move between weeks. Log time that isn't on a ticket there (admin, a meeting, a course, travel), and delete your entries.
+**My time.** **My Time** in the sidebar shows your week, day by day, with the total and how much is billable; the arrows move between weeks. Log time that isn't on a ticket there (admin, a meeting, a course, travel), and delete your entries.
 
-**Timers.** **Start timer** on My time, or **Timer** on a ticket's Time card, counts while you work; stopping it fills in the time spent (whole minutes, rounded up) for you to log. A timer is kept in your browser, so it survives a reload or closing the tab, but not a switch to another browser.
+**Timers.** **Start Timer** on My time, or **Timer** on a ticket's Time card, counts while you work; stopping it fills in the time spent (whole minutes, rounded up) for you to log. A timer is kept in your browser, so it survives a reload or closing the tab, but not a switch to another browser.
 
 Timesheets, where people submit their week's time and a lead approves it, come with agreements.
 
@@ -164,13 +164,13 @@ A ticket has at most one parent, and a ticket can't end up as its own parent. Ea
 
 ## Ticket templates
 
-A template sets up a common ticket: its type, title, description, impact, urgency and queue. Examples are a new starter, a leaver, or a password reset. Set templates up under **Desk → Ticket templates** (`servicedesk:configure`).
+A template sets up a common ticket: its type, title, description, impact, urgency and queue. Examples are a new starter, a leaver, or a password reset. Set templates up under **Desk → Ticket Templates** (`servicedesk:configure`).
 
-On **New ticket**, choose a template and its fields are filled in. Finish them (the title, say) and create the ticket. **Use** on a template opens New ticket with it chosen.
+On **New Ticket**, choose a template and its fields are filled in. Finish them (the title, say) and create the ticket. **Use** on a template opens New ticket with it chosen.
 
 ## Canned responses
 
-Canned responses are replies and internal notes that technicians use again and again: a password reset, a request for more detail, a hand-off. Set them up under **Settings → Canned responses** (`servicedesk:configure`), each with a name, an optional category, the kind of note it makes, and its text.
+Canned responses are replies and internal notes that technicians use again and again: a password reset, a request for more detail, a hand-off. Set them up under **Settings → Canned Responses** (`servicedesk:configure`), each with a name, an optional category, the kind of note it makes, and its text.
 
 On a ticket, **Insert a response** puts one in the note box, after anything already written, and switches to its kind. Edit it before sending if you need to. Its placeholders are filled in for the ticket and for you:
 
@@ -187,7 +187,7 @@ A placeholder that isn't on the list is left as written.
 
 A service queue is where tickets wait to be picked up. It belongs to an organization, usually your MSP, and its members are people and teams.
 
-Set them up under **Settings → Service queues**, which needs `servicedesk:configure`. Archiving a queue removes it from lists and from new tickets. Tickets already in it stay there until they're moved.
+Set them up under **Settings → Service Queues**, which needs `servicedesk:configure`. Archiving a queue removes it from lists and from new tickets. Tickets already in it stay there until they're moved.
 
 ## Dispatch
 
@@ -410,7 +410,7 @@ Workflows can open, read, find, update and dispatch tickets and add notes, with 
 
 ## Search by meaning
 
-**Tickets → By meaning** finds tickets about the same thing as your words, even when they use other words: "the printer is out of paper" finds *Toner light is on*. Results are ranked by how close they are in meaning, as a percentage.
+**Tickets → By Meaning** finds tickets about the same thing as your words, even when they use other words: "the printer is out of paper" finds *Toner light is on*. Results are ranked by how close they are in meaning, as a percentage.
 
 To set it up:
 
@@ -426,7 +426,7 @@ How it works:
 
 ## AI triage
 
-The built-in **AI triage** pack (`huxley/ai-triage`) suggests a queue and priority for each ticket a client raises, by email or in the portal, using your [AI provider](ai.md) and your queues (ADR-047).
+The built-in **AI Triage** pack (`huxley/ai-triage`) suggests a queue and priority for each ticket a client raises, by email or in the portal, using your [AI provider](ai.md) and your queues (ADR-047).
 
 - **Set up:** install it, publish *Triage new tickets with AI*, and give your queues descriptions. The AI reads them to choose.
 - **What it does:** it picks a queue (or none), a priority and, with the [Workforce](workforce.md) module, the skills the ticket needs (from your skill catalog), with a one-line reason. While no one has changed the ticket, it applies them:
@@ -438,7 +438,7 @@ The built-in **AI triage** pack (`huxley/ai-triage`) suggests a queue and priori
 - **Suggest only:** turn off **Apply AI triage automatically** in an organization's settings, and triage only records its suggestions there.
 - **Settings → AI triage:**
   - **On live tickets:** how often suggestions matched where resolved tickets ended up (90 days).
-  - **Labeled samples:** examples with the right queue and priority. Add them by hand, or **Add recently resolved tickets** to take tickets as people left them.
+  - **Labeled samples:** examples with the right queue and priority. Add them by hand, or **Add Recently Resolved Tickets** to take tickets as people left them.
   - **Run evaluation:** runs the workflow, as published, on every sample and scores it. You see queue and priority accuracy against the **AI triage accuracy target** (an organization setting, 80% by default), and each miss with the AI's reason or the failed run. Change the prompt or the model, publish, and run it again to compare.
 - **API** (`servicedesk:configure`):
   - `GET /api/v1/triage/options?orgId=…`
@@ -466,7 +466,7 @@ With the built-in **AI auto-documentation** pack (and an [AI provider](ai.md)), 
 
 - **A resolution note:** an internal note, "Resolution summary (AI draft): …", with the cause and the fix.
 - **A knowledge article**, when the fix would help others: drafted, tagged `ai-draft`, linked to the ticket and **submitted for review** in the [knowledge base](knowledge.md). It's published only when a reviewer approves it. To have these articles follow one of your [knowledge templates](knowledge.md#templates), set the organization [variable](workflows.md#variables-and-secrets) `kb_draft_template` to its key: the AI writes to the template's headings, and the draft takes its category, visibility and tags.
-- **Suggested time**, when whoever resolved it logged no time on it: **My time** shows it under *Suggested from your tickets*. Check the minutes, pick a work type and **Log it** to make a real time entry, or **Dismiss** it. Suggestions never count toward timesheets or billing until logged.
+- **Suggested time**, when whoever resolved it logged no time on it: **My Time** shows it under *Suggested from your tickets*. Check the minutes, pick a work type and **Log It** to make a real time entry, or **Dismiss** it. Suggestions never count toward timesheets or billing until logged.
 
 API: `GET /api/v1/time-suggestions` (yours), `POST /api/v1/time-suggestions/{id}/accept` `{ workTypeId, minutes?, notes? }` (needs `ticket:write` on the ticket), `POST /api/v1/time-suggestions/{id}/dismiss`.
 

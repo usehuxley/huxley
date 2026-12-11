@@ -22,7 +22,7 @@ export async function publishVersion(page: Page, version: number, notes?: string
 	await page.getByRole('button', { name: `Publish v${version}`, exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: `Publish version ${version}` });
 	if (notes) await dialog.getByLabel('Release notes').fill(notes);
-	await dialog.getByRole('button', { name: `Publish version ${version}` }).click();
+	await dialog.getByRole('button', { name: `Publish Version ${version}` }).click();
 	await expect(dialog).toHaveCount(0);
 }
 

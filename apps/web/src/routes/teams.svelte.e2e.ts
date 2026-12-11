@@ -46,14 +46,14 @@ test.describe('teams', () => {
 		await owner.goto('/settings/teams');
 		const teamName = `Auditors ${suffix}`;
 		await owner.getByLabel('Team name').fill(teamName);
-		await owner.getByRole('button', { name: 'Create team' }).click();
+		await owner.getByRole('button', { name: 'Create Team' }).click();
 		await expect(owner.getByRole('heading', { name: teamName })).toBeVisible();
 		await owner.getByLabel('Add member').selectOption({ label: `${memberName} (${memberEmail})` });
 		await owner.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(owner.getByRole('button', { name: `Remove ${memberName}` })).toBeVisible();
 		await owner.getByLabel('Role', { exact: true }).selectOption({ label: 'Technician' });
 		await owner.getByLabel('At', { exact: true }).selectOption({ index: 1 });
-		await owner.getByRole('button', { name: 'Assign role' }).click();
+		await owner.getByRole('button', { name: 'Assign Role' }).click();
 		await expect(owner.getByText('Role assigned.')).toBeVisible();
 
 		// Through the team, the member can see users.

@@ -76,7 +76,7 @@
 									href={resolve('/(app)/runs/[id]', { id: run })}
 									class="text-accent hover:underline"
 								>
-									View run
+									View Run
 								</a>
 							</li>
 						{/each}

@@ -82,11 +82,11 @@
 			{#snippet actions()}
 				<form method="POST" action="?/test" use:enhance={said}>
 					<input type="hidden" name="orgId" value={data.orgId} />
-					<Button type="submit" size="sm">Check the connection</Button>
+					<Button type="submit" size="sm">Check the Connection</Button>
 				</form>
 				<form method="POST" action="?/resync" use:enhance={said}>
 					<input type="hidden" name="orgId" value={data.orgId} />
-					<Button type="submit" size="sm">Sync everything</Button>
+					<Button type="submit" size="sm">Sync Everything</Button>
 				</form>
 			{/snippet}
 			<dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[max-content_1fr]">

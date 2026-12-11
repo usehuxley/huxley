@@ -13,7 +13,7 @@
 	};
 	const VIEWS = [
 		{ key: 'infected', label: 'Quarantined' },
-		{ key: 'failed', label: 'Couldn’t scan' },
+		{ key: 'failed', label: 'Couldn’t Scan' },
 		{ key: 'pending', label: 'Waiting' }
 	] as const;
 	const count = (key: string) =>
@@ -126,7 +126,7 @@
 							{#if data.status.provider !== 'off'}
 								<form method="POST" action="?/rescan" use:enhance={said}>
 									<input type="hidden" name="id" value={file.id} />
-									<Button type="submit" size="sm">Scan again</Button>
+									<Button type="submit" size="sm">Scan Again</Button>
 								</form>
 							{/if}
 							<form method="POST" action="?/remove" use:enhance={said}>

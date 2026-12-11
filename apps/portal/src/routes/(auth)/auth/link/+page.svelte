@@ -18,14 +18,14 @@
 		{#if data.token}
 			<form method="POST" class="mt-5">
 				<input type="hidden" name="token" value={data.token} />
-				<Button type="submit" variant="primary" block>Sign in</Button>
+				<Button type="submit" variant="primary" block>Sign In</Button>
 			</form>
 		{:else}
 			<p class="mt-3 text-sm text-fg-muted">This link is incomplete. Ask for a new one.</p>
 		{/if}
 		{#if form?.message}<p class="mt-3 text-sm text-danger" role="alert">{form.message}</p>{/if}
 		<p class="mt-5 text-sm">
-			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Get a new link</a>
+			<a href={resolve('/(auth)/login')} class="text-accent hover:underline">Get a New Link</a>
 		</p>
 	</div>
 </main>

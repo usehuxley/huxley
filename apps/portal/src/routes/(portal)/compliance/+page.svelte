@@ -49,7 +49,7 @@
 							{/if}
 							<div class="flex gap-2">
 								<Button type="submit" name="decision" value="accept" variant="primary">
-									Accept the risk
+									Accept the Risk
 								</Button>
 								<Button type="submit" name="decision" value="decline">Decline</Button>
 							</div>
@@ -118,7 +118,7 @@
 							{/if}
 							<div>
 								<Button type="submit" variant="primary">
-									{r.status === 'submitted' ? 'Send again' : 'Send'}
+									{r.status === 'submitted' ? 'Send Again' : 'Send'}
 								</Button>
 							</div>
 						</form>
@@ -154,7 +154,7 @@
 					href={resolve('/(portal)/compliance/[id]', { id: p.id })}
 					class="font-medium text-accent hover:underline"
 				>
-					Who does what
+					Who Does What
 				</a>
 			</div>
 		</Card>

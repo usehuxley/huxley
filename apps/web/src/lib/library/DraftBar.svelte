@@ -72,7 +72,7 @@
 			disabled={!unsaved || !!blocked}
 			title={unsaved ? blocked : undefined}
 		>
-			{#if unsaved}Save draft{:else}<Check size={15} /> Saved{/if}
+			{#if unsaved}Save Draft{:else}<Check size={15} /> Saved{/if}
 		</Button>
 		<Button
 			size="sm"
@@ -113,7 +113,7 @@
 	{#snippet footer()}
 		<Button variant="secondary" onclick={() => (open = false)}>Cancel</Button>
 		<Button type="submit" form="publish-form" variant="primary" disabled={unsaved}>
-			Publish version {next}
+			Publish Version {next}
 		</Button>
 	{/snippet}
 </Dialog>

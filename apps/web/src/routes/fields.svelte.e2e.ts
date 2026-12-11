@@ -25,20 +25,20 @@ test.describe('custom fields and tags', () => {
 		await page.getByLabel('Field label').fill(fieldLabel);
 		await page.getByLabel('Type').selectOption('select');
 		await page.getByLabel('Options').fill('Gold\nSilver');
-		await page.getByRole('button', { name: 'Add field' }).click();
+		await page.getByRole('button', { name: 'Add Field' }).click();
 		await expect(page.getByText(fieldLabel)).toBeVisible();
 		await page.getByLabel('Tag name').fill(tagName);
 		await page.getByLabel('Color').selectOption('warning');
-		await page.getByRole('button', { name: 'Add tag' }).click();
+		await page.getByRole('button', { name: 'Add Tag' }).click();
 		await expect(page.getByText(tagName)).toBeVisible();
 
 		// Fill them in on the root organization.
 		await page.goto('/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP' }).click();
 		await page.getByLabel(fieldLabel).selectOption('Gold');
-		await page.getByRole('button', { name: 'Save fields' }).click();
+		await page.getByRole('button', { name: 'Save Fields' }).click();
 		await expect(page.getByText('Saved.')).toBeVisible();
-		await page.getByRole('button', { name: 'Add a tag' }).click();
+		await page.getByRole('button', { name: 'Add a Tag' }).click();
 		await page.getByLabel('Tag to add').selectOption({ label: tagName });
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(page.getByRole('button', { name: `Remove tag ${tagName}` })).toBeVisible();

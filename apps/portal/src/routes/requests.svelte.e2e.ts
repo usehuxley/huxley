@@ -100,14 +100,14 @@ test.describe('portal requests', () => {
 		await portalLinkIn(page, link, email);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Cy?');
 
-		await page.getByRole('link', { name: 'Request something' }).first().click();
+		await page.getByRole('link', { name: 'Request Something' }).first().click();
 		const accounts = page.getByRole('region', { name: 'Accounts' });
 		await accounts.getByRole('link', { name: `New starter ${stamp}` }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`New starter ${stamp}`);
 		// Required answers are asked for (the browser checks first).
 		await expect(page.getByLabel('Their name')).toHaveAttribute('required', '');
 		await page.getByLabel('Their name').fill('Dee Starter');
-		await page.getByRole('button', { name: 'Send request' }).click();
+		await page.getByRole('button', { name: 'Send Request' }).click();
 
 		await expect(page.getByText('Thanks: your request is in.')).toBeVisible();
 		const mine = page.getByRole('list', { name: 'Your requests' });

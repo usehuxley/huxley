@@ -28,7 +28,7 @@ test.describe('knowledge templates', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
 
 		// The starters are added (or were already, from an earlier run).
-		await page.getByRole('button', { name: 'Add starter templates' }).click();
+		await page.getByRole('button', { name: 'Add Starter Templates' }).click();
 		await expect(
 			page.getByText(/^(Added \d+ starter templates?\.|The starter templates are already there\.)$/)
 		).toBeVisible();
@@ -36,13 +36,13 @@ test.describe('knowledge templates', () => {
 		await expect(list.getByRole('link', { name: 'Use Runbook' }).first()).toBeVisible();
 
 		// A template of our own.
-		await page.getByRole('link', { name: 'New template' }).click();
+		await page.getByRole('link', { name: 'New Template' }).click();
 		await page.getByLabel('Name').fill(name);
 		await page.getByLabel('When to use it').fill('A problem many clients hit, and its fix.');
 		await page.getByLabel('Title').fill('Known issue: ');
 		await page.getByLabel('Tags').fill('known-issue');
 		await page.getByRole('textbox', { name: 'Text' }).fill(`## Symptoms ${stamp}\n\n## Fix\n`);
-		await page.getByRole('button', { name: 'Save template' }).click();
+		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
 		await expect(list.getByText(name)).toBeVisible();
 		// Its key was made from its name.
@@ -58,7 +58,7 @@ test.describe('knowledge templates', () => {
 		await expect(page.getByRole('textbox', { name: 'Text' })).toContainText(`## Symptoms ${stamp}`);
 		const title = `Known issue: printer ${stamp}`;
 		await page.getByLabel('Title').fill(title);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 
 		// Choosing a blank article clears it again.
@@ -68,17 +68,17 @@ test.describe('knowledge templates', () => {
 		// An article becomes a template.
 		await page.goBack();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-		await page.getByRole('link', { name: 'Save as template' }).click();
+		await page.getByRole('link', { name: 'Save as Template' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New template');
 		await expect(page.getByLabel('Name')).toHaveValue(title);
 		await page.getByLabel('Name').fill(`From article ${stamp}`);
-		await page.getByRole('button', { name: 'Save template' }).click();
+		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(list.getByText(`From article ${stamp}`)).toBeVisible();
 
 		// Changed, then deleted.
 		await page.getByRole('link', { name: `Edit ${name}` }).click();
 		await page.getByLabel('When to use it').fill('Changed.');
-		await page.getByRole('button', { name: 'Save template' }).click();
+		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(list.getByText('Changed.')).toBeVisible();
 		await page.getByRole('button', { name: `Delete ${name}` }).click();
 		await expect(page.getByText('Template deleted.')).toBeVisible();

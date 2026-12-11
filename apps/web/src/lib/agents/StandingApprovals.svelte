@@ -125,7 +125,7 @@
 		</div>
 		<div>
 			<Button size="sm" type="submit" disabled={busy}>
-				{busy ? 'Waiting for your passkey…' : 'Approve with my passkey'}
+				{busy ? 'Waiting for Your Passkey…' : 'Approve with My Passkey'}
 			</Button>
 		</div>
 		{#if message}<p class="text-danger" role="alert">{message}</p>{/if}

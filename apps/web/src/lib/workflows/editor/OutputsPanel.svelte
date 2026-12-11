@@ -141,7 +141,7 @@
 	{#if !editor.readonly}
 		<div>
 			<Button type="button" variant="secondary" size="sm" onclick={add}>
-				<Plus size={15} /> Add output
+				<Plus size={15} /> Add Output
 			</Button>
 		</div>
 	{/if}

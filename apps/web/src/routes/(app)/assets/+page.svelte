@@ -36,7 +36,7 @@
 		</div>
 		{#if data.canWrite}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with ?org= -->
-			<Button href={newHref} variant="primary"><Plus size={16} /> New asset</Button>
+			<Button href={newHref} variant="primary"><Plus size={16} /> New Asset</Button>
 		{/if}
 	</header>
 

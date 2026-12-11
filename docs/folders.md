@@ -13,8 +13,8 @@ Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be orga
   | Datasets | `dataset:read` | `dataset:manage` |
   | Snippets | `snippet:read` | `snippet:manage` |
 
-- **New folder** makes one in the folder you're in. In a folder, **Rename or move** and **Delete folder** change it. Deleting a folder moves what was in it up a level. It never deletes an item.
-- **Moving items:** drag a row onto a folder row or the breadcrumb, or tick several and press **Move to…** in the bar that appears.
+- **New Folder** makes one in the folder you're in. In a folder, **Rename or Move** and **Delete Folder** change it. Deleting a folder moves what was in it up a level. It never deletes an item.
+- **Moving items:** drag a row onto a folder row or the breadcrumb, or tick several and press **Move To…** in the bar that appears.
 - **Search and filters** list every match in the folder you're in and below it, each labelled with its folder.
 - **The System folder** of each kind holds the items installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made the first time a built-in pack installs something of that kind in an organization. It and its pack folders can't be renamed, moved or deleted, and you can't add folders or other items to them. Built-in items stay where they are, but can still be edited as usual.
 - **Other packs:** what a pack installs goes into **Packs** / *pack name*, in each kind's tree, so the top level isn't crowded by installed packs. Both are ordinary folders: rename, move or delete them like any other (a later install makes them again if needed). Folders made at the top level by earlier installs were moved under Packs.
@@ -22,7 +22,7 @@ Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be orga
 
 ## Tags
 
-Workflows, forms, scripts, datasets and snippets can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
+Workflows, forms, scripts, datasets and snippets can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & Tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
 
 - Each row shows its tags; click one to list just those. The **Tags** filter chooses several, with how many items carry each.
 - **+ Tag** on a row (when you point at it), or tick several and press **Tags…**: tick or untick tags for them. With `tag:manage`, **New tag** makes one as it's applied.

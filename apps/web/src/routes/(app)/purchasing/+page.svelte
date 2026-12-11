@@ -42,7 +42,7 @@
 				<form method="POST" action="?/reorder" use:enhance={done}>
 					<input type="hidden" name="orgId" value={data.providers[0]?.value ?? ''} />
 					<Button type="submit" title="Draft orders for what's running low">
-						<RefreshCw size={16} /> Reorder low stock
+						<RefreshCw size={16} /> Reorder Low Stock
 					</Button>
 				</form>
 				<Button
@@ -52,7 +52,7 @@
 						open = true;
 					}}
 				>
-					<Plus size={16} /> New order
+					<Plus size={16} /> New Order
 				</Button>
 			</div>
 		{/if}
@@ -146,7 +146,7 @@
 	{#snippet footer()}
 		<Button onclick={() => (open = false)}>Cancel</Button>
 		<Button type="submit" form="new-po" variant="primary" disabled={vendors.length === 0}>
-			Start the order
+			Start the Order
 		</Button>
 	{/snippet}
 </Dialog>
