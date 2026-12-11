@@ -38,6 +38,7 @@ huxley-hwf.workspace = true
 huxley-email.workspace = true
 huxley-engine.workspace = true
 huxley-triggers.workspace = true
+huxley-updates.workspace = true
 huxley-modules.workspace = true
 huxley-servicedesk.workspace = true
 huxley-workforce.workspace = true

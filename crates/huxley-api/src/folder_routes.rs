@@ -56,7 +56,7 @@ fn map_folder(e: FolderError) -> ApiError {
 }
 
 /// The permissions to see and to change folders of `kind` and their items.
-fn read_permission(kind: FolderKind) -> &'static str {
+pub(crate) fn read_permission(kind: FolderKind) -> &'static str {
     match kind {
         FolderKind::Workflow => permissions::WORKFLOW_READ,
         FolderKind::Form => permissions::FORM_SUBMIT,
@@ -66,7 +66,7 @@ fn read_permission(kind: FolderKind) -> &'static str {
     }
 }
 
-fn write_permission(kind: FolderKind) -> &'static str {
+pub(crate) fn write_permission(kind: FolderKind) -> &'static str {
     match kind {
         FolderKind::Workflow => permissions::WORKFLOW_WRITE,
         FolderKind::Form => permissions::FORM_MANAGE,

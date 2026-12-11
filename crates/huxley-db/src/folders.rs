@@ -54,7 +54,7 @@ impl FolderKind {
 
     /// The table of the items it holds (each has `org_id`, `folder_id` and
     /// `system`).
-    fn table(self) -> &'static str {
+    pub(crate) fn table(self) -> &'static str {
         match self {
             Self::Workflow => "workflows",
             Self::Form => "forms",

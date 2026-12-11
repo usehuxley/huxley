@@ -30,6 +30,10 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 - Seeing and changing an item's tags takes the same permissions as its folders (the table above).
 - In files, tags travel by name: [Git sync](git-sync.md#what-s-written) and `huxley sync pull` write them as `tags` (a workflow's as `metadata.tags`), and `huxley sync push` and `huxley workflows push` set them from the files.
 
+## Projects
+
+[Engine projects](engine-projects.md) group items you work on together, across kinds and folders. They sit beside folders: an item keeps its folder when it joins a project. Each list has a **Projects** row after the System folder. Open it to list a project's items wherever they're filed (`?project=`). It isn't a real folder: you can't make folders or drop items in it, and its items still count in their own folders. **Add to Project…** and **Remove from Project** are in each row's ⋮ menu and in the bar for selected items.
+
 ## API
 
 | | |
@@ -45,4 +49,4 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 
 One item's tags are also at `/api/v1/entities/{kind}/{id}/tags` (`GET`, and `PUT`/`DELETE` `.../tags/{tagId}`), as for organizations.
 
-Each workflow, form, script, dataset and snippet has `folderId` and `system` (installed from a built-in pack).
+Each workflow, form, script, dataset and snippet has `folderId`, `projectId` (its [engine project](engine-projects.md)) and `system` (installed from a built-in pack).

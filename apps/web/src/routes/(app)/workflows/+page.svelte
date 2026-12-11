@@ -110,6 +110,8 @@
 	tagging={data.tagging}
 	{canWrite}
 	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	projects={data.projects}
+	canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
 	href={(w: Item) => resolve('/(app)/workflows/[id]', { id: w.id })}
 	searchText={(w: Item) =>
 		`${w.key} ${live(w)

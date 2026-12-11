@@ -56,6 +56,9 @@ pub struct Config {
     /// Uploaded files: malware scanning (ADR-094).
     #[serde(default)]
     pub uploads: UploadsConfig,
+    /// Checking for new releases (ADR-126). On by default.
+    #[serde(default)]
+    pub updates: huxley_updates::UpdatesConfig,
     /// Apply migrations at startup. Convenient for single-node installs; larger
     /// deployments run `huxley migrate` as a separate step before rollout.
     #[serde(default)]
@@ -375,6 +378,20 @@ mod tests {
                 "md-secret"
             );
             assert!(!format!("{scan:?}").contains("md-secret"));
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn update_checks_can_be_turned_off() {
+        figment::Jail::expect_with(|jail| {
+            let config = Config::from_figment(&figment(None, std::iter::empty()).unwrap()).unwrap();
+            assert_eq!(config.updates, huxley_updates::UpdatesConfig::default());
+            jail.set_env("HUXLEY_UPDATES__CHECK", "false");
+            jail.set_env("HUXLEY_UPDATES__URL", "https://mirror.example.com/latest");
+            let config = Config::from_figment(&figment(None, std::iter::empty()).unwrap()).unwrap();
+            assert!(!config.updates.check);
+            assert_eq!(config.updates.url, "https://mirror.example.com/latest");
             Ok(())
         });
     }

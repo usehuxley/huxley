@@ -9,7 +9,8 @@
 //! modules add theirs.
 //!
 //! The workflow engine's items (workflows, forms, scripts, snippets and
-//! datasets) take tags only: they're listed in [`TAG_ONLY`], not [`TYPES`].
+//! datasets) and engine projects take tags only: they're listed in
+//! [`TAG_ONLY`], not [`TYPES`].
 
 pub mod attachments;
 pub mod custom_fields;
@@ -50,6 +51,8 @@ pub const SCRIPT: &str = "script";
 pub const SNIPPET: &str = "snippet";
 /// A dataset (tags only).
 pub const DATASET: &str = "dataset";
+/// An engine project, grouping engine items (tags only).
+pub const ENGINE_PROJECT: &str = "engine_project";
 
 pub const TYPES: &[EntityType] = &[
     EntityType {
@@ -106,6 +109,11 @@ pub const TAG_ONLY: &[EntityType] = &[
         key: DATASET,
         label: "Dataset",
         table: "datasets",
+    },
+    EntityType {
+        key: ENGINE_PROJECT,
+        label: "Engine project",
+        table: "engine_projects",
     },
 ];
 
@@ -181,7 +189,8 @@ pub async fn owning_org(
                 .fetch_optional(conn)
                 .await?
         }
-        CONTACT | SITE | TICKET | ASSET | WORKFLOW | FORM | SCRIPT | SNIPPET | DATASET => {
+        CONTACT | SITE | TICKET | ASSET | WORKFLOW | FORM | SCRIPT | SNIPPET | DATASET
+        | ENGINE_PROJECT => {
             let table = ty.table;
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT o.id, o.path::text FROM {table} r JOIN organizations o ON o.id = r.org_id \

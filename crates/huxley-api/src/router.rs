@@ -83,9 +83,17 @@ fn platform_routes() -> Router<AppState> {
         )
         .merge(crate::retention_routes::routes())
         .merge(crate::email_routes::routes())
+        .merge(crate::update_routes::routes())
         .merge(crate::audit_stream_routes::routes())
         .merge(crate::git_sync_routes::routes())
         .merge(crate::scan_routes::routes())
+}
+
+/// Folders and engine projects: how the engine's items are organized.
+fn organizing_routes() -> Router<AppState> {
+    Router::new()
+        .nest("/folders", crate::folder_routes::routes())
+        .nest("/engine-projects", crate::engine_project_routes::routes())
 }
 
 pub fn router(state: AppState) -> Router {
@@ -133,7 +141,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/teams", team_routes::routes())
         .nest("/notifications", notification_routes::routes())
         .nest("/workflows", workflow_routes::workflow_routes())
-        .nest("/folders", crate::folder_routes::routes())
+        .merge(organizing_routes())
         .nest("/runs", workflow_routes::run_routes())
         .nest("/jobs", workflow_routes::job_routes())
         .nest("/integrations", integration_routes::routes())

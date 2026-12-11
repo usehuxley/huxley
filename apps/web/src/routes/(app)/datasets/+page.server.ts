@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
+import { loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { keyFromName } from '#lib/workflows/yaml.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -20,14 +21,15 @@ type ColumnType = (typeof TYPES)[number];
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [datasets, orgs, folders, tagging] = await Promise.all([
+	const [datasets, orgs, folders, tagging, projects] = await Promise.all([
 		client.GET('/api/v1/datasets'),
 		client.GET('/api/v1/orgs'),
 		loadFolders(event, 'dataset'),
-		loadTags(event, 'dataset')
+		loadTags(event, 'dataset'),
+		loadProjects(event)
 	]);
 	if (!datasets.data) error(503, 'Could not load datasets.');
-	return { datasets: datasets.data, orgs: orgs.data ?? [], folders, tagging };
+	return { datasets: datasets.data, orgs: orgs.data ?? [], folders, tagging, projects };
 };
 
 export const actions: Actions = {
@@ -71,5 +73,6 @@ export const actions: Actions = {
 		redirect(303, `/datasets/${data.id}`);
 	},
 
-	...folderActions('dataset', 'datasets')
+	...folderActions('dataset', 'datasets'),
+	...projectActions('dataset', 'datasets')
 };

@@ -122,6 +122,8 @@ pub struct SnippetSummary {
     pub archived: bool,
     /// Its folder (none: unfiled).
     pub folder_id: Option<Uuid>,
+    /// Its engine project (none: in no project).
+    pub project_id: Option<Uuid>,
     /// Installed from a built-in pack: it stays in its System folder.
     pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -240,7 +242,7 @@ fn clean(description: Option<&str>) -> Option<&str> {
 const SUMMARY: &str = "id, org_id, key, name, description, format, current_version, revision, \
      (current_version IS NULL OR draft IS DISTINCT FROM (SELECT v.content FROM snippet_versions v \
        WHERE v.snippet_id = snippets.id AND v.version = snippets.current_version)) AS draft_changed, \
-     archived, folder_id, system, updated_at";
+     archived, folder_id, project_id, system, updated_at";
 
 pub async fn create(
     conn: &mut PgConnection,

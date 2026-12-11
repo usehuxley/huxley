@@ -75,6 +75,8 @@ permissions! {
     SCRIPT_MANAGE = "script:manage", Org, "Add scripts to the library and change them";
     SNIPPET_READ = "snippet:read", Org, "View snippets (reusable text for workflows)";
     SNIPPET_MANAGE = "snippet:manage", Org, "Add snippets and change them";
+    ENGINE_PROJECT_READ = "engine_project:read", Org, "View engine projects (groups of workflows, forms, scripts, snippets and datasets)";
+    ENGINE_PROJECT_MANAGE = "engine_project:manage", Org, "Create, change and archive engine projects, and add items to them or take items out (with the items' own permission to change them)";
     PACK_INSTALL = "pack:install", Org, "Install, upgrade and export packs";
     GIT_SYNC_MANAGE = "git_sync:manage", Org, "Connect an organization to a Git repository, where what it publishes is committed";
     DATASET_READ = "dataset:read", Org, "View datasets and their rows";

@@ -65,6 +65,7 @@ pub mod kinds {
     pub const EXPENSE_MENTIONED: &str = "expense.mentioned";
     pub const EXPENSE_REVIEWED: &str = "expense.reviewed";
     pub const SALES_TASK: &str = "sales.task";
+    pub const UPDATE_AVAILABLE: &str = "system.update_available";
 
     pub const ALL: &[Kind] = &[
         Kind {
@@ -112,6 +113,14 @@ pub mod kinds {
             description: "You were added to a team",
             in_app: true,
             email: false,
+            mandatory: false,
+            module: None,
+        },
+        Kind {
+            key: UPDATE_AVAILABLE,
+            description: "A new version of Huxley is available (owners only)",
+            in_app: true,
+            email: true,
             mandatory: false,
             module: None,
         },

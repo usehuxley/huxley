@@ -48,6 +48,8 @@ x-huxley-env: &huxley-env
   HUXLEY_AGENTS__ENABLED: ${HUXLEY_AGENTS_ENABLED:-false}
   # The gateway's name, written into the install configs Settings shows.
   HUXLEY_AGENTS__GATEWAY__HOSTS: "[${HUXLEY_AGENT_DOMAIN:-agents.localhost}]"
+  # Daily check for new Huxley releases (docs/operations.md#updates).
+  HUXLEY_UPDATES__CHECK: ${HUXLEY_UPDATE_CHECK:-true}
   # Pack registries to browse, and publisher keys to trust (docs/packs.md).
   HUXLEY_PACKS__REGISTRIES: ${HUXLEY_PACK_REGISTRIES:-[]}
   HUXLEY_PACKS__TRUSTED_KEYS: ${HUXLEY_PACK_TRUSTED_KEYS:-[]}

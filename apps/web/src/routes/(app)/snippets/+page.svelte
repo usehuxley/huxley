@@ -55,6 +55,8 @@
 	tagging={data.tagging}
 	canWrite={canManage}
 	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	projects={data.projects}
+	canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
 	href={(s: Item) => resolve('/(app)/snippets/[id]', { id: s.id })}
 	searchText={(s: Item) => `${s.key} ${s.description ?? ''} ${FORMATS[s.format].label}`}
 	filtering={formatFilter.length > 0 || statusFilter.length > 0}

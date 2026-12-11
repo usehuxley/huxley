@@ -39,6 +39,7 @@ pub mod dashboard_routes;
 mod dataset_routes;
 pub mod desk_routes;
 pub mod email_routes;
+mod engine_project_routes;
 pub mod entity_routes;
 pub mod expense_routes;
 mod folder_routes;
@@ -117,6 +118,7 @@ mod template_routes;
 mod timesheet_routes;
 pub mod token_routes;
 pub mod triage_routes;
+pub mod update_routes;
 pub mod user_routes;
 mod variable_routes;
 pub mod vault_routes;
@@ -224,6 +226,9 @@ pub struct AppState {
     /// The Huxley agent, when `agents.enabled`; its routes answer 404
     /// otherwise.
     pub agents: Option<Arc<agent_routes::AgentsApi>>,
+    /// Checks for new releases (`updates`, ADR-126). Off until the server
+    /// sets it from its configuration.
+    pub updates: Arc<huxley_updates::Checker>,
 }
 
 /// Requests to public form links one client address may make a minute.
@@ -266,6 +271,7 @@ impl AppState {
             datasets_console: None,
             read_db: None,
             scanner: None,
+            updates: Arc::new(huxley_updates::Checker::off()),
             analytics: Arc::new(huxley_analytics::Cache::default()),
             auth,
             crypto,

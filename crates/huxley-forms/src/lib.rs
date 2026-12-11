@@ -137,6 +137,8 @@ pub struct Form {
     pub archived: bool,
     /// Its folder (none: unfiled).
     pub folder_id: Option<Uuid>,
+    /// Its engine project (none: in no project).
+    pub project_id: Option<Uuid>,
     /// Installed from a built-in pack: it stays in its System folder.
     pub system: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -151,7 +153,7 @@ const COLUMNS: &str = "f.id, f.org_id, f.key, f.name, f.description, \
      (v.form_id IS NULL OR v.schema IS DISTINCT FROM f.draft_schema \
        OR v.ui IS DISTINCT FROM f.draft_ui) AS draft_changed, \
      f.draft_schema, f.draft_ui, f.action_for, f.portal, f.portal_category, f.archived, \
-     f.folder_id, f.system, f.created_at, f.updated_at";
+     f.folder_id, f.project_id, f.system, f.created_at, f.updated_at";
 /// Forms with their published version.
 const FROM: &str =
     "forms f LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.current_version";
@@ -946,6 +948,7 @@ mod tests {
             portal_category: None,
             archived: false,
             folder_id: None,
+            project_id: None,
             system: false,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
