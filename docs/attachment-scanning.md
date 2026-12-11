@@ -22,7 +22,7 @@ When a file is quarantined, Huxley:
 - writes a `file.quarantined` audit record, with the file, what it belongs to, and the finding;
 - raises a `file.quarantined` event, which a workflow can trigger on, for example to notify your security team or open a ticket.
 
-Under **Settings → Malware scanning**, administrators with `platform:file_scans:manage` see:
+Under **Settings → Malware Scanning**, administrators with `platform:file_scans:manage` see:
 
 - whether the scanner is answering;
 - files that were quarantined, or couldn't be scanned.

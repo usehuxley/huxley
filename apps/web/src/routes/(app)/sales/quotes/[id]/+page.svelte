@@ -321,12 +321,12 @@
 							disabled={dirty}
 							title={dirty ? 'Save first' : undefined}
 						>
-							<Send size={16} /> Mark sent
+							<Send size={16} /> Mark Sent
 						</Button>
 					</form>
 				{:else if data.canWrite && q.status === 'draft' && review?.canOverride}
 					<Button onclick={() => (overrideOpen = true)} disabled={dirty}>
-						<Send size={16} /> Send without approval
+						<Send size={16} /> Send Without Approval
 					</Button>
 				{/if}
 				{#if data.canWrite && q.status === 'sent'}
@@ -748,7 +748,7 @@
 			</Card>
 			{#if data.canWrite && data.revisions.length === 0}
 				<form method="POST" action="?/delete" use:enhance>
-					<Button type="submit" variant="ghost">Delete this draft</Button>
+					<Button type="submit" variant="ghost">Delete This Draft</Button>
 				</form>
 			{/if}
 		</aside>
@@ -811,6 +811,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (overrideOpen = false)}>Cancel</Button>
-		<Button type="submit" form="override-form" variant="danger">Send anyway</Button>
+		<Button type="submit" form="override-form" variant="danger">Send Anyway</Button>
 	{/snippet}
 </Dialog>

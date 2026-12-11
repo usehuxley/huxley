@@ -19,7 +19,7 @@ test.describe('Huxley agent settings', () => {
 		// The scheduler makes the agent CA as the API starts, long before this.
 		await page.getByLabel('Name', { exact: true }).fill(name);
 		await page.getByLabel('Devices it can enrol').fill('3');
-		await page.getByRole('button', { name: 'Create token' }).click();
+		await page.getByRole('button', { name: 'Create Token' }).click();
 		await expect(page.getByTestId('agent-token')).toBeVisible();
 
 		const secret = (await page.getByTestId('agent-token').textContent())?.trim() ?? '';
@@ -49,7 +49,7 @@ test.describe('Huxley agent settings', () => {
 	}) => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
-		await page.getByRole('link', { name: 'Ad-hoc scripts' }).click();
+		await page.getByRole('link', { name: 'Ad-Hoc Scripts' }).click();
 		await expect(page.getByRole('heading', { name: 'Ad-hoc scripts', level: 2 })).toBeVisible();
 		// No organization, no devices; and no device here is installed with
 		// scripts+adhoc, so nothing can be asked for.
@@ -58,7 +58,7 @@ test.describe('Huxley agent settings', () => {
 		const first = await org.locator('option').nth(1).getAttribute('value');
 		await org.selectOption(first ?? '');
 		await expect(page.getByText(/are installed to allow ad-hoc scripts/)).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Ask for approval' })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Ask for Approval' })).toBeDisabled();
 		await expect(page.getByText('No ad-hoc runs yet')).toBeVisible();
 	});
 
@@ -73,7 +73,7 @@ test.describe('Huxley agent settings', () => {
 		// Server-rendered on its own, not only after client navigation.
 		await page.reload();
 		await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
-		await page.getByRole('link', { name: 'Enrolment and approvers' }).click();
+		await page.getByRole('link', { name: 'Enrolment and Approvers' }).click();
 		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
 		await expect(page.getByText('0 devices enrolled.')).toBeVisible();
 	});

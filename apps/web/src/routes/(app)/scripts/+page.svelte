@@ -92,7 +92,7 @@
 	{#snippet actions()}
 		{#if canManage}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New script
+				<Plus size={15} /> New Script
 			</Button>
 		{/if}
 	{/snippet}

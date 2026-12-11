@@ -70,7 +70,7 @@
 					<Input id="note-{r.id}" name="note" maxlength={4000} />
 				</Field>
 				<Button type="submit" name="decision" value="approve" variant="primary">Approve</Button>
-				<Button type="submit" name="decision" value="defer">Not now</Button>
+				<Button type="submit" name="decision" value="defer">Not Now</Button>
 				<Button type="submit" name="decision" value="decline" variant="ghost">Decline</Button>
 			</form>
 			{#if form?.id === r.id && form.message}<p class="text-sm text-fg" role="status">

@@ -355,13 +355,13 @@
 						<form method="POST" action="?/assign" use:enhance={saved('Assigned to you.')}>
 							<input type="hidden" name="version" value={ticket.version} />
 							<input type="hidden" name="userId" value={data.user.id} />
-							<Button type="submit">Assign to me</Button>
+							<Button type="submit">Assign to Me</Button>
 						</form>
 					{/if}
 					<Button onclick={() => (editing = true)}><Pencil size={16} /> Edit</Button>
 					{#if data.user.grantedPermissions.includes('ai:use')}
 						<Button href="{resolve('/(app)/assistant')}?ticket={ticket.id}">
-							<Sparkles size={16} /> Ask the assistant
+							<Sparkles size={16} /> Ask the Assistant
 						</Button>
 					{/if}
 					{#if !ticket.mergedIntoId && ticket.statusCategory !== 'closed'}
@@ -549,7 +549,7 @@
 						{/if}
 						<div class="flex justify-end">
 							<Button type="submit" variant="primary">
-								{#if noteKind === 'internal'}<Lock size={16} /> Add note{:else}<MessageSquare
+								{#if noteKind === 'internal'}<Lock size={16} /> Add Note{:else}<MessageSquare
 										size={16}
 									/> Reply{/if}
 							</Button>
@@ -668,7 +668,7 @@
 					{/if}
 					{#if canWrite}
 						<Button type="submit" variant="primary" disabled={status === ticket.statusKey}>
-							Change status
+							Change Status
 						</Button>
 					{/if}
 				</form>
@@ -881,7 +881,7 @@
 									<Play size={12} /> Timer
 								</Button>
 							{/if}
-							<Button type="submit" size="sm"><Clock size={14} /> Log time</Button>
+							<Button type="submit" size="sm"><Clock size={14} /> Log Time</Button>
 						</div>
 					</form>
 				{/if}

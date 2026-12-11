@@ -103,7 +103,7 @@ test.describe('unsaved edits', () => {
 		// The snippet's edit is still kept; saving it clears it.
 		await page.goto(`/snippets/${ids.snippet}`);
 		await expect(content).toContainText(`again ${stamp}`);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
 		await page.goto(`/workflows/${ids.workflow}`);
 		await expect(unsaved).toHaveCount(0);

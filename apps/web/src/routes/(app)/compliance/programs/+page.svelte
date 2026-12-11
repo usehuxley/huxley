@@ -42,7 +42,7 @@
 			</form>
 			{#if data.canCreate}
 				<Button variant="primary" onclick={() => (starting = true)}>
-					<Plus size={16} /> Start a program
+					<Plus size={16} /> Start a Program
 				</Button>
 			{/if}
 		</div>
@@ -153,6 +153,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (starting = false)}>Cancel</Button>
-		<Button type="submit" form="program-form" variant="primary">Start it</Button>
+		<Button type="submit" form="program-form" variant="primary">Start It</Button>
 	{/snippet}
 </Dialog>

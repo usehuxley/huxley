@@ -60,7 +60,7 @@ test.describe('knowledge base', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Knowledge');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Knowledge');
-		await page.getByRole('link', { name: 'New article' }).click();
+		await page.getByRole('link', { name: 'New Article' }).click();
 
 		await page.getByLabel('Title').fill(title);
 		await page.getByLabel('Tags').fill('mfa, entra');
@@ -72,7 +72,7 @@ test.describe('knowledge base', () => {
 		const preview = page.getByRole('document', { name: 'Preview' });
 		await expect(preview.locator('strong')).toHaveText('Entra');
 		await page.getByRole('tab', { name: 'Write' }).click();
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 		const review = page.getByTestId('kb-review');
@@ -82,11 +82,11 @@ test.describe('knowledge base', () => {
 		);
 
 		// Submitted, then sent back with a reason.
-		await review.getByRole('button', { name: 'Submit for review' }).click();
+		await review.getByRole('button', { name: 'Submit for Review' }).click();
 		await expect(review).toContainText('In review');
 		await review.getByRole('button', { name: 'Reject' }).click();
 		await page.getByLabel('What needs changing').fill('Add the PowerShell way');
-		await page.getByRole('button', { name: 'Send back' }).click();
+		await page.getByRole('button', { name: 'Send Back' }).click();
 		await expect(page.getByRole('list', { name: 'History' })).toContainText(
 			'Add the PowerShell way'
 		);
@@ -99,8 +99,8 @@ test.describe('knowledge base', () => {
 			.fill(`1. Open **Entra**\n2. Find the user ${stamp}\n3. Or run \`Reset-Mfa\``);
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-		await review.getByRole('button', { name: 'Submit for review' }).click();
-		await review.getByRole('button', { name: 'Approve and publish' }).click();
+		await review.getByRole('button', { name: 'Submit for Review' }).click();
+		await review.getByRole('button', { name: 'Approve and Publish' }).click();
 		await expect(review).toContainText('Published: readers see revision 2');
 
 		// Every revision is kept.

@@ -86,7 +86,7 @@ Huxley's own events aren't counted as busy time on top of the appointments they 
 
 ## Timesheets
 
-A **timesheet** is a person's time for a period, weekly from Monday by default. **My time** shows each week's timesheet:
+A **timesheet** is a person's time for a period, weekly from Monday by default. **My Time** shows each week's timesheet:
 
 - each day's logged time against the hours their working schedule expects (time off counts as expected-free)
 - entries without notes
@@ -139,7 +139,7 @@ Each person's entry lists what they're missing, and why they're unavailable (`aw
 
 ## Skill gaps
 
-**People → Skill gaps** (`workforce:manage`) shows where your team is thin (ADR-049):
+**People → Skill Gaps** (`workforce:manage`) shows where your team is thin (ADR-049):
 
 - **What to act on:** a line per finding, most serious first:
   1. work nobody is qualified for
@@ -151,7 +151,7 @@ Each person's entry lists what they're missing, and why they're unavailable (`aw
 - **Work done without its requirements:** of the last 200 tickets resolved in 90 days, which requirements their assignees didn't meet, and who.
 - **Certifications expiring in 60 days,** with the work nobody else is qualified for.
 
-The built-in **Skill gaps** pack sends administrators this summary every Monday when there's anything in it. The `core.workforce.insights` step (with `days`) gives workflows the same findings. `GET /api/v1/workforce/insights?days=…` returns them too.
+The built-in **Skill Gaps** pack sends administrators this summary every Monday when there's anything in it. The `core.workforce.insights` step (with `days`) gives workflows the same findings. `GET /api/v1/workforce/insights?days=…` returns them too.
 
 ## Permissions
 

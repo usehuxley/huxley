@@ -69,7 +69,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New response
+				<Plus size={16} /> New Response
 			</Button>
 		{/snippet}
 		{#if data.responses.length === 0}

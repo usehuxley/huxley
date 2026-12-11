@@ -37,7 +37,7 @@
 				sites={data.sites}
 				contacts={data.contacts}
 				errors={form?.errors ?? {}}
-				submitLabel="Add asset"
+				submitLabel="Add Asset"
 				action={`?org=${data.orgId}&/save`}
 			/>
 		</Card>

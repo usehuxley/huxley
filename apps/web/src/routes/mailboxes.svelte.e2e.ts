@@ -101,12 +101,12 @@ test.describe('mailboxes', () => {
 		// A forwarded mailbox, added in Settings.
 		await signIn(page);
 		await page.goto('/settings/mailboxes');
-		await page.getByRole('button', { name: 'New mailbox' }).click();
+		await page.getByRole('button', { name: 'New Mailbox' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name', { exact: true }).fill('Help desk');
 		await dialog.getByLabel('Address', { exact: true }).fill(mailbox);
 		await dialog.getByLabel('How mail arrives').selectOption('forward');
-		await dialog.getByRole('button', { name: 'Add mailbox' }).click();
+		await dialog.getByRole('button', { name: 'Add Mailbox' }).click();
 		await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
 		await expect(page.getByText('Nothing yet.')).toBeVisible();
 		await expect(page.getByText(/curl -X POST .*\/messages/)).toBeVisible();
@@ -151,13 +151,13 @@ test.describe('mailboxes', () => {
 		const address = `help-${stamp}@contoso.example`;
 		await signIn(page);
 		await page.goto('/settings/mailboxes');
-		await page.getByRole('button', { name: 'New mailbox' }).click();
+		await page.getByRole('button', { name: 'New Mailbox' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name', { exact: true }).fill(`M365 ${stamp}`);
 		await dialog.getByLabel('Address', { exact: true }).fill(address);
 		await dialog.getByLabel('How mail arrives').selectOption('graph');
 		await dialog.getByLabel('Microsoft Graph connection').fill('contoso');
-		await dialog.getByRole('button', { name: 'Add mailbox' }).click();
+		await dialog.getByRole('button', { name: 'Add Mailbox' }).click();
 		await expect(page.getByRole('heading', { name: `M365 ${stamp}` })).toBeVisible();
 		await expect(page.getByLabel('How mail arrives')).toHaveValue('graph');
 		// Saved, with the address and inbox as the defaults.

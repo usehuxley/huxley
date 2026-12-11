@@ -57,13 +57,13 @@ test.describe('workforce', () => {
 
 		// The catalogs.
 		await page.goto('/settings/skills');
-		await page.getByRole('button', { name: 'New skill' }).click();
+		await page.getByRole('button', { name: 'New Skill' }).click();
 		let dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(skill);
 		await dialog.getByLabel('Category').fill('Microsoft 365');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText(skill)).toBeVisible();
-		await page.getByRole('button', { name: 'New certification' }).click();
+		await page.getByRole('button', { name: 'New Certification' }).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Vendor').fill('Microsoft');
 		await dialog.getByLabel('Code').fill('MD-102');
@@ -129,7 +129,7 @@ test.describe('workforce', () => {
 			.getByRole('link', { name: 'E2E User' })
 			.click();
 		await page.getByLabel('Time zone').fill('Europe/London');
-		await page.getByRole('button', { name: 'Save hours' }).click();
+		await page.getByRole('button', { name: 'Save Hours' }).click();
 		await expect(page.getByText('Working hours saved.')).toBeVisible();
 		await expect(page.getByText('In Europe/London.')).toBeVisible();
 		await page.getByRole('button', { name: 'Request' }).click();
@@ -145,7 +145,7 @@ test.describe('workforce', () => {
 		// A queue that requires them.
 		await page.goto('/settings/queues');
 		await page.getByLabel('Name', { exact: true }).fill(`Endpoints ${stamp}`);
-		await page.getByRole('button', { name: 'Create queue' }).click();
+		await page.getByRole('button', { name: 'Create Queue' }).click();
 		const queue = page.getByRole('listitem').filter({ hasText: `Endpoints ${stamp}` });
 		await queue.getByRole('button', { name: 'Requirements' }).click();
 		dialog = page.getByRole('dialog');
@@ -159,7 +159,7 @@ test.describe('workforce', () => {
 		await page.goto('/people');
 		await page
 			.getByRole('navigation', { name: 'People views' })
-			.getByRole('link', { name: 'Skill gaps' })
+			.getByRole('link', { name: 'Skill Gaps' })
 			.click();
 		await expect(page.getByRole('heading', { name: 'What to act on' })).toBeVisible();
 		const covered = page

@@ -79,7 +79,7 @@
 				<div class="sm:col-span-3">
 					<Field label="Why" for="sc-desc"><Input id="sc-desc" name="description" /></Field>
 				</div>
-				<div><Button type="submit">Draft scope change</Button></div>
+				<div><Button type="submit">Draft Scope Change</Button></div>
 			</form>
 		{/if}
 	</div>

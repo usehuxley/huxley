@@ -53,7 +53,7 @@ No invoice goes to a client or the accounting system until it's approved. **Revi
 
 Keep rules in **Settings → Billing** (`billing:configure` at the top).
 
-A draft that needs review shows why on its page. **Submit for review** sends it to the **Invoice review** workflow; install the pack from **Packs** first. The reviewers approve it, ask for changes or reject it, and an approved review approves the invoice. Whoever submitted it is told.
+A draft that needs review shows why on its page. **Submit for Review** sends it to the **Invoice review** workflow; install the pack from **Packs** first. The reviewers approve it, ask for changes or reject it, and an approved review approves the invoice. Whoever submitted it is told.
 
 When an invoice changes after review, it needs a new one, and the reviewer sees what changed since the last decision. Someone with `billing:review:override` can approve an invoice without review. The override is recorded and shown on the invoice.
 
@@ -61,7 +61,7 @@ Comment on the invoice or on a line, and **@mention** people to tell them. Resol
 
 ### Approving a run
 
-On a run's invoices (**Billing runs → Invoices**), **Approve the run** approves every draft that needs no review. Invoices on hold or needing review are listed as exceptions. Optionally, those that need review are submitted for review in the same pass.
+On a run's invoices (**Billing runs → Invoices**), **Approve the Run** approves every draft that needs no review. Invoices on hold or needing review are listed as exceptions. Optionally, those that need review are submitted for review in the same pass.
 
 ## Accounting sync
 

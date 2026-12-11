@@ -151,7 +151,7 @@
 											(reorderOpen = true)
 										)}
 									>
-										Reorder point
+										Reorder Point
 									</Button>
 								{/if}
 								{#if data.canWrite && Number(l.available) > 0}
@@ -175,7 +175,7 @@
 					(reorderOpen = true)
 				)}
 			>
-				Set a reorder point at another location
+				Set a Reorder Point at Another Location
 			</button>
 		{/if}
 	</Card>

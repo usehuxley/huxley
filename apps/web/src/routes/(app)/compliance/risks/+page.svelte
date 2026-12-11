@@ -45,7 +45,7 @@
 		{#if data.canManage}
 			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (adding = true)}>
-					<Plus size={16} /> Add a risk
+					<Plus size={16} /> Add a Risk
 				</Button>
 			</div>
 		{/if}
@@ -209,6 +209,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (adding = false)}>Cancel</Button>
-		<Button type="submit" form="risk-form" variant="primary">Add it</Button>
+		<Button type="submit" form="risk-form" variant="primary">Add It</Button>
 	{/snippet}
 </Dialog>

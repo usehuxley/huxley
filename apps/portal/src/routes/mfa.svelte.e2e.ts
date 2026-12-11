@@ -100,17 +100,17 @@ test.describe('portal two-factor sign-in', () => {
 		const first = await linkIn(email);
 		const link = new URL(first);
 		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 
 		// Setting up a second step comes first, wherever they go.
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two-factor sign-in');
 		await page.goto('/tickets');
 		await expect(page).toHaveURL(/\/profile\/security$/);
 		await expect(page.getByTestId('mfa-required')).toBeVisible();
-		await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+		await page.getByRole('button', { name: 'Set up an Authenticator App' }).click();
 		const key = (await page.locator('code').first().textContent())!.trim();
 		await page.getByLabel('Code from the app').fill(totp(key));
-		await page.getByRole('button', { name: 'Turn on' }).click();
+		await page.getByRole('button', { name: 'Turn On' }).click();
 		await expect(
 			page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')
 		).toHaveCount(10);
@@ -118,7 +118,7 @@ test.describe('portal two-factor sign-in', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Bea?');
 
 		// Next time, a code is asked for after the link.
-		await page.getByRole('button', { name: 'Sign out' }).click();
+		await page.getByRole('button', { name: 'Sign Out' }).click();
 		await expect(page.getByLabel('Work email')).toBeVisible();
 		// (Links are one a minute when asked for; staff can send one any time.)
 		const api = await staff();
@@ -126,15 +126,15 @@ test.describe('portal two-factor sign-in', () => {
 		await api.dispose();
 		const second = new URL(await linkIn(email, first));
 		await page.goto(second.pathname + second.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
-		await expect(page.getByRole('button', { name: 'Use a passkey' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Use a Passkey' })).toHaveCount(0);
 		await page.getByLabel('Code').fill('000000');
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByText('That code didn’t work.', { exact: false })).toBeVisible();
 		// The code used at setup is spent; the app's next one works.
 		await page.getByLabel('Code').fill(totp(key, 1));
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Bea?');
 	});
 
@@ -145,11 +145,11 @@ test.describe('portal two-factor sign-in', () => {
 		const first = await linkIn(email);
 		const link = new URL(first);
 		await page.goto(link.pathname + link.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page).toHaveURL(/\/profile\/security$/);
 
 		await page.locator('#passkeyName').fill('Bea’s laptop');
-		await page.getByRole('button', { name: 'Add a passkey' }).click();
+		await page.getByRole('button', { name: 'Add a Passkey' }).click();
 		await expect(
 			page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')
 		).toHaveCount(10);
@@ -160,15 +160,15 @@ test.describe('portal two-factor sign-in', () => {
 		await expect(page.getByRole('alert')).toContainText('last second factor');
 
 		await page.goto('/');
-		await page.getByRole('button', { name: 'Sign out' }).click();
+		await page.getByRole('button', { name: 'Sign Out' }).click();
 		const api = await staff();
 		await api.post(`/api/v1/portal-accounts/${account}/invitation`);
 		await api.dispose();
 		const second = new URL(await linkIn(email, first));
 		await page.goto(second.pathname + second.search);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
-		await page.getByRole('button', { name: 'Use a passkey' }).click();
+		await page.getByRole('button', { name: 'Use a Passkey' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(/How can we help, Bea/);
 	});
 });

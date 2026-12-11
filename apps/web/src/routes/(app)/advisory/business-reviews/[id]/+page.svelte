@@ -88,11 +88,11 @@
 			</a>
 			{#if edit}
 				<form method="POST" action="?/assemble" use:enhance={toasted()}>
-					<Button type="submit">Refresh the data</Button>
+					<Button type="submit">Refresh the Data</Button>
 				</form>
 				<form method="POST" action="?/ready" use:enhance={toasted()}>
 					<input type="hidden" name="ready" value={r.status === 'ready' ? 'false' : 'true'} />
-					<Button type="submit">{r.status === 'ready' ? 'Back to preparing' : 'Mark ready'}</Button>
+					<Button type="submit">{r.status === 'ready' ? 'Back to Preparing' : 'Mark Ready'}</Button>
 				</form>
 				<form method="POST" action="?/deliver" use:enhance={toasted()}>
 					<Button type="submit" variant="primary">Deliver</Button>
@@ -216,7 +216,7 @@
 								facts = (d.facts as string[] | undefined) ?? [];
 							})}
 						>
-							<Button type="submit">Draft the summary with AI</Button>
+							<Button type="submit">Draft the Summary with AI</Button>
 							<p class="mt-1 text-xs text-fg-subtle">
 								From this review's data, citing it as [1], [2]…. Nothing is saved until you save.
 							</p>
@@ -241,7 +241,7 @@
 							<Field label="Meeting length (minutes)" for="pt-minutes">
 								<Input id="pt-minutes" name="minutes" type="number" min="15" max="480" value="60" />
 							</Field>
-							<Button type="submit">Propose times</Button>
+							<Button type="submit">Propose Times</Button>
 						</form>
 						{#if slots.length > 0}
 							<div>

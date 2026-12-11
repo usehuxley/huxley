@@ -67,7 +67,7 @@ The gateway refuses to start with the server's own database login. If the agent 
 
 ## Enrolment
 
-Tokens are in **Settings → Huxley agent**. Devices are in **Engine → Agents**: a list you can search and filter by status, OS and organization, and a page for each device with its inventory, recent tasks and certificate details. Approving and revoking devices happens there too. Seeing either needs `agent:read` at the organization (technicians and read-only users have it). Creating tokens and approving or revoking devices needs `agent:manage` (owners and admins).
+Tokens are in **Settings → Huxley Agent**. Devices are in **Engine → Agents**: a list you can search and filter by status, OS and organization, and a page for each device with its inventory, recent tasks and certificate details. Approving and revoking devices happens there too. Seeing either needs `agent:read` at the organization (technicians and read-only users have it). Creating tokens and approving or revoking devices needs `agent:manage` (owners and admins).
 
 1. An admin creates an **enrolment token** for a client organization. A token has an expiry, a use limit, and optionally auto-approval for its first N devices whose hostname matches a pattern such as `ACME-*`.
 2. The agent sends a certificate request for its identity key (hardware-backed where possible), its post-quantum KEM public key and some device facts.
@@ -140,7 +140,7 @@ Devices run a script version only once enough **approvers** have approved that e
 
 You need `agent:approve` at the provider organization, and a passkey that supports the **PRF** extension. Passkeys from password managers, iCloud Keychain, Google Password Manager and Windows Hello do; so do recent security keys.
 
-In **Settings → Huxley agent → Approvers**, name the key and choose **Enrol with my passkey**. One touch does three things:
+In **Settings → Huxley Agent → Approvers**, name the key and choose **Enrol with My Passkey**. One touch does three things:
 
 1. Your browser makes a new ML-DSA-87 key.
 2. Your passkey signs an enrolment statement naming that key and a one-time nonce, and returns its PRF output.
@@ -182,7 +182,7 @@ huxley agent approve adhoc <run id>
 
 The API token only carries the approval: without your security key and its PIN, it can't make one.
 
-**Requiring CLI approvals.** In **Settings → Huxley agent**, a provider admin can make some scripts, and ad-hoc runs, need approvals made in the CLI (`PUT /api/v1/agents/policy-rules`: `cliOnlyScripts`, `cliOnlyAdhoc`). As with every rule, that changes the next policy draft, and the root signs it. `huxley-root sign` marks loosening either rule with `!`. Once the signed policy says so:
+**Requiring CLI approvals.** In **Settings → Huxley Agent**, a provider admin can make some scripts, and ad-hoc runs, need approvals made in the CLI (`PUT /api/v1/agents/policy-rules`: `cliOnlyScripts`, `cliOnlyAdhoc`). As with every rule, that changes the next policy draft, and the root signs it. `huxley-root sign` marks loosening either rule with `!`. Once the signed policy says so:
 - devices count only approvals made at `huxley-cli:` for those scripts and runs (`approvals.cli_only_scripts`, `approvals.cli_only_adhoc`);
 - Huxley refuses browser approvals of them, and the web app shows the command to run instead.
 
@@ -235,9 +235,9 @@ It also checks that this device is listed, the parameters are exactly the approv
 
 To use them:
 
-1. **Turn them on.** In **Settings → Huxley agent**, a provider admin (`agent:manage`) ticks *Allow ad-hoc scripts* under the provider's approvers (`PUT /api/v1/agents/policy-rules`). That changes only the next policy draft. The org root then signs it with `huxley-root sign`, which marks the change with `!`, and you upload it. Until then, Huxley refuses ad-hoc runs.
+1. **Turn them on.** In **Settings → Huxley Agent**, a provider admin (`agent:manage`) ticks *Allow ad-hoc scripts* under the provider's approvers (`PUT /api/v1/agents/policy-rules`). That changes only the next policy draft. The org root then signs it with `huxley-root sign`, which marks the change with `!`, and you upload it. Until then, Huxley refuses ad-hoc runs.
 2. **Install devices that allow them** with `ceiling = "scripts+adhoc"`. A client can still turn them off in the portal.
-3. **Write a run.** Under **Settings → Huxley agent → Ad-hoc scripts**, someone with `agent:run` chooses:
+3. **Write a run.** Under **Settings → Huxley Agent → Ad-Hoc Scripts**, someone with `agent:run` chooses:
    - the organization;
    - a title, the language (PowerShell 7 or Python 3) and the script;
    - the parameters, as a JSON object;
@@ -345,7 +345,7 @@ Events for triggers:
 
 ## What clients see and control
 
-In the portal, under **Huxley agent**, a client's admins (`portal.agent:read`, and `portal.agent:manage` to change things) see:
+In the portal, under **Huxley Agent**, a client's admins (`portal.agent:read`, and `portal.agent:manage` to change things) see:
 - their devices, with each one's ceiling, version and last check-in;
 - the CA fingerprints and the MSP's **signing root**: its custody (offline hardware keys or KMS) and fingerprint;
 - **every run on their devices:** script, version (or *ad-hoc*), who approved it, status, exit code, reason and the first lines of output, with a **CSV export** for audits.

@@ -110,7 +110,7 @@
 					<input type="hidden" name="comment" value={t.id} />
 					<input type="hidden" name="resolved" value={t.resolvedAt ? 'no' : 'yes'} />
 					<Button type="submit" size="sm" variant="ghost">
-						{t.resolvedAt ? 'Open again' : 'Resolve'}
+						{t.resolvedAt ? 'Open Again' : 'Resolve'}
 					</Button>
 				</form>
 			</div>
@@ -137,7 +137,7 @@
 				aria-expanded={showSettled}
 			>
 				{showSettled ? 'Hide' : 'Show'}
-				{settled.length} resolved
+				{settled.length} Resolved
 			</button>
 			{#if showSettled}
 				<ul class="flex flex-col gap-3" aria-label="Resolved comments">

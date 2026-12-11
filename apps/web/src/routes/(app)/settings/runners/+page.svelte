@@ -81,7 +81,7 @@ huxley runner run</pre>
 				>
 					<Input id="enroll-name" name="name" required maxlength={63} />
 				</Field>
-				<Button type="submit">Create token</Button>
+				<Button type="submit">Create Token</Button>
 			</form>
 		{/if}
 	</Card>

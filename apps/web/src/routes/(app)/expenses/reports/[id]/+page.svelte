@@ -32,7 +32,7 @@
 <div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/expenses/reports')} class="text-sm text-fg-muted hover:text-fg">
-			← Expense reports
+			← Expense Reports
 		</a>
 		<p class="mt-2 font-mono text-[12.5px] text-fg-subtle">EXP-{r.number} · {r.userName}</p>
 		<h1 class="mt-1 text-2xl font-extrabold tracking-tight text-fg">{r.title}</h1>
@@ -72,7 +72,7 @@
 						Approve
 					</Button>
 					<Button type="submit" size="sm" name="decision" value="request_changes">
-						Ask for changes
+						Ask for Changes
 					</Button>
 					<Button type="submit" size="sm" name="decision" value="reject" variant="danger">
 						Reject
@@ -102,7 +102,7 @@
 									rel="noopener noreferrer"
 									class="text-accent hover:underline"
 								>
-									Open it
+									Open It
 								</a>
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							{/if}
@@ -118,12 +118,12 @@
 						{#if data.sync.syncStatus !== 'synced'}
 							<form method="POST" action="?/sendToAccounting" use:enhance={said()}>
 								<Button type="submit" size="sm">
-									{data.sync.syncStatus === 'failed' ? 'Try again' : 'Send to accounting'}
+									{data.sync.syncStatus === 'failed' ? 'Try Again' : 'Send to Accounting'}
 								</Button>
 							</form>
 						{/if}
 						<form method="POST" action="?/reimbursed" use:enhance={said()}>
-							<Button type="submit" size="sm" variant="primary">Mark paid back</Button>
+							<Button type="submit" size="sm" variant="primary">Mark Paid Back</Button>
 						</form>
 					</div>
 				{/if}

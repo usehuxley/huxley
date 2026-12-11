@@ -54,7 +54,7 @@
 					class="text-sm text-accent hover:underline"
 					href={resolve('/(app)/tickets') + `?view=unassigned&queue=${queue.queueId}`}
 				>
-					View all
+					View All
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/snippet}

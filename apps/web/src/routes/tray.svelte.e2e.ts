@@ -179,7 +179,7 @@ test.describe('the tab bar', () => {
 			.getByRole('button', { name: /^Your account/ })
 			.first()
 			.click();
-		await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+		await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
 		await expect(sheet).toContainText('Save the draft, in an editor');
 	});
 });

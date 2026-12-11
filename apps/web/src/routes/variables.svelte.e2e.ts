@@ -78,15 +78,15 @@ test.describe('engine variables', () => {
 		await expect(row).toContainText('1 workflow');
 
 		// Add it.
-		await page.getByRole('button', { name: 'Add variable' }).click();
+		await page.getByRole('button', { name: 'Add Variable' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a variable' });
 		await add.getByLabel('Name').fill(key);
 		await expect(add).toContainText(`{{ vars.${key} }}`);
 		await add.locator('#var-value').fill('eu-west');
 		await add.getByLabel('Description').fill('Where new tenants go');
-		await add.getByRole('button', { name: 'Add variable' }).click();
+		await add.getByRole('button', { name: 'Add Variable' }).click();
 		await expect(page.getByText(`Saved ${key}.`)).toBeVisible();
-		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		await expect(row).toContainText('eu-west');
 		await expect(row).toContainText('Where new tenants go');
 		await expect(row).toContainText('Set here');
@@ -138,7 +138,7 @@ test.describe('engine variables', () => {
 		await expect(row).not.toContainText('Locked below');
 		await chooseOrg(client);
 		await row.click();
-		await drawer.getByRole('button', { name: /^Remove the override/ }).click();
+		await drawer.getByRole('button', { name: /^Remove the Override/ }).click();
 		await expect(row).toContainText(`Inherited from ${root.name}`);
 		await expect(row).toContainText('us-east');
 	});

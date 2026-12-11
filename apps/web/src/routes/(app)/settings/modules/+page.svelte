@@ -87,7 +87,7 @@
 					<input type="hidden" name="key" value={m.key} />
 					<input type="hidden" name="enabled" value={String(!m.enabled)} />
 					<Button type="submit" size="sm" variant={m.enabled ? 'secondary' : 'primary'}>
-						{m.enabled ? 'Turn off' : 'Turn on'}
+						{m.enabled ? 'Turn Off' : 'Turn On'}
 					</Button>
 				</form>
 			</li>

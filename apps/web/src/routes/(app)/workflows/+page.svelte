@@ -148,13 +148,13 @@
 		{n === 1 ? 'workflow' : 'workflows'}{folderId ? ' here and in subfolders' : ''} · {scope.filter(
 			(w) => live(w).length
 		).length} with live triggers ·
-		<a href={resolve('/(app)/runs')} class="text-accent hover:underline">All runs</a>
+		<a href={resolve('/(app)/runs')} class="text-accent hover:underline">All Runs</a>
 	{/snippet}
 
 	{#snippet actions()}
 		{#if canWrite}
 			<Button variant="primary" onclick={() => (creating = true)}>
-				<Plus size={15} /> New workflow
+				<Plus size={15} /> New Workflow
 			</Button>
 		{/if}
 	{/snippet}
@@ -261,7 +261,7 @@
 		{/if}
 		<div class="flex items-center justify-between gap-2">
 			<a href={resolve('/(app)/workflows/templates')} class="text-sm text-accent hover:underline">
-				Start from a template instead
+				Start From a Template Instead
 			</a>
 			<div class="flex gap-2">
 				<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>

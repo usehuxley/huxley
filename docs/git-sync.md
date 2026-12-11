@@ -6,7 +6,7 @@ It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync
 
 ## Connecting a repository
 
-**Settings → Git sync** connects the organization you choose. People need `git_sync:manage` there. Owners and administrators have it.
+**Settings → Git Sync** connects the organization you choose. People need `git_sync:manage` there. Owners and administrators have it.
 
 | Setting | What it's for |
 |---|---|
@@ -29,7 +29,7 @@ It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync
 
 Bitbucket Data Center (the self-hosted Bitbucket) has a different API and isn't supported.
 
-**Check the connection** confirms the token can see the repository and the branch.
+**Check the Connection** confirms the token can see the repository and the branch.
 
 A self-managed host on a private network has to be allowed by the egress policy: add it to `HUXLEY_ENGINE__EGRESS__PRIVATE_HOSTS` (see [Configuration](configuration.md#workflows)).
 
@@ -67,7 +67,7 @@ A file that's already in the repository exactly as it should be isn't committed 
 
 **Recent commits** on the settings page links to each commit. If a commit fails, for example because the token expired or the branch is protected, the problem is shown there and Huxley retries with growing pauses. Saving the settings retries straight away.
 
-**Sync everything** writes every item again. Use it after the repository's files were changed or removed outside Huxley.
+**Sync Everything** writes every item again. Use it after the repository's files were changed or removed outside Huxley.
 
 ### Pull request mode
 

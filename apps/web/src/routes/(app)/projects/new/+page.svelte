@@ -100,7 +100,7 @@
 				</fieldset>
 			{/if}
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
-			<div><Button type="submit" variant="primary">Create project</Button></div>
+			<div><Button type="submit" variant="primary">Create Project</Button></div>
 		</form>
 	</Card>
 </div>

@@ -299,7 +299,7 @@
 						<Field label="Ends" for="w-ends">
 							<Input id="w-ends" name="endsOn" type="date" required />
 						</Field>
-						<div><Button type="submit" size="sm">Add warranty</Button></div>
+						<div><Button type="submit" size="sm">Add Warranty</Button></div>
 					</form>
 				{/if}
 			</Card>

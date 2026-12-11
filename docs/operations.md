@@ -62,7 +62,7 @@ Email used to be set with `HUXLEY_EMAIL__*` environment variables. They're no lo
 
 ## Data retention
 
-Some data grows without end, so a daily sweep removes what's older than its retention (ADR-085). Set the retentions in **Settings → Data retention** (`platform:retention:manage`).
+Some data grows without end, so a daily sweep removes what's older than its retention (ADR-085). Set the retentions in **Settings → Data Retention** (`platform:retention:manage`).
 
 | What | Kept for (default) | Notes |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Some data grows without end, so a daily sweep removes what's older than its rete
 | Read notifications | 180 days | Unread ones stay. |
 | AI call records | 365 days | Usage and cost history. |
 
-The sweep runs in the scheduler role a few minutes after start, then daily. **Sweep now** runs it straight away, and the page shows what the last sweep removed. Run partitions the sweep empties are dropped.
+The sweep runs in the scheduler role a few minutes after start, then daily. **Sweep Now** runs it straight away, and the page shows what the last sweep removed. Run partitions the sweep empties are dropped.
 
 The **audit log** isn't swept. It's a hash chain (`huxley admin verify-audit` checks it), so export it to your SIEM or archive instead of deleting it.
 
@@ -79,7 +79,7 @@ The **audit log** isn't swept. It's a hash chain (`huxley admin verify-audit` ch
 
 Huxley checks for a new release a minute after the scheduler starts, then daily (ADR-126). It asks `updates.url`, GitHub's latest-release endpoint for `usehuxley/huxley` by default. The request sends only a User-Agent with the running version (`huxley/1.1.0`): no instance ID, address or usage.
 
-**Settings → Updates** (`platform:email:manage`) shows the running version, the latest release with its release notes, when it last checked and the last error. **Check now** checks straight away.
+**Settings → Updates** (`platform:email:manage`) shows the running version, the latest release with its release notes, when it last checked and the last error. **Check Now** checks straight away.
 
 When a release is newer than the running version, every active owner is notified once for that version, in the app and by email (`system.update_available`; each owner can turn it off under their notification preferences). Several scheduler processes don't send it twice. Huxley never updates itself: see [Updating](installation.md#updating) (Compose) or [Upgrading](kubernetes.md#upgrading) (Helm).
 

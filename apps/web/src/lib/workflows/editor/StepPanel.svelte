@@ -247,7 +247,7 @@
 				{/each}
 				{#if !editor.readonly}
 					<Button type="button" variant="secondary" size="sm" onclick={addLane}>
-						Add {spec.lanes === 'cases' ? 'case' : 'branch'}
+						Add {spec.lanes === 'cases' ? 'Case' : 'Branch'}
 					</Button>
 				{/if}
 			</fieldset>
@@ -281,7 +281,7 @@
 		onclick={() => move(-1)}
 		disabled={index <= 0}
 	>
-		Move up
+		Move Up
 	</Button>
 	<Button
 		type="button"
@@ -290,10 +290,10 @@
 		onclick={() => move(1)}
 		disabled={!Array.isArray(parent) || index >= parent.length - 1}
 	>
-		Move down
+		Move Down
 	</Button>
 	<span class="flex-1"></span>
-	<Button type="button" variant="danger" size="sm" onclick={remove}>Delete step</Button>
+	<Button type="button" variant="danger" size="sm" onclick={remove}>Delete Step</Button>
 {/snippet}
 
 {#snippet fieldRow(field: FieldSpec)}

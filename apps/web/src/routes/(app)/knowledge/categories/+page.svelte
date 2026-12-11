@@ -48,7 +48,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New category
+				<Plus size={16} /> New Category
 			</Button>
 		{/snippet}
 		{#if data.categories.length === 0}

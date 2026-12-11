@@ -123,7 +123,7 @@
 					type="submit"
 					class="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left font-medium text-fg-muted hover:bg-surface-sunken hover:text-fg"
 				>
-					<LogOut size={15} /> Sign out
+					<LogOut size={15} /> Sign Out
 				</button>
 			</form>
 		</Popover.Content>

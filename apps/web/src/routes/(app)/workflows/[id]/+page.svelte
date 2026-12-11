@@ -267,7 +267,7 @@
 						}}
 					>
 						<TriangleAlert size={13} />
-						{problems} problem{problems === 1 ? '' : 's'}
+						{problems} Problem{problems === 1 ? '' : 's'}
 					</button>
 				{/if}
 			</div>
@@ -323,7 +323,7 @@
 					disabled={!unsaved}
 					onclick={() => saveForm?.requestSubmit()}
 				>
-					{#if unsaved}Save draft{:else}<Check size={15} /> Saved{/if}
+					{#if unsaved}Save Draft{:else}<Check size={15} /> Saved{/if}
 				</Button>
 			{/if}
 			{#if !archived && (canRun || canWrite)}
@@ -357,7 +357,7 @@
 								runAsOpen = true;
 							}}
 						>
-							<UserRound size={15} class="text-fg-subtle" /> Runs as…
+							<UserRound size={15} class="text-fg-subtle" /> Runs As…
 							<span class="ml-auto text-xs text-fg-subtle">
 								{workflow.runAsName ?? 'No identity'}
 							</span>
@@ -371,7 +371,7 @@
 									templateOpen = true;
 								}}
 							>
-								<Copy size={15} class="text-fg-subtle" /> Save as template…
+								<Copy size={15} class="text-fg-subtle" /> Save as Template…
 							</button>
 							{#if archived}
 								<form method="POST" action="?/restore" use:enhance={notify}>
@@ -538,7 +538,7 @@
 					class="text-[13px] font-semibold text-accent hover:underline"
 					onclick={() => (detailsOpen = true)}
 				>
-					Edit name and description
+					Edit Name and Description
 				</button>
 			</div>
 		{/if}
@@ -691,12 +691,12 @@
 				variant="secondary"
 				disabled={problems > 0 || unsaved}
 			>
-				Test run the draft
+				Test Run the Draft
 			</Button>
 		{/if}
 		{#if canRun}
 			<Button type="submit" form="run-form" variant="primary" disabled={!workflow.currentVersion}>
-				<Play size={15} /> Run version {workflow.currentVersion ?? '—'}
+				<Play size={15} /> Run Version {workflow.currentVersion ?? '—'}
 			</Button>
 		{/if}
 	{/snippet}
@@ -724,7 +724,7 @@
 				<TriangleAlert size={16} class="text-warning" />
 				<span class="flex-1">Save the draft first: publishing uses the saved draft.</span>
 				<Button variant="secondary" size="sm" onclick={() => saveForm?.requestSubmit()}>
-					Save now
+					Save Now
 				</Button>
 			</div>
 		{:else if problems > 0}
@@ -809,7 +809,7 @@
 			variant="primary"
 			disabled={unsaved || problems > 0 || (breakingCallers.length > 0 && !confirmed)}
 		>
-			Publish version {nextVersion}
+			Publish Version {nextVersion}
 		</Button>
 	{/snippet}
 </Dialog>
@@ -847,7 +847,7 @@
 			href={resolve('/(app)/workflows/[id]/compare', { id: workflow.id })}
 			class="text-sm font-semibold text-accent hover:underline"
 		>
-			Compare versions
+			Compare Versions
 		</a>
 		<ul class="mt-2 flex flex-col">
 			{#each data.versions as version (version.version)}
@@ -936,7 +936,7 @@
 	</form>
 	{#snippet footer()}
 		<Button variant="secondary" onclick={() => (templateOpen = false)}>Cancel</Button>
-		<Button type="submit" form="template-form" variant="primary">Save as template</Button>
+		<Button type="submit" form="template-form" variant="primary">Save as Template</Button>
 	{/snippet}
 </Dialog>
 

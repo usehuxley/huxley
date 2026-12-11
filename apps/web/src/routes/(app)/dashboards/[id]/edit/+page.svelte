@@ -90,7 +90,7 @@
 	<Card title="Widgets">
 		{#snippet actions()}
 			<Button size="sm" onclick={() => edit(null)}>
-				<Plus size={14} /> Add a widget
+				<Plus size={14} /> Add a Widget
 			</Button>
 		{/snippet}
 		{#if widgets.length === 0}
@@ -130,7 +130,7 @@
 	{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 	<div class="flex justify-between gap-2">
 		<form method="POST" action="?/delete" use:enhance>
-			<Button type="submit" variant="danger">Delete dashboard</Button>
+			<Button type="submit" variant="danger">Delete Dashboard</Button>
 		</form>
 		<form method="POST" action="?/save" use:enhance>
 			<input type="hidden" name="dashboard" value={payload} />

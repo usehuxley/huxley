@@ -63,10 +63,10 @@ test.describe('changes', () => {
 		};
 		await page.getByLabel('Window starts').fill(local(start));
 		await page.getByLabel('Window ends').fill(local(new Date(start.getTime() + 3_600_000)));
-		await page.getByRole('button', { name: 'Save change' }).click();
+		await page.getByRole('button', { name: 'Save Change' }).click();
 		await expect(page.getByText('Change saved.')).toBeVisible();
 		await expect(page.getByText('low risk (2)')).toBeVisible();
-		await page.getByRole('button', { name: 'Submit for approval' }).click();
+		await page.getByRole('button', { name: 'Submit for Approval' }).click();
 		await expect(page.getByText('Submitted for approval.')).toBeVisible();
 		await expect(page.getByText('Waiting for approval')).toBeVisible();
 

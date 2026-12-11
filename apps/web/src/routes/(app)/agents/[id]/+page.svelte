@@ -332,14 +332,14 @@
 												class="text-accent hover:underline"
 												href={resolve('/(app)/scripts/[id]', { id: task.scriptId })}
 											>
-												Open the script
+												Open the Script
 											</a>
 										{:else if task.adhocRunId}
 											<a
 												class="text-accent hover:underline"
 												href={resolve('/(app)/settings/agents/adhoc/[id]', { id: task.adhocRunId })}
 											>
-												Open the ad-hoc run
+												Open the Ad-Hoc Run
 											</a>
 										{/if}
 										<p class="text-fg-subtle">Queued {when(task.createdAt)}</p>

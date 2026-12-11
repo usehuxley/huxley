@@ -168,11 +168,11 @@
 				{/if}
 				{#if o.status === 'submitted' && data.canApprove}
 					{@render stepButton('approve', 'Approve', 'primary')}
-					<Button onclick={() => (rejectOpen = true)}>Send back</Button>
+					<Button onclick={() => (rejectOpen = true)}>Send Back</Button>
 				{/if}
 				{#if o.status === 'approved' && data.canWrite}
 					<Button variant="primary" onclick={() => (orderOpen = true)}>
-						<Send size={16} /> Mark ordered
+						<Send size={16} /> Mark Ordered
 					</Button>
 				{/if}
 				{#if ['approved', 'ordered', 'partially_received'].includes(o.status) && data.canWrite}
@@ -479,7 +479,7 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (rejectOpen = false)}>Cancel</Button>
-		<Button type="submit" form="reject-form" variant="danger">Send back</Button>
+		<Button type="submit" form="reject-form" variant="danger">Send Back</Button>
 	{/snippet}
 </Dialog>
 
@@ -502,6 +502,6 @@
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (orderOpen = false)}>Cancel</Button>
-		<Button type="submit" form="order-form" variant="primary">Mark ordered</Button>
+		<Button type="submit" form="order-form" variant="primary">Mark Ordered</Button>
 	{/snippet}
 </Dialog>

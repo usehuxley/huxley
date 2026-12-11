@@ -44,7 +44,7 @@ async function addVirtualAuthenticator(page: Page) {
 
 async function signOut(page: Page) {
 	await page.getByRole('button', { name: /^Your account/ }).click();
-	await page.getByRole('button', { name: 'Sign out' }).click();
+	await page.getByRole('button', { name: 'Sign Out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 }
 
@@ -64,7 +64,7 @@ test.describe('passkeys', () => {
 		await page.goto('/login');
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page).toHaveURL(/\/profile$/);
 		await expect(page.getByTestId('mfa-required')).toContainText('Add a passkey to continue');
 		await expect(page.getByText('Authenticator app')).toHaveCount(0);
@@ -74,7 +74,7 @@ test.describe('passkeys', () => {
 		// It's the first passkey, so recovery codes come with it.
 		await page.locator('#passkeyName').fill('Test laptop');
 		await page.locator('#passkeyPassword').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Add a passkey' }).click();
+		await page.getByRole('button', { name: 'Add a Passkey' }).click();
 		await expect(page.getByText('Save your recovery codes')).toBeVisible();
 		await expect(page.getByText('Test laptop')).toBeVisible();
 		await expect(page.getByText('10 recovery codes left')).toBeVisible();
@@ -89,8 +89,8 @@ test.describe('passkeys', () => {
 		await signOut(page);
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await page.getByRole('button', { name: 'Use a passkey' }).click();
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+		await page.getByRole('button', { name: 'Use a Passkey' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
@@ -99,8 +99,8 @@ test.describe('passkeys', () => {
 		await signOut(page);
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await page.getByRole('button', { name: 'Use a recovery code' }).click();
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+		await page.getByRole('button', { name: 'Use a Recovery Code' }).click();
 		await page.getByLabel('Recovery code').fill('AAAAA-AAAAA');
 		await page.getByRole('button', { name: 'Verify' }).click();
 		await expect(page.getByRole('alert')).toHaveText('That recovery code is not valid.');
@@ -116,7 +116,7 @@ test.describe('passkeys', () => {
 		await signOut(page);
 		await page.goto('/profile');
 		await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
-		await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+		await page.getByRole('button', { name: 'Sign in with a Passkey' }).click();
 		await expect(page).toHaveURL(/\/profile$/);
 		await expect(page.getByText(/Last used (?!—)/)).toBeVisible();
 	});

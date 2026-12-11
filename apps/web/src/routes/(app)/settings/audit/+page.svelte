@@ -124,7 +124,7 @@
 					? `&action=${encodeURIComponent(data.action)}`
 					: ''}"
 			>
-				Older events
+				Older Events
 			</Button>
 		</footer>
 	{/if}

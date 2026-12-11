@@ -81,7 +81,7 @@
 	description="Targets for the first response and for resolution, by priority, counted in business hours. Choose a policy for an organization on its settings page; the default applies everywhere else."
 >
 	{#snippet actions()}
-		<Button onclick={() => show(null)}><Plus size={16} /> New policy</Button>
+		<Button onclick={() => show(null)}><Plus size={16} /> New Policy</Button>
 	{/snippet}
 	<ul class="flex flex-col divide-y divide-border">
 		{#each data.policies as policy (policy.id)}
@@ -252,7 +252,7 @@
 
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)}>Cancel</Button>
-			<Button type="submit" variant="primary">Save policy</Button>
+			<Button type="submit" variant="primary">Save Policy</Button>
 		</div>
 	</form>
 </Dialog>

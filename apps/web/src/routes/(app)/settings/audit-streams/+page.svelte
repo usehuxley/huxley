@@ -51,7 +51,7 @@
 		description="Send the audit log to your SIEM as it's written: in order, with each record's hash so the chain can be checked there too. For syslog, Elastic or Sentinel, point a webhook at a forwarder such as Vector or Fluent Bit."
 	>
 		{#snippet actions()}
-			<Button onclick={() => edit(null)}><Plus size={16} /> New stream</Button>
+			<Button onclick={() => edit(null)}><Plus size={16} /> New Stream</Button>
 		{/snippet}
 		{#if data.streams.length === 0}
 			<p class="text-sm text-fg-muted">The audit log isn't streamed anywhere.</p>
@@ -90,7 +90,7 @@
 							</span>
 							<form method="POST" action="?/test" use:enhance={said}>
 								<input type="hidden" name="id" value={stream.id} />
-								<Button type="submit" size="sm">Send a test</Button>
+								<Button type="submit" size="sm">Send a Test</Button>
 							</form>
 						</div>
 					</li>
@@ -162,7 +162,7 @@
 				{/if}
 				<div class="flex gap-2">
 					<Button onclick={() => (open = false)}>Cancel</Button>
-					<Button type="submit" variant="primary">{editing ? 'Save' : 'Add stream'}</Button>
+					<Button type="submit" variant="primary">{editing ? 'Save' : 'Add Stream'}</Button>
 				</div>
 			</div>
 		</form>

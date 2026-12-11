@@ -49,7 +49,7 @@ test.describe('integrations', () => {
 
 		const title = `Devices ${Date.now().toString(36)}`;
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('button', { name: 'Add integration' }).click();
+		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await page.getByRole('button', { name: 'Import', exact: true }).click();
 		const importing = page.getByRole('dialog', { name: 'Import an API' });
 		await importing.getByLabel('Or paste the spec').fill(spec(title));
@@ -69,7 +69,7 @@ test.describe('integrations', () => {
 		const connections = page.getByRole('form', { name: 'New connection' });
 		await connections.getByLabel('Connection name').fill('Lab devices');
 		await connections.getByLabel('Token').fill('t0ken-never-shown');
-		await connections.getByRole('button', { name: 'Create connection' }).click();
+		await connections.getByRole('button', { name: 'Create Connection' }).click();
 		await expect(page.getByText('Connection Lab devices created.')).toBeVisible();
 		const list = page.getByRole('list', { name: 'Connections' });
 		await expect(list).toContainText('Lab devices');
@@ -91,7 +91,7 @@ test.describe('integrations', () => {
 		const settings = page.getByLabel('Step settings');
 		await settings.getByLabel('Action').selectOption({ label: 'List devices' });
 		await expect(settings).toContainText('GET /devices');
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The list: connected, healthy, its steps, and the workflow that calls it.
@@ -112,7 +112,7 @@ test.describe('integrations', () => {
 		await page.getByRole('checkbox', { name: /^Healthy/ }).check();
 		await page.keyboard.press('Escape');
 		await expect(row).toBeVisible();
-		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		await row.click();
 		const drawer = page.getByRole('dialog', { name: title });
 		await expect(drawer).toContainText('Lab devices');
@@ -125,17 +125,17 @@ test.describe('integrations', () => {
 			.replace('"1.0"', '"1.1"')
 			.replace(/ {2}\/devices\/\{id\}\/reboot:[\s\S]*$/, '');
 		await page.getByLabel('Or paste the newer spec').fill(newer);
-		await page.getByRole('button', { name: 'Review changes' }).click();
+		await page.getByRole('button', { name: 'Review Changes' }).click();
 		const review = page.getByRole('region', { name: 'Update review' });
 		await expect(review).toContainText('can break workflows or connections');
 		await expect(review).toContainText('post_devices_id_reboot');
 		await expect(page.getByRole('list', { name: 'Versions' })).not.toContainText('Version 2');
-		await review.getByRole('button', { name: 'Apply as a new version' }).click();
+		await review.getByRole('button', { name: 'Apply as a New Version' }).click();
 		await expect(page.getByText('Imported as version 2.')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Versions' })).toContainText('Version 2');
 
 		// Roll back: version 1 is current again, with its reboot action.
-		await page.getByRole('button', { name: 'Make current' }).click();
+		await page.getByRole('button', { name: 'Make Current' }).click();
 		await expect(page.getByText('Version 1 is current.')).toBeVisible();
 		await expect(actions).toContainText('post_devices_id_reboot');
 	});
@@ -146,7 +146,7 @@ test.describe('integrations', () => {
 		const page = await signIn(browser);
 		await page.goto('/integrations');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('button', { name: 'Add integration' }).click();
+		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
 		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
 		// The review is the Packs page's.
@@ -191,7 +191,7 @@ test.describe('integrations', () => {
 			'Microsoft Graph'
 		);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('button', { name: 'Add integration' }).click();
+		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Review Microsoft Graph' })).toHaveCount(0);
 	});

@@ -75,7 +75,7 @@ test.describe('workflows', () => {
 			panel.locator('details').filter({ has: page.locator('summary', { hasText: name }) });
 		// Toasts pile up: a save is done when nothing is unsaved.
 		const save = async () => {
-			await page.getByRole('button', { name: 'Save draft' }).click();
+			await page.getByRole('button', { name: 'Save Draft' }).click();
 			await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 		};
 		const open = (name: string) =>
@@ -92,7 +92,7 @@ test.describe('workflows', () => {
 		await panel.getByLabel('Add a trigger').selectOption('webhook');
 		await panel.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(start).toContainText('Schedule, Webhook');
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved, with 1 problem')).toBeVisible();
 		await expect(card('Schedule')).toContainText('use five fields');
 		await expect(start).toHaveAccessibleName(/Schedule/);
@@ -129,7 +129,7 @@ test.describe('workflows', () => {
 		// Removed: the YAML no longer has it.
 		if (!(await panel.isVisible())) await start.click();
 		await open('Schedule');
-		await card('Schedule').getByRole('button', { name: 'Remove trigger' }).click();
+		await card('Schedule').getByRole('button', { name: 'Remove Trigger' }).click();
 		await expect(start).toContainText('Webhook (off)');
 		await expect(start).not.toContainText('Schedule');
 		await save();
@@ -166,7 +166,7 @@ test.describe('workflows', () => {
 		await editor.fill(
 			`apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: ${key}, name: Long ${key} }\nspec:\n  steps:\n${steps}\n`
 		);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 		// The editor ends on screen; the page itself doesn't grow or scroll.
 		await expect
@@ -193,7 +193,7 @@ test.describe('workflows', () => {
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		const editor = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await editor.fill(definition(key, 'Hi {{ steps.nope.output }}'));
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		const problems = page.getByRole('list', { name: 'Problems' });
 		await expect(problems).toContainText('there is no step "nope"');
 		await page.getByRole('button', { name: 'Publish v1', exact: true }).click();
@@ -203,7 +203,7 @@ test.describe('workflows', () => {
 
 		// Fixed, saved and published.
 		await editor.fill(definition(key, 'Hi {{ inputs.name }}'));
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(problems).toHaveCount(0);
 		await publishVersion(page, 1, 'First version');
@@ -226,7 +226,7 @@ test.describe('workflows', () => {
 
 		// The published version and the draft are the same.
 		await page.getByRole('button', { name: 'Versions', exact: true }).click();
-		await page.getByRole('link', { name: 'Compare versions' }).click();
+		await page.getByRole('link', { name: 'Compare Versions' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compare versions');
 		await expect(page.getByText('No differences.')).toBeVisible();
 	});
@@ -315,7 +315,7 @@ spec:
 			table.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 
 		// A folder, made in the list itself.
-		await page.getByRole('button', { name: 'New folder' }).click();
+		await page.getByRole('button', { name: 'New Folder' }).click();
 		await page.getByLabel('New folder name').fill(`Ops ${stamp}`);
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(page.getByText('Folder made.')).toBeVisible();
@@ -325,7 +325,7 @@ spec:
 		await page.getByLabel(`Select ${north}`, { exact: true }).check();
 		const bar = page.getByRole('region', { name: 'Selected workflows' });
 		await expect(bar).toContainText('1 selected');
-		await bar.getByRole('button', { name: 'Move to…' }).click();
+		await bar.getByRole('button', { name: 'Move To…' }).click();
 		await page
 			.getByRole('dialog', { name: 'Move to folder' })
 			.getByRole('button', { name: `Ops ${stamp}` })
@@ -340,7 +340,7 @@ spec:
 		await expect(table.getByRole('link')).toHaveText([north]);
 
 		// A subfolder, made inside it.
-		await page.getByRole('button', { name: 'New folder' }).click();
+		await page.getByRole('button', { name: 'New Folder' }).click();
 		await page.getByLabel('New folder name').fill(`Daily ${stamp}`);
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(page.getByText('Folder made.').last()).toBeVisible();
@@ -357,7 +357,7 @@ spec:
 
 		// The move drawer reaches subfolders; counts include them.
 		await page.getByLabel(`Select ${south}`, { exact: true }).check();
-		await bar.getByRole('button', { name: 'Move to…' }).click();
+		await bar.getByRole('button', { name: 'Move To…' }).click();
 		await page
 			.getByRole('dialog', { name: 'Move to folder' })
 			.getByRole('button', { name: `Daily ${stamp}` })
@@ -386,7 +386,7 @@ spec:
 			.click();
 		await expect(page.getByText('1 match across all folders.')).toBeVisible();
 		await expect(table.getByRole('link')).toHaveText([north]);
-		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		// Unticking it in the drawer takes it off again.
 		await row(north).hover();
 		await row(north).getByRole('button', { name: '+ Tag' }).click();
@@ -398,7 +398,7 @@ spec:
 		// Deleting a folder moves what was in it up a level.
 		await folderRow(`Ops ${stamp}`).click();
 		page.once('dialog', (d) => void d.accept());
-		await page.getByRole('button', { name: 'Delete folder' }).click();
+		await page.getByRole('button', { name: 'Delete Folder' }).click();
 		await expect(page.getByText('Folder deleted.', { exact: false })).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows');
 		await expect(folderRow(`Daily ${stamp}`)).toContainText('1 workflow');
@@ -457,7 +457,7 @@ spec:
 		await page
 			.getByRole('textbox', { name: 'Workflow YAML' })
 			.fill(definition(key, `{{ vars.${word} }} {{ inputs.name }}`));
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		// Saved before it runs: otherwise the run can take the earlier draft.
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Problems' })).toHaveCount(0);
@@ -480,7 +480,7 @@ spec:
 		await page
 			.getByRole('textbox', { name: 'Workflow YAML' })
 			.fill(definition(key, `{{ vars.${flag}.upper() }} {{ inputs.name }}`));
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		// Saved before it runs: otherwise the run can take the earlier draft.
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Problems' })).toHaveCount(0);
@@ -584,7 +584,7 @@ spec:
 		await output.fill('{{ steps.greet.output ~ "!" }}');
 		await expect(problem).toHaveCount(0);
 		await output.blur();
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The canvas can flow left to right instead; the same steps show.
@@ -598,7 +598,7 @@ spec:
 		const finish = page.getByRole('button', { name: /^Finish: .*Edit outputs$/ });
 		await finish.click();
 		const outputs = page.getByLabel('Outputs');
-		await outputs.getByRole('button', { name: 'Add output' }).click();
+		await outputs.getByRole('button', { name: 'Add Output' }).click();
 		// Its value editor has loaded before the rename (it must follow it).
 		await expect(outputs.getByRole('textbox', { name: 'Output output_2' })).toBeVisible();
 		const name = outputs.getByLabel('Output 2 name');
@@ -610,7 +610,7 @@ spec:
 		await page.keyboard.type('{{ steps.greet.output | upper }}');
 		await value.blur();
 		await expect(finish).toHaveAccessibleName(/loud/);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The YAML view shows the same document.
@@ -642,12 +642,12 @@ spec:
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Greeter ${key}`);
 
-		await openMore(page, 'Runs as…');
+		await openMore(page, 'Runs As…');
 		await page.getByLabel('Service account').selectOption({ label: bot });
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText('Triggered runs now act as that account.')).toBeVisible();
 		await page.reload();
-		await openMore(page, 'Runs as…');
+		await openMore(page, 'Runs As…');
 		await expect(page.getByLabel('Service account')).toHaveValue(/.+/);
 		await expect(page.getByLabel('Service account').locator('option:checked')).toHaveText(bot);
 	});
@@ -674,7 +674,7 @@ spec:
     decision: "{{ steps.ask.output.decision }}"
     comment: "{{ steps.ask.output.comment }}"
 `);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await startRun(page);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run');
@@ -699,17 +699,17 @@ spec:
 		const suffix = Date.now().toString(36);
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
-		await page.getByRole('link', { name: 'Start from a template instead' }).click();
+		await page.getByRole('link', { name: 'Start From a Template Instead' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
 		await page.getByRole('link', { name: /Request and notify/ }).click();
 		await page.getByLabel('Name').fill(`Requests ${suffix}`);
 		await page.getByLabel('Who to tell').fill('everyone');
-		await page.getByRole('button', { name: 'Create draft' }).click();
+		await page.getByRole('button', { name: 'Create Draft' }).click();
 		await expect(
 			page.getByText('user:<id>, team:<id> or role:<key>, comma-separated').last()
 		).toBeVisible();
 		await page.getByLabel('Who to tell').fill('role:admin');
-		await page.getByRole('button', { name: 'Create draft' }).click();
+		await page.getByRole('button', { name: 'Create Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Requests ${suffix}`);
 		// Its form is there to fill in once the workflow is published.
 		await page.goto('/forms');
@@ -724,15 +724,15 @@ spec:
 		await page.getByLabel('Name').fill(`Original ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Original ${suffix}`);
-		await openMore(page, 'Save as template…');
+		await openMore(page, 'Save as Template…');
 		await page.getByLabel('Template name').fill(`Reusable ${suffix}`);
-		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+		await page.getByRole('button', { name: 'Save as Template', exact: true }).click();
 		await expect(page.getByText(`Saved as the template “Reusable ${suffix}”`)).toBeVisible();
 
 		await page.goto('/workflows/templates');
 		await page.getByRole('link', { name: new RegExp(`Reusable ${suffix}`) }).click();
 		await page.getByLabel('Name').fill(`Copy ${suffix}`);
-		await page.getByRole('button', { name: 'Create draft' }).click();
+		await page.getByRole('button', { name: 'Create Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Copy ${suffix}`);
 
 		await page.goto('/workflows/templates');
@@ -754,7 +754,7 @@ spec:
 		// Before any run, there's nothing to preview with.
 		await page.getByRole('button', { name: 'Step greet, Transform' }).click();
 		const settings = page.getByLabel('Step settings');
-		await settings.getByRole('button', { name: 'Preview with the last run' }).click();
+		await settings.getByRole('button', { name: 'Preview with the Last Run' }).click();
 		await expect(settings.getByRole('status')).toContainText('Run it once (a test run is enough)');
 
 		// A test run, then the preview uses its data.
@@ -762,7 +762,7 @@ spec:
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await page.goBack();
 		await page.getByRole('button', { name: 'Step greet, Transform' }).click();
-		await settings.getByRole('button', { name: 'Preview with the last run' }).click();
+		await settings.getByRole('button', { name: 'Preview with the Last Run' }).click();
 		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada');
 
 		// A longer template can be edited in a large editor; closing it keeps
@@ -776,7 +776,7 @@ spec:
 		await dialog.getByRole('button', { name: 'Done' }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect(settings.getByRole('textbox', { name: 'Output' })).toHaveText(/!$/);
-		await settings.getByRole('button', { name: 'Preview with the last run' }).click();
+		await settings.getByRole('button', { name: 'Preview with the Last Run' }).click();
 		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada!');
 	});
 
@@ -799,7 +799,7 @@ spec:
     - { id: second, type: transform, output: "{{ steps.first.output }}!" }
   outputs: { result: "{{ steps.second.output }}" }
 `);
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
@@ -807,7 +807,7 @@ spec:
 
 		const steps = page.getByRole('list', { name: 'Steps' });
 		await steps.getByText('second', { exact: true }).click();
-		await page.getByRole('button', { name: 'Run again from here' }).click();
+		await page.getByRole('button', { name: 'Run Again From Here' }).click();
 		await expect(page).not.toHaveURL(firstRun);
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"result": "first Ada!"');
@@ -836,7 +836,7 @@ spec:
 		};
 		await replace('Endpoint URL', 'https://api.example.com/graphql');
 		await replace('Query', '{ viewer { login } }');
-		await page.getByRole('button', { name: 'Save draft' }).click();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await page.getByRole('tab', { name: 'YAML' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });

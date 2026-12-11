@@ -67,21 +67,21 @@ test.describe('saved ticket views', () => {
 		await expect(table).not.toContainText(`New mouse ${stamp}`);
 		await expect(table).toContainText(`Server down ${stamp}`);
 
-		await page.getByRole('button', { name: 'Save view' }).click();
+		await page.getByRole('button', { name: 'Save View' }).click();
 		await page.getByRole('dialog').getByLabel('Name').fill(name);
 		await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
 		const tabs = page.getByRole('navigation', { name: 'Ticket views' });
 		await expect(tabs.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
 
 		// Elsewhere, then back through the tab: the same filters.
-		await tabs.getByRole('link', { name: 'All open' }).click();
+		await tabs.getByRole('link', { name: 'All Open' }).click();
 		await expect(page).not.toHaveURL(/saved=/);
 		await tabs.getByRole('link', { name }).click();
 		await expect(page.getByLabel('Priority')).toHaveValue('p1');
 		await expect(table).toContainText(`Server down ${stamp}`);
 		await expect(table).not.toContainText(`New mouse ${stamp}`);
 
-		await page.getByRole('button', { name: 'Delete view' }).click();
+		await page.getByRole('button', { name: 'Delete View' }).click();
 		await expect(page).toHaveURL(/\/tickets$/);
 		await expect(tabs.getByRole('link', { name })).toHaveCount(0);
 	});

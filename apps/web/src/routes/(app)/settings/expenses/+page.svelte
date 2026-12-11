@@ -42,7 +42,7 @@
 					open = true;
 				}}
 			>
-				<Plus size={16} /> New category
+				<Plus size={16} /> New Category
 			</Button>
 		{/snippet}
 		<ul class="flex flex-col divide-y divide-border" aria-label="Expense categories">
@@ -128,7 +128,7 @@
 			<Field label="From" for="rate-from">
 				<Input id="rate-from" name="effectiveFrom" type="date" value={today()} required />
 			</Field>
-			<Button type="submit" variant="primary">Set the rate</Button>
+			<Button type="submit" variant="primary">Set the Rate</Button>
 		</form>
 	</Card>
 </div>

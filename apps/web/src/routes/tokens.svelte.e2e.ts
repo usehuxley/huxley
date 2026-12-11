@@ -29,7 +29,7 @@ test.describe('API tokens', () => {
 		await page.goto('/profile');
 		const name = `script ${Date.now().toString(36)}`;
 		await page.getByLabel('Token name').fill(name);
-		await page.getByRole('button', { name: 'Create token' }).click();
+		await page.getByRole('button', { name: 'Create Token' }).click();
 		const secret = (await page.getByTestId('token-secret').innerText()).trim();
 		expect(secret).toMatch(/^hxp_/);
 		expect(await getWithToken('/api/v1/orgs', secret)).toBe(200);
@@ -49,7 +49,7 @@ test.describe('API tokens', () => {
 
 		await page.getByLabel('Token name').fill('prod');
 		await page.getByLabel('Expires').selectOption('never');
-		await page.getByRole('button', { name: 'Create token' }).click();
+		await page.getByRole('button', { name: 'Create Token' }).click();
 		const secret = (await page.getByTestId('token-secret').innerText()).trim();
 		await expect(page.getByText('Expires never')).toBeVisible();
 		// No roles yet: it can authenticate but not read users.

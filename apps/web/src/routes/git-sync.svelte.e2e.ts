@@ -77,7 +77,7 @@ test.describe('git sync', () => {
 
 		// The check reaches the API with the token.
 		tokens = [];
-		await page.getByRole('button', { name: 'Check the connection' }).click();
+		await page.getByRole('button', { name: 'Check the Connection' }).click();
 		await expect(page.getByText('Connected. main is at 0123456.')).toBeVisible();
 		await expect.poll(() => tokens).toContain('Bearer secret-token');
 
@@ -87,7 +87,7 @@ test.describe('git sync', () => {
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText(/main · ops\/huxley\//)).toBeVisible();
 		tokens = [];
-		await page.getByRole('button', { name: 'Check the connection' }).click();
+		await page.getByRole('button', { name: 'Check the Connection' }).click();
 		await expect(page.getByText('Connected. main is at 0123456.')).toBeVisible();
 		await expect.poll(() => tokens).toContain('Bearer secret-token');
 

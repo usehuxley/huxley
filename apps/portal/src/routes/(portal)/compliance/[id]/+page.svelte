@@ -99,7 +99,7 @@
 					I agree this is how responsibility for these controls is shared between us and our IT provider.
 				</label>
 				{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
-				<div><Button type="submit" variant="primary">Sign off</Button></div>
+				<div><Button type="submit" variant="primary">Sign Off</Button></div>
 			</form>
 		</Card>
 	{/if}

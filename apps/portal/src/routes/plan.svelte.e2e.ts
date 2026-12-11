@@ -94,7 +94,7 @@ test.describe('the technology plan in the portal', () => {
 
 		const link = new URL(await linkIn(email));
 		await portalLinkIn(page, link, email);
-		await page.getByRole('link', { name: 'Technology plan' }).click();
+		await page.getByRole('link', { name: 'Technology Plan' }).click();
 		const waiting = page.getByRole('list', { name: 'For your decision' });
 		await expect(waiting).toContainText(`New Wi-Fi ${stamp}`);
 		await waiting.getByLabel('Note (optional)').fill('Go ahead');
@@ -167,7 +167,7 @@ test.describe('the technology plan in the portal', () => {
 
 		const link = new URL(await linkIn(email));
 		await portalLinkIn(page, link, email);
-		await page.getByRole('link', { name: 'Business reviews' }).click();
+		await page.getByRole('link', { name: 'Business Reviews' }).click();
 		await page.getByRole('link', { name: `EBR ${stamp}` }).click();
 		await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Steady service');
 		await expect(page.getByText('Internal only')).toHaveCount(0);
