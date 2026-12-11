@@ -145,7 +145,16 @@ test.describe('workflows', () => {
 		await page.goto('/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Long ${key}`);
-		await page.getByLabel('Key', { exact: true }).fill(key);
+		// The key follows the name until it's changed; cleared, it follows again.
+		const keyField = page.getByLabel('Key', { exact: true });
+		await expect(keyField).toHaveValue(`long-${key}`);
+		await keyField.fill(key);
+		await page.getByLabel('Name').fill(`Long ${key}!`);
+		await expect(keyField).toHaveValue(key);
+		await keyField.fill('');
+		await page.getByLabel('Name').fill(`Long ${key}`);
+		await expect(keyField).toHaveValue(`long-${key}`);
+		await keyField.fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long ${key}`);
 		await page.getByRole('tab', { name: 'YAML' }).click();

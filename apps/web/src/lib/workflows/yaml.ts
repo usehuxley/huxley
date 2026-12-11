@@ -131,12 +131,4 @@ export function starter(key: string, name: string): Record<string, unknown> {
 	};
 }
 
-/** A key from a name: lowercase letters, digits and single hyphens. */
-export function keyFromName(name: string): string {
-	return name
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.replace(/^[^a-z]+/, '')
-		.slice(0, 64);
-}
+export { keyFromName } from '#lib/library/keys.ts';

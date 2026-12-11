@@ -1,15 +1,8 @@
 <script lang="ts">
+	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import {
-		Button,
-		Dialog,
-		Field,
-		FilterMenu,
-		Input,
-		Select,
-		type FilterOption
-	} from '@usehuxley/ui';
+	import { Button, Dialog, Field, FilterMenu, Select, type FilterOption } from '@usehuxley/ui';
 	import { CircleDot, FileType, Plus, TextQuote } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
@@ -128,12 +121,7 @@
 
 <Dialog bind:open={creating} title="New snippet">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
-		<Field label="Name" for="name">
-			<Input id="name" name="name" required maxlength={200} />
-		</Field>
-		<Field label="Key" for="key" hint="Optional: made from the name">
-			<Input id="key" name="key" maxlength={64} pattern="[a-z][a-z0-9\-]*" />
-		</Field>
+		<NameKeyFields />
 		<Field label="Format" for="format">
 			<Select id="format" name="format" options={FORMAT_OPTIONS} value="text" />
 		</Field>
