@@ -4927,6 +4927,87 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/engine-projects': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The engine projects the caller can see, by organization and name.
+		 *     Archived ones only with `?archived=true`.
+		 */
+		get: operations['list_engine_projects'];
+		put?: never;
+		/** Makes an engine project. */
+		post: operations['create_engine_project'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/engine-projects/items': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Puts items in an engine project, or takes them out of theirs. Their
+		 *     folders stay as they are. Built-in items can't join (409), nor items of
+		 *     another organization, nor an archived project.
+		 */
+		post: operations['set_engine_project_items'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/engine-projects/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** An engine project, with how many items of each kind are in it. */
+		get: operations['get_engine_project'];
+		put?: never;
+		post?: never;
+		/** Deletes a project. Its items stay where they are, in no project. */
+		delete: operations['delete_engine_project'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a project, changes its description, or archives (or restores)
+		 *     it. Archiving hides it from lists and pickers; its items stay in it.
+		 */
+		patch: operations['update_engine_project'];
+		trace?: never;
+	};
+	'/api/v1/engine-projects/{id}/items': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What's in a project, grouped by kind: only the kinds the caller can view. */
+		get: operations['list_engine_project_items'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/entities/{entity_type}/{id}/attachments': {
 		parameters: {
 			query?: never;
@@ -17367,6 +17448,14 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		CreateEngineProjectRequest: {
+			description?: string | null;
+			/** @description `^[a-z][a-z0-9-]{0,63}$`, unique in the organization. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+		};
 		CreateFolderRequest: {
 			folder: components['schemas']['FolderInput'];
 			kind: components['schemas']['FolderKind'];
@@ -17700,6 +17789,11 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			primaryKey: string[];
+			/**
+			 * Format: uuid
+			 * @description Its engine project (none: in no project).
+			 */
+			projectId?: string | null;
 			/** @description Installed from a built-in pack: it stays in its System folder. */
 			system: boolean;
 			/** Format: date-time */
@@ -17934,6 +18028,46 @@ export interface components {
 		};
 		/** @enum {string} */
 		EmailTransportKind: 'smtp' | 'graph';
+		EngineProject: {
+			/** @description Hidden from lists and pickers; its items stay in it. */
+			archived: boolean;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description Unique in its organization: lowercase letters, digits and dashes. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		/** @description Changes to a project: what's left out stays as it is. */
+		EngineProjectChanges: {
+			archived?: boolean | null;
+			/** @description Empty clears it. */
+			description?: string | null;
+			name?: string | null;
+		};
+		/** @description A project with how many items of each kind it holds. */
+		EngineProjectDetail: components['schemas']['EngineProject'] & {
+			counts: components['schemas']['ItemCounts'];
+		};
+		/**
+		 * @description A project's items, by kind. A kind the caller can't view at the
+		 *     project's organization is left out.
+		 */
+		EngineProjectItems: {
+			datasets?: components['schemas']['ProjectItem'][] | null;
+			forms?: components['schemas']['ProjectItem'][] | null;
+			scripts?: components['schemas']['ProjectItem'][] | null;
+			snippets?: components['schemas']['ProjectItem'][] | null;
+			workflows?: components['schemas']['ProjectItem'][] | null;
+		};
 		/** @description The Engine dashboard. */
 		EngineStats: {
 			/** @description The latest runs that haven't finished (at most 10). */
@@ -18733,6 +18867,11 @@ export interface components {
 			portal: boolean;
 			/** @description Its group in the portal, e.g. "Accounts". */
 			portalCategory?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its engine project (none: in no project).
+			 */
+			projectId?: string | null;
 			/**
 			 * Format: int32
 			 * @description The draft's revision, for saving it (it changes with each save).
@@ -19921,6 +20060,19 @@ export interface components {
 			/** Format: date-time */
 			syncedAt?: string | null;
 			target: string;
+		};
+		/** @description How many items of each kind a project holds. */
+		ItemCounts: {
+			/** Format: int64 */
+			datasets: number;
+			/** Format: int64 */
+			forms: number;
+			/** Format: int64 */
+			scripts: number;
+			/** Format: int64 */
+			snippets: number;
+			/** Format: int64 */
+			workflows: number;
 		};
 		/** @description An item, and where it is. */
 		ItemDetail: {
@@ -22643,6 +22795,15 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description An item in a project. */
+		ProjectItem: {
+			/** Format: uuid */
+			folderId?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+		};
 		ProjectPhase: {
 			/** Format: double */
 			budgetHours?: number | null;
@@ -25023,6 +25184,11 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			/**
+			 * Format: uuid
+			 * @description Its engine project (none: in no project).
+			 */
+			projectId?: string | null;
+			/**
 			 * Format: int32
 			 * @description The draft's revision, for saving it (it changes with each save).
 			 */
@@ -25177,6 +25343,21 @@ export interface components {
 		SetOrgModuleRequest: {
 			/** @description `false` turns it off here and below; `true` removes that. */
 			enabled: boolean;
+		};
+		SetProjectItemsRequest: {
+			/** @description 1 to 500 items of that kind, all changed or none. */
+			itemIds: string[];
+			/**
+			 * @description What's being added or taken out: workflows, forms, scripts, datasets
+			 *     or snippets.
+			 */
+			kind: components['schemas']['FolderKind'];
+			/**
+			 * Format: uuid
+			 * @description The project (of the items' organization) to put them in, or none to
+			 *     take them out of theirs.
+			 */
+			projectId?: string | null;
 		};
 		SetRequirementRequest: {
 			required: boolean;
@@ -25584,6 +25765,11 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description Its engine project (none: in no project).
+			 */
+			projectId?: string | null;
 			/**
 			 * Format: int32
 			 * @description The draft's revision, for saving it (it changes with each save).
@@ -27444,6 +27630,11 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description Its engine project (none: in no project).
+			 */
+			projectId?: string | null;
 			/**
 			 * Format: int32
 			 * @description Increases with every draft save.
@@ -36817,6 +37008,242 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_engine_projects: {
+		parameters: {
+			query?: {
+				/** @description Only this organization's projects. */
+				orgId?: string;
+				/** @description Include archived projects. */
+				archived?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProject'][];
+				};
+			};
+		};
+	};
+	create_engine_project: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateEngineProjectRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProject'];
+				};
+			};
+			/** @description The key is taken in the organization */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_engine_project_items: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetProjectItemsRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description A built-in item, an item of another organization, or an archived project */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_engine_project: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_engine_project: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_engine_project: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EngineProjectChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProject'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_engine_project_items: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EngineProjectItems'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

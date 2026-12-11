@@ -79,6 +79,8 @@
 	tagging={data.tagging}
 	canWrite={canManage}
 	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
+	projects={data.projects}
+	canManageProjects={data.user.grantedPermissions.includes('engine_project:manage')}
 	href={(d: Item) => resolve('/(app)/datasets/[id]', { id: d.id })}
 	searchText={(d: Item) =>
 		`${d.key} ${d.description ?? ''} ${d.columns.map((c) => c.name).join(' ')}`}
