@@ -19,7 +19,7 @@ export type ProjectTab = (typeof TABS)[number];
 export const load: PageLoad = async ({ data, url, params, fetch, depends }) => {
 	const wantedTab = url.searchParams.get('tab');
 	const tab: ProjectTab = TABS.find((t) => t === wantedTab) ?? 'overview';
-	const base = `/engine/projects/${encodeURIComponent(params.id)}`;
+	const base = `/engine/studio/${encodeURIComponent(params.id)}`;
 	let knowledgePage: KnowledgePage | null = null;
 	let missing: string | null = null;
 	if (tab === 'knowledge' && data.pages.length) {

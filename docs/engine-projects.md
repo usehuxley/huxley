@@ -6,15 +6,15 @@ Projects sit beside [folders](folders.md). An item is still in its own folder, a
 
 Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. [Git sync and packs](#in-git-sync-and-packs) carry whole projects, knowledge pages included ([ADR-127](adr/0127-engine-projects.md)).
 
-## The Projects page
+## The Studio page
 
-**Engine → Projects** (`/engine/projects`) lists the projects you can see, with each one's key, how many items of each kind it holds, its tags and when it last changed. Search by name, key, description or tag, or filter by tag. Archived projects are hidden until you tick **Archived** under **Status**.
+**Engine → Studio** (`/engine/studio`) lists the projects you can see, with each one's key, how many items of each kind it holds, its tags and when it last changed. Search by name, key, description or tag, or filter by tag. Archived projects are hidden until you tick **Archived** under **Status**.
 
 **New Project** makes one: give it a name (the key is made from the name until you change it), a description if you like, and its organization. It opens the new project's page.
 
 ## A project's page
 
-The header has the breadcrumb back to **Projects**, the project's name and key, and **Tags**. The pencil renames it and changes its description. The ⋮ menu has **Archive** (or **Restore**) and **Delete…**. Deleting a project keeps its items: they just leave the project, in their own folders.
+The header has the breadcrumb back to **Studio**, the project's name and key, and **Tags**. The pencil renames it and changes its description. The ⋮ menu has **Archive** (or **Restore**) and **Delete…**. Deleting a project keeps its items: they just leave the project, in their own folders.
 
 **Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets and Datasets, leaving out kinds you can't see. Each row has the item's name (open it in its editor), key, published version and draft, and when it last changed. With `engine_project:manage` and the permission to change that kind:
 

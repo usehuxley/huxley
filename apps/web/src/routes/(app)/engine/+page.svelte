@@ -129,14 +129,14 @@
 </script>
 
 <svelte:head>
-	<title>Engine dashboard · Huxley</title>
+	<title>Engine overview · Huxley</title>
 </svelte:head>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are resolve() plus a query string -->
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
-			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Engine</h1>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Overview</h1>
 			<p class="mt-1 text-sm text-fg-subtle">
 				Runs of published workflows you can see, {rangeLabel.toLowerCase()}. Test runs of drafts
 				aren't counted.

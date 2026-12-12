@@ -117,7 +117,7 @@ Values are checked against their column types. A write holds at most 10,000 rows
 
 ## The SQL console
 
-Instance administrators (`platform:datasets:sql`) can run read-only SQL over every organization's dataset rows under **Datasets → SQL Console**, or with `POST /api/v1/datasets/sql { query }`.
+Instance administrators (`platform:datasets:sql`) can run read-only SQL over every organization's dataset rows under **Engine → SQL Console** (also linked from the Datasets page), or with `POST /api/v1/datasets/sql { query }`.
 
 Limits:
 

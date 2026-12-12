@@ -47,13 +47,13 @@ test.describe('engine project pages', () => {
 		await page.goto('/engine');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 
-		// Engine → Projects.
+		// Engine → Studio.
 		await page
 			.getByRole('complementary', { name: 'Engine menu' })
-			.getByRole('link', { name: 'Projects', exact: true })
+			.getByRole('link', { name: 'Studio', exact: true })
 			.click();
-		await expect(page).toHaveURL(/\/engine\/projects$/);
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects');
+		await expect(page).toHaveURL(/\/engine\/studio$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Studio');
 
 		// New Project: the key follows the name.
 		await page.getByRole('button', { name: 'New Project' }).click();
@@ -64,7 +64,7 @@ test.describe('engine project pages', () => {
 		const org = dialog.getByLabel('Organization');
 		if (await org.count()) await org.selectOption(root.id);
 		await dialog.getByRole('button', { name: 'Create' }).click();
-		await expect(page).toHaveURL(/\/engine\/projects\/[0-9a-f-]{36}$/);
+		await expect(page).toHaveURL(/\/engine\/studio\/[0-9a-f-]{36}$/);
 		const projectUrl = page.url();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
 		await expect(page.getByText('Everything for the launch')).toBeVisible();
@@ -116,7 +116,7 @@ test.describe('engine project pages', () => {
 		await expect(scripts.getByRole('button', { name: 'New Script' })).toBeDisabled();
 
 		// The list hides it until Status asks for archived ones.
-		await page.goto('/engine/projects');
+		await page.goto('/engine/studio');
 		const table = page.getByRole('table', { name: 'Projects' });
 		const row = table.getByRole('row').filter({ hasText: project });
 		await expect(row).toHaveCount(0);

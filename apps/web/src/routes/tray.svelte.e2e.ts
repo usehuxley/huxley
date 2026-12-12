@@ -157,7 +157,7 @@ test.describe('the tab bar', () => {
 		await page.keyboard.press(shortcut!.replaceAll(/(\d)$/g, 'Digit$1'));
 		await expect(page).toHaveURL(/\/engine$/);
 		await page.keyboard.press('Alt+ArrowDown');
-		await expect(page).toHaveURL(/\/engine\/projects$/);
+		await expect(page).toHaveURL(/\/engine\/studio$/);
 		await page.keyboard.press('Alt+ArrowDown');
 		await expect(page).toHaveURL(/\/workflows$/);
 

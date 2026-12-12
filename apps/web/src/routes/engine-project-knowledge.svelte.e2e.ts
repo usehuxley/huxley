@@ -39,7 +39,7 @@ test.describe('engine project knowledge', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/engine/projects/${projectId}`);
+		await page.goto(`/engine/studio/${projectId}`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 
 		const tabs = page.getByRole('tablist', { name: 'Project' });

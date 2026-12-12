@@ -72,7 +72,7 @@
 	async function render(text: string) {
 		rendering = true;
 		try {
-			const res = await fetch(`/engine/projects/${projectId}/preview`, {
+			const res = await fetch(`/engine/studio/${projectId}/preview`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ body: text })

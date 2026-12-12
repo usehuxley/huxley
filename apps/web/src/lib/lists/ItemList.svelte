@@ -993,7 +993,7 @@
 								{#if item.projectId && projectById.get(item.projectId)}
 									{@const project = projectById.get(item.projectId)!}
 									<a
-										href={resolve('/(app)/engine/projects/[id]', { id: project.id })}
+										href={resolve('/(app)/engine/studio/[id]', { id: project.id })}
 										class="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-[7px] text-[11.5px] font-semibold whitespace-nowrap text-accent hover:underline"
 										title="Open project {project.name}"
 									>

@@ -6,7 +6,7 @@
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',
 		'/(app)/snippets/[id]',
-		'/(app)/engine/projects/[id]'
+		'/(app)/engine/studio/[id]'
 	];
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -257,7 +257,7 @@
 				href: '/workflows',
 				paths: [
 					'/engine',
-					'/engine/projects',
+					'/engine/studio',
 					'/workflows',
 					'/runs',
 					'/forms',
@@ -271,17 +271,31 @@
 				],
 				menu: [
 					{
+						items: [...item(can('workflow:read'), '/engine', 'Overview')]
+					},
+					{
+						label: 'Build',
 						items: [
-							...item(can('workflow:read'), '/engine', 'Dashboard'),
-							...item(can('engine_project:read'), '/engine/projects', 'Projects'),
+							...item(can('engine_project:read'), '/engine/studio', 'Studio'),
 							...item(can('workflow:read'), '/workflows', 'Workflows'),
-							...item(can('workflow:read'), '/runs', 'Runs'),
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
 							...item(can('script:read'), '/scripts', 'Scripts'),
 							...item(can('snippet:read'), '/snippets', 'Snippets'),
-							...item(can('integration:read'), '/integrations', 'Integrations'),
 							...item(can('dataset:read'), '/datasets', 'Datasets'),
-							...item(can('workflow:read'), '/variables', 'Variables'),
+							...item(can('workflow:read'), '/variables', 'Variables')
+						]
+					},
+					{
+						label: 'Examine',
+						items: [
+							...item(can('workflow:read'), '/runs', 'Runs'),
+							...item(can('platform:datasets:sql'), '/datasets/sql', 'SQL Console')
+						]
+					},
+					{
+						label: 'Connect',
+						items: [
+							...item(can('integration:read'), '/integrations', 'Integrations'),
 							...item(can('agent:read'), '/agents', 'Agents')
 						]
 					}

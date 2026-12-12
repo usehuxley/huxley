@@ -81,7 +81,7 @@ test.describe('engine dashboard', () => {
 			.getByRole('navigation', { name: 'Spaces' })
 			.getByRole('link', { name: 'Engine', exact: true })
 			.click();
-		await expect(page.getByRole('heading', { level: 1, name: 'Engine' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Engine numbers' })).toContainText('Success rate');
 
 		const failures = page.getByRole('list', { name: 'Top failures' });
