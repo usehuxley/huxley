@@ -18,7 +18,7 @@ The PSA already has `projects` (client work with phases, budgets and `project:*`
 - **Changing membership needs both** `engine_project:manage` at the organization and the kind's own write permission (as for moving between folders).
 - **Archiving hides a project** from lists and pickers. Its items stay in it, and it takes no new items until restored.
 - **Default grants:** Technician and Read-only get `engine_project:read` (they have the engine items' read permissions). Owner and Administrator hold `*`. They're the only built-in roles with `workflow:write`, so they're the ones who manage projects.
-- **In the lists,** a virtual Projects folder after the System folder opens onto each project's items (`?project=`). It's not a folder: no new folders, renames or drops, and items still count in their own folders.
+- **In the lists,** each item's row shows its project, linking to the project's page, and Add to Project… / Remove from Project change membership. A project's items are reached from its own page, not from a folder in the lists. (2026-12-12, sc-95: the virtual Projects folder that first opened onto each project's items, `?project=`, was removed. `?project=` now only picks the project in a list's New … dialog, as the project page's New buttons link with `?new=1&project=`.)
 
 ## Later slices
 
