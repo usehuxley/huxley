@@ -8,6 +8,10 @@
 	move, tag, add to an engine project, and archive or restore it where the
 	page allows.
 
+	When the person sees more than one organization, folder rows name
+	theirs, items get an Organization column, and an Organization filter
+	shows once items come from more than one.
+
 	The System and Packs folders always head the top level, even before
 	the API has made them (see ./specialFolders.ts).
 
@@ -49,6 +53,7 @@
 	import {
 		Archive,
 		ArchiveRestore,
+		Building2,
 		ChevronRight,
 		EllipsisVertical,
 		ExternalLink,
@@ -166,7 +171,15 @@
 	let current = $derived(byId.get(page.url.searchParams.get('folder') ?? ''));
 	/** The folder shown is a placeholder: it holds nothing and takes nothing. */
 	let placeholder = $derived(!!current && isPlaceholder(current));
-	let manyOrgs = $derived(new Set(apiFolders.map((f) => f.orgId)).size > 1);
+	/**
+	 * The person sees more than one organization: folders and items say
+	 * whose they are (an Organization column), and items filter by it.
+	 */
+	let manyOrgs = $derived(
+		orgs.length > 1 || new Set([...apiFolders, ...items].map((x) => x.orgId)).size > 1
+	);
+	/** The Organization column, when there is one: 1, else 0 (for colspans). */
+	let orgCols = $derived(manyOrgs ? 1 : 0);
 	/** Whether items may be filed in a folder. */
 	const droppable = (f: Folder) => !f.system && !isPlaceholder(f);
 	const kids = (parent: string | null) =>
@@ -228,9 +241,24 @@
 			.sort((a, b) => a.label.localeCompare(b.label))
 	);
 
+	// ---------- organizations ----------
+	let orgFilter: string[] = $state([]);
+	let orgOptions = $derived(
+		orgs
+			.map((o) => ({
+				value: o.id,
+				label: o.name,
+				count: items.filter((i) => i.orgId === o.id).length
+			}))
+			.filter((o) => o.count > 0)
+			.sort((a, b) => a.label.localeCompare(b.label))
+	);
+
 	// ---------- search, filters and layout ----------
 	let query = $state('');
-	let anyFilter = $derived(query.trim() !== '' || tagFilter.length > 0 || filtering);
+	let anyFilter = $derived(
+		query.trim() !== '' || tagFilter.length > 0 || orgFilter.length > 0 || filtering
+	);
 	const modeKey = $derived(`huxley:list-mode:${noun.many}`);
 	let mode = $state<'folders' | 'list'>('folders');
 	$effect(() => {
@@ -251,6 +279,7 @@
 	function clearFilters() {
 		query = '';
 		tagFilter = [];
+		orgFilter = [];
 		onClearFilters?.();
 	}
 	function found(item: T): boolean {
@@ -262,6 +291,7 @@
 			if (!text.includes(q)) return false;
 		}
 		if (tagFilter.length && !tagsOf[item.id]?.some((t) => tagFilter.includes(t.id))) return false;
+		if (orgFilter.length && !orgFilter.includes(item.orgId)) return false;
 		return matches(item);
 	}
 
@@ -597,7 +627,7 @@
 		ondrop={(e) => drop(e, f)}
 	>
 		<td></td>
-		<td colspan={columns.length + 2} class="h-[46px] px-2.5">
+		<td colspan={columns.length + 2 + orgCols} class="h-[46px] px-2.5">
 			<button
 				type="button"
 				class="flex w-full items-center gap-2.5 text-left"
@@ -818,6 +848,14 @@
 				{/snippet}
 			</FilterMenu>
 		{/if}
+		{#if manyOrgs && orgOptions.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				options={orgOptions}
+				bind:selected={orgFilter}
+			/>
+		{/if}
 		{@render filters?.()}
 		{#if anyFilter}
 			<button
@@ -876,6 +914,13 @@
 					>
 						{Title(noun.one)}
 					</th>
+					{#if manyOrgs}
+						<th
+							class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
+						>
+							Organization
+						</th>
+					{/if}
 					{#each columns as c (c.label)}
 						<th
 							class="border-b border-border px-2.5 py-2 text-xs font-bold whitespace-nowrap text-fg-subtle {c.align ===
@@ -896,7 +941,7 @@
 				{#if creating}
 					<tr class="border-b border-border">
 						<td></td>
-						<td colspan={columns.length + 2} class="h-[46px] px-2.5">
+						<td colspan={columns.length + 2 + orgCols} class="h-[46px] px-2.5">
 							<form
 								class="flex flex-wrap items-center gap-2.5"
 								onsubmit={(e) => {
@@ -939,7 +984,7 @@
 				{/each}
 				{#if nothingYet && !creating}
 					<tr>
-						<td colspan={columns.length + 3} class="whitespace-normal">
+						<td colspan={columns.length + 3 + orgCols} class="whitespace-normal">
 							<EmptyState title="No {noun.many} yet" description={emptyDescription}>
 								{#snippet icon()}{@render emptyIcon()}{/snippet}
 							</EmptyState>
@@ -1013,6 +1058,11 @@
 								{/if}
 							</div>
 						</td>
+						{#if manyOrgs}
+							<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
+								{orgName.get(item.orgId) ?? ''}
+							</td>
+						{/if}
 						{@render cells(item)}
 						<td class="w-10 px-1.5 text-right">{@render rowMenu(item)}</td>
 					</tr>
@@ -1020,7 +1070,7 @@
 				{#if !subfolders.length && !shown.length && !creating && !nothingYet}
 					<tr>
 						<td
-							colspan={columns.length + 3}
+							colspan={columns.length + 3 + orgCols}
 							class="h-[120px] px-4 text-center whitespace-normal text-fg-subtle"
 						>
 							{anyFilter

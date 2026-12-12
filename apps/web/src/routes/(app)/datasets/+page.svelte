@@ -11,7 +11,7 @@
 		Select,
 		type FilterOption
 	} from '@usehuxley/ui';
-	import { Building2, Clock, Database, Package, Plus } from '@lucide/svelte';
+	import { Clock, Database, Package, Plus } from '@lucide/svelte';
 	import ItemList from '#lib/lists/ItemList.svelte';
 	import OrgProjectFields from '#lib/lists/OrgProjectFields.svelte';
 	import { openFromAddress } from '#lib/lists/newDialog.svelte.ts';
@@ -37,16 +37,10 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 
-	// Filters of this page (tags and search are the list's own).
-	let orgFilter: string[] = $state([]);
+	// Filters of this page (tags, organizations and search are the list's own).
 	let sourceFilter: string[] = $state([]);
 	let updatedFilter: string[] = $state([]);
 	const count = (test: (d: Item) => boolean) => data.datasets.filter(test).length;
-	let orgFilterOptions: FilterOption[] = $derived(
-		data.orgs
-			.map((o) => ({ value: o.id, label: o.name, count: count((d) => d.orgId === o.id) }))
-			.filter((o) => o.count > 0)
-	);
 	const SOURCE: [string, string, (d: Item) => boolean][] = [
 		['custom', 'Made here', (d) => !d.system],
 		['builtin', 'Built-in', (d) => d.system]
@@ -64,7 +58,6 @@
 	const passes = (list: [string, string, (d: Item) => boolean][], chosen: string[], d: Item) =>
 		!chosen.length || list.some(([v, , test]) => chosen.includes(v) && test(d));
 	function matches(d: Item): boolean {
-		if (orgFilter.length && !orgFilter.includes(d.orgId)) return false;
 		return passes(SOURCE, sourceFilter, d) && passes(UPDATED, updatedFilter, d);
 	}
 </script>
@@ -88,9 +81,8 @@
 		`${d.key} ${d.description ?? ''} ${d.columns.map((c) => c.name).join(' ')}`}
 	columns={[{ label: 'Key' }, { label: 'Columns' }, { label: 'Updated' }]}
 	{matches}
-	filtering={orgFilter.length + sourceFilter.length + updatedFilter.length > 0}
+	filtering={sourceFilter.length + updatedFilter.length > 0}
 	onClearFilters={() => {
-		orgFilter = [];
 		sourceFilter = [];
 		updatedFilter = [];
 	}}
@@ -107,14 +99,6 @@
 	{/snippet}
 
 	{#snippet filters()}
-		{#if orgFilterOptions.length > 1}
-			<FilterMenu
-				label="Organization"
-				icon={Building2}
-				options={orgFilterOptions}
-				bind:selected={orgFilter}
-			/>
-		{/if}
 		<FilterMenu
 			label="Source"
 			icon={Package}
