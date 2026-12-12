@@ -66,7 +66,7 @@ test.describe('engine projects', () => {
 			table.getByRole('row').filter({ has: page.getByText('Projects', { exact: true }) })
 		).toHaveCount(0);
 		await row.getByRole('link', { name: project }).click();
-		await expect(page).toHaveURL(/\/engine\/[a-z]+\/[0-9a-f-]{36}$/);
+		await expect(page).toHaveURL(/\/engine\/studio\/[0-9a-f-]{36}$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
 		await expect(
 			page.getByRole('region', { name: 'Workflows' }).getByRole('link', { name })

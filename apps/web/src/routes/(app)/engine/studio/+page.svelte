@@ -68,7 +68,7 @@
 		statusFilter = [];
 		tagFilter = [];
 	}
-	const href = (p: Project) => resolve('/(app)/engine/projects/[id]', { id: p.id });
+	const href = (p: Project) => resolve('/(app)/engine/studio/[id]', { id: p.id });
 	function rowClick(e: MouseEvent, p: Project) {
 		if ((e.target as HTMLElement).closest('a, button')) return;
 		void goto(href(p));
@@ -87,13 +87,13 @@
 </script>
 
 <svelte:head>
-	<title>Projects · Huxley</title>
+	<title>Studio · Huxley</title>
 </svelte:head>
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
-			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Projects</h1>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Studio</h1>
 			<p class="mt-1 text-[13.5px] text-fg-subtle">
 				Engine projects group the workflows, forms, scripts, snippets and datasets you work on
 				together. Each item stays in its own folder too.

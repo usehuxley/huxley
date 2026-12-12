@@ -38,7 +38,7 @@
 		tray.open({
 			key: `engine-project:${project.id}`,
 			kind: 'other',
-			href: `/engine/projects/${project.id}`,
+			href: `/engine/studio/${project.id}`,
 			title: project.name,
 			subtitle: 'Project'
 		});
@@ -127,7 +127,7 @@
 </script>
 
 <svelte:head>
-	<title>{project.name} · Projects · Huxley</title>
+	<title>{project.name} · Studio · Huxley</title>
 </svelte:head>
 
 <!-- What Remove from Project submits. -->
@@ -138,8 +138,8 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
 	<EditorHeader
-		section="Projects"
-		sectionHref={resolve('/(app)/engine/projects')}
+		section="Studio"
+		sectionHref={resolve('/(app)/engine/studio')}
 		crumbs={[]}
 		name={project.name}
 		itemKey={project.key}

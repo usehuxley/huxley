@@ -45,6 +45,6 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not make the project.')
 			});
 		}
-		redirect(303, `/engine/projects/${data.id}`);
+		redirect(303, `/engine/studio/${data.id}`);
 	}
 };

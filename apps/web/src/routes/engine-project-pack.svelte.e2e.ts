@@ -89,7 +89,7 @@ test.describe('engine project pack', () => {
 
 		const page = await (await browser.newContext({ acceptDownloads: true })).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/engine/projects/${projectId}`);
+		await page.goto(`/engine/studio/${projectId}`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('tablist', { name: 'Project' }).getByRole('tab', { name: 'Pack' }).click();
 		await expect(page).toHaveURL(/\?tab=pack$/);
@@ -196,7 +196,7 @@ test.describe('engine project pack', () => {
 		}[];
 		const installed = there.find((p) => p.key === `pk-${stamp}`)!;
 		expect(installed.counts.workflows).toBe(1);
-		await page.goto(`/engine/projects/${installed.id}?tab=knowledge`);
+		await page.goto(`/engine/studio/${installed.id}?tab=knowledge`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(page.getByText(`Conventions ${stamp}`).first()).toBeVisible();
 		await expect(page.getByText('What this project is for.').first()).toBeVisible();

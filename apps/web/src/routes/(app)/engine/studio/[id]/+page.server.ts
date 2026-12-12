@@ -241,12 +241,12 @@ export const actions: Actions = {
 	assistantStart: (event) =>
 		startConversation(
 			event,
-			(id) => `/engine/projects/${event.params.id}?tab=assistant&conversation=${id}`
+			(id) => `/engine/studio/${event.params.id}?tab=assistant&conversation=${id}`
 		),
 	assistantSay: sayInConversation,
 	assistantDecide: decideInConversation,
 	assistantDelete: (event) =>
-		deleteConversation(event, `/engine/projects/${event.params.id}?tab=assistant`),
+		deleteConversation(event, `/engine/studio/${event.params.id}?tab=assistant`),
 	tag: itemTagAction('engine_project'),
 	add: (event) => setItems(event, true),
 	remove: (event) => setItems(event, false),
@@ -267,6 +267,6 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not delete the project.')
 			});
 		}
-		redirect(303, '/engine/projects');
+		redirect(303, '/engine/studio');
 	}
 };

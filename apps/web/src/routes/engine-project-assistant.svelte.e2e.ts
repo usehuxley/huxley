@@ -145,7 +145,7 @@ test.describe('engine project assistant', () => {
 
 			const page = await (await browser.newContext()).newPage();
 			await signInPage(page, ownerEmail, ownerPassword);
-			await page.goto(`/engine/projects/${projectId}`);
+			await page.goto(`/engine/studio/${projectId}`);
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 
 			// The Assistant tab: no conversations yet, and starters to pick from.
@@ -279,7 +279,7 @@ test.describe('engine project assistant', () => {
 
 			const page = await (await browser.newContext()).newPage();
 			await signInPage(page, ownerEmail, ownerPassword);
-			await page.goto(`/engine/projects/${projectId}?tab=assistant`);
+			await page.goto(`/engine/studio/${projectId}?tab=assistant`);
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 			await page.getByLabel('Message').fill('Make a request form');
 			await page.getByRole('button', { name: 'Ask', exact: true }).click();
