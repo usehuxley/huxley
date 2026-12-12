@@ -9,7 +9,7 @@ const apiUrl = process.env.HUXLEY_API_URL;
 test.describe('engine projects', () => {
 	test.skip(!ownerEmail || !ownerPassword || !apiUrl, 'needs E2E_EMAIL, E2E_PASSWORD and the API');
 
-	test('a workflow joins a new project from its row, shows in Projects, and leaves', async ({
+	test('a workflow joins a new project from its row, links to it, and leaves', async ({
 		browser
 	}) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -59,36 +59,25 @@ test.describe('engine projects', () => {
 		await drawer.getByRole('button', { name: 'Create and Add' }).click();
 		await expect(page.getByText(`${project} made. Added to the project.`)).toBeVisible();
 		// The row shows its project, and it stays in its folder.
-		await expect(row.getByRole('button', { name: project })).toBeVisible();
+		await expect(row.getByRole('link', { name: project })).toBeVisible();
 
-		// Projects → the project lists it.
-		await table
-			.getByRole('row')
-			.filter({ has: page.getByText('Projects', { exact: true }) })
-			.click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects');
-		await table
-			.getByRole('row')
-			.filter({ has: page.getByText(project, { exact: true }) })
-			.click();
+		// No Projects folder in the list: the chip opens the project's page.
+		await expect(
+			table.getByRole('row').filter({ has: page.getByText('Projects', { exact: true }) })
+		).toHaveCount(0);
+		await row.getByRole('link', { name: project }).click();
+		await expect(page).toHaveURL(/\/engine\/[a-z]+\/[0-9a-f-]{36}$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
-		await expect(page).toHaveURL(/[?&]project=/);
-		const crumbs = page.getByRole('navigation', { name: 'Folders' });
-		await expect(crumbs.getByRole('button', { name: 'Projects' })).toBeVisible();
-		await expect(table.getByRole('link', { name })).toBeVisible();
-		// No folders are made here.
-		await expect(page.getByRole('button', { name: 'New Folder' })).toHaveCount(0);
+		await expect(
+			page.getByRole('region', { name: 'Workflows' }).getByRole('link', { name })
+		).toBeVisible();
 
-		// Remove from Project takes it out.
+		// Remove from Project takes it out, and it keeps its folder.
+		await page.goto('/workflows');
 		await row.getByRole('button', { name: `Actions for ${name}` }).click();
 		await menu.getByRole('menuitem', { name: 'Remove from Project' }).click();
 		await expect(page.getByText('Removed from the project.')).toBeVisible();
-		await expect(table.getByRole('link', { name })).toHaveCount(0);
-		await expect(table).toContainText('No workflows in this project yet.');
-
-		// Back in All workflows, without a project chip.
-		await crumbs.getByRole('button', { name: 'All workflows' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows');
-		await expect(row.getByRole('button', { name: project })).toHaveCount(0);
+		await expect(row.getByRole('link', { name: project })).toHaveCount(0);
+		await expect(table.getByRole('link', { name })).toBeVisible();
 	});
 });

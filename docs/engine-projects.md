@@ -113,14 +113,13 @@ Pages a pack installed remember it, as items do, so an upgrade knows which are i
 
 ## Making items in a project
 
-Each list's **New** dialog has a **Project** field when the organization has projects and you may manage them. It starts with the project you're looking at (`?project=` in the address). `?new=1` on a list page opens the dialog, as the project page's **New** buttons do.
+Each list's **New** dialog has a **Project** field when the organization has projects and you may manage them. It starts with the project named in the address (`?project=`), as when you come from a project's page. `?new=1` on a list page opens the dialog, as the project page's **New** buttons do.
 
 ## In the lists
 
 - **A project belongs to an organization.** It has a name, a **key** (lowercase letters, digits and dashes, unique in its organization) and an optional description.
 - **An item is in at most one project,** and only a project of its own organization. Built-in items (from Huxley's built-in packs) can't join.
-- **On each list page** (workflows, forms, scripts, snippets and datasets), a **Projects** row comes after the System folder. Open it to see a row for each project, with how many items of that kind it holds. Open a project to list its items, wherever they're filed (`?project=` in the address). The breadcrumb goes back to **Projects** and to the whole list. You can't make folders or drag items in here.
-- **Each row shows its project.** Click the project's name to open it.
+- **Each row shows its project** on the list pages (workflows, forms, scripts, snippets and datasets). Click the project's name to open the project's page, which lists its items of every kind, wherever they're filed. The lists have no folder for projects.
 - **Add to Project…** in a row's ⋮ menu, or in the bar that appears when you tick several rows, puts items in a project. **New Project…** makes one there and then: give it a name, and the key is made from the name (change it before you create the project if you like). **Remove from Project** takes items out.
 - **Archiving** a project hides it from lists and pickers. Its items stay in it. Archive and restore it from its page's ⋮ menu.
 - **Deleting** a project leaves its items where they are, in no project.
