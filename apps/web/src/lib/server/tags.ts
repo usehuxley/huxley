@@ -51,15 +51,18 @@ export async function loadItemTags(event: RequestEvent, entityType: TaggedType, 
 
 /**
  * The `tag` form action for a record's page (ItemTags posts to it): puts the
- * chosen tag on the record (`params.id`), or takes it off with `untag`.
+ * chosen tag on the record (`params.id`, or the form's `idField` on a page
+ * that lists many), or takes it off with `untag`.
  */
-export function itemTagAction(entityType: TaggedType) {
+export function itemTagAction(entityType: TaggedType, idField?: string) {
 	return async (event: RequestEvent) => {
 		const form = await event.request.formData();
+		const id = idField ? formString(form, idField) : (event.params.id ?? '');
+		if (!id) return fail(400, { message: 'Choose what to tag.' });
 		const remove = formString(form, 'untag') === 'true';
 		const chosen = remove ? { tagId: formString(form, 'tagId') } : await chosenTag(event, form);
 		if (!('tagId' in chosen)) return chosen;
-		const path = { entity_type: entityType, id: event.params.id ?? '', tag_id: chosen.tagId };
+		const path = { entity_type: entityType, id, tag_id: chosen.tagId };
 		const { error: problem, response } = remove
 			? await api(event).DELETE('/api/v1/entities/{entity_type}/{id}/tags/{tag_id}', {
 					params: { path }
