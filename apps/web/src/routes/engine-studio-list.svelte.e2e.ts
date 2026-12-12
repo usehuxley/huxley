@@ -89,7 +89,7 @@ test.describe('studio list', () => {
 		await expect(page.getByText('Project restored.')).toBeVisible();
 		// Active again: hidden while Status shows only archived ones.
 		await expect(row).toHaveCount(0);
-		await page.getByRole('button', { name: 'Clear filters' }).click();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		await expect(row).toBeVisible();
 		await expect(row).not.toContainText('Archived');
 

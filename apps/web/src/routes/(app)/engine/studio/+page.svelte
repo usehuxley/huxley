@@ -17,6 +17,7 @@
 	import {
 		Archive,
 		ArchiveRestore,
+		Building2,
 		CircleDot,
 		EllipsisVertical,
 		ExternalLink,
@@ -44,7 +45,10 @@
 	let canManage = $derived(data.user.grantedPermissions.includes('engine_project:manage'));
 	let canManageTags = $derived(data.user.grantedPermissions.includes('tag:manage'));
 	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
-	let manyOrgs = $derived(new Set(data.projects.map((p) => p.orgId)).size > 1);
+	/** The person sees more than one organization: an Organization column, and a filter. */
+	let manyOrgs = $derived(
+		data.orgs.length > 1 || new Set(data.projects.map((p) => p.orgId)).size > 1
+	);
 	let tagById = $derived(new Map(data.tags.map((t) => [t.id, t])));
 	const tagsOf = (p: Project) =>
 		p.tagIds
@@ -71,11 +75,25 @@
 			.filter((o) => o.count > 0)
 			.toSorted((a, b) => a.label.localeCompare(b.label))
 	);
-	let anyFilter = $derived(query.trim() !== '' || statusFilter.length > 0 || tagFilter.length > 0);
+	let orgFilter: string[] = $state([]);
+	let orgFilterOptions: FilterOption[] = $derived(
+		data.orgs
+			.map((o) => ({
+				value: o.id,
+				label: o.name,
+				count: data.projects.filter((p) => p.orgId === o.id).length
+			}))
+			.filter((o) => o.count > 0)
+			.toSorted((a, b) => a.label.localeCompare(b.label))
+	);
+	let anyFilter = $derived(
+		query.trim() !== '' || statusFilter.length > 0 || tagFilter.length > 0 || orgFilter.length > 0
+	);
 	function shown(p: Project): boolean {
 		const status = p.archived ? 'archived' : 'active';
 		if (statusFilter.length ? !statusFilter.includes(status) : p.archived) return false;
 		if (tagFilter.length && !p.tagIds.some((t) => tagFilter.includes(t))) return false;
+		if (orgFilter.length && !orgFilter.includes(p.orgId)) return false;
 		const q = query.trim().toLowerCase();
 		if (!q) return true;
 		return [p.name, p.key, p.description ?? '', ...tagsOf(p).map((t) => t.name)]
@@ -88,6 +106,7 @@
 		query = '';
 		statusFilter = [];
 		tagFilter = [];
+		orgFilter = [];
 	}
 	const href = (p: Project) => resolve('/(app)/engine/studio/[id]', { id: p.id });
 	function rowClick(e: MouseEvent, p: Project) {
@@ -274,6 +293,14 @@
 				{/snippet}
 			</FilterMenu>
 		{/if}
+		{#if manyOrgs && orgFilterOptions.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				options={orgFilterOptions}
+				bind:selected={orgFilter}
+			/>
+		{/if}
 		<FilterMenu
 			label="Status"
 			icon={CircleDot}
@@ -286,7 +313,7 @@
 				class="text-[13px] font-semibold text-accent hover:underline"
 				onclick={clearFilters}
 			>
-				Clear filters
+				Clear Filters
 			</button>
 		{/if}
 		{#if archivedCount && !statusFilter.includes('archived')}
@@ -310,7 +337,7 @@
 			<table class="w-full min-w-[760px] border-collapse text-sm" aria-label="Projects">
 				<thead>
 					<tr>
-						{#each ['Project', 'Items', 'Updated'] as label (label)}
+						{#each manyOrgs ? ['Project', 'Organization', 'Items', 'Updated'] : ['Project', 'Items', 'Updated'] as label (label)}
 							<th
 								class="border-b border-border px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
 							>
@@ -341,9 +368,6 @@
 									{#if p.archived}<Chip>Archived</Chip>{/if}
 								</div>
 								<div class="mt-1 flex flex-wrap items-center gap-1.5">
-									{#if manyOrgs}
-										<span class="text-xs text-fg-subtle">{orgName.get(p.orgId) ?? ''}</span>
-									{/if}
 									{#each tagsOf(p) as tag (tag.id)}
 										<TagChip
 											name={tag.name}
@@ -363,13 +387,18 @@
 									{/if}
 								</div>
 							</td>
+							{#if manyOrgs}
+								<td class="px-3 text-[13px] whitespace-nowrap text-fg-muted">
+									{orgName.get(p.orgId) ?? ''}
+								</td>
+							{/if}
 							<td class="px-3 text-[13px] text-fg-muted">{countsLine(p.counts)}</td>
 							<td class="px-3 text-[13px] whitespace-nowrap text-fg-muted">{ago(p.updatedAt)}</td>
 							<td class="w-10 px-1.5 text-right">{@render rowMenu(p)}</td>
 						</tr>
 					{:else}
 						<tr>
-							<td colspan="4" class="h-[120px] px-4 text-center text-fg-subtle">
+							<td colspan={manyOrgs ? 5 : 4} class="h-[120px] px-4 text-center text-fg-subtle">
 								{anyFilter ? 'No projects match these filters.' : 'Every project is archived.'}
 							</td>
 						</tr>
