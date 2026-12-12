@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { DropdownMenu } from 'bits-ui';
+	import { applyAction, deserialize, enhance } from '$app/forms';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import {
 		Button,
 		Dialog,
@@ -9,12 +11,30 @@
 		Field,
 		FilterMenu,
 		Select,
+		toast,
 		type FilterOption
 	} from '@usehuxley/ui';
-	import { CircleDot, FolderKanban, Plus, Search, Tag as TagIcon } from '@lucide/svelte';
+	import {
+		Archive,
+		ArchiveRestore,
+		CircleDot,
+		EllipsisVertical,
+		ExternalLink,
+		FolderKanban,
+		Link,
+		Pencil,
+		Plus,
+		Search,
+		SquareArrowOutUpRight,
+		Tag as TagIcon,
+		Trash2
+	} from '@lucide/svelte';
+	import { toastMessages } from '#lib/library/editor.svelte.ts';
 	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
+	import RenameDialog from '#lib/library/RenameDialog.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import TagChip from '#lib/lists/TagChip.svelte';
+	import TagsDrawer from '#lib/tags/TagsDrawer.svelte';
 	import { countsLine } from '#lib/projects/kinds.ts';
 	import { ago } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
@@ -22,6 +42,7 @@
 	let { data, form }: PageProps = $props();
 	type Project = (typeof data.projects)[number];
 	let canManage = $derived(data.user.grantedPermissions.includes('engine_project:manage'));
+	let canManageTags = $derived(data.user.grantedPermissions.includes('tag:manage'));
 	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
 	let manyOrgs = $derived(new Set(data.projects.map((p) => p.orgId)).size > 1);
 	let tagById = $derived(new Map(data.tags.map((t) => [t.id, t])));
@@ -74,17 +95,142 @@
 		void goto(href(p));
 	}
 
-	// New project.
+	// A row's ⋮ menu and "+ Tag" act on one project, through this page's actions.
+	let target = $state<Project | null>(null);
+	let tagsOpen = $state(false);
+	let renameOpen = $state(false);
+	let deleteOpen = $state(false);
+	function startOn(p: Project, open: 'tags' | 'rename' | 'delete') {
+		target = p;
+		if (open === 'tags') tagsOpen = true;
+		else if (open === 'rename') renameOpen = true;
+		else deleteOpen = true;
+	}
+	/** The project the drawer or a dialog is for, as it is now (after changes). */
+	let current: Project | null = $derived(
+		target && (data.projects.find((p) => p.id === target?.id) ?? target)
+	);
+	async function act(action: string, p: Project): Promise<boolean> {
+		const body = new FormData();
+		body.append('projectId', p.id);
+		const response = await fetch(`${page.url.pathname}?/${action}`, {
+			method: 'POST',
+			body,
+			headers: { 'x-sveltekit-action': 'true' }
+		});
+		const result = deserialize(await response.text());
+		const message =
+			result.type === 'success' || result.type === 'failure'
+				? (result.data as { message?: string } | undefined)?.message
+				: undefined;
+		if (result.type === 'success') {
+			if (message) toast.push({ title: message, tone: 'success' });
+			await invalidateAll();
+			return true;
+		}
+		if (result.type === 'failure') {
+			toast.push({ title: message ?? 'Something went wrong.', tone: 'danger' });
+		} else {
+			await applyAction(result);
+		}
+		return false;
+	}
+	async function archive(p: Project) {
+		if (p.archived) {
+			await act('restore', p);
+			return;
+		}
+		if (!confirm(`Archive ${p.name}? It's hidden from lists and pickers until it's restored.`)) {
+			return;
+		}
+		await act('archive', p);
+	}
+	async function remove() {
+		if (current && (await act('delete', current))) deleteOpen = false;
+	}
+	async function copyLink(p: Project) {
+		try {
+			await navigator.clipboard.writeText(new URL(href(p), page.url.origin).href);
+			toast.push({ title: 'Link copied.', tone: 'success' });
+		} catch {
+			toast.push({ title: 'Could not copy the link.', tone: 'danger' });
+		}
+	}
+	const MENU_ITEM =
+		'flex cursor-default items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] outline-none data-highlighted:bg-surface-sunken';
+
+	// New project. Its failures show in its dialog; Rename's show as toasts.
 	let creating = $state(false);
+	let createError = $derived(form && 'create' in form ? form.message : null);
 	$effect(() => {
-		if (form?.message) creating = true;
+		if (createError) creating = true;
 	});
+	toastMessages(() => (form && 'create' in form ? null : form));
 	let orgId = $state('');
 	$effect(() => {
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 </script>
+
+{#snippet rowMenu(p: Project)}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger
+			class="grid size-8 place-items-center rounded-control text-fg-subtle hover:bg-surface hover:text-fg data-[state=open]:bg-surface data-[state=open]:text-fg"
+			aria-label="Actions for {p.name}"
+		>
+			<EllipsisVertical size={16} />
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Portal>
+			<DropdownMenu.Content
+				align="end"
+				sideOffset={4}
+				class="z-50 flex min-w-48 flex-col rounded-card border border-border-strong bg-surface-raised p-1.5 shadow-overlay outline-none"
+				aria-label="Actions for {p.name}"
+			>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg">
+					{#snippet child({ props })}
+						<a {...props} href={href(p)}>
+							<SquareArrowOutUpRight size={15} class="text-fg-subtle" /> Open
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg">
+					{#snippet child({ props })}
+						<a {...props} href={href(p)} target="_blank" rel="noopener">
+							<ExternalLink size={15} class="text-fg-subtle" /> Open in New Tab
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => copyLink(p)}>
+					<Link size={15} class="text-fg-subtle" /> Copy Link
+				</DropdownMenu.Item>
+				{#if canManage}
+					<DropdownMenu.Separator class="my-1 h-px bg-border" />
+					<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startOn(p, 'rename')}>
+						<Pencil size={15} class="text-fg-subtle" /> Rename…
+					</DropdownMenu.Item>
+					<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startOn(p, 'tags')}>
+						<TagIcon size={15} class="text-fg-subtle" /> Tags…
+					</DropdownMenu.Item>
+					<DropdownMenu.Separator class="my-1 h-px bg-border" />
+					{#if p.archived}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => archive(p)}>
+							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
+						</DropdownMenu.Item>
+					{:else}
+						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => archive(p)}>
+							<Archive size={15} class="text-fg-subtle" /> Archive…
+						</DropdownMenu.Item>
+					{/if}
+					<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => startOn(p, 'delete')}>
+						<Trash2 size={15} /> Delete…
+					</DropdownMenu.Item>
+				{/if}
+			</DropdownMenu.Content>
+		</DropdownMenu.Portal>
+	</DropdownMenu.Root>
+{/snippet}
 
 <svelte:head>
 	<title>Studio · Huxley</title>
@@ -171,6 +317,9 @@
 								{label}
 							</th>
 						{/each}
+						<th class="w-10 border-b border-border px-1.5 py-2">
+							<span class="sr-only">Actions</span>
+						</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -203,14 +352,24 @@
 											onclick={() => (tagFilter = [tag.id])}
 										/>
 									{/each}
+									{#if canManage}
+										<button
+											type="button"
+											class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
+											onclick={() => startOn(p, 'tags')}
+										>
+											+ Tag
+										</button>
+									{/if}
 								</div>
 							</td>
 							<td class="px-3 text-[13px] text-fg-muted">{countsLine(p.counts)}</td>
 							<td class="px-3 text-[13px] whitespace-nowrap text-fg-muted">{ago(p.updatedAt)}</td>
+							<td class="w-10 px-1.5 text-right">{@render rowMenu(p)}</td>
 						</tr>
 					{:else}
 						<tr>
-							<td colspan="3" class="h-[120px] px-4 text-center text-fg-subtle">
+							<td colspan="4" class="h-[120px] px-4 text-center text-fg-subtle">
 								{anyFilter ? 'No projects match these filters.' : 'Every project is archived.'}
 							</td>
 						</tr>
@@ -244,10 +403,46 @@
 		{:else}
 			<input type="hidden" name="orgId" value={orgId} />
 		{/if}
-		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		{#if createError}<p class="text-sm text-danger" role="alert">{createError}</p>{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
 			<Button type="submit" variant="primary">Create</Button>
 		</div>
 	</form>
 </Dialog>
+
+{#if current}
+	<TagsDrawer
+		bind:open={tagsOpen}
+		tags={tagsOf(current)}
+		allTags={data.tags}
+		canEdit={canManage}
+		{canManageTags}
+		noun="project"
+		description={current.name}
+		fields={[['projectId', current.id]]}
+	/>
+	{#key current.id}
+		<RenameDialog
+			bind:open={renameOpen}
+			name={current.name}
+			description={current.description}
+			action="?/details"
+		>
+			{#snippet extra()}
+				<input type="hidden" name="projectId" value={current?.id} />
+			{/snippet}
+		</RenameDialog>
+	{/key}
+	<Dialog bind:open={deleteOpen} title="Delete {current.name}?">
+		<div class="flex flex-col gap-4">
+			<p class="text-sm text-fg">
+				Its items are kept. They just leave the project and stay in their folders.
+			</p>
+			<div class="flex justify-end gap-2">
+				<Button variant="ghost" onclick={() => (deleteOpen = false)}>Cancel</Button>
+				<Button variant="danger" onclick={remove}>Delete Project</Button>
+			</div>
+		</div>
+	</Dialog>
+{/if}

@@ -10,6 +10,8 @@ Each project has its own page, with an overview of its items, its knowledge page
 
 **Engine → Studio** (`/engine/studio`) lists the projects you can see, with each one's key, how many items of each kind it holds, its tags and when it last changed. Search by name, key, description or tag, or filter by tag. Archived projects are hidden until you tick **Archived** under **Status**.
 
+With `engine_project:manage`, **+ Tag** on a row adds or removes its tags (or makes a new one, with `tag:manage`), and each row ends in a ⋮ menu: **Open**, **Open in New Tab**, **Copy Link**, **Rename…** (name and description), **Tags…**, **Archive…** (or **Restore**) and **Delete…**. Without it the menu just opens the project or copies its link.
+
 **New Project** makes one: give it a name (the key is made from the name until you change it), a description if you like, and its organization. It opens the new project's page.
 
 ## A project's page
