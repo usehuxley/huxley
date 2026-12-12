@@ -33,7 +33,11 @@ test.describe('engine special folders', () => {
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(list.title);
 			const names = await folderNames(page, list.title);
-			expect(names.slice(0, 2), list.path).toEqual(['System', 'Packs']);
+			// Each organization with built-in or pack items has its own System
+			// (and Packs) folder: Systems first, then Packs, then the rest.
+			const systems = names.findIndex((n) => n !== 'System');
+			expect(systems, `${list.path}: ${names.join(', ')}`).toBeGreaterThan(0);
+			expect(names[systems], `${list.path}: ${names.join(', ')}`).toBe('Packs');
 			expect(names, list.path).not.toContain('Projects');
 
 			// Each opens, empty or not; a placeholder takes no new folders.
@@ -41,7 +45,10 @@ test.describe('engine special folders', () => {
 				await page.goto(list.path);
 				await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 				const table = page.getByRole('table', { name: list.title });
-				await table.getByRole('button', { name: new RegExp(`^${folder}\\b`) }).click();
+				await table
+					.getByRole('button', { name: new RegExp(`^${folder}\\b`) })
+					.first()
+					.click();
 				await expect(page.getByRole('heading', { level: 1 })).toHaveText(folder);
 				await expect(page.getByRole('navigation', { name: 'Folders' })).toContainText(
 					`All ${list.many}`
