@@ -65,15 +65,20 @@ Snippets have their own [folder tree](folders.md), like workflows, forms, script
 
 ## Packs
 
-[Packs](packs.md) can ship snippets as `snippets/<key>.yaml`:
+[Packs](packs.md) can ship snippets as `snippets/<key>.yaml`, a document like a workflow's ([ADR-130](adr/0130-item-documents.md)):
 
 ```yaml
-name: Welcome email
-description: Sent on a new user's first day
-format: html
-content: |
-  <p>Hi {{ inputs.first_name }},</p>
-  <p>Welcome to {{ vars.company_name }}.</p>
+apiVersion: usehuxley.io/v1
+kind: Snippet
+metadata:
+  key: welcome-email
+  name: Welcome email
+  description: Sent on a new user's first day
+spec:
+  format: html
+  content: |
+    <p>Hi {{ inputs.first_name }},</p>
+    <p>Welcome to {{ vars.company_name }}.</p>
 ```
 
 Built-in AI packs keep their prompts as snippets this way; see [their prompts](ai.md#their-prompts-are-snippets).

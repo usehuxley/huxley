@@ -48,20 +48,22 @@ test.describe('forms', () => {
 		const formName = `Laptop request ${suffix}`;
 		const formKey = `laptop-request-${suffix}`;
 
-		// Create the form and give it two fields, as JSON.
+		// Create the form and give it two fields, in its YAML (JSON is YAML too).
 		await openFromMenu(page, 'Forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
-		await page.getByRole('tab', { name: 'JSON' }).click();
-		await page.getByLabel('Schema').fill(
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByLabel('Definition').fill(
 			JSON.stringify({
-				type: 'object',
-				required: ['name', 'seats'],
-				properties: {
-					name: { type: 'string', title: 'Who is it for?' },
-					seats: { type: 'integer', title: 'How many?', minimum: 1 }
+				schema: {
+					type: 'object',
+					required: ['name', 'seats'],
+					properties: {
+						name: { type: 'string', title: 'Who is it for?' },
+						seats: { type: 'integer', title: 'How many?', minimum: 1 }
+					}
 				}
 			})
 		);
@@ -190,8 +192,9 @@ spec:
 		await rename.getByRole('button', { name: 'Save' }).click();
 		await expect(rename).toBeHidden();
 
-		// The JSON behind it.
-		await page.getByRole('tab', { name: 'JSON' }).click();
+		// The YAML behind it.
+		await page.getByRole('tab', { name: 'YAML' }).click();
+		await expect(page.getByLabel('Definition')).toContainText('department:');
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			required: string[];
 			properties: Record<string, unknown>;
@@ -293,8 +296,9 @@ spec:
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
-		// What's behind it: questions in the schema, the rest in the hints.
-		await page.getByRole('tab', { name: 'JSON' }).click();
+		// What's behind it (the YAML view; the saved schema is JSON): questions in
+		// the schema, the rest in the hints.
+		await page.getByRole('tab', { name: 'YAML' }).click();
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			properties: Record<string, Record<string, unknown>>;
 		};

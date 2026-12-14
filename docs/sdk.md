@@ -52,7 +52,7 @@ A reference used as a whole value becomes `{{ path }}`. Inside `expr`, reference
 
 ## Forms
 
-`form({ key, name, fields })` with `field.text | email | date | choice | choices | number | yesNo` makes a pack form (`forms/<key>.json`). Fields can be shown only for certain answers (`showIf`), offered as an Action (`actionFor`), or offered in the client portal (`portal`, `portalCategory`).
+`form({ key, name, fields })` with `field.text | email | date | choice | choices | number | yesNo` makes a pack form (`forms/<key>.yaml`, a `kind: Form` document). Fields can be shown only for certain answers (`showIf`), offered as an Action (`actionFor`), or offered in the client portal (`portal`, `portalCategory`).
 
 ## Building and publishing
 

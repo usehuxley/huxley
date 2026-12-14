@@ -14,7 +14,7 @@ A form's editor is laid out like the workflow editor. The form is drawn on a can
 
 Each field has a **name in workflows**, which a workflow reads as `inputs.<name>`. It's made from the label until you change it, and uses lowercase letters, digits and underscores.
 
-**JSON** shows the definition behind the fields, with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
+**YAML** shows the definition behind the fields (`schema` and `ui`, as in the form's [file](adr/0130-item-documents.md)), with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
 
 **Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive** and **Restore**.
 
@@ -49,13 +49,12 @@ A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
 
 Headers, dividers and callouts go between the questions. They ask nothing, so they live only in the UI hints: under a name of their own (listed in `order` where they go) with `display`:
 
-```json
-{
-  "order": ["about", "name", "line", "careful", "laptop"],
-  "about": { "display": "header", "title": "About you", "text": "A few quick questions." },
-  "line": { "display": "divider" },
-  "careful": { "display": "callout", "tone": "warning", "title": "Heads up", "text": "Laptops take a week." }
-}
+```yaml
+ui:
+  order: [about, name, line, careful, laptop]
+  about: { display: header, title: About you, text: A few quick questions. }
+  line: { display: divider }
+  careful: { display: callout, tone: warning, title: Heads up, text: Laptops take a week. }
 ```
 
 A callout's `tone` is `info`, `success`, `warning` or `danger`. Headers and callouts can have a `show_if` too.
@@ -76,25 +75,25 @@ A form can be an **Action**: something technicians run on a client, a contact or
 
 Run from a ticket, the contact is its requester, and the ticket's history records which Action was run. Huxley checks that the contact or ticket belongs to the organization the form is for, and that you can see it.
 
-**From the API.** Through the API, send `context: { contactId, ticketId }` with the submission (`POST /api/v1/forms/{id}/submissions`). A pack's form can be an Action too, with `"actionFor"` in its JSON.
+**From the API.** Through the API, send `context: { contactId, ticketId }` with the submission (`POST /api/v1/forms/{id}/submissions`). A pack's form can be an Action too, with `action_for` in its file's `spec`.
 
 ## In the client portal
 
-Tick **Offer in the client portal** in the editor (or `"portal": true`, with an optional `"portalCategory"`, in a pack's form JSON) to list the form under **Request Something** in the client portal. Contacts of the form's organization and those below it can fill it in. The runs act as each workflow's run-as account, and get the contact and their company as `trigger.context`. Such forms can't look choices up through an integration. See [the client portal](portal.md#requests).
+Tick **Offer in the client portal** in the editor (or `portal: true`, with an optional `portal_category`, in the `spec` of a pack's form file) to list the form under **Request Something** in the client portal. Contacts of the form's organization and those below it can fill it in. The runs act as each workflow's run-as account, and get the contact and their company as `trigger.context`. Such forms can't look choices up through an integration. See [the client portal](portal.md#requests).
 
 ## Secret answers
 
-A **Secret (password)** field, which is `{ "type": "string", "writeOnly": true }` in JSON, is for answers such as a temporary password or a PIN. It shows as a password box. The stored submission keeps only `«redacted»`, and the runs it starts keep the answer encrypted, even if the workflow doesn't mark that input secret. Workflows read it as `inputs.<name>`, with the same masking as secrets (see [workflows](workflows.md#variables-and-secrets)).
+A **Secret (password)** field, which is `{ "type": "string", "writeOnly": true }` in the schema, is for answers such as a temporary password or a PIN. It shows as a password box. The stored submission keeps only `«redacted»`, and the runs it starts keep the answer encrypted, even if the workflow doesn't mark that input secret. Workflows read it as `inputs.<name>`, with the same masking as secrets (see [workflows](workflows.md#variables-and-secrets)).
 
 ## Questions that depend on answers
 
-A field can be shown only when another field's answer is one of some values. In the designer, select the field and use **Show only when … is …** in the side panel. In JSON, use the UI hint `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values; with no value, the field is shown once the other field is answered. A multiple-choice field matches if any of its answers does.
+A field can be shown only when another field's answer is one of some values. In the designer, select the field and use **Show only when … is …** in the side panel. In the YAML, use the UI hint `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values; with no value, the field is shown once the other field is answered. A multiple-choice field matches if any of its answers does.
 
 A hidden field isn't required, and **its answer is dropped**, also when what hides it is itself hidden. Huxley decides this again when the form is submitted, so a workflow never sees answers to questions the person wasn't shown.
 
 ## Choices from an integration
 
-A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field and tick **From an integration** under its choices. In JSON, use the hint:
+A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field and tick **From an integration** under its choices. In the YAML, use the hint:
 
 ```json
 "options_from": {

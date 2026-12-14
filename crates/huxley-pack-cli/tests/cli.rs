@@ -33,7 +33,8 @@ fn builds_every_content_folder_and_indexes_it() {
     );
     write(
         src.join("snippets/greeting.yaml"),
-        "name: Greeting\nformat: markdown\ncontent: Hi\n",
+        "apiVersion: usehuxley.io/v1\nkind: Snippet\nmetadata:\n  key: greeting\n  name: Greeting\n\
+         spec:\n  format: markdown\n  content: Hi\n",
     );
     write(
         src.join("standards/hello-standards.json"),

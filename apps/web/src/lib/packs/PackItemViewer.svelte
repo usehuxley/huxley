@@ -1,7 +1,7 @@
 <!--
 	One item of a pack under review, read before installing: a workflow on
 	the canvas (select a step to see its settings) and as YAML, a form as
-	it'll be filled in and as JSON, and every other file as it is.
+	it'll be filled in and as YAML, and every other file as it is.
 -->
 <script lang="ts">
 	import { CodeEditor, FormRenderer, Tabs } from '@usehuxley/ui';
@@ -50,15 +50,16 @@
 			? (parsed.document as Record<string, unknown>)
 			: undefined;
 	});
-	// A form's schema and hints, for the preview.
+	// A form's schema and hints, for the preview (`spec` of its document).
 	let form = $derived.by(() => {
 		if (kind !== 'forms' || !files[0]) return undefined;
-		try {
-			const file = JSON.parse(files[0].text) as { schema?: unknown; ui?: unknown };
-			return { schema: file.schema, ui: file.ui ?? {} };
-		} catch {
-			return undefined;
-		}
+		const parsed = fromYaml(files[0].text);
+		const doc = 'document' in parsed ? (parsed.document as { spec?: unknown }) : undefined;
+		const spec =
+			doc && typeof doc.spec === 'object' && doc.spec
+				? (doc.spec as { schema?: unknown; ui?: unknown })
+				: undefined;
+		return spec?.schema ? { schema: spec.schema, ui: spec.ui ?? {} } : undefined;
 	});
 	let values = $state<Record<string, unknown>>({});
 

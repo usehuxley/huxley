@@ -30,7 +30,8 @@
 	} from '@usehuxley/ui';
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
-	import { lintJson } from '#lib/workflows/yaml-lint.ts';
+	import { syntaxProblems } from '#lib/workflows/yaml-lint.ts';
+	import { formYaml, specOf } from '#lib/forms/yaml.ts';
 	import FormDesigner from '#lib/forms/designer/FormDesigner.svelte';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import {
@@ -57,18 +58,16 @@
 	let canManage = $derived(data.user.grantedPermissions.includes('form:manage'));
 	let canEdit = $derived(canManage && !item.archived);
 
-	// The designer's fields, or the JSON: both edit the draft.
-	let mode = $state<'designer' | 'json'>('designer');
+	// The designer's fields, or the YAML (`schema` and `ui`): both edit the draft.
+	let mode = $state<'designer' | 'yaml'>('designer');
 	let fields = $state<BuilderField[]>([]);
-	let schemaText = $state('');
-	let uiText = $state('');
+	let yamlText = $state('');
 	let selected = $state<number | null>(null);
 	let picking = $state<number | null>(null);
 	// Start from the saved draft (again after each save).
 	$effect(() => {
 		fields = builderFieldsOf(item.draftSchema, item.draftUi);
-		schemaText = JSON.stringify(item.draftSchema, null, 2);
-		uiText = JSON.stringify(item.draftUi, null, 2);
+		yamlText = formYaml(item.draftSchema, item.draftUi);
 	});
 
 	/** JSON with its keys sorted, to compare definitions. */
@@ -80,18 +79,12 @@
 					)
 				: v
 		);
-	const tryParse = (text: string): unknown => {
-		try {
-			return JSON.parse(text);
-		} catch {
-			return undefined;
-		}
-	};
 	let built = $derived(definitionOf(fields, item.draftUi));
 	let problems = $derived(problemsOf(fields));
-	// What gets saved and previewed: the designer's, or the JSON text.
-	let schema = $derived(mode === 'designer' ? built.schema : tryParse(schemaText));
-	let ui = $derived(mode === 'designer' ? built.ui : (tryParse(uiText) ?? {}));
+	// What gets saved and previewed: the designer's, or the YAML text.
+	let typed = $derived(mode === 'yaml' ? specOf(yamlText) : undefined);
+	let schema = $derived(mode === 'designer' ? built.schema : typed?.schema);
+	let ui = $derived(mode === 'designer' ? built.ui : (typed?.ui ?? {}));
 	// The saved draft as the designer would write it (it tidies definitions).
 	let savedBuilt = $derived(
 		definitionOf(builderFieldsOf(item.draftSchema, item.draftUi), item.draftUi)
@@ -109,18 +102,16 @@
 		key: () => `form:${item.id}`,
 		revision: () => item.revision,
 		unsaved: () => unsaved,
-		value: () => ({ mode, fields, schemaText, uiText }),
+		value: () => ({ mode, fields, yamlText }),
 		restore: (v) => {
-			mode = v.mode;
+			mode = v.mode === 'yaml' ? 'yaml' : 'designer';
 			fields = v.fields;
-			schemaText = v.schemaText;
-			uiText = v.uiText;
+			yamlText = v.yamlText ?? formYaml(item.draftSchema, item.draftUi);
 		}
 	});
 	function discard() {
 		fields = builderFieldsOf(item.draftSchema, item.draftUi);
-		schemaText = JSON.stringify(item.draftSchema, null, 2);
-		uiText = JSON.stringify(item.draftUi, null, 2);
+		yamlText = formYaml(item.draftSchema, item.draftUi);
 		selected = null;
 		picking = null;
 		kept.discard();
@@ -129,7 +120,7 @@
 		mode === 'designer' && problems.size > 0
 			? 'Fix the fields first'
 			: schema === undefined
-				? 'Fix the JSON first'
+				? 'Fix the YAML first'
 				: undefined
 	);
 	let preview = $state<Record<string, unknown>>({});
@@ -138,19 +129,17 @@
 	const previewOptions = (name: string): string =>
 		resolve('/(app)/forms/[id]/fields/[name]/options', { id: item.id, name });
 
-	function toJson() {
-		schemaText = JSON.stringify(built.schema, null, 2);
-		uiText = JSON.stringify(built.ui, null, 2);
-		mode = 'json';
+	function toYaml() {
+		yamlText = formYaml(built.schema, built.ui);
+		mode = 'yaml';
 	}
 	function toDesigner() {
-		const parsedSchema = tryParse(schemaText);
-		const parsedUi = tryParse(uiText);
-		if (parsedSchema === undefined || parsedUi === undefined) {
-			toast.push({ title: 'Fix the JSON first.', tone: 'danger' });
+		const parsed = specOf(yamlText);
+		if (!parsed) {
+			toast.push({ title: 'Fix the YAML first.', tone: 'danger' });
 			return;
 		}
-		fields = builderFieldsOf(parsedSchema, parsedUi);
+		fields = builderFieldsOf(parsed.schema, parsed.ui);
 		selected = null;
 		picking = null;
 		mode = 'designer';
@@ -211,7 +200,7 @@
 
 <svelte:window {onkeydown} />
 
-<!-- What Save draft submits: the designer's definition, or the JSON as typed. -->
+<!-- What Save draft submits: the designer's definition, or the YAML's (as JSON). -->
 <form
 	bind:this={saveForm}
 	method="POST"
@@ -221,12 +210,8 @@
 	use:enhance={keep}
 >
 	<input type="hidden" name="revision" value={item.revision} />
-	<input
-		type="hidden"
-		name="schema"
-		value={mode === 'designer' ? JSON.stringify(built.schema) : schemaText}
-	/>
-	<input type="hidden" name="ui" value={mode === 'designer' ? JSON.stringify(built.ui) : uiText} />
+	<input type="hidden" name="schema" value={schema === undefined ? '' : JSON.stringify(schema)} />
+	<input type="hidden" name="ui" value={JSON.stringify(ui)} />
 </form>
 
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
@@ -295,7 +280,7 @@
 				role="tablist"
 				aria-label="Editor"
 			>
-				{#each [{ value: 'designer', label: 'Designer' }, { value: 'json', label: 'JSON' }] as const as tab (tab.value)}
+				{#each [{ value: 'designer', label: 'Designer' }, { value: 'yaml', label: 'YAML' }] as const as tab (tab.value)}
 					<button
 						type="button"
 						role="tab"
@@ -305,7 +290,7 @@
 							: 'text-fg-muted hover:text-fg'}"
 						onclick={() => {
 							if (tab.value === mode) return;
-							if (tab.value === 'json') toJson();
+							if (tab.value === 'yaml') toYaml();
 							else toDesigner();
 						}}
 					>
@@ -410,40 +395,23 @@
 			class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
 		>
 			<div class="flex min-h-[28rem] min-w-0 flex-col gap-3 bg-surface p-3 lg:min-h-0">
-				<div class="flex min-h-0 flex-[3] flex-col gap-1">
-					<p class="text-sm font-medium text-fg">Schema</p>
-					<div class="min-h-[16rem] flex-1 lg:min-h-0">
-						<CodeEditor
-							id="schema"
-							label="Schema"
-							language="json"
-							lines={16}
-							fill
-							lint={lintJson}
-							readonly={!canEdit}
-							bind:value={schemaText}
-						/>
-					</div>
-				</div>
-				<div class="flex min-h-0 flex-[1] flex-col gap-1">
-					<p class="text-sm font-medium text-fg">
-						UI hints
-						<span class="font-normal text-fg-muted">
-							e.g. {`{ "order": ["name"], "notes": { "widget": "textarea", "help": "…" } }`}
-						</span>
-					</p>
-					<div class="min-h-[8rem] flex-1 lg:min-h-0">
-						<CodeEditor
-							id="ui"
-							label="UI hints"
-							language="json"
-							lines={6}
-							fill
-							lint={lintJson}
-							readonly={!canEdit}
-							bind:value={uiText}
-						/>
-					</div>
+				<p class="text-sm text-fg-muted">
+					<span class="font-mono">schema</span> is a JSON Schema of the answers;
+					<span class="font-mono">ui</span> holds hints, e.g. the fields'
+					<span class="font-mono">order</span>, a field's <span class="font-mono">widget</span>, and
+					headers and callouts.
+				</p>
+				<div class="min-h-[24rem] flex-1 lg:min-h-0">
+					<CodeEditor
+						id="definition"
+						label="Definition"
+						language="yaml"
+						lines={24}
+						fill
+						lint={syntaxProblems}
+						readonly={!canEdit}
+						bind:value={yamlText}
+					/>
 				</div>
 			</div>
 			<aside
@@ -453,7 +421,9 @@
 				<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Preview</p>
 				<h2 class="mb-3 text-[17px] font-extrabold tracking-tight text-fg">As it's filled in</h2>
 				{#if schema === undefined}
-					<p class="text-sm text-fg-muted">The schema isn't valid JSON yet.</p>
+					<p class="text-sm text-fg-muted">
+						The YAML needs a <span class="font-mono">schema</span> map first.
+					</p>
 				{:else}
 					<FormRenderer
 						{schema}

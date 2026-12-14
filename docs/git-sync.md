@@ -40,13 +40,14 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 | Kind | Files | Written when |
 |---|---|---|
 | Workflows | `workflows/<folder>/<key>.yaml`, as `huxley workflows pull` writes them, with its tags as `metadata.tags` | A version is published, or its tags change |
-| Forms | `forms/<folder>/<key>.yaml`: name, description, tags, schema and field hints | The form is saved, or its tags change |
-| Scripts | `scripts/<folder>/<key>.yaml` (name, description, tags, language, parameters) and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
-| Snippets | `snippets/<folder>/<key>.yaml`: name, description, tags, format and text | A version is saved, or its tags change |
+| Forms | `forms/<folder>/<key>.yaml`: a `kind: Form` document (schema and field hints in `spec`) | A version is published, or its tags change |
+| Scripts | `scripts/<folder>/<key>.yaml`, a `kind: Script` document (language, parameters), and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
+| Snippets | `snippets/<folder>/<key>.yaml`: a `kind: Snippet` document (format and text) | A version is saved, or its tags change |
 | Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
 | Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
 | Engine projects | `engine-projects/<key>/project.yaml` (name, description, tags, archived) and `engine-projects/<key>/knowledge/<NN>-<slug>.md` for each knowledge page | The project or a page changes, or the pages are reordered |
 
+- Forms, scripts and snippets are written as documents like a workflow's ([ADR-130](adr/0130-item-documents.md)): `apiVersion`, `kind`, `metadata` (key, name, description, tags, project) and `spec`.
 - For kinds with versions, only the newest published version is written, never a workflow's draft.
 - Text with line breaks, such as a snippet's text or a template's, is written as a YAML block, so changes diff line by line.
 - When an item moves to another folder, its files move. When it's archived, they're removed.

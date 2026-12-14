@@ -6,10 +6,11 @@
 //! as directories for the kinds that have them. Workflows are written
 //! exactly as `huxley workflows pull` writes them.
 //!
-//! Workflows, forms, scripts and snippets carry their shared tags by name
-//! (`metadata.tags` in a workflow, `tags` in the others), and the key of
-//! the engine project they're in (`metadata.project`, `project`). Neither
-//! is versioned, so a change to them is part of the item's marker.
+//! Forms, scripts and snippets are documents like a workflow's (ADR-130:
+//! `apiVersion`, `kind`, `metadata`, `spec`). All four carry their shared
+//! tags by name (`metadata.tags`) and the key of the engine project
+//! they're in (`metadata.project`). Neither is versioned, so a change to
+//! them is part of the item's marker.
 //!
 //! Engine projects (ADR-127) are written as `engine-projects/<key>/`:
 //! `project.yaml` (name, description, tags, archived) and their knowledge
@@ -17,6 +18,7 @@
 
 use std::collections::HashMap;
 
+use huxley_hwf::item::ItemKind;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -471,7 +473,11 @@ fn yaml(item: &Item, value: &Value, first: &[&str]) -> EngineResult<String> {
         .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
 }
 
-const DESCRIBED: &[&str] = &["name", "description", "tags", "project"];
+/// A form, script or snippet as its file (ADR-130).
+fn document(item: &Item, kind: ItemKind, flat: &Value) -> EngineResult<String> {
+    huxley_hwf::item::to_file(kind, &item.key, flat)
+        .map_err(|e| EngineError::Document(format!("{} {}: {e}", label(item.kind), item.key)))
+}
 
 /// An item's files as they should be.
 pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
@@ -538,7 +544,7 @@ async fn render_form(conn: &mut PgConnection, item: &Item) -> EngineResult<File>
     let file = json!({ "name": name, "description": description, "tags": tags_field(item),
                        "project": project_field(item), "schema": schema, "ui": ui });
     Ok(File {
-        contents: vec![yaml(item, &file, DESCRIBED)?],
+        contents: vec![document(item, ItemKind::Form, &file)?],
         notes: None,
         by: None,
     })
@@ -567,14 +573,7 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
                        "project": project_field(item), "language": language,
                        "parameters": parameters });
     Ok(File {
-        contents: vec![
-            yaml(
-                item,
-                &meta,
-                &["name", "description", "tags", "project", "language"],
-            )?,
-            source,
-        ],
+        contents: vec![document(item, ItemKind::Script, &meta)?, source],
         notes,
         by,
     })
@@ -601,11 +600,7 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
     let file = json!({ "name": name, "description": description, "tags": tags_field(item),
                        "project": project_field(item), "format": format, "content": content });
     Ok(File {
-        contents: vec![yaml(
-            item,
-            &file,
-            &["name", "description", "tags", "project", "format"],
-        )?],
+        contents: vec![document(item, ItemKind::Snippet, &file)?],
         notes,
         by,
     })

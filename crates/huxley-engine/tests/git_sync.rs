@@ -992,17 +992,20 @@ async fn every_kind_is_committed_in_its_folder() {
             "print(\"hello\")\n"
         );
         assert!(
-            files["huxley/scripts/Onboarding/make-mailbox.yaml"]
-                .starts_with("name: Make a mailbox\n")
+            files["huxley/scripts/Onboarding/make-mailbox.yaml"].starts_with(
+                "apiVersion: usehuxley.io/v1\nkind: Script\nmetadata:\n  key: make-mailbox\n  name: Make a mailbox\n"
+            )
         );
         let snippet = &files["huxley/snippets/welcome.yaml"];
         assert!(
-            snippet.contains("content: |\n  # Welcome\n\n  Glad you're here.\n"),
+            snippet.contains("  content: |\n    # Welcome\n\n    Glad you're here.\n"),
             "{snippet}"
         );
         let form = &files["huxley/forms/new-starter.yaml"];
         assert!(
-            form.starts_with("name: New starter\ndescription: Who is joining\n"),
+            form.starts_with(
+                "apiVersion: usehuxley.io/v1\nkind: Form\nmetadata:\n  key: new-starter\n  name: New starter\n  description: Who is joining\n"
+            ),
             "{form}"
         );
         assert!(files["huxley/integrations/psa.yaml"].starts_with("openapi: \"3.0.0\"\ninfo:\n"));

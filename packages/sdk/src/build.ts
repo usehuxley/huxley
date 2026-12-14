@@ -1,13 +1,15 @@
 /**
  * Builds workflow and form files from TypeScript: each `*.workflow.ts`
  * default-exports a workflow (or a list of them) and each `*.form.ts` a
- * form. Output is JSON, written deterministically: the same sources always
- * give the same bytes.
+ * form. Workflows are written as JSON and forms as YAML (`<key>.yaml`, a
+ * pack's form file), deterministically: the same sources always give the
+ * same bytes.
  */
 
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { stringify } from 'yaml';
 import type { FormDocument } from './form.ts';
 import type { Workflow } from './index.ts';
 
@@ -56,12 +58,12 @@ export async function build(src: string, out: string, formsOut?: string): Promis
 		const rel = relative(root, file);
 		if (file.endsWith('.form.ts')) {
 			const f = mod.default as FormDocument | undefined;
-			if (!f?.key || !f.schema) throw new Error(`${rel}: the default export isn't a form()`);
+			if (f?.kind !== 'Form' || !f.metadata.key || !f.spec.schema)
+				throw new Error(`${rel}: the default export isn't a form()`);
 			if (!formsOut) continue;
-			const { key, ...content } = f;
-			const target = join(resolve(formsOut), `${key}.json`);
+			const target = join(resolve(formsOut), `${f.metadata.key}.yaml`);
 			await mkdir(dirname(target), { recursive: true });
-			await writeFile(target, render(content));
+			await writeFile(target, stringify(f, { lineWidth: 0 }));
 			built.forms.push(relative(resolve(formsOut), target));
 			continue;
 		}

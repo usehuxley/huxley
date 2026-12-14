@@ -12,6 +12,7 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_hwf::item::ItemKind;
 use huxley_packs::{Contents, Manifest, SigningKey};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -284,17 +285,21 @@ impl Setup {
                     .into_bytes(),
             ),
             (
-                "forms/greet.json",
-                json!({ "name": "Greet", "tags": ["Widgets", "Intake"],
-                        "schema": { "type": "object", "properties": {} } })
-                    .to_string()
-                    .into_bytes(),
+                "forms/greet.yaml",
+                item_doc(
+                    ItemKind::Form,
+                    "greet",
+                    json!({ "name": "Greet", "tags": ["Widgets", "Intake"],
+                            "schema": { "type": "object", "properties": {} } }),
+                ),
             ),
             (
-                "scripts/hello.json",
-                json!({ "name": "Hello", "language": "python" })
-                    .to_string()
-                    .into_bytes(),
+                "scripts/hello.yaml",
+                item_doc(
+                    ItemKind::Script,
+                    "hello",
+                    json!({ "name": "Hello", "language": "python" }),
+                ),
             ),
             (
                 "scripts/hello.py",
@@ -303,10 +308,12 @@ impl Setup {
             ("templates/starter.yaml", template.to_string().into_bytes()),
             (
                 "snippets/greeting.yaml",
-                format!(
-                    "name: Greeting\ntags: [Widgets]\nformat: markdown\ncontent: |\n  # {greeting}\n  Hi {{{{ inputs.name }}}}\n"
-                )
-                .into_bytes(),
+                item_doc(
+                    ItemKind::Snippet,
+                    "greeting",
+                    json!({ "name": "Greeting", "tags": ["Widgets"], "format": "markdown",
+                            "content": format!("# {greeting}\nHi {{{{ inputs.name }}}}\n") }),
+                ),
             ),
             (
                 "kb-templates/widget-fix.yaml",
@@ -343,15 +350,25 @@ impl Setup {
             manifest.contents.snippets.clear();
             files.remove("snippets/greeting.yaml");
             files.insert(
-                "forms/greet.json".into(),
-                json!({ "name": "Greet", "tags": ["Widgets"],
-                        "schema": { "type": "object", "properties": {} } })
-                .to_string()
-                .into_bytes(),
+                "forms/greet.yaml".into(),
+                item_doc(
+                    ItemKind::Form,
+                    "greet",
+                    json!({ "name": "Greet", "tags": ["Widgets"],
+                            "schema": { "type": "object", "properties": {} } }),
+                ),
             );
         }
         huxley_packs::build(manifest, &files, signed.then_some((&self.key, "Contoso"))).unwrap()
     }
+}
+
+/// A form's, script's or snippet's pack file (ADR-130).
+#[allow(clippy::needless_pass_by_value)] // called with json!(…) literals
+fn item_doc(kind: ItemKind, key: &str, flat: Value) -> Vec<u8> {
+    huxley_hwf::item::to_file(kind, key, &flat)
+        .unwrap()
+        .into_bytes()
 }
 
 /// The pack with one file's contents replaced, as an attacker would.
@@ -420,8 +437,8 @@ async fn packs_are_reviewed_installed_and_upgraded() {
         .iter()
         .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["scripts/hello.json", "scripts/hello.py"]);
-    assert_eq!(script["files"][1]["language"], "python");
+    assert_eq!(paths, ["scripts/hello.py", "scripts/hello.yaml"]);
+    assert_eq!(script["files"][0]["language"], "python");
     let actions: Vec<&str> = review["items"]
         .as_array()
         .unwrap()
@@ -1025,13 +1042,18 @@ async fn exported_packs_install_elsewhere() {
             .contains("# hello")
     );
 
-    let form: Value = serde_json::from_str(pack.text("forms/greet.json").unwrap()).unwrap();
-    assert_eq!(form["tags"], json!(["Intake", "Widgets"]));
+    let form: Value = serde_saphyr::from_str(pack.text("forms/greet.yaml").unwrap()).unwrap();
+    assert_eq!(form["kind"], "Form");
+    assert_eq!(form["metadata"]["tags"], json!(["Intake", "Widgets"]));
     let exported: Value =
         serde_saphyr::from_str(pack.text("workflows/greet.yaml").unwrap()).unwrap();
     assert_eq!(exported["metadata"]["tags"], json!(["Widgets"]));
-    let script: Value = serde_json::from_str(pack.text("scripts/hello.json").unwrap()).unwrap();
-    assert!(script.get("tags").is_none(), "untagged: none written");
+    let script: Value = serde_saphyr::from_str(pack.text("scripts/hello.yaml").unwrap()).unwrap();
+    assert_eq!(script["spec"]["language"], "python");
+    assert!(
+        script["metadata"].get("tags").is_none(),
+        "untagged: none written"
+    );
 
     assert_eq!(pack.manifest.contents.kb_templates, ["widget-fix"]);
     let template = pack.text("kb-templates/widget-fix.yaml").unwrap();

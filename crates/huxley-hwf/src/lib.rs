@@ -8,6 +8,7 @@
 
 pub mod cron;
 pub mod duration;
+pub mod item;
 pub mod model;
 pub mod pagination;
 mod validate;

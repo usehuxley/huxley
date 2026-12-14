@@ -12,6 +12,7 @@ use huxley_db::engine_project_pages;
 use huxley_db::engine_projects::{self, EngineProject};
 use huxley_db::folders::{self, FolderKind};
 use huxley_db::origin::{PackOrigin, Versioned};
+use huxley_hwf::item::ItemKind;
 use huxley_packs::knowledge::PageFile;
 use huxley_packs::{Pack, Trust};
 use serde::{Deserialize, Serialize};
@@ -430,11 +431,11 @@ struct ScriptMeta {
 /// The tag names a pack gives an item: `tags` in its file (a workflow's
 /// `metadata.tags`). Installing adds them, making tags that don't exist.
 fn pack_tags(pack: &Pack, kind: &str, key: &str) -> Result<Vec<String>, InstallError> {
+    if ItemKind::of_folder(kind).is_some() {
+        return names(kind, key, &item_flat(pack, kind, key)?["tags"]);
+    }
     let (path, yaml) = match kind {
-        "forms" => (format!("forms/{key}.json"), false),
-        "scripts" => (format!("scripts/{key}.json"), false),
         "datasets" => (format!("datasets/{key}.json"), false),
-        "snippets" => (format!("snippets/{key}.yaml"), true),
         "workflows" => (format!("workflows/{key}.yaml"), true),
         _ => return Ok(Vec::new()),
     };
@@ -449,6 +450,11 @@ fn pack_tags(pack: &Pack, kind: &str, key: &str) -> Result<Vec<String>, InstallE
     } else {
         &file["tags"]
     };
+    names(kind, key, tags)
+}
+
+/// A file's `tags`: a list of names.
+fn names(kind: &str, key: &str, tags: &Json) -> Result<Vec<String>, InstallError> {
     match tags {
         Json::Null => Ok(Vec::new()),
         Json::Array(names) => names
@@ -461,6 +467,22 @@ fn pack_tags(pack: &Pack, kind: &str, key: &str) -> Result<Vec<String>, InstallE
             .collect(),
         _ => Err(content_error(kind, key, "tags are a list of names")),
     }
+}
+
+/// A pack's form, script or snippet (`<kind>/<key>.yaml`, ADR-130) as its
+/// flat fields. A pack's items carry no project: the pack is one.
+fn item_flat(pack: &Pack, kind: &str, key: &str) -> Result<Json, InstallError> {
+    let item = ItemKind::of_folder(kind)
+        .ok_or_else(|| content_error(kind, key, "not a form, script or snippet"))?;
+    let text = pack
+        .text(&format!("{kind}/{key}.yaml"))
+        .ok_or_else(|| content_error(kind, key, format!("no {kind}/{key}.yaml")))?;
+    let mut flat =
+        huxley_hwf::item::parse(item, Some(key), text).map_err(|e| content_error(kind, key, e))?;
+    if let Some(map) = flat.as_object_mut() {
+        map.remove("project");
+    }
+    Ok(flat)
 }
 
 /// The entity type of a pack's kind of item that takes tags.
@@ -491,11 +513,8 @@ async fn tag_names(
 
 fn script_meta(pack: &Pack, key: &str) -> Result<(ScriptMeta, String), InstallError> {
     let bad = |what: &str| InstallError::Content(format!("scripts/{key}: {what}"));
-    let meta: ScriptMeta = serde_json::from_str(
-        pack.text(&format!("scripts/{key}.json"))
-            .unwrap_or_default(),
-    )
-    .map_err(|e| bad(&e.to_string()))?;
+    let meta: ScriptMeta = serde_json::from_value(item_flat(pack, "scripts", key)?)
+        .map_err(|e| bad(&e.to_string()))?;
     let ext = meta.language.extension();
     let source = pack
         .text(&format!("scripts/{key}.{ext}"))
@@ -691,20 +710,19 @@ impl Target<'_> {
             #[serde(default)]
             ui: Json,
             /// Offered as an Action on a client, contact or ticket.
-            #[serde(default, rename = "actionFor")]
+            #[serde(default)]
             action_for: Option<String>,
             /// Offered to client contacts in the portal.
             #[serde(default)]
             portal: bool,
-            #[serde(default, rename = "portalCategory")]
+            #[serde(default)]
             portal_category: Option<String>,
             /// Read by `pack_tags`.
             #[serde(default, rename = "tags")]
             _tags: Vec<String>,
         }
-        let file: FormFile =
-            serde_json::from_str(pack.text(&format!("forms/{key}.json")).unwrap_or_default())
-                .map_err(|e| content_error("forms", key, e))?;
+        let file: FormFile = serde_json::from_value(item_flat(pack, "forms", key)?)
+            .map_err(|e| content_error("forms", key, e))?;
         let input = huxley_forms::FormInput {
             key: key.to_owned(),
             name: file.name,
@@ -883,10 +901,8 @@ impl Target<'_> {
             _tags: Vec<String>,
         }
         let bad = |e: &dyn std::fmt::Display| content_error("snippets", key, e);
-        let text = pack
-            .text(&format!("snippets/{key}.yaml"))
-            .unwrap_or_default();
-        let file: SnippetFile = serde_saphyr::from_str(text).map_err(|e| bad(&e))?;
+        let file: SnippetFile =
+            serde_json::from_value(item_flat(pack, "snippets", key)?).map_err(|e| bad(&e))?;
         // A pack's snippets arrive published (ADR-122).
         let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
         let snippet = if let Some(id) = current {
@@ -1397,6 +1413,13 @@ fn json_bytes(value: &impl Serialize) -> Vec<u8> {
     serde_json::to_vec_pretty(value).expect("JSON values serialize")
 }
 
+/// A form, script or snippet as its pack file (ADR-130).
+fn item_bytes(kind: ItemKind, key: &str, flat: &Json) -> Result<Vec<u8>, InstallError> {
+    huxley_hwf::item::to_file(kind, key, flat)
+        .map(String::into_bytes)
+        .map_err(|e| InstallError::Content(format!("{key}: {e}")))
+}
+
 /// Builds an unsigned pack of `request`'s items, which must all belong to
 /// its organization (as the system: the caller checks access). Workflows
 /// are exported as their current drafts; connections and secrets never
@@ -1449,12 +1472,15 @@ pub async fn export(
         } else {
             (&form.draft_schema, &form.draft_ui)
         };
-        let mut file = json!({ "name": form.name, "description": form.description, "schema": schema, "ui": ui });
         let tags = tag_names(&mut *conn, huxley_entity::FORM, *id).await?;
-        if !tags.is_empty() {
-            file["tags"] = json!(tags);
-        }
-        files.insert(format!("forms/{}.json", form.key), json_bytes(&file));
+        let file = json!({ "name": form.name, "description": form.description, "tags": tags,
+                           "schema": schema, "ui": ui, "action_for": form.action_for,
+                           "portal": form.portal.then_some(true),
+                           "portal_category": form.portal_category });
+        files.insert(
+            format!("forms/{}.yaml", form.key),
+            item_bytes(ItemKind::Form, &form.key, &file)?,
+        );
         contents.forms.push(form.key);
     }
     for id in &request.scripts {
@@ -1466,14 +1492,14 @@ pub async fn export(
             return Err(elsewhere("script"));
         }
         let ext = summary.language.extension();
-        let mut meta = json!({ "name": summary.name, "description": summary.description,
-                           "language": summary.language,
-                           "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters) });
         let tags = tag_names(&mut *conn, huxley_entity::SCRIPT, *id).await?;
-        if !tags.is_empty() {
-            meta["tags"] = json!(tags);
-        }
-        files.insert(format!("scripts/{}.json", summary.key), json_bytes(&meta));
+        let meta = json!({ "name": summary.name, "description": summary.description,
+                           "tags": tags, "language": summary.language,
+                           "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters) });
+        files.insert(
+            format!("scripts/{}.yaml", summary.key),
+            item_bytes(ItemKind::Script, &summary.key, &meta)?,
+        );
         files.insert(
             format!("scripts/{}.{ext}", summary.key),
             script
@@ -1492,15 +1518,14 @@ pub async fn export(
         if summary.org_id != request.org_id {
             return Err(elsewhere("snippet"));
         }
-        // JSON is YAML too.
-        let mut file = json!({ "name": summary.name, "description": summary.description,
-                           "format": summary.format,
-                           "content": snippet.content.as_deref().unwrap_or(&snippet.draft) });
         let tags = tag_names(&mut *conn, huxley_entity::SNIPPET, *id).await?;
-        if !tags.is_empty() {
-            file["tags"] = json!(tags);
-        }
-        files.insert(format!("snippets/{}.yaml", summary.key), json_bytes(&file));
+        let file = json!({ "name": summary.name, "description": summary.description,
+                           "tags": tags, "format": summary.format,
+                           "content": snippet.content.as_deref().unwrap_or(&snippet.draft) });
+        files.insert(
+            format!("snippets/{}.yaml", summary.key),
+            item_bytes(ItemKind::Snippet, &summary.key, &file)?,
+        );
         contents.snippets.push(summary.key.clone());
     }
     for id in &request.kb_templates {
@@ -1766,9 +1791,9 @@ fn form_settings(file: &Json) -> Json {
     json!({
         "name": text(&file["name"]),
         "description": text(&file["description"]),
-        "actionFor": text(&file["actionFor"]),
+        "action_for": text(&file["action_for"]),
         "portal": file["portal"].as_bool().unwrap_or(false),
-        "portalCategory": text(&file["portalCategory"]),
+        "portal_category": text(&file["portal_category"]),
     })
 }
 
@@ -1793,22 +1818,18 @@ async fn settings_choice(
 ) -> Result<Option<SettingsChoice>, InstallError> {
     let (installed, theirs) = match kind {
         "forms" => {
-            let file: Json =
-                serde_json::from_str(pack.text(&format!("forms/{key}.json")).unwrap_or("{}"))
-                    .map_err(|e| content_error(kind, key, e))?;
+            let file = item_flat(pack, kind, key)?;
             let form = huxley_forms::get(conn, id)
                 .await
                 .map_err(|e| content_error(kind, key, e))?;
             let installed = form_settings(&json!({
-                "name": form.name, "description": form.description, "actionFor": form.action_for,
-                "portal": form.portal, "portalCategory": form.portal_category,
+                "name": form.name, "description": form.description, "action_for": form.action_for,
+                "portal": form.portal, "portal_category": form.portal_category,
             }));
             (installed, form_settings(&file))
         }
         "snippets" => {
-            let file: Json =
-                serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap_or("{}"))
-                    .map_err(|e| content_error(kind, key, e))?;
+            let file = item_flat(pack, kind, key)?;
             let snippet = huxley_snippets::summary(conn, id)
                 .await
                 .map_err(|e| content_error(kind, key, e))?;
@@ -1962,15 +1983,29 @@ fn fill_defaults(path: &str, value: &mut Json) {
     let Some(map) = value.as_object_mut() else {
         return;
     };
-    let json = std::path::Path::new(path)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
-    if path.starts_with("scripts/") && json {
-        map.entry("parameters")
+    // Forms, scripts and snippets: their spec (ADR-130).
+    let item = ["forms/", "scripts/", "snippets/"]
+        .iter()
+        .any(|p| path.starts_with(p))
+        && std::path::Path::new(path)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("yaml"));
+    if !item {
+        return;
+    }
+    let Some(spec) = map
+        .entry("spec")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+    else {
+        return;
+    };
+    if path.starts_with("scripts/") {
+        spec.entry("parameters")
             .or_insert_with(|| json!({ "type": "object", "properties": {} }));
     }
     if path.starts_with("forms/") {
-        map.entry("ui").or_insert_with(|| json!({}));
+        spec.entry("ui").or_insert_with(|| json!({}));
     }
 }
 
@@ -1980,7 +2015,7 @@ fn normalized(path: &str, text: &str) -> (String, String) {
     let structured = |mut value: Json| {
         fill_defaults(path, &mut value);
         drop_nulls(&mut value);
-        let yaml = if path.starts_with("workflows/") {
+        let yaml = if path.starts_with("workflows/") || value.get("apiVersion").is_some() {
             huxley_hwf::yaml::to_yaml(&value)
         } else {
             huxley_hwf::yaml::to_yaml_with(&value, &["name", "description"])
