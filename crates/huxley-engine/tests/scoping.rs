@@ -78,8 +78,12 @@ async fn install_snippets(tx: &mut sqlx::PgConnection, org: Uuid, pack_key: &str
     let ctx = RequestContext::system(Via::System);
     let pack = huxley_packs::Pack::read(huxley_packs::builtin::bytes(pack_key).unwrap()).unwrap();
     for key in &pack.manifest.contents.snippets {
-        let mut file: Json =
-            serde_saphyr::from_str(pack.text(&format!("snippets/{key}.yaml")).unwrap()).unwrap();
+        let mut file: Json = huxley_hwf::item::parse(
+            huxley_hwf::item::ItemKind::Snippet,
+            Some(key),
+            pack.text(&format!("snippets/{key}.yaml")).unwrap(),
+        )
+        .unwrap();
         file["key"] = json!(key);
         let input: huxley_snippets::NewSnippet = serde_json::from_value(file).unwrap();
         let made = huxley_snippets::create(&mut *tx, &ctx, org, &input)

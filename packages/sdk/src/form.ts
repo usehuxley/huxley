@@ -1,7 +1,7 @@
 /**
  * Forms (design doc §6.8) for packs: a JSON Schema of answers with UI
- * hints, as `forms/<key>.json`. Workflows start from them with a `form`
- * trigger.
+ * hints, as `forms/<key>.yaml` documents like a workflow's (ADR-130).
+ * Workflows start from them with a `form` trigger.
  */
 
 type FieldOptions = {
@@ -61,16 +61,18 @@ export interface FormDefinition {
 	portalCategory?: string;
 }
 
-/** A pack form file's content (its key is the file name). */
+/** A pack form file's content (ADR-130): the same envelope as a workflow's. */
 export interface FormDocument {
-	key: string;
-	name: string;
-	description?: string;
-	schema: Record<string, unknown>;
-	ui: Record<string, unknown>;
-	actionFor?: string;
-	portal?: boolean;
-	portalCategory?: string;
+	apiVersion: 'usehuxley.io/v1';
+	kind: 'Form';
+	metadata: { key: string; name: string; description?: string; tags?: string[] };
+	spec: {
+		schema: Record<string, unknown>;
+		ui: Record<string, unknown>;
+		action_for?: string;
+		portal?: boolean;
+		portal_category?: string;
+	};
 }
 
 export function form(def: FormDefinition): FormDocument {
@@ -79,18 +81,21 @@ export function form(def: FormDefinition): FormDocument {
 	const ui: Record<string, unknown> = { order: entries.map(([k]) => k) };
 	for (const [k, f] of entries) if (Object.keys(f.ui).length > 0) ui[k] = f.ui;
 	const doc: FormDocument = {
-		key: def.key,
-		name: def.name,
-		schema: {
-			type: 'object',
-			properties: Object.fromEntries(entries.map(([k, f]) => [k, f.schema])),
-			...(required.length > 0 ? { required } : {})
-		},
-		ui
+		apiVersion: 'usehuxley.io/v1',
+		kind: 'Form',
+		metadata: { key: def.key, name: def.name },
+		spec: {
+			schema: {
+				type: 'object',
+				properties: Object.fromEntries(entries.map(([k, f]) => [k, f.schema])),
+				...(required.length > 0 ? { required } : {})
+			},
+			ui
+		}
 	};
-	if (def.description) doc.description = def.description;
-	if (def.actionFor) doc.actionFor = def.actionFor;
-	if (def.portal) doc.portal = true;
-	if (def.portalCategory) doc.portalCategory = def.portalCategory;
+	if (def.description) doc.metadata.description = def.description;
+	if (def.actionFor) doc.spec.action_for = def.actionFor;
+	if (def.portal) doc.spec.portal = true;
+	if (def.portalCategory) doc.spec.portal_category = def.portalCategory;
 	return doc;
 }

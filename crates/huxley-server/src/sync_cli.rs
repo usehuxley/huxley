@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use clap::Subcommand;
+use huxley_hwf::item::ItemKind;
 use serde_json::{Value as Json, json};
 
 use crate::workflow_cli::{Client, Connection, Projects, file_as, show_tags, tag_names};
@@ -376,10 +377,31 @@ async fn listed(client: &Client, path: &str) -> anyhow::Result<BTreeMap<String, 
         .collect())
 }
 
+/// A file's YAML as the push code reads it: a form's, script's or
+/// snippet's document (ADR-130) as its flat fields (`name`, `tags`, …,
+/// then its spec's), checked against `key`; anything else as it is.
+fn flat(text: &str, key: Option<&str>) -> anyhow::Result<Json> {
+    let value: Json = serde_saphyr::from_str(text)?;
+    let item = value
+        .get("kind")
+        .and_then(Json::as_str)
+        .and_then(|k| match k {
+            "Form" => Some(ItemKind::Form),
+            "Script" => Some(ItemKind::Script),
+            "Snippet" => Some(ItemKind::Snippet),
+            _ => None,
+        });
+    match item {
+        Some(kind) => huxley_hwf::item::flatten(kind, key, &value).map_err(anyhow::Error::msg),
+        None => Ok(value),
+    }
+}
+
 fn load(file: &Path) -> anyhow::Result<Json> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("failed to read {}", file.display()))?;
-    serde_saphyr::from_str(&text).with_context(|| format!("{} isn't valid YAML", file.display()))
+    let key = file.file_name().and_then(|n| n.to_str()).map(key_of);
+    flat(&text, key).with_context(|| format!("{} isn't a valid file", file.display()))
 }
 
 /// What pushing one item needs: its files here, and the server's.
@@ -422,9 +444,7 @@ impl Pushing<'_> {
 
 /// Whether the parsed value differs from the server's file's in `fields`.
 fn differs(here: &Json, there: Option<&str>, fields: &[&str]) -> bool {
-    let there: Json = there
-        .and_then(|t| serde_saphyr::from_str(t).ok())
-        .unwrap_or(Json::Null);
+    let there: Json = there.and_then(|t| flat(t, None).ok()).unwrap_or(Json::Null);
     fields.iter().any(|f| here[*f] != there[*f])
 }
 
@@ -1109,6 +1129,13 @@ mod tests {
         assert!(same("a.yaml", "name: A\ndescription: null\n", "name: A\n"));
     }
 
+    /// A form's, script's or snippet's file (ADR-130) from its flat fields
+    /// written as YAML.
+    fn doc(kind: ItemKind, key: &str, flat: &str) -> String {
+        let flat: Json = serde_saphyr::from_str(flat).unwrap();
+        huxley_hwf::item::to_file(kind, key, &flat).unwrap()
+    }
+
     fn write(dir: &Path, path: &str, text: &str) {
         let file = dir.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1126,18 +1153,30 @@ mod tests {
         write(
             here,
             "forms/Intake/new-starter.yaml",
-            "name: New starter\ndescription: Who is joining\nschema:\n  type: object\n  properties:\n    name: { type: string }\n",
+            &doc(
+                ItemKind::Form,
+                "new-starter",
+                "name: New starter\ndescription: Who is joining\nschema:\n  type: object\n  properties:\n    name: { type: string }\n",
+            ),
         );
         write(
             here,
             "scripts/make-mailbox.yaml",
-            "name: Make a mailbox\nlanguage: python\nparameters: { type: object, properties: {} }\n",
+            &doc(
+                ItemKind::Script,
+                "make-mailbox",
+                "name: Make a mailbox\nlanguage: python\nparameters: { type: object, properties: {} }\n",
+            ),
         );
         write(here, "scripts/make-mailbox.py", "print('hello')\n");
         write(
             here,
             "snippets/welcome.yaml",
-            "name: Welcome\ntags: [Onboarding, Nightly]\nformat: markdown\ncontent: |\n  # Welcome\n",
+            &doc(
+                ItemKind::Snippet,
+                "welcome",
+                "name: Welcome\ntags: [Onboarding, Nightly]\nformat: markdown\ncontent: |\n  # Welcome\n",
+            ),
         );
         write(
             here,
@@ -1236,7 +1275,11 @@ mod tests {
         write(
             &there,
             "snippets/welcome.yaml",
-            "name: Welcome\ntags: [Nightly, Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+            &doc(
+                ItemKind::Snippet,
+                "welcome",
+                "name: Welcome\ntags: [Nightly, Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+            ),
         );
         write(&there, "scripts/make-mailbox.py", "print('hello again')\n");
         assert_eq!(diff(&client, &there, false).await.unwrap(), 2);
@@ -1257,7 +1300,11 @@ mod tests {
         write(
             &there,
             "snippets/welcome.yaml",
-            "name: Welcome\ntags: [Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+            &doc(
+                ItemKind::Snippet,
+                "welcome",
+                "name: Welcome\ntags: [Onboarding]\nformat: markdown\ncontent: |\n  # Welcome aboard\n",
+            ),
         );
         push(&client, &there, false, None).await.unwrap();
         let tags = client.tags_of("snippet").await.unwrap();
@@ -1350,14 +1397,22 @@ mod tests {
         write(
             &here,
             "snippets/welcome.yaml",
-            "name: Welcome\nproject: new-starters\nformat: markdown\ncontent: |\n  # Welcome\n",
+            &doc(
+                ItemKind::Snippet,
+                "welcome",
+                "name: Welcome\nproject: new-starters\nformat: markdown\ncontent: |\n  # Welcome\n",
+            ),
         );
         // A project that isn't here, nor in the files: the script is saved,
         // in no project.
         write(
             &here,
             "scripts/make-mailbox.yaml",
-            "name: Make a mailbox\nproject: nowhere\nlanguage: python\nparameters: { type: object, properties: {} }\n",
+            &doc(
+                ItemKind::Script,
+                "make-mailbox",
+                "name: Make a mailbox\nproject: nowhere\nlanguage: python\nparameters: { type: object, properties: {} }\n",
+            ),
         );
         write(&here, "scripts/make-mailbox.py", "print('hello')\n");
         push(&client, &here, true, None).await.unwrap();
@@ -1444,7 +1499,11 @@ mod tests {
         write(
             &there,
             "snippets/welcome.yaml",
-            "name: Welcome\nformat: markdown\ncontent: |\n  # Welcome\n",
+            &doc(
+                ItemKind::Snippet,
+                "welcome",
+                "name: Welcome\nformat: markdown\ncontent: |\n  # Welcome\n",
+            ),
         );
         write(
             &there,

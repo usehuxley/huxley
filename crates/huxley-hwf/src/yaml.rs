@@ -42,6 +42,19 @@ const STEP_LAST: &[&str] = &[
     "timeout",
     "continue_on_error",
 ];
+// A form's, script's or snippet's spec (ADR-130): what it is first, long
+// text last.
+const ITEM_SPEC: &[&str] = &[
+    "language",
+    "format",
+    "schema",
+    "ui",
+    "parameters",
+    "action_for",
+    "portal",
+    "portal_category",
+];
+const ITEM_SPEC_LAST: &[&str] = &["content"];
 const TRIGGER_FIRST: &[&str] = &["type", "id", "disabled"];
 
 /// A JSON value with its object keys in a chosen order.
@@ -159,13 +172,21 @@ fn step(value: &Json) -> Node {
     })
 }
 
-/// A workflow document with its keys in the conventional HWF order.
+/// A workflow document (or a form's, script's or snippet's) with its keys
+/// in the conventional order.
 fn order_document(document: &Json) -> Node {
     let Json::Object(map) = document else {
         return plain(document);
     };
+    let workflow = map
+        .get("kind")
+        .and_then(Json::as_str)
+        .is_none_or(|k| k == "Workflow");
     ordered(map, TOP, &[], &|key, v| match (key, v) {
         ("metadata", Json::Object(m)) => ordered(m, METADATA, &[], &|_, v| plain(v)),
+        ("spec", Json::Object(spec)) if !workflow => {
+            ordered(spec, ITEM_SPEC, ITEM_SPEC_LAST, &|_, v| plain(v))
+        }
         ("spec", Json::Object(spec)) => ordered(spec, SPEC, &[], &|key, v| match key {
             "steps" | "on_error" | "on_success" | "on_cancel" | "finally" => steps(v),
             "triggers" => match v {

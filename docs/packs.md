@@ -136,9 +136,9 @@ manifest.json              what it is, what it adds, and every file's SHA-256
 signature.json             optional: an Ed25519 + ML-DSA-65 signature over manifest.json
 integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
 workflows/<key>.yaml       an HWF workflow
-forms/<key>.json           a form: { name, tags, schema, ui }
-scripts/<key>.json         a script's name, tags, language and parameters, with scripts/<key>.ps1, .py or .js
-snippets/<key>.yaml        a snippet: { name, description, tags, format, content } (see Snippets)
+forms/<key>.yaml           a form document (kind: Form; spec: schema, ui, action_for, portal, portal_category)
+scripts/<key>.yaml         a script document (kind: Script; spec: language, parameters), with scripts/<key>.ps1, .py or .js
+snippets/<key>.yaml        a snippet document (kind: Snippet; spec: format, content) (see Snippets)
 kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }
@@ -157,7 +157,27 @@ title: Conventions
 - Keys are kebab-case.
 ```
 
-`tags` (and a workflow's `metadata.tags`) are optional [tag](folders.md#tags) names. Installing adds them to the item, making any tag the instance doesn't have yet, and leaves tags people added there alone. Exporting writes each item's tags.
+Forms, scripts and snippets are documents with the same envelope as a workflow ([ADR-130](adr/0130-item-documents.md)): `apiVersion: usehuxley.io/v1`, `kind`, `metadata` (`key`, which must match the file's name, `name`, `description`, `tags`) and `spec`:
+
+```yaml
+apiVersion: usehuxley.io/v1
+kind: Form
+metadata:
+  key: new-starter
+  name: New starter
+  tags: [Onboarding]
+spec:
+  schema:
+    type: object
+    required: [name]
+    properties:
+      name: { type: string, title: Their name }
+  ui:
+    order: [name]
+  action_for: contact
+```
+
+`metadata.tags` are optional [tag](folders.md#tags) names. Installing adds them to the item, making any tag the instance doesn't have yet, and leaves tags people added there alone. Exporting writes each item's tags.
 
 The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`), and its `version` is semver. Because the manifest lists every file's hash and the signature covers the manifest's exact bytes, any change to any file is caught, knowledge pages and the project block included.
 

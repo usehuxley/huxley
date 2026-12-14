@@ -116,12 +116,17 @@ describe('builders', () => {
 			},
 			portal: true
 		});
-		expect(f.schema.required).toEqual(['name']);
-		expect(f.ui).toEqual({
+		expect(f).toMatchObject({
+			apiVersion: 'usehuxley.io/v1',
+			kind: 'Form',
+			metadata: { key: 'new-user', name: 'New user' }
+		});
+		expect(f.spec.schema.required).toEqual(['name']);
+		expect(f.spec.ui).toEqual({
 			order: ['name', 'laptop', 'model'],
 			model: { show_if: { field: 'laptop', equals: [true] } }
 		});
-		expect(f.portal).toBe(true);
+		expect(f.spec.portal).toBe(true);
 	});
 });
 
@@ -143,7 +148,10 @@ describe('build', () => {
 		];
 		const built = await build(src, a, join(a, '..', 'forms-a'));
 		await build(src, b);
-		expect(built).toEqual({ workflows: ['hello.json'], forms: ['ask.json'] });
+		expect(built).toEqual({ workflows: ['hello.json'], forms: ['ask.yaml'] });
+		expect(await readFile(join(a, '..', 'forms-a', 'ask.yaml'), 'utf8')).toMatch(
+			/^apiVersion: usehuxley.io\/v1\nkind: Form\nmetadata:\n  key: ask\n/
+		);
 		expect(await readFile(join(a, 'hello.json'), 'utf8')).toBe(
 			await readFile(join(b, 'hello.json'), 'utf8')
 		);

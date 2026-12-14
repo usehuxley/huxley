@@ -1,0 +1,12 @@
+apiVersion: usehuxley.io/v1
+kind: Form
+metadata:
+  key: registry-hello
+  name: Registry hello
+spec:
+  schema:
+    type: object
+    properties:
+      name:
+        type: string
+        title: Your name

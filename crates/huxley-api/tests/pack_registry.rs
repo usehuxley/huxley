@@ -63,10 +63,14 @@ fn pack(key: &str, version: &str, signer: &SigningKey) -> Vec<u8> {
         files: BTreeMap::new(),
     };
     let files: BTreeMap<String, Vec<u8>> = [(
-        format!("forms/{name}-form.json"),
-        json!({ "name": format!("Greet {version}"), "schema": { "type": "object", "properties": {} } })
-            .to_string()
-            .into_bytes(),
+        format!("forms/{name}-form.yaml"),
+        huxley_hwf::item::to_file(
+            huxley_hwf::item::ItemKind::Form,
+            &format!("{name}-form"),
+            &json!({ "name": format!("Greet {version}"), "schema": { "type": "object", "properties": {} } }),
+        )
+        .unwrap()
+        .into_bytes(),
     )]
     .into_iter()
     .collect();

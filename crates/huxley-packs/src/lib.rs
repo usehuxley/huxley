@@ -326,13 +326,13 @@ impl Manifest {
             self.contents
                 .forms
                 .iter()
-                .map(|k| format!("forms/{k}.json")),
+                .map(|k| format!("forms/{k}.yaml")),
         );
         out.extend(
             self.contents
                 .scripts
                 .iter()
-                .map(|k| format!("scripts/{k}.json")),
+                .map(|k| format!("scripts/{k}.yaml")),
         );
         out.extend(
             self.contents
