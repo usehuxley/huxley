@@ -37,13 +37,28 @@ A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
 |---|---|
 | Text | `{ "type": "string" }`, with `maxLength`, `pattern`, … |
 | Long text | a string, with the hint `{ "widget": "textarea" }` |
-| Email, date, date and time | a string with `format: email \| date \| date-time` |
+| Email, URL, date, date and time, time | a string with `format: email \| uri \| date \| date-time \| time` |
+| Phone number | a string with a `pattern`, and the hint `{ "widget": "phone" }` |
 | Choice | a string with `enum` |
 | Several choices | `{ "type": "array", "items": { "type": "string", "enum": [...] } }` |
 | Number, whole number | `number`, `integer`, with `minimum`, `maximum`, … |
-| Yes / no | `boolean` |
+| Slider | a `number` or `integer` with `minimum` and `maximum`, and the hint `{ "widget": "slider", "step": 1 }` |
+| Checkbox, switch | `boolean`; a switch has the hint `{ "widget": "switch" }` |
 
 `title` is a field's label, and `required` lists the fields that must be answered. UI hints can set `order` (the fields' order) and, per field, `widget`, `help` and `placeholder`. The editor shows a live preview as you change it.
+
+Headers, dividers and callouts go between the questions. They ask nothing, so they live only in the UI hints: under a name of their own (listed in `order` where they go) with `display`:
+
+```json
+{
+  "order": ["about", "name", "line", "careful", "laptop"],
+  "about": { "display": "header", "title": "About you", "text": "A few quick questions." },
+  "line": { "display": "divider" },
+  "careful": { "display": "callout", "tone": "warning", "title": "Heads up", "text": "Laptops take a week." }
+}
+```
+
+A callout's `tone` is `info`, `success`, `warning` or `danger`. Headers and callouts can have a `show_if` too.
 
 ## Actions
 

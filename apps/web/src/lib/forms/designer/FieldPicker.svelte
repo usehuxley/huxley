@@ -23,7 +23,7 @@
 <SidePanel
 	icon={Plus}
 	kicker="Add a field"
-	title="What kind of answer?"
+	title="What goes here?"
 	description={where}
 	label="Field types"
 	onclose={oncancel}
@@ -41,9 +41,7 @@
 							class="flex w-full items-center gap-3 rounded-control border border-border bg-surface px-2.5 py-2 text-left hover:border-accent hover:bg-accent-soft/30"
 							onclick={() => onpick(info.kind)}
 						>
-							<span
-								class="grid size-8 shrink-0 place-items-center rounded-control bg-accent-soft text-accent"
-							>
+							<span class="grid size-8 shrink-0 place-items-center rounded-control {info.tone}">
 								<info.icon size={16} />
 							</span>
 							<span class="min-w-0">

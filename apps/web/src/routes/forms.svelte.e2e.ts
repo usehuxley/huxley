@@ -253,6 +253,76 @@ spec:
 		).toBeVisible();
 	});
 
+	test('headers, callouts and the other controls', async ({ browser }) => {
+		const page = await signIn(browser);
+		const suffix = Date.now().toString(36);
+		const formName = `Callback ${suffix}`;
+		await page.goto('/forms');
+		await openNew(page, 'form');
+		await page.getByLabel('Name').fill(formName);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
+		await clearFields(page);
+		const panel = page.getByRole('group', { name: 'Field settings' });
+
+		await addField(page, 'Header');
+		await panel.getByLabel('Title').fill('About the call');
+		await panel.getByLabel('Text').fill('We ring you back.');
+		await addField(page, 'Phone number');
+		await panel.getByLabel('Label').fill('Phone');
+		await panel.getByLabel('Required').check();
+		await addField(page, 'Time');
+		await panel.getByLabel('Label').fill('Best time');
+		await addField(page, 'Divider');
+		await addField(page, 'Switch');
+		await panel.getByLabel('Label').fill('Urgent');
+		await addField(page, 'Callout');
+		await panel.getByLabel('Look').selectOption('warning');
+		await expect(panel.getByRole('alert')).toHaveText('Write what the callout says.');
+		await panel.getByLabel('Text').fill('Urgent calls cost extra.');
+		await panel.getByLabel('Show only when').selectOption('urgent');
+		await panel.getByLabel('…is').fill('true');
+		await addField(page, 'Slider');
+		await panel.getByLabel('Label').fill('Rating');
+		await panel.getByLabel('Highest').fill('5');
+		await panel.getByLabel('Lowest').fill('1');
+		await expect(page.getByRole('button', { name: 'Field About the call' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
+
+		// What's behind it: questions in the schema, the rest in the hints.
+		await page.getByRole('tab', { name: 'JSON' }).click();
+		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
+			properties: Record<string, Record<string, unknown>>;
+		};
+		expect(Object.keys(schema.properties)).toEqual(['phone', 'best_time', 'urgent', 'rating']);
+		expect(schema.properties.rating).toMatchObject({ type: 'integer', minimum: 1, maximum: 5 });
+		expect(schema.properties.best_time).toMatchObject({ format: 'time' });
+
+		// Filling it in.
+		await page.goto('/forms');
+		await page.getByRole('link', { name: formName }).click();
+		await expect(page.getByRole('heading', { name: 'About the call' })).toBeVisible();
+		await expect(page.getByText('We ring you back.')).toBeVisible();
+		await expect(page.getByText('Urgent calls cost extra.')).toBeHidden();
+		await page.getByRole('switch', { name: 'Urgent' }).click();
+		await expect(page.getByRole('switch', { name: 'Urgent' })).toHaveAttribute(
+			'aria-checked',
+			'true'
+		);
+		await expect(page.getByRole('note')).toHaveText('Urgent calls cost extra.');
+		await page.getByLabel('Phone *').fill('+44 20 7946 0000');
+		await page.getByLabel('Best time').fill('14:30');
+		await page.getByLabel('Rating').fill('4');
+		await page.getByRole('button', { name: 'Submit' }).click();
+		await expect(
+			page.getByText('Saved. No workflows are listening for this form yet.')
+		).toBeVisible();
+	});
+
 	test('anyone with a public link can fill a form in', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);

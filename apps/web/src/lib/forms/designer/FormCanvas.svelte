@@ -221,7 +221,7 @@
 								aria-hidden="true"
 							>
 								<span class="inline-flex items-center gap-1">
-									<info.icon size={12} />
+									<span class={info.text}><info.icon size={12} /></span>
 									{info.label}
 								</span>
 								<span>·</span>

@@ -3,7 +3,7 @@
 	answers in `values` and per-field `errors` (by field name).
 -->
 <script lang="ts">
-	import { fieldsOf, shownFields, type Choice, type Field } from './fields';
+	import { fieldsOf, isDisplay, shownFields, type Choice, type Field, type Tone } from './fields';
 
 	let {
 		schema,
@@ -78,98 +78,170 @@
 		const current = Array.isArray(values[field.name]) ? (values[field.name] as string[]) : [];
 		values[field.name] = on ? [...current, option] : current.filter((o) => o !== option);
 	}
+	const TONE_CLASS: Record<Tone, string> = {
+		info: 'border-info bg-info-soft',
+		success: 'border-success bg-success-soft',
+		warning: 'border-warning bg-warning-soft',
+		danger: 'border-danger bg-danger-soft'
+	};
+	const INPUT_TYPE: Partial<Record<Field['kind'], string>> = {
+		secret: 'password',
+		email: 'email',
+		date: 'date',
+		datetime: 'datetime-local',
+		time: 'time',
+		url: 'url',
+		phone: 'tel',
+		number: 'number',
+		integer: 'number'
+	};
 	const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 </script>
 
 <div class="flex flex-col gap-4">
 	{#each fields.filter((f) => shown.has(f.name)) as field (field.name)}
-		<div class="flex flex-col gap-1">
-			{#if field.kind === 'boolean'}
-				<label class="flex items-center gap-2 text-sm text-fg">
-					<input
-						id={id(field)}
-						type="checkbox"
-						checked={values[field.name] === true}
-						onchange={(e) => (values[field.name] = e.currentTarget.checked)}
-					/>
-					{field.label}
-				</label>
-			{:else if field.kind === 'multiselect'}
-				<fieldset class="flex flex-col gap-1">
-					<legend class="text-sm font-medium text-fg">
-						{field.label}{field.required ? ' *' : ''}
-					</legend>
-					{#each choicesOf(field) as choice (choice.value)}
-						<label class="flex items-center gap-2 text-sm text-fg">
-							<input
-								type="checkbox"
-								checked={Array.isArray(values[field.name]) &&
-									(values[field.name] as string[]).includes(choice.value)}
-								onchange={(e) => toggle(field, choice.value, e.currentTarget.checked)}
-							/>
-							{choice.label}
-						</label>
-					{/each}
-				</fieldset>
+		{#if isDisplay(field.kind)}
+			{#if field.kind === 'header'}
+				<div class="flex flex-col gap-0.5 pt-2">
+					{#if field.label}<h3 class="text-base font-semibold text-fg">{field.label}</h3>{/if}
+					{#if field.help}<p class="text-sm text-fg-muted">{field.help}</p>{/if}
+				</div>
+			{:else if field.kind === 'divider'}
+				<hr class="border-border" />
 			{:else}
-				<label for={id(field)} class="text-sm font-medium text-fg">
-					{field.label}{field.required ? ' *' : ''}
-				</label>
-				{#if field.kind === 'select'}
-					<select
-						id={id(field)}
-						class={inputClass}
-						value={str(values[field.name])}
-						required={field.required}
-						onchange={(e) => (values[field.name] = e.currentTarget.value)}
-					>
-						<option value="">
-							{field.lookup && loaded[field.name]?.choices === null ? 'Loading…' : 'Choose…'}
-						</option>
-						{#each choicesOf(field) as choice (choice.value)}<option value={choice.value}>
+				<div
+					class="flex flex-col gap-0.5 rounded-card border-l-4 px-3 py-2 text-sm text-fg {TONE_CLASS[
+						field.tone ?? 'info'
+					]}"
+					role="note"
+				>
+					{#if field.label}<p class="font-semibold">{field.label}</p>{/if}
+					{#if field.help}<p class="whitespace-pre-line">{field.help}</p>{/if}
+				</div>
+			{/if}
+		{:else}
+			<div class="flex flex-col gap-1">
+				{#if field.kind === 'boolean'}
+					<label class="flex items-center gap-2 text-sm text-fg">
+						<input
+							id={id(field)}
+							type="checkbox"
+							checked={values[field.name] === true}
+							onchange={(e) => (values[field.name] = e.currentTarget.checked)}
+						/>
+						{field.label}
+					</label>
+				{:else if field.kind === 'switch'}
+					<label class="flex items-center gap-2 text-sm text-fg">
+						<button
+							id={id(field)}
+							type="button"
+							role="switch"
+							aria-checked={values[field.name] === true}
+							aria-label={field.label}
+							class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {values[
+								field.name
+							] === true
+								? 'bg-accent'
+								: 'bg-border-strong'}"
+							onclick={() => (values[field.name] = values[field.name] !== true)}
+						>
+							<span
+								class="inline-block size-4 rounded-full bg-surface shadow transition-transform {values[
+									field.name
+								] === true
+									? 'translate-x-4.5'
+									: 'translate-x-0.5'}"
+							></span>
+						</button>
+						{field.label}
+					</label>
+				{:else if field.kind === 'multiselect'}
+					<fieldset class="flex flex-col gap-1">
+						<legend class="text-sm font-medium text-fg">
+							{field.label}{field.required ? ' *' : ''}
+						</legend>
+						{#each choicesOf(field) as choice (choice.value)}
+							<label class="flex items-center gap-2 text-sm text-fg">
+								<input
+									type="checkbox"
+									checked={Array.isArray(values[field.name]) &&
+										(values[field.name] as string[]).includes(choice.value)}
+									onchange={(e) => toggle(field, choice.value, e.currentTarget.checked)}
+								/>
 								{choice.label}
-							</option>{/each}
-					</select>
-				{:else if field.kind === 'textarea'}
-					<textarea
-						id={id(field)}
-						class={inputClass}
-						rows="4"
-						placeholder={field.placeholder}
-						required={field.required}
-						value={str(values[field.name])}
-						oninput={(e) => (values[field.name] = e.currentTarget.value)}></textarea>
+							</label>
+						{/each}
+					</fieldset>
 				{:else}
-					<input
-						id={id(field)}
-						class={inputClass}
-						autocomplete={field.kind === 'secret' ? 'off' : undefined}
-						type={field.kind === 'secret'
-							? 'password'
-							: field.kind === 'email'
-								? 'email'
-								: field.kind === 'date'
-									? 'date'
-									: field.kind === 'datetime'
-										? 'datetime-local'
-										: field.kind === 'number' || field.kind === 'integer'
-											? 'number'
-											: 'text'}
-						step={field.kind === 'integer' ? '1' : field.kind === 'number' ? 'any' : undefined}
-						placeholder={field.placeholder}
-						required={field.required}
-						value={str(values[field.name])}
-						oninput={(e) => (values[field.name] = e.currentTarget.value)}
-					/>
+					<label for={id(field)} class="text-sm font-medium text-fg">
+						{field.label}{field.required ? ' *' : ''}
+					</label>
+					{#if field.kind === 'select'}
+						<select
+							id={id(field)}
+							class={inputClass}
+							value={str(values[field.name])}
+							required={field.required}
+							onchange={(e) => (values[field.name] = e.currentTarget.value)}
+						>
+							<option value="">
+								{field.lookup && loaded[field.name]?.choices === null ? 'Loading…' : 'Choose…'}
+							</option>
+							{#each choicesOf(field) as choice (choice.value)}<option value={choice.value}>
+									{choice.label}
+								</option>{/each}
+						</select>
+					{:else if field.kind === 'slider'}
+						{@const current = values[field.name] ?? field.min ?? 0}
+						<div class="flex items-center gap-3">
+							<input
+								id={id(field)}
+								type="range"
+								class="min-w-0 flex-1 accent-accent"
+								min={field.min ?? 0}
+								max={field.max ?? 100}
+								step={field.step ?? 'any'}
+								value={str(current)}
+								oninput={(e) => (values[field.name] = Number(e.currentTarget.value))}
+							/>
+							<output for={id(field)} class="min-w-10 text-right text-sm text-fg tabular-nums">
+								{values[field.name] === undefined ? '–' : str(values[field.name])}
+							</output>
+						</div>
+					{:else if field.kind === 'textarea'}
+						<textarea
+							id={id(field)}
+							class={inputClass}
+							rows="4"
+							placeholder={field.placeholder}
+							required={field.required}
+							value={str(values[field.name])}
+							oninput={(e) => (values[field.name] = e.currentTarget.value)}></textarea>
+					{:else}
+						<input
+							id={id(field)}
+							class={inputClass}
+							autocomplete={field.kind === 'secret' ? 'off' : undefined}
+							type={INPUT_TYPE[field.kind] ?? 'text'}
+							inputmode={field.kind === 'phone' ? 'tel' : undefined}
+							pattern={field.kind === 'phone' ? field.pattern : undefined}
+							step={field.kind === 'integer' ? '1' : field.kind === 'number' ? 'any' : undefined}
+							placeholder={field.placeholder}
+							required={field.required}
+							value={str(values[field.name])}
+							oninput={(e) => (values[field.name] = e.currentTarget.value)}
+						/>
+					{/if}
 				{/if}
-			{/if}
-			{#if field.help}<p class="text-xs text-fg-muted">{field.help}</p>{/if}
-			{#if loaded[field.name]?.problem}
-				<p class="text-xs text-danger">{loaded[field.name]?.problem}</p>
-			{/if}
-			{#if errors[field.name]}
-				<p class="text-xs text-danger" role="alert">{errors[field.name]}</p>
-			{/if}
-		</div>
+				{#if field.help}<p class="text-xs text-fg-muted">{field.help}</p>{/if}
+				{#if loaded[field.name]?.problem}
+					<p class="text-xs text-danger">{loaded[field.name]?.problem}</p>
+				{/if}
+				{#if errors[field.name]}
+					<p class="text-xs text-danger" role="alert">{errors[field.name]}</p>
+				{/if}
+			</div>
+		{/if}
 	{/each}
 </div>
