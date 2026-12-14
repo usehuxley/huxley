@@ -14,7 +14,29 @@ export type FieldKind =
 	| 'integer'
 	| 'boolean'
 	| 'select'
-	| 'multiselect';
+	| 'multiselect'
+	| 'time'
+	| 'phone'
+	| 'url'
+	| 'switch'
+	| 'slider'
+	// Not questions: text and lines between them (`display` hints).
+	| 'header'
+	| 'divider'
+	| 'callout';
+
+/** Kinds that show something rather than ask: they have no answer. */
+export const DISPLAY_KINDS = ['header', 'divider', 'callout'] as const;
+export type DisplayKind = (typeof DISPLAY_KINDS)[number];
+export const isDisplay = (kind: FieldKind): kind is DisplayKind =>
+	(DISPLAY_KINDS as readonly string[]).includes(kind);
+
+/** A callout's look. */
+export type Tone = 'info' | 'success' | 'warning' | 'danger';
+export const TONES: Tone[] = ['info', 'success', 'warning', 'danger'];
+
+/** The pattern a phone number field checks by default. */
+export const PHONE_PATTERN = '^\\+?[0-9 ().-]{6,24}$';
 
 /** When a field is shown (a `show_if` hint). */
 export interface ShowIf {
@@ -40,21 +62,38 @@ export interface Field {
 	showIf?: ShowIf;
 	/** Its choices are looked up through an integration (`options_from`). */
 	lookup: boolean;
+	/** A string field's `pattern`. */
+	pattern?: string;
+	/** A slider's range and step. */
+	min?: number;
+	max?: number;
+	step?: number;
+	/** A callout's look. */
+	tone?: Tone;
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/** A UI hint that is a header, divider or callout rather than a field's hints. */
+function displayOf(hint: unknown): DisplayKind | undefined {
+	if (!isObj(hint) || typeof hint.display !== 'string') return undefined;
+	return (DISPLAY_KINDS as readonly string[]).includes(hint.display)
+		? (hint.display as DisplayKind)
+		: undefined;
+}
 
 function kindOf(schema: Obj, hint: Obj): FieldKind {
 	if (isObj(hint.options_from)) return schema.type === 'array' ? 'multiselect' : 'select';
 	switch (schema.type) {
 		case 'boolean':
-			return 'boolean';
+			return hint.widget === 'switch' ? 'switch' : 'boolean';
 		case 'integer':
-			return 'integer';
+			return hint.widget === 'slider' ? 'slider' : 'integer';
 		case 'number':
-			return 'number';
+			return hint.widget === 'slider' ? 'slider' : 'number';
 		case 'array':
 			return 'multiselect';
 		default:
@@ -64,6 +103,9 @@ function kindOf(schema: Obj, hint: Obj): FieldKind {
 			if (schema.format === 'email') return 'email';
 			if (schema.format === 'date') return 'date';
 			if (schema.format === 'date-time') return 'datetime';
+			if (schema.format === 'time') return 'time';
+			if (schema.format === 'uri') return 'url';
+			if (hint.widget === 'phone') return 'phone';
 			return hint.widget === 'textarea' ? 'textarea' : 'text';
 	}
 }
@@ -104,32 +146,63 @@ export function shownFields(fields: Field[], values: Record<string, unknown>): S
 	return new Set(fields.map((f) => f.name).filter((n) => !hidden.has(n)));
 }
 
-/** The form's fields, in `ui.order` (then schema) order. */
+/**
+ * The form's fields, in `ui.order` (then schema) order. Headers, dividers
+ * and callouts (UI hints with `display`) come in where `order` puts them,
+ * or at the end; they have no answer.
+ */
 export function fieldsOf(schema: unknown, ui: unknown): Field[] {
 	if (!isObj(schema) || !isObj(schema.properties)) return [];
 	const props = schema.properties;
 	const required = Array.isArray(schema.required) ? schema.required : [];
 	const hints = isObj(ui) ? ui : {};
+	const shows = (n: string) => !(n in props) && n !== 'order' && displayOf(hints[n]) !== undefined;
 	const order = Array.isArray(hints.order)
-		? hints.order.filter((n): n is string => typeof n === 'string' && n in props)
+		? hints.order.filter((n): n is string => typeof n === 'string' && (n in props || shows(n)))
 		: [];
 	// Each field once, even if `order` repeats a name.
-	const names = [...new Set([...order, ...Object.keys(props)])];
+	const names = [
+		...new Set([...order, ...Object.keys(props), ...Object.keys(hints).filter(shows)])
+	];
 	return names.map((name) => {
-		const field = isObj(props[name]) ? props[name] : {};
 		const hint = isObj(hints[name]) ? hints[name] : {};
+		const display = name in props ? undefined : displayOf(hint);
+		if (display) {
+			const tone = TONES.find((t) => t === hint.tone);
+			return {
+				name,
+				label: text(hint.title) ?? '',
+				kind: display,
+				required: false,
+				help: text(hint.text),
+				options: [],
+				showIf: showIfOf(hint.show_if),
+				lookup: false,
+				...(display === 'callout' ? { tone: tone ?? 'info' } : {})
+			};
+		}
+		const field = isObj(props[name]) ? props[name] : {};
 		const items = isObj(field.items) ? field.items : {};
 		const choices = field.type === 'array' ? items.enum : field.enum;
+		const kind = kindOf(field, hint);
 		return {
 			name,
 			label: text(field.title) ?? name,
-			kind: kindOf(field, hint),
+			kind,
 			required: required.includes(name),
 			help: text(hint.help) ?? text(field.description),
 			placeholder: text(hint.placeholder),
 			options: Array.isArray(choices) ? choices.map(String) : [],
 			showIf: showIfOf(hint.show_if),
-			lookup: isObj(hint.options_from)
+			lookup: isObj(hint.options_from),
+			...(typeof field.pattern === 'string' ? { pattern: field.pattern } : {}),
+			...(kind === 'slider'
+				? {
+						min: num(field.minimum) ?? 0,
+						max: num(field.maximum) ?? 100,
+						step: num(hint.step) ?? (field.type === 'integer' ? 1 : undefined)
+					}
+				: {})
 		};
 	});
 }
@@ -142,10 +215,10 @@ export function answersOf(
 	const out: Record<string, unknown> = {};
 	const shown = shownFields(fields, values);
 	for (const field of fields) {
-		if (!shown.has(field.name)) continue;
+		if (!shown.has(field.name) || isDisplay(field.kind)) continue;
 		const value = values[field.name];
 		if (value === undefined || value === '' || value === null) continue;
-		if (field.kind === 'number' || field.kind === 'integer') {
+		if (field.kind === 'number' || field.kind === 'integer' || field.kind === 'slider') {
 			const n = Number(value);
 			out[field.name] = Number.isNaN(n) ? value : n;
 		} else if (field.kind === 'multiselect') {

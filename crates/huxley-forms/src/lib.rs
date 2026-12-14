@@ -5,12 +5,15 @@
 //! submitted for.
 //!
 //! Supported fields (the renderer's subset): strings (with `enum` for a
-//! choice, `format: date | date-time | email`, `maxLength`), integers and
-//! numbers, booleans, and arrays of `enum` strings (several choices). UI
-//! hints per field: `widget: textarea`, `help`, `placeholder`,
+//! choice, `format: date | date-time | time | email | uri`, `maxLength`,
+//! `pattern`), integers and numbers, booleans, and arrays of `enum`
+//! strings (several choices). UI hints per field: `widget` (`textarea`,
+//! `phone`, `switch`, or `slider` with `step`), `help`, `placeholder`,
 //! `show_if` (shown only for certain answers) and `options_from` (choices
-//! looked up through a read-only integration action); and `order`, the
-//! fields' order.
+//! looked up through a read-only integration action); `order`, the
+//! fields' order; and under other names, headers, dividers and callouts
+//! (`display`, with `title`, `text`, `tone` and `show_if`), which ask
+//! nothing.
 
 mod hints;
 mod links;

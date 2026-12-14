@@ -207,7 +207,10 @@ const TOOLS: &[(&str, &str, &str, &[&str])] = &[
          string, number, integer, boolean, or an array of string choices, e.g. { \"type\": \"object\", \"required\": [\"email\"], \
          \"properties\": { \"email\": { \"type\": \"string\", \"format\": \"email\", \"title\": \"Email\" } } }. \
          `ui` holds hints: { \"order\": [\"email\"], \"email\": { \"help\": \"...\", \"placeholder\": \"...\", \"widget\": \"textarea\", \
-         \"show_if\": { \"field\": \"kind\", \"equals\": \"other\" } } }. \
+         \"show_if\": { \"field\": \"kind\", \"equals\": \"other\" } } }. Widgets: textarea, phone (string), switch (boolean), \
+         slider (number with minimum and maximum; hint step). Formats: email, uri, date, date-time, time. Headers, dividers and \
+         callouts are hints under their own names in order, e.g. \"intro\": { \"display\": \"header\", \"title\": \"...\", \"text\": \"...\" }, \
+         { \"display\": \"divider\" }, { \"display\": \"callout\", \"tone\": \"info|success|warning|danger\", \"text\": \"...\" }. \
          A schema that doesn't fit comes back as errors by field.",
         r#"{ "org_id": UUID, "key": KEY, "name": { "type": "string" }, "description": { "type": "string" },
           "schema": { "type": "object" }, "ui": { "type": "object" }, "project_id": PROJECT }"#,

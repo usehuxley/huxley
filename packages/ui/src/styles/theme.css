@@ -55,6 +55,17 @@
 	--hx-code-function: #0f766e;
 	--hx-code-type: #be185d;
 	--hx-code-meta: #a16207;
+	/* Categorical hues (e.g. the form designer's field types), for icons on
+	   their own soft tint: each at least 3:1 on the surface. */
+	--hx-cat-blue: #1d64c8;
+	--hx-cat-indigo: #4f46e5;
+	--hx-cat-violet: #7c3aed;
+	--hx-cat-pink: #c0266d;
+	--hx-cat-orange: #c2410c;
+	--hx-cat-amber: #a16207;
+	--hx-cat-green: #15803d;
+	--hx-cat-teal: #0f766e;
+	--hx-cat-slate: #52606d;
 	--hx-rail: #14181d;
 	--hx-rail-raised: #1f252c;
 	--hx-rail-fg: #a9b2bc;
@@ -99,6 +110,15 @@
 		--hx-overlay: rgb(0 0 0 / 0.6);
 		--hx-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 		--hx-shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+		--hx-cat-blue: #7cbcff;
+		--hx-cat-indigo: #a5b4fc;
+		--hx-cat-violet: #c4b5fd;
+		--hx-cat-pink: #f9a8d4;
+		--hx-cat-orange: #fdba74;
+		--hx-cat-amber: #fcd34d;
+		--hx-cat-green: #86efac;
+		--hx-cat-teal: #5eead4;
+		--hx-cat-slate: #b6c0ca;
 		--hx-rail: #090b0d;
 		--hx-rail-raised: #1a1f25;
 		--hx-rail-fg: #97a1ab;
@@ -143,6 +163,15 @@
 	--hx-overlay: rgb(0 0 0 / 0.6);
 	--hx-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 	--hx-shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+	--hx-cat-blue: #7cbcff;
+	--hx-cat-indigo: #a5b4fc;
+	--hx-cat-violet: #c4b5fd;
+	--hx-cat-pink: #f9a8d4;
+	--hx-cat-orange: #fdba74;
+	--hx-cat-amber: #fcd34d;
+	--hx-cat-green: #86efac;
+	--hx-cat-teal: #5eead4;
+	--hx-cat-slate: #b6c0ca;
 	--hx-rail: #090b0d;
 	--hx-rail-raised: #1a1f25;
 	--hx-rail-fg: #97a1ab;
@@ -186,6 +215,15 @@
 	--color-rail-fg: var(--hx-rail-fg);
 	--color-rail-fg-active: var(--hx-rail-fg-active);
 	--color-eye: var(--hx-eye);
+	--color-cat-blue: var(--hx-cat-blue);
+	--color-cat-indigo: var(--hx-cat-indigo);
+	--color-cat-violet: var(--hx-cat-violet);
+	--color-cat-pink: var(--hx-cat-pink);
+	--color-cat-orange: var(--hx-cat-orange);
+	--color-cat-amber: var(--hx-cat-amber);
+	--color-cat-green: var(--hx-cat-green);
+	--color-cat-teal: var(--hx-cat-teal);
+	--color-cat-slate: var(--hx-cat-slate);
 
 	--shadow-card: var(--hx-shadow);
 	--shadow-overlay: var(--hx-shadow-lg);

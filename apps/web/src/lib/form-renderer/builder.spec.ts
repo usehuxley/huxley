@@ -9,7 +9,7 @@ import {
 	problemsOf,
 	type BuilderField
 } from './builder.ts';
-import { fieldsOf } from '@usehuxley/ui';
+import { PHONE_PATTERN, answersOf, fieldsOf } from '@usehuxley/ui';
 
 const field = (over: Partial<BuilderField>): BuilderField => ({
 	name: 'x',
@@ -152,6 +152,110 @@ describe('form builder', () => {
 			field({ name: 'pick', kind: 'select', options: [' '] })
 		]);
 		expect([...problems.keys()]).toEqual([1, 2, 3]);
+	});
+});
+
+describe('more controls', () => {
+	it('round-trips time, URL, phone, switch and slider fields', () => {
+		const fields = [
+			field({ name: 'at', kind: 'time' }),
+			field({ name: 'site', kind: 'url' }),
+			field({ name: 'tel', kind: 'phone' }),
+			field({ name: 'urgent', kind: 'switch' }),
+			field({ name: 'score', kind: 'slider', min: 1, max: 5, step: 1 }),
+			field({ name: 'ratio', kind: 'slider', min: 0, max: 1, step: 0.1 })
+		];
+		const { schema, ui } = definitionOf(fields);
+		expect(schema.properties).toEqual({
+			at: { type: 'string', format: 'time' },
+			site: { type: 'string', format: 'uri' },
+			tel: { type: 'string', pattern: PHONE_PATTERN },
+			urgent: { type: 'boolean' },
+			score: { type: 'integer', minimum: 1, maximum: 5 },
+			ratio: { type: 'number', minimum: 0, maximum: 1 }
+		});
+		expect(ui).toMatchObject({
+			tel: { widget: 'phone' },
+			urgent: { widget: 'switch' },
+			score: { widget: 'slider', step: 1 },
+			ratio: { widget: 'slider', step: 0.1 }
+		});
+		const back = builderFieldsOf(schema, ui);
+		expect(back.map((f) => f.kind)).toEqual(['time', 'url', 'phone', 'switch', 'slider', 'slider']);
+		expect(back[4]).toMatchObject({ min: 1, max: 5, step: 1, extra: {} });
+		expect(back[2].extra).toEqual({ pattern: PHONE_PATTERN });
+		// The phone pattern goes when the kind changes.
+		back[2].kind = 'text';
+		expect(definitionOf(back, ui).schema.properties).toMatchObject({ tel: { type: 'string' } });
+		expect(
+			(definitionOf(back, ui).schema.properties as Record<string, object>).tel
+		).not.toHaveProperty('pattern');
+	});
+
+	it('keeps headers, dividers and callouts in the hints, between fields', () => {
+		const fields = [
+			field({ name: 'header', kind: 'header', label: 'About you', help: 'Quick ones.' }),
+			field({ name: 'who', kind: 'text', label: 'Name' }),
+			field({ name: 'divider', kind: 'divider' }),
+			field({
+				name: 'callout',
+				kind: 'callout',
+				help: 'Careful.',
+				tone: 'warning',
+				showIf: { field: 'who', values: 'x' }
+			}),
+			field({ name: 'on', kind: 'switch' }),
+			field({
+				name: 'more',
+				kind: 'header',
+				label: 'More',
+				showIf: { field: 'on', values: 'true' }
+			})
+		];
+		const { schema, ui } = definitionOf(fields);
+		expect(Object.keys(schema.properties as object)).toEqual(['who', 'on']);
+		expect(ui).toEqual({
+			order: ['header', 'who', 'divider', 'callout', 'on', 'more'],
+			on: { widget: 'switch' },
+			more: { display: 'header', title: 'More', show_if: { field: 'on', equals: true } },
+			header: { display: 'header', title: 'About you', text: 'Quick ones.' },
+			divider: { display: 'divider' },
+			callout: {
+				display: 'callout',
+				text: 'Careful.',
+				tone: 'warning',
+				show_if: { field: 'who', equals: 'x' }
+			}
+		});
+		const back = builderFieldsOf(schema, ui);
+		expect(back.map((f) => [f.name, f.kind])).toEqual([
+			['header', 'header'],
+			['who', 'text'],
+			['divider', 'divider'],
+			['callout', 'callout'],
+			['on', 'switch'],
+			['more', 'header']
+		]);
+		expect(back[0]).toMatchObject({ label: 'About you', help: 'Quick ones.' });
+		expect(back[3]).toMatchObject({ tone: 'warning', showIf: { field: 'who', values: 'x' } });
+		// A removed header is gone, though the old hints had it.
+		expect(definitionOf(back.slice(1), ui).ui).not.toHaveProperty('header');
+		// They have no answers.
+		expect(answersOf(fieldsOf(schema, ui), { who: 'x', header: 'y' })).toEqual({ who: 'x' });
+	});
+
+	it('finds problems with the new kinds', () => {
+		const problems = problemsOf([
+			field({ name: 'h', kind: 'header' }),
+			field({ name: 'c', kind: 'callout' }),
+			field({ name: 's', kind: 'slider', min: 5, max: 5 }),
+			field({ name: 'order', kind: 'text' }),
+			field({ name: 'd', kind: 'divider' }),
+			field({ name: 'x', kind: 'text', showIf: { field: 'd', values: '' } })
+		]);
+		expect([...problems.keys()]).toEqual([0, 1, 2, 3, 5]);
+		expect(newField('callout', [])).toMatchObject({ name: 'callout', tone: 'info' });
+		expect(newField('slider', [])).toMatchObject({ min: 0, max: 100, step: 1 });
 	});
 });
 

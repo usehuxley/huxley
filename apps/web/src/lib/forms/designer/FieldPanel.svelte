@@ -5,9 +5,24 @@
 -->
 <script lang="ts">
 	import { Plus, Trash2, X } from '@lucide/svelte';
-	import { Button, Field, Input, Select, type FieldKind } from '@usehuxley/ui';
+	import {
+		Button,
+		Field,
+		Input,
+		Select,
+		TONES,
+		isDisplay,
+		type FieldKind,
+		type Tone
+	} from '@usehuxley/ui';
 	import SidePanel from '#lib/workflows/editor/SidePanel.svelte';
-	import { KINDS, hasOptions, nameFrom, type BuilderField } from '#lib/form-renderer/builder.ts';
+	import {
+		DISPLAY_KIND_OPTIONS,
+		QUESTION_KINDS,
+		hasOptions,
+		nameFrom,
+		type BuilderField
+	} from '#lib/form-renderer/builder.ts';
 	import { kindInfo } from './kinds.ts';
 
 	let {
@@ -48,12 +63,30 @@
 		if (hasOptions(kind) && !f.lookup && !f.options.some((o) => o.trim())) {
 			f.options = ['Option 1', 'Option 2'];
 		}
+		if (kind === 'slider') {
+			f.min ??= 0;
+			f.max ??= 100;
+			if (f.step === undefined) f.step = 1;
+		}
+		if (kind === 'callout') f.tone ??= 'info';
 	}
 
+	let display = $derived(isDisplay(field.kind));
+	const TONE_LABELS: Record<Tone, string> = {
+		info: 'Information',
+		success: 'Success',
+		warning: 'Warning',
+		danger: 'Danger'
+	};
+	/** A number typed into a slider setting; empty is `fallback`. */
+	const numberFrom = (value: string, fallback: number | null) =>
+		value.trim() === '' || Number.isNaN(Number(value)) ? fallback : Number(value);
+
+	// Only questions have answers to show by.
 	let others = $derived(
 		fields
 			.map((f, k) => ({ f, k }))
-			.filter(({ k }) => k !== index)
+			.filter(({ f, k }) => k !== index && !isDisplay(f.kind))
 			.map(({ f }) => ({ value: f.name, label: f.label.trim() || f.name }))
 	);
 	let target = $derived(fields.find((f) => f.name === field.showIf?.field));
@@ -62,8 +95,10 @@
 <SidePanel
 	icon={info.icon}
 	kicker={info.label}
-	title={field.label.trim() || field.name}
-	description="What people answer, and how workflows read it."
+	title={field.label.trim() || (display ? info.label : field.name)}
+	description={display
+		? 'Shown between the questions. It asks nothing.'
+		: 'What people answer, and how workflows read it.'}
 	label="Field settings"
 	{onclose}
 >
@@ -71,48 +106,118 @@
 		<p class="rounded-card bg-warning/10 px-3 py-2 text-[13px] text-fg" role="alert">{problem}</p>
 	{/if}
 	<fieldset class="flex flex-col gap-3" disabled={readonly}>
-		<Field label="Label" for={id('label')} hint="The question, as people see it.">
-			<Input
-				id={id('label')}
-				value={field.label}
-				placeholder="e.g. Start date"
-				oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-					labelled(e.currentTarget.value)}
-			/>
-		</Field>
+		{#if field.kind !== 'divider'}
+			<Field
+				label={display ? 'Title' : 'Label'}
+				for={id('label')}
+				hint={field.kind === 'callout'
+					? 'Optional, in bold over the text.'
+					: display
+						? 'The heading, as people see it.'
+						: 'The question, as people see it.'}
+			>
+				<Input
+					id={id('label')}
+					value={field.label}
+					placeholder={display ? 'e.g. About you' : 'e.g. Start date'}
+					oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+						labelled(e.currentTarget.value)}
+				/>
+			</Field>
+		{/if}
 		<Field label="Type" for={id('type')}>
 			<Select
 				id={id('type')}
 				value={field.kind}
-				options={KINDS}
+				options={display ? DISPLAY_KIND_OPTIONS : QUESTION_KINDS}
 				onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
 					setKind(e.currentTarget.value as FieldKind)}
 			/>
 		</Field>
-		<Field
-			label="Name in workflows"
-			for={id('name')}
-			hint="Workflows read the answer as trigger.answers.{field.name || '…'}."
-		>
-			<Input
-				id={id('name')}
-				class="font-mono"
-				spellcheck="false"
-				autocomplete="off"
-				bind:value={fields[index].name}
-			/>
-		</Field>
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" bind:checked={fields[index].required} />
-			Required
-		</label>
-		<Field label="Help" for={id('help')} hint="Shown under it.">
-			<Input id={id('help')} bind:value={fields[index].help} />
-		</Field>
-		{#if !hasOptions(field.kind) && field.kind !== 'boolean'}
-			<Field label="Placeholder" for={id('placeholder')} hint="Shown in it until it's filled in.">
-				<Input id={id('placeholder')} bind:value={fields[index].placeholder} />
+		{#if field.kind === 'callout'}
+			<Field label="Look" for={id('tone')}>
+				<Select
+					id={id('tone')}
+					value={field.tone ?? 'info'}
+					options={TONES.map((t) => ({ value: t, label: TONE_LABELS[t] }))}
+					onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
+						(fields[index].tone = e.currentTarget.value as Tone)}
+				/>
 			</Field>
+		{/if}
+		{#if display}
+			{#if field.kind !== 'divider'}
+				<Field
+					label="Text"
+					for={id('help')}
+					hint={field.kind === 'header' ? 'Optional, under the title.' : undefined}
+				>
+					<textarea
+						id={id('help')}
+						rows="4"
+						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+						bind:value={fields[index].help}></textarea>
+				</Field>
+			{/if}
+		{:else}
+			<Field
+				label="Name in workflows"
+				for={id('name')}
+				hint="Workflows read the answer as trigger.answers.{field.name || '…'}."
+			>
+				<Input
+					id={id('name')}
+					class="font-mono"
+					spellcheck="false"
+					autocomplete="off"
+					bind:value={fields[index].name}
+				/>
+			</Field>
+			<label class="flex items-center gap-2 text-sm text-fg">
+				<input type="checkbox" bind:checked={fields[index].required} />
+				Required
+			</label>
+			<Field label="Help" for={id('help')} hint="Shown under it.">
+				<Input id={id('help')} bind:value={fields[index].help} />
+			</Field>
+			{#if !hasOptions(field.kind) && !['boolean', 'switch', 'slider'].includes(field.kind)}
+				<Field label="Placeholder" for={id('placeholder')} hint="Shown in it until it's filled in.">
+					<Input id={id('placeholder')} bind:value={fields[index].placeholder} />
+				</Field>
+			{/if}
+			{#if field.kind === 'slider'}
+				<div class="grid grid-cols-3 gap-2">
+					<Field label="Lowest" for={id('min')}>
+						<Input
+							id={id('min')}
+							type="number"
+							value={String(field.min ?? 0)}
+							oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+								(fields[index].min = numberFrom(e.currentTarget.value, 0) ?? 0)}
+						/>
+					</Field>
+					<Field label="Highest" for={id('max')}>
+						<Input
+							id={id('max')}
+							type="number"
+							value={String(field.max ?? 100)}
+							oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+								(fields[index].max = numberFrom(e.currentTarget.value, 100) ?? 100)}
+						/>
+					</Field>
+					<Field label="Step" for={id('step')} hint="Empty: any value.">
+						<Input
+							id={id('step')}
+							type="number"
+							min="0"
+							step="any"
+							value={field.step == null ? '' : String(field.step)}
+							oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+								(fields[index].step = numberFrom(e.currentTarget.value, null))}
+						/>
+					</Field>
+				</div>
+			{/if}
 		{/if}
 	</fieldset>
 
@@ -234,7 +339,7 @@
 			<Field
 				label="…is"
 				for={id('show-if-values')}
-				hint={target?.kind === 'boolean'
+				hint={target?.kind === 'boolean' || target?.kind === 'switch'
 					? 'true or false. Empty: answered at all.'
 					: 'One answer, or several separated by commas. Empty: answered at all.'}
 			>
@@ -246,7 +351,7 @@
 	{#snippet footer()}
 		{#if !readonly}
 			<Button type="button" size="sm" variant="ghost" class="text-danger" onclick={onremove}>
-				<Trash2 size={14} /> Remove This Field
+				<Trash2 size={14} /> Remove This {display ? info.label : 'Field'}
 			</Button>
 		{/if}
 	{/snippet}
