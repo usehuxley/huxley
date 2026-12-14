@@ -296,8 +296,9 @@ spec:
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
-		// What's behind it: questions in the schema, the rest in the hints.
-		await page.getByRole('tab', { name: 'JSON' }).click();
+		// What's behind it (the YAML view; the saved schema is JSON): questions in
+		// the schema, the rest in the hints.
+		await page.getByRole('tab', { name: 'YAML' }).click();
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			properties: Record<string, Record<string, unknown>>;
 		};

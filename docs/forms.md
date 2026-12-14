@@ -49,13 +49,12 @@ A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
 
 Headers, dividers and callouts go between the questions. They ask nothing, so they live only in the UI hints: under a name of their own (listed in `order` where they go) with `display`:
 
-```json
-{
-  "order": ["about", "name", "line", "careful", "laptop"],
-  "about": { "display": "header", "title": "About you", "text": "A few quick questions." },
-  "line": { "display": "divider" },
-  "careful": { "display": "callout", "tone": "warning", "title": "Heads up", "text": "Laptops take a week." }
-}
+```yaml
+ui:
+  order: [about, name, line, careful, laptop]
+  about: { display: header, title: About you, text: A few quick questions. }
+  line: { display: divider }
+  careful: { display: callout, tone: warning, title: Heads up, text: Laptops take a week. }
 ```
 
 A callout's `tone` is `info`, `success`, `warning` or `danger`. Headers and callouts can have a `show_if` too.
