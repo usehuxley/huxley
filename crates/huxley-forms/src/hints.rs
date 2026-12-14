@@ -95,25 +95,133 @@ pub(crate) fn options_from(ui: &Json, field: &str) -> Option<OptionsFrom> {
     serde_json::from_value(hint(ui, field)?.get("options_from")?.clone()).ok()
 }
 
+/// What a form can show between its fields (`display` hints): text and
+/// lines, with no answer.
+const DISPLAYS: &[&str] = &["header", "divider", "callout"];
+/// A callout's looks.
+const TONES: &[&str] = &["info", "success", "warning", "danger"];
+/// Most characters in a header's or callout's title or text.
+const MAX_DISPLAY_TEXT: usize = 4000;
+
+/// Checks a `show_if` rule on `name`: another field of the form.
+fn check_show_if(fields: &Map<String, Json>, name: &str, raw: &Json) -> FormResult<()> {
+    let at = format!("ui.{name}.show_if");
+    let rule: ShowIf = serde_json::from_value(raw.clone()).map_err(|e| {
+        invalid(
+            &at,
+            format!("{{ field, equals }} or {{ field, in: [...] }}: {e}"),
+        )
+    })?;
+    if rule.field == *name || !fields.contains_key(&rule.field) {
+        return Err(invalid(at, "show_if needs another field of this form"));
+    }
+    Ok(())
+}
+
+/// Checks a header, divider or callout (a UI hint with `display`, under a
+/// name that isn't a field's).
+fn check_display(
+    fields: &Map<String, Json>,
+    name: &str,
+    hints: &Map<String, Json>,
+) -> FormResult<()> {
+    let at = |key: &str| format!("ui.{name}.{key}");
+    let display = hints["display"].as_str().unwrap_or_default();
+    if !DISPLAYS.contains(&display) {
+        return Err(invalid(at("display"), "header, divider or callout"));
+    }
+    for key in ["title", "text"] {
+        match hints.get(key) {
+            None => {}
+            Some(Json::String(s)) if s.chars().count() <= MAX_DISPLAY_TEXT => {}
+            Some(_) => {
+                return Err(invalid(
+                    at(key),
+                    format!("text of at most {MAX_DISPLAY_TEXT} characters"),
+                ));
+            }
+        }
+    }
+    if let Some(tone) = hints.get("tone")
+        && !tone.as_str().is_some_and(|t| TONES.contains(&t))
+    {
+        return Err(invalid(at("tone"), "info, success, warning or danger"));
+    }
+    if let Some(raw) = hints.get("show_if") {
+        check_show_if(fields, name, raw)?;
+    }
+    Ok(())
+}
+
+/// Checks a field's `widget`: the kinds of control that change how it's
+/// asked. Other widgets are left to the renderer.
+fn check_widget(field: &Json, name: &str, hints: &Map<String, Json>) -> FormResult<()> {
+    let at = format!("ui.{name}.widget");
+    let kind = field["type"].as_str().unwrap_or_default();
+    match hints.get("widget").and_then(Json::as_str) {
+        Some("textarea" | "phone") if kind != "string" => {
+            Err(invalid(at, "this widget needs a string field"))
+        }
+        Some("switch") if kind != "boolean" => Err(invalid(at, "a switch needs a boolean field")),
+        Some("slider") => {
+            if !matches!(kind, "number" | "integer") {
+                return Err(invalid(at, "a slider needs a number or integer field"));
+            }
+            let (Some(min), Some(max)) = (field["minimum"].as_f64(), field["maximum"].as_f64())
+            else {
+                return Err(invalid(at, "a slider needs a minimum and a maximum"));
+            };
+            if min >= max {
+                return Err(invalid(
+                    at,
+                    "a slider's minimum needs to be below its maximum",
+                ));
+            }
+            if let Some(step) = hints.get("step")
+                && !step.as_f64().is_some_and(|s| s > 0.0)
+            {
+                return Err(invalid(
+                    format!("ui.{name}.step"),
+                    "a step is a number more than 0",
+                ));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Checks the hints against the schema's fields.
 pub(crate) fn check(schema: &Json, ui: &Json) -> FormResult<()> {
     let empty = Map::new();
     let fields = schema["properties"].as_object().unwrap_or(&empty);
+    let displays: Vec<(&String, &Map<String, Json>)> = ui
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| *name != "order" && !fields.contains_key(*name))
+        .filter_map(|(name, v)| Some((name, v.as_object()?)))
+        .filter(|(_, hints)| hints.contains_key("display"))
+        .collect();
+    if displays.len() > crate::MAX_FIELDS {
+        return Err(invalid(
+            "ui",
+            format!(
+                "at most {} headers, dividers and callouts",
+                crate::MAX_FIELDS
+            ),
+        ));
+    }
+    for (name, hints) in displays {
+        check_display(fields, name, hints)?;
+    }
     for name in fields.keys() {
         let Some(hints) = hint(ui, name) else {
             continue;
         };
+        check_widget(&fields[name], name, hints)?;
         if let Some(raw) = hints.get("show_if") {
-            let at = format!("ui.{name}.show_if");
-            let rule: ShowIf = serde_json::from_value(raw.clone()).map_err(|e| {
-                invalid(
-                    &at,
-                    format!("{{ field, equals }} or {{ field, in: [...] }}: {e}"),
-                )
-            })?;
-            if rule.field == *name || !fields.contains_key(&rule.field) {
-                return Err(invalid(at, "show_if needs another field of this form"));
-            }
+            check_show_if(fields, name, raw)?;
         }
         if let Some(raw) = hints.get("options_from") {
             let at = format!("ui.{name}.options_from");
@@ -373,6 +481,40 @@ mod tests {
         ] {
             assert!(check(&schema, &bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn displays_and_widgets_are_checked() {
+        let schema = json!({ "type": "object", "properties": {
+            "a": { "type": "string" }, "on": { "type": "boolean" },
+            "n": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "x": { "type": "number" } } });
+        let ok = json!({
+            "order": ["intro", "a", "line", "note", "on", "n"],
+            "intro": { "display": "header", "title": "About you", "text": "A few questions." },
+            "line": { "display": "divider" },
+            "note": { "display": "callout", "tone": "warning", "text": "Careful.",
+                      "show_if": { "field": "on", "equals": true } },
+            "a": { "widget": "phone" }, "on": { "widget": "switch" },
+            "n": { "widget": "slider", "step": 2 }
+        });
+        assert!(check(&schema, &ok).is_ok());
+        for bad in [
+            json!({ "intro": { "display": "banner" } }),
+            json!({ "note": { "display": "callout", "tone": "loud" } }),
+            json!({ "note": { "display": "callout", "text": 5 } }),
+            json!({ "note": { "display": "callout", "show_if": { "field": "nope" } } }),
+            json!({ "a": { "widget": "switch" } }),
+            json!({ "on": { "widget": "phone" } }),
+            json!({ "x": { "widget": "slider" } }),
+            json!({ "a": { "widget": "slider" } }),
+            json!({ "n": { "widget": "slider", "step": 0 } }),
+        ] {
+            assert!(check(&schema, &bad).is_err(), "{bad}");
+        }
+        let backwards = json!({ "type": "object", "properties": {
+            "n": { "type": "number", "minimum": 5, "maximum": 1 } } });
+        assert!(check(&backwards, &json!({ "n": { "widget": "slider" } })).is_err());
     }
 
     #[test]

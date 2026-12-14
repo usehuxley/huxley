@@ -3,7 +3,7 @@
  * form's JSON Schema and UI hints. Schema details the builder doesn't edit
  * (e.g. `minLength`, `pattern`) are kept as they were.
  */
-import { fieldsOf, type FieldKind } from '@usehuxley/ui';
+import { PHONE_PATTERN, fieldsOf, isDisplay, type FieldKind, type Tone } from '@usehuxley/ui';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -24,6 +24,12 @@ export interface BuilderField {
 	extra: Obj;
 	/** Hints the builder doesn't edit, kept as they were. */
 	hintExtra?: Obj;
+	/** A slider's range and step (no step: any value). */
+	min?: number;
+	max?: number;
+	step?: number | null;
+	/** A callout's look. */
+	tone?: Tone;
 }
 
 export interface Lookup {
@@ -37,7 +43,18 @@ export interface Lookup {
 }
 
 /** Hint keys the builder sets; others are kept. */
-const MANAGED_HINTS = ['widget', 'help', 'placeholder', 'show_if', 'options_from'];
+const MANAGED_HINTS = [
+	'widget',
+	'help',
+	'placeholder',
+	'show_if',
+	'options_from',
+	'step',
+	'display',
+	'title',
+	'text',
+	'tone'
+];
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 
@@ -61,8 +78,9 @@ function ruleValues(values: string, kind: FieldKind | undefined): unknown[] {
 		.map((v) => v.trim())
 		.filter(Boolean)
 		.map((v) => {
-			if (kind === 'boolean') return v === 'true' || v === 'yes';
-			if (kind === 'number' || kind === 'integer') return Number.isNaN(Number(v)) ? v : Number(v);
+			if (kind === 'boolean' || kind === 'switch') return v === 'true' || v === 'yes';
+			if (kind === 'number' || kind === 'integer' || kind === 'slider')
+				return Number.isNaN(Number(v)) ? v : Number(v);
 			return v;
 		});
 }
@@ -81,8 +99,37 @@ export const KINDS: { value: FieldKind; label: string }[] = [
 	{ value: 'multiselect', label: 'Multiple choice' }
 ];
 
+/** The kinds of question the form designer offers. */
+export const QUESTION_KINDS: { value: FieldKind; label: string }[] = [
+	{ value: 'text', label: 'Text' },
+	{ value: 'textarea', label: 'Long text' },
+	{ value: 'email', label: 'Email' },
+	{ value: 'phone', label: 'Phone number' },
+	{ value: 'url', label: 'URL' },
+	{ value: 'secret', label: 'Secret (password)' },
+	{ value: 'number', label: 'Number' },
+	{ value: 'integer', label: 'Whole number' },
+	{ value: 'slider', label: 'Slider' },
+	{ value: 'date', label: 'Date' },
+	{ value: 'datetime', label: 'Date and time' },
+	{ value: 'time', label: 'Time' },
+	{ value: 'boolean', label: 'Checkbox' },
+	{ value: 'switch', label: 'Switch' },
+	{ value: 'select', label: 'Choice' },
+	{ value: 'multiselect', label: 'Multiple choice' }
+];
+
+/** What the form designer can show between questions. */
+export const DISPLAY_KIND_OPTIONS: { value: FieldKind; label: string }[] = [
+	{ value: 'header', label: 'Header' },
+	{ value: 'divider', label: 'Divider' },
+	{ value: 'callout', label: 'Callout' }
+];
+
 /** Keys the builder sets; everything else in a field's schema is kept. */
 const MANAGED = ['type', 'format', 'enum', 'items', 'title', 'uniqueItems', 'writeOnly'];
+/** …and for a slider, its range too. */
+const SLIDER_MANAGED = [...MANAGED, 'minimum', 'maximum'];
 
 export const hasOptions = (kind: FieldKind) => kind === 'select' || kind === 'multiselect';
 
@@ -91,9 +138,10 @@ export function builderFieldsOf(schema: unknown, ui: unknown): BuilderField[] {
 	const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
 	const hintsOf: Obj = isObj(ui) ? ui : {};
 	return fieldsOf(schema, ui).map((f) => {
-		const ownValue = props[f.name];
+		const ownValue = isDisplay(f.kind) ? undefined : props[f.name];
 		const own: Obj = isObj(ownValue) ? ownValue : {};
-		const extra = Object.fromEntries(Object.entries(own).filter(([k]) => !MANAGED.includes(k)));
+		const managed = f.kind === 'slider' ? SLIDER_MANAGED : MANAGED;
+		const extra = Object.fromEntries(Object.entries(own).filter(([k]) => !managed.includes(k)));
 		const hintValue = hintsOf[f.name];
 		const hints: Obj = isObj(hintValue) ? hintValue : {};
 		// Help shown from `description` stays there unless a hint overrides it.
@@ -109,24 +157,37 @@ export function builderFieldsOf(schema: unknown, ui: unknown): BuilderField[] {
 			: '';
 		return {
 			name: f.name,
-			label: f.label === f.name && typeof own.title !== 'string' ? '' : f.label,
+			label:
+				!isDisplay(f.kind) && f.label === f.name && typeof own.title !== 'string' ? '' : f.label,
 			kind: f.kind,
 			required: f.required,
-			help,
+			help: isDisplay(f.kind) ? (f.help ?? '') : help,
 			placeholder: f.placeholder ?? '',
 			options: f.options,
 			showIf: rule ? { field: rule.field, values } : null,
 			lookup: lookupOf(hints.options_from),
 			extra,
-			hintExtra
+			hintExtra,
+			...(f.kind === 'slider' ? { min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? null } : {}),
+			...(f.tone ? { tone: f.tone } : {})
 		};
 	});
 }
 
+/** Whether a slider's range and step are all whole numbers. */
+const wholeSlider = (f: BuilderField) =>
+	[f.min ?? 0, f.max ?? 100].every(Number.isInteger) &&
+	f.step !== null &&
+	f.step !== undefined &&
+	Number.isInteger(f.step);
+
 function propertyOf(field: BuilderField): Obj {
+	const managed = field.kind === 'slider' ? SLIDER_MANAGED : MANAGED;
 	const out: Obj = Object.fromEntries(
-		Object.entries(field.extra).filter(([k]) => !MANAGED.includes(k))
+		Object.entries(field.extra).filter(([k]) => !managed.includes(k))
 	);
+	// The phone pattern goes with the kind.
+	if (field.kind !== 'phone' && out.pattern === PHONE_PATTERN) delete out.pattern;
 	if (field.label.trim()) out.title = field.label.trim();
 	const options = field.options.map((o) => o.trim()).filter(Boolean);
 	switch (field.kind) {
@@ -134,6 +195,25 @@ function propertyOf(field: BuilderField): Obj {
 		case 'number':
 		case 'integer':
 			out.type = field.kind;
+			break;
+		case 'switch':
+			out.type = 'boolean';
+			break;
+		case 'slider':
+			Object.assign(out, {
+				type: wholeSlider(field) ? 'integer' : 'number',
+				minimum: field.min ?? 0,
+				maximum: field.max ?? 100
+			});
+			break;
+		case 'time':
+			Object.assign(out, { type: 'string', format: 'time' });
+			break;
+		case 'url':
+			Object.assign(out, { type: 'string', format: 'uri' });
+			break;
+		case 'phone':
+			Object.assign(out, { type: 'string', pattern: out.pattern ?? PHONE_PATTERN });
 			break;
 		case 'email':
 			Object.assign(out, { type: 'string', format: 'email' });
@@ -163,6 +243,18 @@ function propertyOf(field: BuilderField): Obj {
 	return out;
 }
 
+/** A field's `show_if` hint, if it has one. */
+function showIfHint(field: BuilderField, fields: BuilderField[]): Obj | undefined {
+	if (!field.showIf?.field) return undefined;
+	const target = fields.find((f) => f.name === field.showIf?.field);
+	const values = ruleValues(field.showIf.values, target?.kind);
+	return values.length === 1
+		? { field: field.showIf.field, equals: values[0] }
+		: values.length > 1
+			? { field: field.showIf.field, in: values }
+			: { field: field.showIf.field };
+}
+
 /** The JSON Schema and UI hints for the builder's fields. */
 export function definitionOf(
 	fields: BuilderField[],
@@ -172,28 +264,36 @@ export function definitionOf(
 	const required: string[] = [];
 	// Hints for fields the builder doesn't know about are kept.
 	const ui: Obj = {};
+	// (Not headers and the like: a removed one is gone.)
 	if (isObj(previousUi)) {
 		for (const [k, v] of Object.entries(previousUi)) {
-			if (k !== 'order' && !fields.some((f) => f.name === k)) ui[k] = v;
+			if (k === 'order' || fields.some((f) => f.name === k)) continue;
+			if (isObj(v) && 'display' in v) continue;
+			ui[k] = v;
 		}
 	}
 	for (const field of fields) {
+		if (isDisplay(field.kind)) {
+			const hint: Obj = { ...field.hintExtra, display: field.kind };
+			if (field.kind !== 'divider') {
+				if (field.label.trim()) hint.title = field.label.trim();
+				if (field.help.trim()) hint.text = field.help.trim();
+			}
+			if (field.kind === 'callout') hint.tone = field.tone ?? 'info';
+			const rule = showIfHint(field, fields);
+			if (rule) hint.show_if = rule;
+			ui[field.name] = hint;
+			continue;
+		}
 		properties[field.name] = propertyOf(field);
 		if (field.required) required.push(field.name);
 		const hint: Obj = { ...field.hintExtra };
-		if (field.kind === 'textarea') hint.widget = 'textarea';
+		if (['textarea', 'phone', 'switch', 'slider'].includes(field.kind)) hint.widget = field.kind;
+		if (field.kind === 'slider' && field.step) hint.step = field.step;
 		if (field.help.trim()) hint.help = field.help.trim();
 		if (field.placeholder.trim()) hint.placeholder = field.placeholder.trim();
-		if (field.showIf?.field) {
-			const target = fields.find((f) => f.name === field.showIf?.field);
-			const values = ruleValues(field.showIf.values, target?.kind);
-			hint.show_if =
-				values.length === 1
-					? { field: field.showIf.field, equals: values[0] }
-					: values.length > 1
-						? { field: field.showIf.field, in: values }
-						: { field: field.showIf.field };
-		}
+		const rule = showIfHint(field, fields);
+		if (rule) hint.show_if = rule;
 		if (field.lookup && hasOptions(field.kind)) {
 			const l = field.lookup;
 			const lookup: Obj = { ...l.extra, action: l.action.trim() };
@@ -234,10 +334,23 @@ export function nameFrom(label: string, taken: string[]): string {
 export function problemsOf(fields: BuilderField[]): Map<number, string> {
 	const problems = new Map<number, string>();
 	fields.forEach((f, i) => {
+		const target = fields.find((g) => g.name === f.showIf?.field);
 		if (!/^[a-z][a-z0-9_]{0,63}$/.test(f.name)) {
 			problems.set(i, 'The name needs lowercase letters, digits and underscores.');
+		} else if (f.name === 'order') {
+			problems.set(i, 'The name “order” is taken: choose another.');
 		} else if (fields.findIndex((g) => g.name === f.name) !== i) {
 			problems.set(i, 'Another field has this name.');
+		} else if (f.kind === 'header' && !f.label.trim()) {
+			problems.set(i, 'Give the header a title.');
+		} else if (f.kind === 'callout' && !f.help.trim()) {
+			problems.set(i, 'Write what the callout says.');
+		} else if (f.kind === 'slider' && !((f.min ?? 0) < (f.max ?? 100))) {
+			problems.set(i, 'The slider’s lowest value needs to be below its highest.');
+		} else if (f.kind === 'slider' && f.step !== null && f.step !== undefined && !(f.step > 0)) {
+			problems.set(i, 'The step needs to be more than 0.');
+		} else if (f.showIf && target && isDisplay(target.kind)) {
+			problems.set(i, 'Choose a question for when to show this one.');
 		} else if (
 			hasOptions(f.kind) &&
 			f.lookup &&
@@ -259,7 +372,7 @@ export function problemsOf(fields: BuilderField[]): Map<number, string> {
 /** A new field of a kind, named so it doesn't clash; choices get two to start. */
 export function newField(kind: FieldKind, taken: string[]): BuilderField {
 	return {
-		name: nameFrom('field', taken),
+		name: nameFrom(isDisplay(kind) ? kind : 'field', taken),
 		label: '',
 		kind,
 		required: false,
@@ -268,7 +381,9 @@ export function newField(kind: FieldKind, taken: string[]): BuilderField {
 		options: hasOptions(kind) ? ['Option 1', 'Option 2'] : [],
 		showIf: null,
 		lookup: null,
-		extra: {}
+		extra: {},
+		...(kind === 'slider' ? { min: 0, max: 100, step: 1 } : {}),
+		...(kind === 'callout' ? { tone: 'info' } : {})
 	};
 }
 

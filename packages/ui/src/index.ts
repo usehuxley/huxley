@@ -26,12 +26,18 @@ export { toast, type Toast, type ToastTone } from './toast.svelte';
 export { default as FormRenderer } from './form/FormRenderer.svelte';
 export {
 	answersOf,
+	DISPLAY_KINDS,
 	fieldsOf,
+	isDisplay,
+	PHONE_PATTERN,
 	shownFields,
+	TONES,
 	type Choice,
+	type DisplayKind,
 	type Field as FormField,
 	type FieldKind,
-	type ShowIf
+	type ShowIf,
+	type Tone
 } from './form/fields';
 export { default as ArticleBody } from './components/ArticleBody.svelte';
 export { default as ReportBody } from './components/ReportBody.svelte';
