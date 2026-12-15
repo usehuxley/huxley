@@ -59,13 +59,23 @@
 				label: 'Home',
 				icon: House,
 				href: '/',
-				paths: ['/', '/my-work', '/time', '/approvals', '/notifications', '/assistant', '/profile'],
+				paths: [
+					'/',
+					'/my-work',
+					'/time',
+					'/links',
+					'/approvals',
+					'/notifications',
+					'/assistant',
+					'/profile'
+				],
 				menu: [
 					{
 						items: [
 							{ href: '/', label: 'Home' },
 							...item(desk, '/my-work', 'My Work'),
 							...item(desk, '/time', 'My Time'),
+							...item(can('link:read') || can('link:manage'), '/links', 'Links'),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
 							...item(can('ai:use'), '/assistant', 'Assistant')

@@ -22361,6 +22361,183 @@
 				}
 			}
 		},
+		"/api/v1/link-teams": {
+			"get": {
+				"tags": ["links"],
+				"summary": "The teams a link can be shown to (for those who manage links).",
+				"operationId": "list_link_teams",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/LinkTeam"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/links": {
+			"get": {
+				"tags": ["links"],
+				"summary": "The links meant for you, by category then name.",
+				"operationId": "list_home_links",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/HomeLink"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["links"],
+				"operationId": "create_link",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateHomeLink"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeLink"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/links/{id}": {
+			"get": {
+				"tags": ["links"],
+				"operationId": "get_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeLink"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["links"],
+				"summary": "Replaces a link (send the `version` you read to avoid overwriting\nsomeone else's change).",
+				"operationId": "update_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeLinkInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeLink"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["links"],
+				"operationId": "delete_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/mailboxes": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -47242,6 +47419,21 @@
 				},
 				"additionalProperties": false
 			},
+			"CreateHomeLink": {
+				"type": "object",
+				"required": ["orgId", "link"],
+				"properties": {
+					"link": {
+						"$ref": "#/components/schemas/HomeLinkInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where it lives: seen there and below."
+					}
+				},
+				"additionalProperties": false
+			},
 			"CreateItemRequest": {
 				"type": "object",
 				"required": ["orgId", "item"],
@@ -52010,6 +52202,89 @@
 				},
 				"additionalProperties": false
 			},
+			"HomeLink": {
+				"type": "object",
+				"required": ["id", "orgId", "name", "url", "audienceTeams", "version", "updatedAt"],
+				"properties": {
+					"audienceTeams": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Who sees it: members of these teams (empty: everyone who can see\nlinks there)."
+					},
+					"category": {
+						"type": ["string", "null"],
+						"description": "Links are grouped by it."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"logo": {
+						"type": ["string", "null"],
+						"description": "A `data:` URL."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"url": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"HomeLinkInput": {
+				"type": "object",
+				"required": ["name", "url"],
+				"properties": {
+					"audienceTeams": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"category": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"logo": {
+						"type": ["string", "null"],
+						"description": "A PNG, JPEG, WebP or SVG image as a `data:` URL, up to 200 KB."
+					},
+					"name": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string",
+						"description": "An `http` or `https` address."
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version read, to change it only if nobody else has meanwhile."
+					}
+				},
+				"additionalProperties": false
+			},
 			"ImapSettings": {
 				"type": "object",
 				"description": "Where an IMAP mailbox fetches from.",
@@ -54907,6 +55182,20 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"LinkTeam": {
+				"type": "object",
+				"description": "The teams a link can be narrowed to, by name.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
 			},
 			"LinkTicketAsset": {
 				"type": "object",
@@ -72831,6 +73120,10 @@
 		{
 			"name": "analytics",
 			"description": "The semantic data layer: data sources and structured queries over them (ADR-041)"
+		},
+		{
+			"name": "links",
+			"description": "Links under Home: bookmarks to the tools people use, narrowed to teams"
 		},
 		{
 			"name": "portal",

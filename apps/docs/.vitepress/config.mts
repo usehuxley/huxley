@@ -61,6 +61,7 @@ export default defineConfig({
 					{ text: 'Installing', link: '/installation' },
 					{ text: 'Your first workflow', link: '/getting-started' },
 					{ text: 'Search', link: '/search' },
+					{ text: 'Links', link: '/links' },
 					{ text: 'Users and access', link: '/accounts' },
 					{ text: 'Running Huxley', link: '/operations' },
 					{ text: 'Configuration', link: '/configuration' },

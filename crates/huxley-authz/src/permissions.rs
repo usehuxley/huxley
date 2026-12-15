@@ -116,6 +116,8 @@ permissions! {
     AGREEMENT_MANAGE = "agreement:manage", Org, "Add, change and cancel agreements, their coverage, rates and lines";
     DASHBOARD_READ = "dashboard:read", Org, "View dashboards and keep personal ones";
     DASHBOARD_MANAGE = "dashboard:manage", Org, "Add, change and delete shared dashboards";
+    LINK_READ = "link:read", Org, "See links on Home";
+    LINK_MANAGE = "link:manage", Org, "Add, change and delete links";
     TIMESHEET_SUBMIT = "timesheet:submit", Instance, "Submit your own timesheets";
     TIMESHEET_APPROVE = "timesheet:approve", Instance, "Approve, reject and reopen the timesheets of people in teams you lead";
     SALES_READ = "sales:read", Org, "View leads, opportunities and the pipeline";

@@ -43,6 +43,7 @@ huxley-crm.workspace = true
 huxley-servicedesk.workspace = true
 huxley-workforce.workspace = true
 huxley-knowledge.workspace = true
+huxley-links.workspace = true
 huxley-vault.workspace = true
 huxley-cmdb.workspace = true
 huxley-contracts.workspace = true

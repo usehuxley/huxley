@@ -8345,6 +8345,60 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/link-teams': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The teams a link can be shown to (for those who manage links). */
+		get: operations['list_link_teams'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/links': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The links meant for you, by category then name. */
+		get: operations['list_home_links'];
+		put?: never;
+		post: operations['create_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/links/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_link'];
+		/**
+		 * Replaces a link (send the `version` you read to avoid overwriting
+		 *     someone else's change).
+		 */
+		put: operations['update_link'];
+		post?: never;
+		delete: operations['delete_link'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/mailboxes': {
 		parameters: {
 			query?: never;
@@ -17798,6 +17852,14 @@ export interface components {
 			/** @description Publish it as version 1 at once (default: it starts as a draft). */
 			publish?: boolean;
 		};
+		CreateHomeLink: {
+			link: components['schemas']['HomeLinkInput'];
+			/**
+			 * Format: uuid
+			 * @description Where it lives: seen there and below.
+			 */
+			orgId: string;
+		};
 		CreateItemRequest: {
 			item: components['schemas']['InventoryItemInput'];
 			/**
@@ -19857,6 +19919,43 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		HomeLink: {
+			/**
+			 * @description Who sees it: members of these teams (empty: everyone who can see
+			 *     links there).
+			 */
+			audienceTeams: string[];
+			/** @description Links are grouped by it. */
+			category?: string | null;
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description A `data:` URL. */
+			logo?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			updatedAt: string;
+			url: string;
+			/** Format: int32 */
+			version: number;
+		};
+		HomeLinkInput: {
+			audienceTeams?: string[];
+			category?: string | null;
+			description?: string | null;
+			/** @description A PNG, JPEG, WebP or SVG image as a `data:` URL, up to 200 KB. */
+			logo?: string | null;
+			name: string;
+			/** @description An `http` or `https` address. */
+			url: string;
+			/**
+			 * Format: int32
+			 * @description The version read, to change it only if nobody else has meanwhile.
+			 */
+			version?: number | null;
+		};
 		/** @description Where an IMAP mailbox fetches from. */
 		ImapSettings: {
 			/** @description Default `INBOX`. */
@@ -21028,6 +21127,12 @@ export interface components {
 		LinkArticle: {
 			/** Format: uuid */
 			articleId: string;
+		};
+		/** @description The teams a link can be narrowed to, by name. */
+		LinkTeam: {
+			/** Format: uuid */
+			id: string;
+			name: string;
 		};
 		LinkTicketAsset: {
 			/** Format: uuid */
@@ -44660,6 +44765,156 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Lead'];
 				};
+			};
+		};
+	};
+	list_link_teams: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LinkTeam'][];
+				};
+			};
+		};
+	};
+	list_home_links: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeLink'][];
+				};
+			};
+		};
+	};
+	create_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateHomeLink'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeLink'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeLink'];
+				};
+			};
+		};
+	};
+	update_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeLinkInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeLink'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
