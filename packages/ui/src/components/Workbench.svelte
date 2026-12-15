@@ -454,7 +454,7 @@
 			<!-- The work tray: everything open, as tabs. -->
 			<div
 				bind:this={trayEl}
-				class="tray flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-2.5 [scrollbar-width:none]"
+				class="tray flex min-w-0 flex-1 items-end gap-1 overflow-x-auto [scrollbar-width:none]"
 				role="tablist"
 				aria-label="Open work"
 				tabindex="-1"
@@ -466,7 +466,7 @@
 					<!-- Tabs, not links: each is an open document, like a browser tab. -->
 					<div
 						role="presentation"
-						class="tray-tab group relative flex h-[42px] max-w-60 flex-none items-center gap-2 rounded-t-lg border border-b-0 pr-1 pl-2.5 {on
+						class="tray-tab group relative flex h-[46px] max-w-60 flex-none items-center gap-2 rounded-t-lg border border-b-0 pr-1 pl-2.5 {on
 							? 'border-border-strong bg-bg text-fg'
 							: 'border-border bg-bg text-fg-muted hover:text-fg'} {dragging === item.key
 							? 'opacity-50'
