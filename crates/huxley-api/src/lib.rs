@@ -38,6 +38,8 @@ pub mod csrf;
 pub mod dashboard_routes;
 mod dataset_routes;
 pub mod desk_routes;
+pub mod dev_collab_routes;
+pub mod dev_git_routes;
 pub mod dev_routes;
 pub mod email_routes;
 mod engine_project_pack_routes;

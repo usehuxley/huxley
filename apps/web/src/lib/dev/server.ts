@@ -81,3 +81,25 @@ export function inputOf(story: Story) {
 		version: story.version
 	};
 }
+
+/** An epic's fields from the epic form. */
+export function epicOf(form: FormData) {
+	const optional = (k: string) => formString(form, k) || null;
+	return {
+		name: formString(form, 'name'),
+		description: formString(form, 'description'),
+		state: (formString(form, 'state') || 'todo') as 'todo' | 'in_progress' | 'done',
+		ownerUserId: optional('ownerUserId'),
+		deadline: optional('deadline')
+	};
+}
+
+/** An iteration's fields from the iteration form. */
+export function iterationOf(form: FormData) {
+	return {
+		name: formString(form, 'name'),
+		description: formString(form, 'description') || null,
+		startsOn: formString(form, 'startsOn'),
+		endsOn: formString(form, 'endsOn')
+	};
+}

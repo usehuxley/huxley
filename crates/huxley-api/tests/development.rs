@@ -434,8 +434,8 @@ async fn epics_iterations_states_and_labels() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{qa}");
     let suri = format!("/api/v1/dev/states/{done}");
-    let (status, _) = s.call(&s.owner, "DELETE", &suri, None).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, why) = s.call(&s.owner, "DELETE", &suri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
     let quri = format!("/api/v1/dev/states/{}", qa["id"].as_str().unwrap());
     let (status, _) = s.call(&s.owner, "DELETE", &quri, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -449,4 +449,483 @@ async fn epics_iterations_states_and_labels() {
     tx.commit().await.unwrap();
     let (status, _) = s.story(&s.owner, s.acme, json!({ "title": "Off" })).await;
     assert_ne!(status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story worked on, start to end
+async fn comments_tasks_and_links() {
+    let Some(s) = setup().await else { return };
+    let (_, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech).await;
+    let (pat_id, pat) = user(&s.pools, Some(("technician", s.provider))).await;
+    let pat = login(&s.app, &pat).await;
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (_, first) = s.story(&tech, s.provider, json!({ "title": "API" })).await;
+    let (_, second) = s.story(&tech, s.acme, json!({ "title": "Portal" })).await;
+    let base = format!("/api/v1/dev/stories/{}", first["id"].as_str().unwrap());
+
+    // A comment mentioning Pat tells Pat; a reply to it; not to a reply.
+    let (status, comment) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Can you **review**, @Pat?", "mentions": [pat_id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{comment}");
+    assert!(
+        comment["bodyHtml"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>review</strong>")
+    );
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'dev.mentioned'",
+    )
+    .bind(pat_id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(told, 1);
+    let (status, reply) = s
+        .call(
+            &pat,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "On it", "parentId": comment["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{reply}");
+    let (status, _) = s
+        .call(
+            &pat,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Deeper", "parentId": reply["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Read-only people read but don't comment; only the author deletes.
+    let (status, all) = s
+        .call(&viewer, "GET", &format!("{base}/comments"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 2);
+    let (status, _) = s
+        .call(
+            &viewer,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Hi" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let curi = format!("{base}/comments/{}", comment["id"].as_str().unwrap());
+    let (status, _) = s.call(&pat, "DELETE", &curi, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(&tech, "DELETE", &curi, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, all) = s
+        .call(&tech, "GET", &format!("{base}/comments"), None)
+        .await;
+    assert_eq!(all.as_array().unwrap().len(), 0, "replies go with it");
+
+    // Tasks: added in order, ticked, deleted.
+    for text in ["Write it", "Test it"] {
+        let (status, _) = s
+            .call(
+                &tech,
+                "POST",
+                &format!("{base}/tasks"),
+                Some(json!({ "text": text })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (_, tasks) = s.call(&tech, "GET", &format!("{base}/tasks"), None).await;
+    assert_eq!(tasks[0]["text"], "Write it");
+    let turi = format!("{base}/tasks/{}", tasks[0]["id"].as_str().unwrap());
+    let (_, ticked) = s
+        .call(
+            &tech,
+            "PUT",
+            &turi,
+            Some(json!({ "text": "Write it", "done": true })),
+        )
+        .await;
+    assert_eq!(ticked["done"], true);
+    let (status, _) = s.call(&tech, "DELETE", &turi, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Links: by reference, seen from both sides.
+    let (status, links) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/links"),
+            Some(json!({ "verb": "blocks", "story": second["reference"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{links}");
+    assert_eq!(links[0]["relation"], "blocks");
+    assert_eq!(links[0]["reference"], second["reference"]);
+    let buri = format!(
+        "/api/v1/dev/stories/{}/links",
+        second["id"].as_str().unwrap()
+    );
+    let (_, theirs) = s.call(&tech, "GET", &buri, None).await;
+    assert_eq!(theirs[0]["relation"], "blocked_by");
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/links"),
+            Some(json!({ "verb": "relates_to", "story": first["reference"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not to itself");
+    let luri = format!("{buri}/{}", theirs[0]["id"].as_str().unwrap());
+    let (status, _) = s.call(&tech, "DELETE", &luri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, links) = s.call(&tech, "GET", &format!("{base}/links"), None).await;
+    assert_eq!(links.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn time_on_a_client_story_is_billed() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    for module in ["servicedesk", "contracts", "billing"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/billing/settings",
+            Some(
+                json!({ "orgId": s.provider, "hourlyRate": "120", "currency": "USD",
+                           "paymentDays": 30, "approvedTimeOnly": false }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, kinds) = s
+        .call(&s.owner, "GET", "/api/v1/dev/work-types", None)
+        .await;
+    let remote = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["name"] == "Remote support")
+        .unwrap()["id"]
+        .clone();
+    let day: String = sqlx::query_scalar("SELECT (current_date - 1)::text")
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+
+    // Client work, billable; client work marked not billable; internal work.
+    let (_, billed) = s
+        .story(&s.owner, s.acme, json!({ "title": "Portal SSO" }))
+        .await;
+    let (_, free) = s
+        .story(
+            &s.owner,
+            s.acme,
+            json!({ "title": "Goodwill fix", "billable": false }),
+        )
+        .await;
+    let (_, internal) = s
+        .story(&s.owner, s.provider, json!({ "title": "Refactor" }))
+        .await;
+    for (story, minutes) in [(&billed, 60), (&billed, 30), (&free, 45), (&internal, 120)] {
+        let uri = format!("/api/v1/dev/stories/{}/time", story["id"].as_str().unwrap());
+        let (status, entry) = s
+            .call(
+                &s.owner,
+                "POST",
+                &uri,
+                Some(json!({ "workTypeId": remote, "workedOn": day, "minutes": minutes })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        assert_eq!(entry["storyReference"], story["reference"]);
+        assert_eq!(entry["billable"], story["billable"]);
+    }
+    let uri = format!(
+        "/api/v1/dev/stories/{}/time",
+        billed["id"].as_str().unwrap()
+    );
+    let (_, logged) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(logged.as_array().unwrap().len(), 2);
+
+    // A billing run for the client: one line for the billable story.
+    let (status, run) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/billing/runs",
+            Some(json!({ "orgId": s.provider, "from": day, "to": day, "clients": [s.acme] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    let q = format!("/api/v1/invoices?runId={}", run["id"].as_str().unwrap());
+    let (_, invoices) = s.call(&s.owner, "GET", &q, None).await;
+    assert_eq!(invoices.as_array().unwrap().len(), 1, "{invoices}");
+    let iuri = format!("/api/v1/invoices/{}", invoices[0]["id"].as_str().unwrap());
+    let (_, invoice) = s.call(&s.owner, "GET", &iuri, None).await;
+    let lines = invoice["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{invoice}");
+    assert_eq!(
+        lines[0]["description"],
+        format!("{} Portal SSO", billed["reference"].as_str().unwrap())
+    );
+    assert_eq!(lines[0]["quantity"], "1.5");
+
+    // A story with time on it can't be deleted.
+    let suri = format!("/api/v1/dev/stories/{}", billed["id"].as_str().unwrap());
+    let (status, why) = s.call(&s.owner, "DELETE", &suri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+}
+
+fn github_signature(secret: &str, body: &[u8]) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+    let tag = ring::hmac::sign(&key, body);
+    let hex: String = tag.as_ref().iter().fold(String::new(), |mut s, b| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
+        s
+    });
+    format!("sha256={hex}")
+}
+
+impl Setup {
+    async fn deliver(
+        &self,
+        path: &str,
+        headers: &[(&str, String)],
+        body: &Value,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json");
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a source set up and delivered to, start to end
+async fn git_deliveries_link_work_and_merges_finish_stories() {
+    let Some(s) = setup().await else { return };
+    let (_, story) = s.story(&s.owner, s.acme, json!({ "title": "SSO" })).await;
+    let number = story["number"].as_i64().unwrap();
+
+    // Only dev:configure sets up sources; the secret shows once.
+    let (_, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech).await;
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            "/api/v1/dev/git-sources",
+            Some(json!({ "name": "Acme GitHub", "provider": "github" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, made) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/git-sources",
+            Some(json!({ "name": unique("Acme GitHub"), "provider": "github" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let secret = made["secret"].as_str().unwrap().to_owned();
+    let hook = format!("/hooks/dev/{}", made["source"]["token"].as_str().unwrap());
+
+    // A branch push with a commit.
+    let push = json!({
+        "ref": format!("refs/heads/dev-{number}/sso"),
+        "repository": { "full_name": "acme/app", "html_url": "https://github.com/acme/app" },
+        "pusher": { "name": "ada" },
+        "commits": [{ "id": "abc123", "message": "Add SSO", "url": "https://github.com/acme/app/commit/abc123",
+                      "author": { "name": "Ada" } }]
+    });
+    let sig = github_signature(&secret, push.to_string().as_bytes());
+    let (status, done) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["linked"], 2);
+
+    // A wrong signature is refused and noted on the source.
+    let (status, _) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", github_signature("nope", b"x")),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, sources) = s
+        .call(&s.owner, "GET", "/api/v1/dev/git-sources", None)
+        .await;
+    let mine = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == made["source"]["id"])
+        .unwrap();
+    assert!(mine["lastError"].as_str().unwrap().contains("didn't match"));
+
+    // The pull request is merged: linked, and the story moves to done.
+    let pr = json!({
+        "action": "closed",
+        "pull_request": { "number": 7, "title": format!("SSO (DEV-{number})"), "body": "",
+            "html_url": "https://github.com/acme/app/pull/7", "state": "closed", "merged": true,
+            "head": { "ref": format!("dev-{number}/sso") }, "user": { "login": "ada" } },
+        "repository": { "full_name": "acme/app" }
+    });
+    let sig = github_signature(&secret, pr.to_string().as_bytes());
+    let (status, done) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "pull_request".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &pr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["moved"], 1);
+    let uri = format!("/api/v1/dev/stories/{}", story["id"].as_str().unwrap());
+    let (_, after) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(after["stateCategory"], "done");
+    let (_, git) = s.call(&s.owner, "GET", &format!("{uri}/git"), None).await;
+    let kinds: Vec<&str> = git
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["pull_request", "branch", "commit"]);
+    assert_eq!(git[0]["state"], "merged");
+    assert_eq!(git[0]["ref"], "7");
+
+    // GitLab: the secret token header.
+    let (_, lab) = s
+        .call(&s.owner, "POST", "/api/v1/dev/git-sources",
+              Some(json!({ "name": unique("Acme GitLab"), "provider": "gitlab", "moveOnMerge": false })))
+        .await;
+    let lab_hook = format!("/hooks/dev/{}", lab["source"]["token"].as_str().unwrap());
+    let mr = json!({
+        "user": { "username": "ada" },
+        "project": { "path_with_namespace": "acme/web" },
+        "object_attributes": { "iid": 3, "title": format!("dev-{number}: login page"), "description": "",
+            "url": "https://gitlab.com/acme/web/-/merge_requests/3", "state": "opened", "source_branch": "login" }
+    });
+    let (status, _) = s
+        .deliver(
+            &lab_hook,
+            &[
+                ("x-gitlab-event", "Merge Request Hook".into()),
+                ("x-gitlab-token", "wrong".into()),
+            ],
+            &mr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, done) = s
+        .deliver(
+            &lab_hook,
+            &[
+                ("x-gitlab-event", "Merge Request Hook".into()),
+                ("x-gitlab-token", lab["secret"].as_str().unwrap().into()),
+            ],
+            &mr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["linked"], 1);
+
+    // Rotating the secret retires the old one.
+    let rot = format!(
+        "/api/v1/dev/git-sources/{}/secret",
+        made["source"]["id"].as_str().unwrap()
+    );
+    let (status, rotated) = s.call(&s.owner, "POST", &rot, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(rotated["secret"], made["secret"]);
+    let sig = github_signature(&secret, push.to_string().as_bytes());
+    let (status, _) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = s.deliver("/hooks/dev/nope", &[], &push).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn stories_are_found_by_search() {
+    let Some(s) = setup().await else { return };
+    let title = unique("Quantum widget");
+    let (_, story) = s.story(&s.owner, s.acme, json!({ "title": title })).await;
+    for q in [story["reference"].as_str().unwrap(), title.as_str()] {
+        let uri = format!("/api/v1/search?q={}", q.replace(' ', "%20"));
+        let (status, hits) = s.call(&s.owner, "GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{hits}");
+        let hit = hits
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["kind"] == "story" && h["id"] == story["id"])
+            .unwrap_or_else(|| panic!("{q}: {hits}"));
+        assert!(
+            hit["subtitle"]
+                .as_str()
+                .unwrap()
+                .starts_with(story["reference"].as_str().unwrap())
+        );
+    }
 }

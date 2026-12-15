@@ -32,6 +32,10 @@ pub struct Epic {
     pub name: String,
     /// Markdown.
     pub description: String,
+    /// The description as HTML (one epic only, not in lists).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description_html: Option<String>,
     pub state: EpicState,
     pub owner_user_id: Option<Uuid>,
     #[serde(with = "date::option")]
@@ -86,14 +90,17 @@ pub async fn list(conn: &mut PgConnection) -> DevResult<Vec<Epic>> {
     .await?)
 }
 
+/// One epic, with its description as HTML.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DevResult<Epic> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let mut epic: Epic = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE e.id = $1 {GROUP}"
     )))
     .bind(id)
     .fetch_optional(conn)
     .await?
-    .ok_or(DevError::NotFound)
+    .ok_or(DevError::NotFound)?;
+    epic.description_html = Some(huxley_knowledge::markdown::render(&epic.description));
+    Ok(epic)
 }
 
 async fn check<'a>(conn: &mut PgConnection, input: &'a EpicInput) -> DevResult<&'a str> {

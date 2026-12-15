@@ -9,7 +9,7 @@ A **billing run** looks at a period and finds, for each client:
 - **Time:**
   - Billable time worked in the period, after agreement coverage. Covered time isn't billed; overage and time outside coverage are.
   - The rate is the agreement's, or your **default hourly rate**.
-  - A ticket's time at one rate becomes one line.
+  - A ticket's time at one rate becomes one line, and so does a [development story's](development.md#time-and-billing) (`DEV-<n> <title>`).
   - Time on fixed-fee or milestone projects isn't billed hourly. Time on a not-to-exceed project stops at its cap.
   - With **Bill only time on approved timesheets** on, only approved weeks count.
 - **Products:** sales order lines delivered in full.

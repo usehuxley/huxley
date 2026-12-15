@@ -5056,6 +5056,57 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dev/git-sources': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_git_sources'];
+		put?: never;
+		/** Adds a Git source; its URL is `/hooks/dev/<token>`. */
+		post: operations['create_dev_git_source'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/git-sources/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_git_source'];
+		post?: never;
+		/** Deletes a source; the links it made stay. */
+		delete: operations['delete_dev_git_source'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/git-sources/{id}/secret': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Gives the source a new secret (the old one stops working). */
+		post: operations['rotate_dev_git_secret'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dev/iterations': {
 		parameters: {
 			query?: never;
@@ -5223,6 +5274,91 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dev/stories/{id}/comments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_comments'];
+		put?: never;
+		/** Comments on a story; those in `mentions` are notified (`dev.mentioned`). */
+		post: operations['add_dev_comment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/comments/{comment_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes your own comment (and its replies). */
+		delete: operations['delete_dev_comment'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/git': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The story's branches, pull requests and commits. */
+		get: operations['list_dev_story_git'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/links': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The story's links, each from this story's side. */
+		get: operations['list_dev_story_links'];
+		put?: never;
+		/** Links this story to another (`this <verb> other`); returns its links. */
+		post: operations['add_dev_story_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/links/{link_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete: operations['delete_dev_story_link'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dev/stories/{id}/move': {
 		parameters: {
 			query?: never;
@@ -5234,6 +5370,93 @@ export interface paths {
 		put?: never;
 		/** Moves a story on the board: to a state, between two of its stories. */
 		post: operations['move_dev_story'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/tasks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_tasks'];
+		put?: never;
+		post: operations['add_dev_task'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/tasks/{task_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_task'];
+		post?: never;
+		delete: operations['delete_dev_task'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/time': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The story's time, newest first. */
+		get: operations['list_dev_story_time'];
+		put?: never;
+		/**
+		 * Logs your time on the story. It's billable only if the story is (a
+		 *     client's) and the input or work type says so.
+		 */
+		post: operations['log_dev_story_time'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/time/{entry_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes one of your entries on the story. */
+		delete: operations['delete_dev_story_time'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/work-types': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The kinds of work time on stories can be (those offered on tickets). */
+		get: operations['list_dev_work_types'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18545,11 +18768,42 @@ export interface components {
 				[key: string]: unknown;
 			} | null;
 		};
+		DevComment: {
+			authorName?: string | null;
+			/** Format: uuid */
+			authorUserId?: string | null;
+			/** @description Markdown. */
+			body: string;
+			/** @description The body as HTML. */
+			bodyHtml: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			editedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			mentions: string[];
+			/** Format: uuid */
+			parentId?: string | null;
+		};
+		DevCommentInput: {
+			/** @description Markdown, up to 10,000 characters. */
+			body: string;
+			/** @description People to tell. */
+			mentions?: string[];
+			/**
+			 * Format: uuid
+			 * @description Reply to this comment.
+			 */
+			parentId?: string | null;
+		};
 		DevEpic: {
 			/** Format: date */
 			deadline?: string | null;
 			/** @description Markdown. */
 			description: string;
+			/** @description The description as HTML (one epic only, not in lists). */
+			descriptionHtml?: string | null;
 			/** Format: uuid */
 			id: string;
 			name: string;
@@ -18586,6 +18840,50 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @enum {string} */
+		DevGitKind: 'branch' | 'pull_request' | 'commit';
+		/** @description A story's branches, pull requests and commits. */
+		DevGitLink: {
+			author?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['DevGitKind'];
+			ref: string;
+			repository: string;
+			state?: string | null;
+			title?: string | null;
+			/** Format: date-time */
+			updatedAt: string;
+			url?: string | null;
+		};
+		/** @enum {string} */
+		DevGitProvider: 'github' | 'gitlab';
+		/** @description A GitHub or GitLab webhook that links work to stories. */
+		DevGitSource: {
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastDeliveryAt?: string | null;
+			lastError?: string | null;
+			moveOnMerge: boolean;
+			name: string;
+			provider: components['schemas']['DevGitProvider'];
+			/** @description In its webhook URL, `/hooks/dev/<token>`. */
+			token: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevGitSourceInput: {
+			moveOnMerge?: boolean;
+			name: string;
+			provider: components['schemas']['DevGitProvider'];
+		};
+		/** @description A source, with its secret (shown once: rotate it to see a new one). */
+		DevGitSourceSecret: {
+			/** @description Paste into the webhook's secret (GitHub) or secret token (GitLab). */
+			secret: string;
+			source: components['schemas']['DevGitSource'];
+		};
 		DevIteration: {
 			description?: string | null;
 			/** Format: date */
@@ -18621,6 +18919,8 @@ export interface components {
 			color?: string | null;
 			name: string;
 		};
+		/** @enum {string} */
+		DevLinkVerb: 'blocks' | 'relates_to' | 'duplicates';
 		/** @description Someone a story can be owned or requested by. */
 		DevPerson: {
 			/** Format: uuid */
@@ -18740,6 +19040,27 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		/** @description A link as one story sees it. */
+		DevStoryLink: {
+			done: boolean;
+			/** Format: uuid */
+			id: string;
+			reference: string;
+			/**
+			 * @description From this story's side: `blocks`, `blocked_by`, `relates_to`,
+			 *     `duplicates` or `duplicated_by`.
+			 */
+			relation: string;
+			stateName: string;
+			/** Format: uuid */
+			storyId: string;
+			title: string;
+		};
+		DevStoryLinkInput: {
+			/** @description The other story: its id, or its reference (`DEV-12` or `12`). */
+			story: string;
+			verb: components['schemas']['DevLinkVerb'];
+		};
 		/** @description Where a story goes on the board: a state, between two of its stories. */
 		DevStoryMove: {
 			/**
@@ -18754,6 +19075,18 @@ export interface components {
 			beforeId?: string | null;
 			/** Format: uuid */
 			stateId: string;
+		};
+		DevTask: {
+			done: boolean;
+			/** Format: uuid */
+			id: string;
+			/** Format: int32 */
+			position: number;
+			text: string;
+		};
+		DevTaskInput: {
+			done?: boolean;
+			text: string;
 		};
 		/** @enum {string} */
 		DeviceStatus: 'pending' | 'active' | 'quarantined' | 'revoked';
@@ -26512,7 +26845,7 @@ export interface components {
 		SearchHit: {
 			/** Format: uuid */
 			id: string;
-			/** @description `ticket`, `client`, `contact`, `workflow` or `person`. */
+			/** @description `ticket`, `story`, `client`, `contact`, `workflow` or `person`. */
 			kind: string;
 			/**
 			 * @description A line of context: a ticket's reference and client, a contact's
@@ -28020,6 +28353,12 @@ export interface components {
 			outcome: components['schemas']['CoverageOutcome'];
 			/** @description Why, in a few words. */
 			reason: string;
+			/**
+			 * Format: uuid
+			 * @description On a development story instead (ADR-131).
+			 */
+			storyId?: string | null;
+			storyReference?: string | null;
 			/** Format: uuid */
 			ticketId?: string | null;
 			ticketReference?: string | null;
@@ -28038,6 +28377,13 @@ export interface components {
 			/** Format: int32 */
 			minutes: number;
 			notes: string;
+			/**
+			 * Format: uuid
+			 * @description On a development story instead (ADR-131).
+			 */
+			storyId?: string | null;
+			storyReference?: string | null;
+			storyTitle?: string | null;
 			/** Format: uuid */
 			ticketId?: string | null;
 			ticketReference?: string | null;
@@ -38653,6 +38999,121 @@ export interface operations {
 			};
 		};
 	};
+	list_dev_git_sources: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSource'][];
+				};
+			};
+		};
+	};
+	create_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevGitSourceInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSourceSecret'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevGitSourceInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSource'];
+				};
+			};
+		};
+	};
+	delete_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	rotate_dev_git_secret: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSourceSecret'];
+				};
+			};
+		};
+	};
 	list_dev_iterations: {
 		parameters: {
 			query?: never;
@@ -39114,6 +39575,175 @@ export interface operations {
 			};
 		};
 	};
+	list_dev_comments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevComment'][];
+				};
+			};
+		};
+	};
+	add_dev_comment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevCommentInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevComment'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_comment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				comment_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_story_git: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitLink'][];
+				};
+			};
+		};
+	};
+	list_dev_story_links: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStoryLink'][];
+				};
+			};
+		};
+	};
+	add_dev_story_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStoryLinkInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStoryLink'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_story_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				link_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	move_dev_story: {
 		parameters: {
 			query?: never;
@@ -39135,6 +39765,191 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DevStory'];
+				};
+			};
+		};
+	};
+	list_dev_tasks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevTask'][];
+				};
+			};
+		};
+	};
+	add_dev_task: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevTaskInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevTask'];
+				};
+			};
+		};
+	};
+	update_dev_task: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				task_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevTaskInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevTask'];
+				};
+			};
+		};
+	};
+	delete_dev_task: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				task_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TimeEntry'][];
+				};
+			};
+		};
+	};
+	log_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TimeEntryInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TimeEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				entry_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_work_types: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkType'][];
 				};
 			};
 		};

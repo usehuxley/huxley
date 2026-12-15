@@ -35,7 +35,7 @@ pub struct SearchParams {
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHit {
-    /// `ticket`, `client`, `contact`, `workflow` or `person`.
+    /// `ticket`, `story`, `client`, `contact`, `workflow` or `person`.
     pub kind: String,
     pub id: Uuid,
     pub title: String,
@@ -89,6 +89,27 @@ async fn tickets(tx: &mut PgConnection, q: &str) -> Result<Vec<SearchHit>, sqlx:
           WHERE t.title ILIKE $1 OR t.title % $2 OR t.number = $3 \
           ORDER BY t.number = $3 DESC NULLS LAST, s.category IN ('resolved', 'closed'), \
                    similarity(t.title, $2) DESC, t.created_at DESC \
+          LIMIT $4",
+    )
+    .bind(pattern(q))
+    .bind(q)
+    .bind(number)
+    .bind(PER_KIND)
+    .fetch_all(tx)
+    .await
+}
+
+/// Development stories (ADR-131): by title, or by number (`42`, `DEV-42`).
+async fn stories(tx: &mut PgConnection, q: &str) -> Result<Vec<SearchHit>, sqlx::Error> {
+    let number = huxley_dev::stories::number_of(q);
+    sqlx::query_as(
+        "SELECT 'story' AS kind, s.id, s.title, \
+                'DEV-' || s.number || ' · ' || CASE WHEN o.kind = 'client' THEN o.name ELSE 'Internal' END \
+                || ' · ' || st.name AS subtitle \
+           FROM dev_stories s JOIN organizations o ON o.id = s.org_id JOIN dev_states st ON st.id = s.state_id \
+          WHERE s.archived_at IS NULL AND (s.title ILIKE $1 OR s.title % $2 OR s.number = $3) \
+          ORDER BY s.number = $3 DESC NULLS LAST, st.category = 'done', \
+                   similarity(s.title, $2) DESC, s.created_at DESC \
           LIMIT $4",
     )
     .bind(pattern(q))
@@ -184,6 +205,13 @@ pub async fn search(
             .module_scope(&state, permissions::TICKET_READ, huxley_servicedesk::MODULE)
             .await?;
         hits.extend(scoped(&state, &scope, async |tx| tickets(tx, &q).await).await?);
+    }
+    if module_active(&state, huxley_dev::MODULE).await? && granted.contains(&permissions::DEV_READ)
+    {
+        let scope = authed
+            .module_scope(&state, permissions::DEV_READ, huxley_dev::MODULE)
+            .await?;
+        hits.extend(scoped(&state, &scope, async |tx| stories(tx, &q).await).await?);
     }
     if module_active(&state, huxley_crm::MODULE).await? && granted.contains(&permissions::CRM_READ)
     {

@@ -13118,6 +13118,147 @@
 				}
 			}
 		},
+		"/api/v1/dev/git-sources": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_git_sources",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevGitSource"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"summary": "Adds a Git source; its URL is `/hooks/dev/<token>`.",
+				"operationId": "create_dev_git_source",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevGitSourceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSourceSecret"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/git-sources/{id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_git_source",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevGitSourceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSource"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes a source; the links it made stay.",
+				"operationId": "delete_dev_git_source",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/git-sources/{id}/secret": {
+			"post": {
+				"tags": ["development"],
+				"summary": "Gives the source a new secret (the old one stops working).",
+				"operationId": "rotate_dev_git_secret",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSourceSecret"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dev/iterations": {
 			"get": {
 				"tags": ["development"],
@@ -13741,6 +13882,255 @@
 				}
 			}
 		},
+		"/api/v1/dev/stories/{id}/comments": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_comments",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevComment"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"summary": "Comments on a story; those in `mentions` are notified (`dev.mentioned`).",
+				"operationId": "add_dev_comment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevCommentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevComment"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/comments/{comment_id}": {
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes your own comment (and its replies).",
+				"operationId": "delete_dev_comment",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "comment_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/git": {
+			"get": {
+				"tags": ["development"],
+				"summary": "The story's branches, pull requests and commits.",
+				"operationId": "list_dev_story_git",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevGitLink"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/links": {
+			"get": {
+				"tags": ["development"],
+				"summary": "The story's links, each from this story's side.",
+				"operationId": "list_dev_story_links",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevStoryLink"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"summary": "Links this story to another (`this <verb> other`); returns its links.",
+				"operationId": "add_dev_story_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStoryLinkInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevStoryLink"
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/links/{link_id}": {
+			"delete": {
+				"tags": ["development"],
+				"operationId": "delete_dev_story_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "link_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/dev/stories/{id}/move": {
 			"post": {
 				"tags": ["development"],
@@ -13773,6 +14163,276 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/DevStory"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/tasks": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_tasks",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevTask"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "add_dev_task",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevTaskInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevTask"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/tasks/{task_id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_task",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "task_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevTaskInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevTask"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"operationId": "delete_dev_task",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "task_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/time": {
+			"get": {
+				"tags": ["development"],
+				"summary": "The story's time, newest first.",
+				"operationId": "list_dev_story_time",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/TimeEntry"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"summary": "Logs your time on the story. It's billable only if the story is (a\nclient's) and the input or work type says so.",
+				"operationId": "log_dev_story_time",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TimeEntryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TimeEntry"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/time/{entry_id}": {
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes one of your entries on the story.",
+				"operationId": "delete_dev_story_time",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "entry_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/work-types": {
+			"get": {
+				"tags": ["development"],
+				"summary": "The kinds of work time on stories can be (those offered on tickets).",
+				"operationId": "list_dev_work_types",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/WorkType"
+									}
 								}
 							}
 						}
@@ -49316,6 +49976,74 @@
 				},
 				"additionalProperties": false
 			},
+			"DevComment": {
+				"type": "object",
+				"required": ["id", "body", "bodyHtml", "mentions", "createdAt"],
+				"properties": {
+					"authorName": {
+						"type": ["string", "null"]
+					},
+					"authorUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"body": {
+						"type": "string",
+						"description": "Markdown."
+					},
+					"bodyHtml": {
+						"type": "string",
+						"description": "The body as HTML."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"editedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"mentions": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				}
+			},
+			"DevCommentInput": {
+				"type": "object",
+				"required": ["body"],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown, up to 10,000 characters."
+					},
+					"mentions": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "People to tell."
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Reply to this comment."
+					}
+				},
+				"additionalProperties": false
+			},
 			"DevEpic": {
 				"type": "object",
 				"required": [
@@ -49340,6 +50068,10 @@
 					"description": {
 						"type": "string",
 						"description": "Markdown."
+					},
+					"descriptionHtml": {
+						"type": ["string", "null"],
+						"description": "The description as HTML (one epic only, not in lists)."
 					},
 					"id": {
 						"type": "string",
@@ -49423,6 +50155,115 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"DevGitKind": {
+				"type": "string",
+				"enum": ["branch", "pull_request", "commit"]
+			},
+			"DevGitLink": {
+				"type": "object",
+				"description": "A story's branches, pull requests and commits.",
+				"required": ["id", "kind", "repository", "ref", "updatedAt"],
+				"properties": {
+					"author": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/DevGitKind"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"repository": {
+						"type": "string"
+					},
+					"state": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"url": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"DevGitProvider": {
+				"type": "string",
+				"enum": ["github", "gitlab"]
+			},
+			"DevGitSource": {
+				"type": "object",
+				"description": "A GitHub or GitLab webhook that links work to stories.",
+				"required": ["id", "name", "provider", "token", "moveOnMerge", "version"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastDeliveryAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"lastError": {
+						"type": ["string", "null"]
+					},
+					"moveOnMerge": {
+						"type": "boolean"
+					},
+					"name": {
+						"type": "string"
+					},
+					"provider": {
+						"$ref": "#/components/schemas/DevGitProvider"
+					},
+					"token": {
+						"type": "string",
+						"description": "In its webhook URL, `/hooks/dev/<token>`."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevGitSourceInput": {
+				"type": "object",
+				"required": ["name", "provider"],
+				"properties": {
+					"moveOnMerge": {
+						"type": "boolean"
+					},
+					"name": {
+						"type": "string"
+					},
+					"provider": {
+						"$ref": "#/components/schemas/DevGitProvider"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevGitSourceSecret": {
+				"type": "object",
+				"description": "A source, with its secret (shown once: rotate it to see a new one).",
+				"required": ["source", "secret"],
+				"properties": {
+					"secret": {
+						"type": "string",
+						"description": "Paste into the webhook's secret (GitHub) or secret token (GitLab)."
+					},
+					"source": {
+						"$ref": "#/components/schemas/DevGitSource"
+					}
+				}
 			},
 			"DevIteration": {
 				"type": "object",
@@ -49510,6 +50351,10 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"DevLinkVerb": {
+				"type": "string",
+				"enum": ["blocks", "relates_to", "duplicates"]
 			},
 			"DevPerson": {
 				"type": "object",
@@ -49797,6 +50642,51 @@
 				},
 				"additionalProperties": false
 			},
+			"DevStoryLink": {
+				"type": "object",
+				"description": "A link as one story sees it.",
+				"required": ["id", "relation", "storyId", "reference", "title", "stateName", "done"],
+				"properties": {
+					"done": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reference": {
+						"type": "string"
+					},
+					"relation": {
+						"type": "string",
+						"description": "From this story's side: `blocks`, `blocked_by`, `relates_to`,\n`duplicates` or `duplicated_by`."
+					},
+					"stateName": {
+						"type": "string"
+					},
+					"storyId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"DevStoryLinkInput": {
+				"type": "object",
+				"required": ["verb", "story"],
+				"properties": {
+					"story": {
+						"type": "string",
+						"description": "The other story: its id, or its reference (`DEV-12` or `12`)."
+					},
+					"verb": {
+						"$ref": "#/components/schemas/DevLinkVerb"
+					}
+				},
+				"additionalProperties": false
+			},
 			"DevStoryMove": {
 				"type": "object",
 				"description": "Where a story goes on the board: a state, between two of its stories.",
@@ -49815,6 +50705,39 @@
 					"stateId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevTask": {
+				"type": "object",
+				"required": ["id", "text", "done", "position"],
+				"properties": {
+					"done": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"text": {
+						"type": "string"
+					}
+				}
+			},
+			"DevTaskInput": {
+				"type": "object",
+				"required": ["text"],
+				"properties": {
+					"done": {
+						"type": "boolean"
+					},
+					"text": {
+						"type": "string"
 					}
 				},
 				"additionalProperties": false
@@ -68588,7 +69511,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "`ticket`, `client`, `contact`, `workflow` or `person`."
+						"description": "`ticket`, `story`, `client`, `contact`, `workflow` or `person`."
 					},
 					"subtitle": {
 						"type": "string",
@@ -72046,6 +72969,14 @@
 						"type": "string",
 						"description": "Why, in a few words."
 					},
+					"storyId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "On a development story instead (ADR-131)."
+					},
+					"storyReference": {
+						"type": ["string", "null"]
+					},
 					"ticketId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -72100,6 +73031,17 @@
 					},
 					"notes": {
 						"type": "string"
+					},
+					"storyId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "On a development story instead (ADR-131)."
+					},
+					"storyReference": {
+						"type": ["string", "null"]
+					},
+					"storyTitle": {
+						"type": ["string", "null"]
 					},
 					"ticketId": {
 						"type": ["string", "null"],

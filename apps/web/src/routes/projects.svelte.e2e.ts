@@ -74,7 +74,10 @@ test.describe('projects', () => {
 		await tasks.getByLabel('Due').fill('2030-01-09');
 		await tasks.getByRole('button', { name: 'Save Task' }).click();
 		await expect(tasks.getByRole('listitem')).toContainText('2030-01-07 → 2030-01-09');
-		await page.getByRole('link', { name: 'Board', exact: true }).click();
+		await page
+			.getByRole('navigation', { name: 'Views' })
+			.getByRole('link', { name: 'Board', exact: true })
+			.click();
 		await expect(page.getByRole('region', { name: 'To do column' })).toContainText(
 			`Install agents ${stamp}`
 		);

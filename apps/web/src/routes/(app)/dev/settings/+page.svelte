@@ -3,9 +3,15 @@
 	import { Button, Card, Input, Select, toast } from '@usehuxley/ui';
 	import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/svelte';
 	import { CATEGORY_LABELS, LABEL_COLORS, LABEL_TONES } from '#lib/dev/labels.ts';
+	import GitSources from '#lib/dev/GitSources.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	let secret = $derived(
+		form && 'secret' in form && form.secret
+			? { sourceId: String(form.sourceId), secret: String(form.secret) }
+			: null
+	);
 
 	const categories = Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }));
 	const colors = LABEL_COLORS.map((c) => ({ value: c, label: c[0].toUpperCase() + c.slice(1) }));
@@ -32,7 +38,9 @@
 <div class="flex max-w-3xl flex-col gap-6">
 	<header>
 		<h1 class="text-2xl font-semibold text-fg">Development Settings</h1>
-		<p class="mt-1 text-sm text-fg-muted">The board's states and the labels stories can have.</p>
+		<p class="mt-1 text-sm text-fg-muted">
+			The board's states, the labels stories can have, and where Git work comes from.
+		</p>
 	</header>
 
 	<Card>
@@ -207,4 +215,5 @@
 			<Button type="submit" size="sm"><Plus size={15} /> Add Label</Button>
 		</form>
 	</Card>
+	<GitSources sources={data.sources} origin={data.origin} {secret} />
 </div>

@@ -65,6 +65,7 @@ fn guard(entity_type: &str) -> ApiResult<(&'static str, &'static str)> {
             Ok((permissions::CRM_READ, permissions::CRM_MANAGE))
         }
         huxley_entity::TICKET => Ok((permissions::TICKET_READ, permissions::TICKET_WRITE)),
+        huxley_entity::DEV_STORY => Ok((permissions::DEV_READ, permissions::DEV_WRITE)),
         // The workflow engine's items (tags only), as for their folders.
         huxley_entity::WORKFLOW => Ok((permissions::WORKFLOW_READ, permissions::WORKFLOW_WRITE)),
         huxley_entity::FORM => Ok((permissions::FORM_SUBMIT, permissions::FORM_MANAGE)),

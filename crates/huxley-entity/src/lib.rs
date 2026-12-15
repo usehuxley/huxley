@@ -40,6 +40,8 @@ pub const SITE: &str = "site";
 pub const TICKET: &str = "ticket";
 /// An asset (the `cmdb` module).
 pub const ASSET: &str = "asset";
+/// A development story (the `development` module).
+pub const DEV_STORY: &str = "dev_story";
 
 /// A workflow (tags only).
 pub const WORKFLOW: &str = "workflow";
@@ -79,6 +81,11 @@ pub const TYPES: &[EntityType] = &[
         key: ASSET,
         label: "Asset",
         table: "assets",
+    },
+    EntityType {
+        key: DEV_STORY,
+        label: "Development story",
+        table: "dev_stories",
     },
 ];
 
@@ -123,6 +130,7 @@ pub fn module_of(entity_type: &str) -> Option<&'static str> {
         CONTACT | SITE => Some("crm"),
         TICKET => Some("servicedesk"),
         ASSET => Some("cmdb"),
+        DEV_STORY => Some("development"),
         _ => None,
     }
 }
@@ -189,8 +197,8 @@ pub async fn owning_org(
                 .fetch_optional(conn)
                 .await?
         }
-        CONTACT | SITE | TICKET | ASSET | WORKFLOW | FORM | SCRIPT | SNIPPET | DATASET
-        | ENGINE_PROJECT => {
+        CONTACT | SITE | TICKET | ASSET | DEV_STORY | WORKFLOW | FORM | SCRIPT | SNIPPET
+        | DATASET | ENGINE_PROJECT => {
             let table = ty.table;
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT o.id, o.path::text FROM {table} r JOIN organizations o ON o.id = r.org_id \
