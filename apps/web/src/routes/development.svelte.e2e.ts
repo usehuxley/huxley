@@ -54,7 +54,10 @@ test.describe('development', () => {
 		await page.getByRole('button', { name: 'Create Story' }).click();
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Sign-in loops ${stamp}`);
-		const reference = (await page.getByText(/^DEV-\d+$/).first().textContent())!.trim();
+		const reference = (await page
+			.getByText(/^DEV-\d+$/)
+			.first()
+			.textContent())!.trim();
 		await expect(page.getByRole('document', { name: 'Description' }).locator('strong')).toHaveText(
 			'Loop'
 		);
