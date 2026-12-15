@@ -37,6 +37,11 @@ test.describe('the tab bar', () => {
 		// No "Open" label beside them any more.
 		await expect(page.locator('header').getByText('Open', { exact: true })).toHaveCount(0);
 
+		// The tabs' tops line up with the search box's (sc-112).
+		const search = await page.getByRole('button', { name: 'Search or jump to…' }).boundingBox();
+		const first = await bar.locator('.tray-tab').first().boundingBox();
+		expect(Math.abs(first!.y - search!.y)).toBeLessThanOrEqual(1);
+
 		// Drag Alpha onto Charlie's right half: it lands after Charlie.
 		const tab = (title: string) =>
 			bar.locator('.tray-tab').filter({ has: page.getByRole('tab', { name: title }) });
