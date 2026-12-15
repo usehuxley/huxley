@@ -6,6 +6,7 @@
 	import StoryFields from '#lib/dev/StoryFields.svelte';
 	import StoryComments from '#lib/dev/StoryComments.svelte';
 	import StoryFiles from '#lib/dev/StoryFiles.svelte';
+	import StoryGit from '#lib/dev/StoryGit.svelte';
 	import StoryLinks from '#lib/dev/StoryLinks.svelte';
 	import StoryTasks from '#lib/dev/StoryTasks.svelte';
 	import StoryTime from '#lib/dev/StoryTime.svelte';
@@ -125,6 +126,7 @@
 					<div class="flex flex-col gap-6">
 						<StoryTasks tasks={data.tasks} canWrite={data.canWrite} />
 						<StoryLinks links={data.links} canWrite={data.canWrite} />
+						<StoryGit links={data.git} />
 						<StoryTime
 							time={data.time}
 							workTypes={data.workTypes}

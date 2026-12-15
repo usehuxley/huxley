@@ -10,12 +10,18 @@ export const load: PageServerLoad = async (event) => {
 		error(403, 'Setting up development needs dev:configure.');
 	}
 	const client = api(event);
-	const [states, labels] = await Promise.all([
+	const [states, labels, sources] = await Promise.all([
 		client.GET('/api/v1/dev/states'),
-		client.GET('/api/v1/dev/labels')
+		client.GET('/api/v1/dev/labels'),
+		client.GET('/api/v1/dev/git-sources')
 	]);
 	if (!states.data || !labels.data) error(503, 'Could not load the setup.');
-	return { states: states.data, labels: labels.data };
+	return {
+		states: states.data,
+		labels: labels.data,
+		sources: sources.data ?? [],
+		origin: event.url.origin
+	};
 };
 
 type Category = 'unstarted' | 'started' | 'done';
@@ -65,6 +71,55 @@ export const actions: Actions = {
 	deleteState: async (event) => {
 		const id = formString(await event.request.formData(), 'id');
 		const { response, error: problem } = await api(event).DELETE('/api/v1/dev/states/{id}', {
+			params: { path: { id } }
+		});
+		if (!response.ok) return failed(response.status, problem, 'Could not delete it.');
+		return { saved: true };
+	},
+	saveSource: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const body = {
+			name: formString(form, 'name'),
+			provider: (formString(form, 'provider') || 'github') as 'github' | 'gitlab',
+			moveOnMerge: form.get('moveOnMerge') === 'on'
+		};
+		const client = api(event);
+		if (id) {
+			const {
+				data,
+				response,
+				error: problem
+			} = await client.PUT('/api/v1/dev/git-sources/{id}', {
+				params: { path: { id } },
+				body
+			});
+			if (!data) return failed(response.status, problem, 'Could not save the source.');
+			return { saved: true };
+		}
+		const {
+			data,
+			response,
+			error: problem
+		} = await client.POST('/api/v1/dev/git-sources', {
+			body
+		});
+		if (!data) return failed(response.status, problem, 'Could not add the source.');
+		return { secret: data.secret, sourceId: data.source.id };
+	},
+	rotateSecret: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const {
+			data,
+			response,
+			error: problem
+		} = await api(event).POST('/api/v1/dev/git-sources/{id}/secret', { params: { path: { id } } });
+		if (!data) return failed(response.status, problem, 'Could not rotate the secret.');
+		return { secret: data.secret, sourceId: id };
+	},
+	deleteSource: async (event) => {
+		const id = formString(await event.request.formData(), 'id');
+		const { response, error: problem } = await api(event).DELETE('/api/v1/dev/git-sources/{id}', {
 			params: { path: { id } }
 		});
 		if (!response.ok) return failed(response.status, problem, 'Could not delete it.');

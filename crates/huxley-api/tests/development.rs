@@ -694,3 +694,214 @@ async fn time_on_a_client_story_is_billed() {
     let (status, why) = s.call(&s.owner, "DELETE", &suri, None).await;
     assert_eq!(status, StatusCode::CONFLICT, "{why}");
 }
+
+fn github_signature(secret: &str, body: &[u8]) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+    let tag = ring::hmac::sign(&key, body);
+    let hex: String = tag.as_ref().iter().fold(String::new(), |mut s, b| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
+        s
+    });
+    format!("sha256={hex}")
+}
+
+impl Setup {
+    async fn deliver(
+        &self,
+        path: &str,
+        headers: &[(&str, String)],
+        body: &Value,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json");
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a source set up and delivered to, start to end
+async fn git_deliveries_link_work_and_merges_finish_stories() {
+    let Some(s) = setup().await else { return };
+    let (_, story) = s.story(&s.owner, s.acme, json!({ "title": "SSO" })).await;
+    let number = story["number"].as_i64().unwrap();
+
+    // Only dev:configure sets up sources; the secret shows once.
+    let (_, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech).await;
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            "/api/v1/dev/git-sources",
+            Some(json!({ "name": "Acme GitHub", "provider": "github" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, made) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/git-sources",
+            Some(json!({ "name": unique("Acme GitHub"), "provider": "github" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let secret = made["secret"].as_str().unwrap().to_owned();
+    let hook = format!("/hooks/dev/{}", made["source"]["token"].as_str().unwrap());
+
+    // A branch push with a commit.
+    let push = json!({
+        "ref": format!("refs/heads/dev-{number}/sso"),
+        "repository": { "full_name": "acme/app", "html_url": "https://github.com/acme/app" },
+        "pusher": { "name": "ada" },
+        "commits": [{ "id": "abc123", "message": "Add SSO", "url": "https://github.com/acme/app/commit/abc123",
+                      "author": { "name": "Ada" } }]
+    });
+    let sig = github_signature(&secret, push.to_string().as_bytes());
+    let (status, done) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["linked"], 2);
+
+    // A wrong signature is refused and noted on the source.
+    let (status, _) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", github_signature("nope", b"x")),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, sources) = s
+        .call(&s.owner, "GET", "/api/v1/dev/git-sources", None)
+        .await;
+    let mine = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == made["source"]["id"])
+        .unwrap();
+    assert!(mine["lastError"].as_str().unwrap().contains("didn't match"));
+
+    // The pull request is merged: linked, and the story moves to done.
+    let pr = json!({
+        "action": "closed",
+        "pull_request": { "number": 7, "title": format!("SSO (DEV-{number})"), "body": "",
+            "html_url": "https://github.com/acme/app/pull/7", "state": "closed", "merged": true,
+            "head": { "ref": format!("dev-{number}/sso") }, "user": { "login": "ada" } },
+        "repository": { "full_name": "acme/app" }
+    });
+    let sig = github_signature(&secret, pr.to_string().as_bytes());
+    let (status, done) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "pull_request".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &pr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["moved"], 1);
+    let uri = format!("/api/v1/dev/stories/{}", story["id"].as_str().unwrap());
+    let (_, after) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(after["stateCategory"], "done");
+    let (_, git) = s.call(&s.owner, "GET", &format!("{uri}/git"), None).await;
+    let kinds: Vec<&str> = git
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["pull_request", "branch", "commit"]);
+    assert_eq!(git[0]["state"], "merged");
+    assert_eq!(git[0]["ref"], "7");
+
+    // GitLab: the secret token header.
+    let (_, lab) = s
+        .call(&s.owner, "POST", "/api/v1/dev/git-sources",
+              Some(json!({ "name": unique("Acme GitLab"), "provider": "gitlab", "moveOnMerge": false })))
+        .await;
+    let lab_hook = format!("/hooks/dev/{}", lab["source"]["token"].as_str().unwrap());
+    let mr = json!({
+        "user": { "username": "ada" },
+        "project": { "path_with_namespace": "acme/web" },
+        "object_attributes": { "iid": 3, "title": format!("dev-{number}: login page"), "description": "",
+            "url": "https://gitlab.com/acme/web/-/merge_requests/3", "state": "opened", "source_branch": "login" }
+    });
+    let (status, _) = s
+        .deliver(
+            &lab_hook,
+            &[
+                ("x-gitlab-event", "Merge Request Hook".into()),
+                ("x-gitlab-token", "wrong".into()),
+            ],
+            &mr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, done) = s
+        .deliver(
+            &lab_hook,
+            &[
+                ("x-gitlab-event", "Merge Request Hook".into()),
+                ("x-gitlab-token", lab["secret"].as_str().unwrap().into()),
+            ],
+            &mr,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["linked"], 1);
+
+    // Rotating the secret retires the old one.
+    let rot = format!(
+        "/api/v1/dev/git-sources/{}/secret",
+        made["source"]["id"].as_str().unwrap()
+    );
+    let (status, rotated) = s.call(&s.owner, "POST", &rot, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(rotated["secret"], made["secret"]);
+    let sig = github_signature(&secret, push.to_string().as_bytes());
+    let (status, _) = s
+        .deliver(
+            &hook,
+            &[
+                ("x-github-event", "push".into()),
+                ("x-hub-signature-256", sig),
+            ],
+            &push,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = s.deliver("/hooks/dev/nope", &[], &push).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

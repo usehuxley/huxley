@@ -10,18 +10,20 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const path = { params: { path: { id: event.params.id } } };
 	const client = api(event);
-	const [story, refs, comments, tasks, links, attachments, time, workTypes] = await Promise.all([
-		client.GET('/api/v1/dev/stories/{id}', path),
-		devRefs(event),
-		client.GET('/api/v1/dev/stories/{id}/comments', path),
-		client.GET('/api/v1/dev/stories/{id}/tasks', path),
-		client.GET('/api/v1/dev/stories/{id}/links', path),
-		client.GET('/api/v1/entities/{entity_type}/{id}/attachments', {
-			params: { path: { entity_type: 'dev_story', id: event.params.id } }
-		}),
-		client.GET('/api/v1/dev/stories/{id}/time', path),
-		client.GET('/api/v1/dev/work-types')
-	]);
+	const [story, refs, comments, tasks, links, attachments, time, workTypes, git] =
+		await Promise.all([
+			client.GET('/api/v1/dev/stories/{id}', path),
+			devRefs(event),
+			client.GET('/api/v1/dev/stories/{id}/comments', path),
+			client.GET('/api/v1/dev/stories/{id}/tasks', path),
+			client.GET('/api/v1/dev/stories/{id}/links', path),
+			client.GET('/api/v1/entities/{entity_type}/{id}/attachments', {
+				params: { path: { entity_type: 'dev_story', id: event.params.id } }
+			}),
+			client.GET('/api/v1/dev/stories/{id}/time', path),
+			client.GET('/api/v1/dev/work-types'),
+			client.GET('/api/v1/dev/stories/{id}/git', path)
+		]);
 	if (story.response.status === 404) error(404, 'Story not found.');
 	if (!story.data) error(story.response.status, 'Could not load the story.');
 	const { user } = await event.parent();
@@ -34,6 +36,7 @@ export const load: PageServerLoad = async (event) => {
 		attachments: attachments.data ?? [],
 		time: time.data ?? [],
 		workTypes: workTypes.data ?? [],
+		git: git.data ?? [],
 		userId: user.id,
 		canWrite: user.grantedPermissions.includes('dev:write')
 	};

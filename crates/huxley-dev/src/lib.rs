@@ -9,6 +9,7 @@
 pub mod collab;
 pub mod config;
 pub mod epics;
+pub mod git;
 pub mod stories;
 
 use huxley_db::DbError;

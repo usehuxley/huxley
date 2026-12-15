@@ -257,3 +257,79 @@ test.describe('working a story', () => {
 		await expect(comments.getByText('Agreed')).toBeVisible();
 	});
 });
+
+test.describe('git linking', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('a Git source links a merged pull request and finishes the story', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/development', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId?: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => !o.parentId)!.id;
+		const story = await ok<{ id: string; number: number }>(
+			api.post('/api/v1/dev/stories', { data: { orgId: root, story: { title: `SSO ${stamp}` } } })
+		);
+
+		// Add a GitHub source: its URL and (once) its secret.
+		await signIn(page);
+		await openFromMenu(page, 'Development Settings');
+		await page.getByLabel("New source's name").fill(`GitHub ${stamp}`);
+		await page.getByRole('button', { name: 'Add Source' }).click();
+		const source = page
+			.getByRole('listitem')
+			.filter({ has: page.getByRole('textbox', { name: `Name of GitHub ${stamp}` }) });
+		const url = (await source.locator('code').first().textContent())!.trim();
+		const secret = (await source.getByRole('status').locator('code').textContent())!.trim();
+		const token = url.split('/hooks/dev/')[1];
+
+		// GitHub delivers a merged pull request that mentions the story.
+		const body = JSON.stringify({
+			action: 'closed',
+			pull_request: {
+				number: 12,
+				title: `Single sign-on (DEV-${story.number})`,
+				body: '',
+				html_url: 'https://github.com/acme/app/pull/12',
+				state: 'closed',
+				merged: true,
+				head: { ref: 'sso' },
+				user: { login: 'ada' }
+			},
+			repository: { full_name: 'acme/app' }
+		});
+		const { createHmac } = await import('node:crypto');
+		const signature = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+		const hook = await request.newContext({ baseURL: apiUrl });
+		const delivered = await hook.post(`/hooks/dev/${token}`, {
+			headers: {
+				'content-type': 'application/json',
+				'x-github-event': 'pull_request',
+				'x-hub-signature-256': signature
+			},
+			data: body
+		});
+		expect(delivered.ok(), await delivered.text()).toBeTruthy();
+		await hook.dispose();
+		await api.dispose();
+
+		await page.goto(`/dev/stories/${story.id}`);
+		const git = page.getByRole('region', { name: 'Git' });
+		await expect(git.getByRole('link', { name: /#12 Single sign-on/ })).toBeVisible();
+		await expect(git.getByText('Merged')).toBeVisible();
+		await expect(page.getByLabel('State')).toHaveValue(
+			(await page
+				.getByLabel('State')
+				.locator('option', { hasText: 'Done' })
+				.getAttribute('value')) ?? ''
+		);
+	});
+});

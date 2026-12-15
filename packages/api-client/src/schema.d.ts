@@ -5056,6 +5056,57 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dev/git-sources': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_git_sources'];
+		put?: never;
+		/** Adds a Git source; its URL is `/hooks/dev/<token>`. */
+		post: operations['create_dev_git_source'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/git-sources/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_git_source'];
+		post?: never;
+		/** Deletes a source; the links it made stay. */
+		delete: operations['delete_dev_git_source'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/git-sources/{id}/secret': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Gives the source a new secret (the old one stops working). */
+		post: operations['rotate_dev_git_secret'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dev/iterations': {
 		parameters: {
 			query?: never;
@@ -5252,6 +5303,23 @@ export interface paths {
 		post?: never;
 		/** Deletes your own comment (and its replies). */
 		delete: operations['delete_dev_comment'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/git': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The story's branches, pull requests and commits. */
+		get: operations['list_dev_story_git'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -18772,6 +18840,50 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @enum {string} */
+		DevGitKind: 'branch' | 'pull_request' | 'commit';
+		/** @description A story's branches, pull requests and commits. */
+		DevGitLink: {
+			author?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['DevGitKind'];
+			ref: string;
+			repository: string;
+			state?: string | null;
+			title?: string | null;
+			/** Format: date-time */
+			updatedAt: string;
+			url?: string | null;
+		};
+		/** @enum {string} */
+		DevGitProvider: 'github' | 'gitlab';
+		/** @description A GitHub or GitLab webhook that links work to stories. */
+		DevGitSource: {
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastDeliveryAt?: string | null;
+			lastError?: string | null;
+			moveOnMerge: boolean;
+			name: string;
+			provider: components['schemas']['DevGitProvider'];
+			/** @description In its webhook URL, `/hooks/dev/<token>`. */
+			token: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevGitSourceInput: {
+			moveOnMerge?: boolean;
+			name: string;
+			provider: components['schemas']['DevGitProvider'];
+		};
+		/** @description A source, with its secret (shown once: rotate it to see a new one). */
+		DevGitSourceSecret: {
+			/** @description Paste into the webhook's secret (GitHub) or secret token (GitLab). */
+			secret: string;
+			source: components['schemas']['DevGitSource'];
+		};
 		DevIteration: {
 			description?: string | null;
 			/** Format: date */
@@ -18807,6 +18919,8 @@ export interface components {
 			color?: string | null;
 			name: string;
 		};
+		/** @enum {string} */
+		DevLinkVerb: 'blocks' | 'relates_to' | 'duplicates';
 		/** @description Someone a story can be owned or requested by. */
 		DevPerson: {
 			/** Format: uuid */
@@ -18945,7 +19059,7 @@ export interface components {
 		DevStoryLinkInput: {
 			/** @description The other story: its id, or its reference (`DEV-12` or `12`). */
 			story: string;
-			verb: components['schemas']['Verb'];
+			verb: components['schemas']['DevLinkVerb'];
 		};
 		/** @description Where a story goes on the board: a state, between two of its stories. */
 		DevStoryMove: {
@@ -29008,8 +29122,6 @@ export interface components {
 			phone?: string | null;
 			website?: string | null;
 		};
-		/** @enum {string} */
-		Verb: 'blocks' | 'relates_to' | 'duplicates';
 		VerifyEmailRequest: {
 			/** @description From the emailed link. */
 			token: string;
@@ -38887,6 +38999,121 @@ export interface operations {
 			};
 		};
 	};
+	list_dev_git_sources: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSource'][];
+				};
+			};
+		};
+	};
+	create_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevGitSourceInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSourceSecret'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevGitSourceInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSource'];
+				};
+			};
+		};
+	};
+	delete_dev_git_source: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	rotate_dev_git_secret: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitSourceSecret'];
+				};
+			};
+		};
+	};
 	list_dev_iterations: {
 		parameters: {
 			query?: never;
@@ -39419,6 +39646,27 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	list_dev_story_git: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevGitLink'][];
+				};
 			};
 		};
 	};

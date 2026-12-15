@@ -13118,6 +13118,147 @@
 				}
 			}
 		},
+		"/api/v1/dev/git-sources": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_git_sources",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevGitSource"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"summary": "Adds a Git source; its URL is `/hooks/dev/<token>`.",
+				"operationId": "create_dev_git_source",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevGitSourceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSourceSecret"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/git-sources/{id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_git_source",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevGitSourceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSource"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes a source; the links it made stay.",
+				"operationId": "delete_dev_git_source",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/git-sources/{id}/secret": {
+			"post": {
+				"tags": ["development"],
+				"summary": "Gives the source a new secret (the old one stops working).",
+				"operationId": "rotate_dev_git_secret",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevGitSourceSecret"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dev/iterations": {
 			"get": {
 				"tags": ["development"],
@@ -13845,6 +13986,38 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/git": {
+			"get": {
+				"tags": ["development"],
+				"summary": "The story's branches, pull requests and commits.",
+				"operationId": "list_dev_story_git",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevGitLink"
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -49983,6 +50156,115 @@
 				},
 				"additionalProperties": false
 			},
+			"DevGitKind": {
+				"type": "string",
+				"enum": ["branch", "pull_request", "commit"]
+			},
+			"DevGitLink": {
+				"type": "object",
+				"description": "A story's branches, pull requests and commits.",
+				"required": ["id", "kind", "repository", "ref", "updatedAt"],
+				"properties": {
+					"author": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/DevGitKind"
+					},
+					"ref": {
+						"type": "string"
+					},
+					"repository": {
+						"type": "string"
+					},
+					"state": {
+						"type": ["string", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"url": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"DevGitProvider": {
+				"type": "string",
+				"enum": ["github", "gitlab"]
+			},
+			"DevGitSource": {
+				"type": "object",
+				"description": "A GitHub or GitLab webhook that links work to stories.",
+				"required": ["id", "name", "provider", "token", "moveOnMerge", "version"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastDeliveryAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"lastError": {
+						"type": ["string", "null"]
+					},
+					"moveOnMerge": {
+						"type": "boolean"
+					},
+					"name": {
+						"type": "string"
+					},
+					"provider": {
+						"$ref": "#/components/schemas/DevGitProvider"
+					},
+					"token": {
+						"type": "string",
+						"description": "In its webhook URL, `/hooks/dev/<token>`."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevGitSourceInput": {
+				"type": "object",
+				"required": ["name", "provider"],
+				"properties": {
+					"moveOnMerge": {
+						"type": "boolean"
+					},
+					"name": {
+						"type": "string"
+					},
+					"provider": {
+						"$ref": "#/components/schemas/DevGitProvider"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevGitSourceSecret": {
+				"type": "object",
+				"description": "A source, with its secret (shown once: rotate it to see a new one).",
+				"required": ["source", "secret"],
+				"properties": {
+					"secret": {
+						"type": "string",
+						"description": "Paste into the webhook's secret (GitHub) or secret token (GitLab)."
+					},
+					"source": {
+						"$ref": "#/components/schemas/DevGitSource"
+					}
+				}
+			},
 			"DevIteration": {
 				"type": "object",
 				"required": ["id", "name", "startsOn", "endsOn", "version"],
@@ -50069,6 +50351,10 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"DevLinkVerb": {
+				"type": "string",
+				"enum": ["blocks", "relates_to", "duplicates"]
 			},
 			"DevPerson": {
 				"type": "object",
@@ -50396,7 +50682,7 @@
 						"description": "The other story: its id, or its reference (`DEV-12` or `12`)."
 					},
 					"verb": {
-						"$ref": "#/components/schemas/Verb"
+						"$ref": "#/components/schemas/DevLinkVerb"
 					}
 				},
 				"additionalProperties": false
@@ -74464,10 +74750,6 @@
 					}
 				},
 				"additionalProperties": false
-			},
-			"Verb": {
-				"type": "string",
-				"enum": ["blocks", "relates_to", "duplicates"]
 			},
 			"VerifyEmailRequest": {
 				"type": "object",

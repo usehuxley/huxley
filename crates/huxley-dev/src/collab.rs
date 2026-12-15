@@ -310,6 +310,7 @@ pub async fn delete_task(conn: &mut PgConnection, story: Uuid, id: Uuid) -> DevR
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[sqlx(type_name = "dev_link_verb", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
+#[schema(as = DevLinkVerb)]
 pub enum Verb {
     Blocks,
     RelatesTo,

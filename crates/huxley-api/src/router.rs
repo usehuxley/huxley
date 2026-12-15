@@ -97,6 +97,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::link_routes::routes())
         .merge(crate::dev_routes::routes())
         .merge(crate::dev_collab_routes::routes())
+        .merge(crate::dev_git_routes::routes())
 }
 
 pub fn router(state: AppState) -> Router {
@@ -252,6 +253,11 @@ fn hook_routes() -> Router<AppState> {
         .route(
             "/hooks/{public_id}",
             axum::routing::post(hook_routes::receive),
+        )
+        // Git sources for development stories (ADR-131).
+        .route(
+            "/hooks/dev/{token}",
+            axum::routing::post(crate::dev_git_routes::receive),
         )
         // Integration events, per connection (ADR-129).
         .route(

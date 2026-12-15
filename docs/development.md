@@ -29,6 +29,19 @@ Below a story's description:
 
 Commenting, tasks, links and files need `dev:write`; anyone with `dev:read` sees them.
 
+## Git linking
+
+Huxley links branches, pull requests (GitLab: merge requests) and commits to the stories they mention. A story is mentioned by `dev-<n>`, in any case, anywhere in a branch name (`dev-42/sign-in`), a pull request's title, description or branch, or a commit message (`Fix the loop [DEV-42]`). A story's page shows them under **Git**, with each pull request's state (open, merged, closed), and suggests a branch name (**Branch**, with a copy button).
+
+**Set it up** in **Development Settings → Git Sources** (`dev:configure`): add a source for each GitHub organization or repository, or GitLab group or project. Each has its own **webhook URL** (`https://<your Huxley>/hooks/dev/<token>`) and a **secret**, shown once when it's made (**New Secret** makes another and retires the old one). Then add the webhook at the Git host:
+
+- **GitHub:** Settings → Webhooks → Add webhook. Payload URL: the URL; content type `application/json`; secret: the secret. Events: pushes, branch or tag creation, and pull requests.
+- **GitLab:** Settings → Webhooks. URL: the URL; secret token: the secret. Triggers: push events and merge request events.
+
+Huxley checks every delivery: GitHub's `X-Hub-Signature-256` (an HMAC-SHA256 of the body with the secret) or GitLab's `X-Gitlab-Token`, compared in constant time. Deliveries that don't match are refused (`401`) and noted on the source, so a mistyped secret shows in the settings. Deliveries are rate-limited per source; events Huxley doesn't use (e.g. GitHub's `ping`) are acknowledged and ignored.
+
+With **Merging moves the story to done** on (the default), a merged pull request that mentions a story moves it to the first done state, unless it's done already. Each new link raises `story.git_linked` for workflows.
+
 ## Time and billing
 
 **Time** on a story logs your work on it: how long (`45m`, `1h30m`), the kind of work (the service desk's work types offered on tickets), the day and notes. Time on stories counts on timesheets like ticket time. You can delete your own entries.
@@ -76,6 +89,7 @@ Stories raise events that an `event` trigger can start workflows on, as tickets 
 | `story.created` | a story is created |
 | `story.updated` | a story is changed or moved |
 | `story.state_changed` | a story moves to another state; `change.from` has the old state |
+| `story.git_linked` | a branch, pull request or commit is first linked; the payload has `kind`, `repository`, `ref` and `url` |
 | `story.commented` | someone comments; the payload has `commentId`, `body` and `mentions` |
 
 The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category`, `epicId`, `iterationId`, `ownerIds`, `estimate`, `billable`, `actorId` and `change`.
@@ -98,6 +112,9 @@ The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category
 | `GET, POST /api/v1/dev/stories/{id}/tasks`, `PUT, DELETE …/tasks/{taskId}` | tasks: `{ text, done? }` |
 | `GET, POST /api/v1/dev/stories/{id}/links`, `DELETE …/links/{linkId}` | links: `{ verb: blocks \| relates_to \| duplicates, story }`, `story` being an id or a reference |
 | `GET, POST /api/v1/dev/stories/{id}/time`, `DELETE …/time/{entryId}` | time: `{ workTypeId, minutes, workedOn?, notes?, billable? }` |
+| `GET /api/v1/dev/stories/{id}/git` | the story's branches, pull requests and commits |
+| `GET, POST /api/v1/dev/git-sources`, `PUT, DELETE …/{id}`, `POST …/{id}/secret` | Git sources (`dev:configure`): `{ name, provider: github \| gitlab, moveOnMerge? }`. Creating one or `…/secret` returns its `secret` |
+| `POST /hooks/dev/{token}` | where the Git host delivers (no session: the secret is the credential) |
 | `GET /api/v1/dev/work-types` | the work types time on stories can have |
 | `/api/v1/entities/dev_story/{id}/attachments` | files, as for other records |
 | `GET /api/v1/dev/people` | the people stories can be owned or requested by |
