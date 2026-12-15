@@ -49341,6 +49341,10 @@
 						"type": "string",
 						"description": "Markdown."
 					},
+					"descriptionHtml": {
+						"type": ["string", "null"],
+						"description": "The description as HTML (one epic only, not in lists)."
+					},
 					"id": {
 						"type": "string",
 						"format": "uuid"

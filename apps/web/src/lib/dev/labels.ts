@@ -35,3 +35,11 @@ export const CATEGORY_LABELS = {
 } as const;
 
 export const typeLabel = (t: string) => STORY_TYPES.find((s) => s.value === t)?.label ?? t;
+
+export const EPIC_STATES = [
+	{ value: 'todo', label: 'To do' },
+	{ value: 'in_progress', label: 'In progress' },
+	{ value: 'done', label: 'Done' }
+] as const;
+
+export const epicStateLabel = (s: string) => EPIC_STATES.find((e) => e.value === s)?.label ?? s;

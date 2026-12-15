@@ -135,6 +135,9 @@
 						label: 'Development',
 						items: [
 							...item(on('development') && can('dev:read'), '/dev/stories', 'Stories'),
+							...item(on('development') && can('dev:read'), '/dev/board', 'Board'),
+							...item(on('development') && can('dev:read'), '/dev/epics', 'Epics'),
+							...item(on('development') && can('dev:read'), '/dev/iterations', 'Iterations'),
 							...item(
 								on('development') && can('dev:configure'),
 								'/dev/settings',

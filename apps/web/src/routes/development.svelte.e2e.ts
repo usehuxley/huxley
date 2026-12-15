@@ -96,3 +96,83 @@ test.describe('development', () => {
 		await expect(page.getByRole('link', { name: `Sign-in loops forever ${stamp}` })).toBeVisible();
 	});
 });
+
+test.describe('development planning', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('epics and iterations show progress, and the board moves stories', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/development', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId?: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => !o.parentId)!.id;
+		const states = await ok<{ id: string; name: string }[]>(api.get('/api/v1/dev/states'));
+		const state = (name: string) => states.find((s) => s.name === name)!.id;
+		const today = new Date().toISOString().slice(0, 10);
+		const later = new Date(Date.now() + 13 * 86400000).toISOString().slice(0, 10);
+		await ok(
+			api.post('/api/v1/dev/iterations', {
+				data: { name: `Sprint ${stamp}`, startsOn: today, endsOn: later }
+			})
+		);
+		const iterations = await ok<{ id: string; name: string }[]>(api.get('/api/v1/dev/iterations'));
+		const sprint = iterations.find((i) => i.name === `Sprint ${stamp}`)!.id;
+		const epic = await ok<{ id: string }>(
+			api.post('/api/v1/dev/epics', {
+				data: { orgId: root, epic: { name: `Checkout ${stamp}` } }
+			})
+		);
+		for (const [title, s, estimate] of [
+			[`Cart ${stamp}`, 'Ready', 3],
+			[`Pay ${stamp}`, 'Done', 2]
+		] as const) {
+			await ok(
+				api.post('/api/v1/dev/stories', {
+					data: {
+						orgId: root,
+						story: { title, stateId: state(s), estimate, epicId: epic.id, iterationId: sprint }
+					}
+				})
+			);
+		}
+		await api.dispose();
+
+		await signIn(page);
+		// The epic: one of two stories done, 2 of 5 points.
+		await openFromMenu(page, 'Epics');
+		await page.getByRole('link', { name: `Checkout ${stamp}` }).click();
+		await expect(page.getByText('1 of 2 stories done · 2 of 5 points')).toBeVisible();
+		await expect(page.getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
+
+		// The iteration, current, with the same progress.
+		await openFromMenu(page, 'Iterations');
+		const it = page.getByRole('listitem').filter({ hasText: `Sprint ${stamp}` });
+		await expect(it).toContainText('Current');
+		await expect(it).toContainText('1 of 2 stories done');
+
+		// The board for the sprint: drag Cart from Ready to In Progress.
+		await it.getByRole('link', { name: `Sprint ${stamp}` }).click();
+		await expect(page.getByRole('heading', { name: 'Board', level: 1 })).toBeVisible();
+		const column = (name: string) =>
+			page.getByRole('region', { name: new RegExp(`^${name}, \\d+$`) });
+		await expect(column('Ready').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
+		const saved = page.waitForResponse((r) => r.url().includes('/move'));
+		await column('Ready')
+			.getByRole('listitem')
+			.filter({ hasText: `Cart ${stamp}` })
+			.dragTo(column('In Progress'));
+		const response = await saved;
+		expect(await response.text()).toContain('"type":"success"');
+		await expect(column('In Progress').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
+		await page.reload();
+		await expect(column('In Progress').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
+	});
+});

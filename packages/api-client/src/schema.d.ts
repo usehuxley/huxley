@@ -18550,6 +18550,8 @@ export interface components {
 			deadline?: string | null;
 			/** @description Markdown. */
 			description: string;
+			/** @description The description as HTML (one epic only, not in lists). */
+			descriptionHtml?: string | null;
 			/** Format: uuid */
 			id: string;
 			name: string;

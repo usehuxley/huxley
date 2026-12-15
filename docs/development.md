@@ -18,7 +18,16 @@ A story has:
 
 On a story's page, the **State** picker moves it, and **Branch** shows the branch name to use for it, `dev-<n>/<title>`, with a copy button. **Archive** hides a story without losing it (tick **Archived** on the list to see archived stories). **Delete** removes it for good.
 
+## The board
+
+**Development → Board** shows a column per workflow state, with each column's story count and points. It shows the **current iteration** (the one whose dates include today) unless you pick another or **All iterations**, and can be narrowed to an epic, an organization, or your own stories.
+
+Drag a story to another column to move it to that state, or up and down to reorder it (people with `dev:write`). The order is shared: everyone sees the same board.
+
 ## Epics and iterations
+
+**Development → Epics** lists epics with their progress; an epic's page shows its description and its stories. **Development → Iterations** lists iterations as current, upcoming or finished, with their progress; an iteration's name opens the board for it.
+
 
 An **epic** belongs to an organization, like its stories (a story can only be in an epic of its own organization). It has a state (to do, in progress, done), an owner and a deadline, and shows how many of its stories and points are done.
 
