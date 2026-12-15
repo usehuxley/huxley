@@ -50,9 +50,6 @@
 						)}{#if entry.billable}
 							· billable{/if}
 					</span>
-					{#if entry.notes}<span class="w-full pl-17 text-xs text-fg-muted">
-							{entry.notes}
-						</span>{/if}
 					{#if entry.userId === userId && canWrite}
 						<form
 							method="POST"
@@ -69,6 +66,9 @@
 							</button>
 						</form>
 					{/if}
+					{#if entry.notes}<span class="w-full pl-17 text-xs text-fg-muted">
+							{entry.notes}
+						</span>{/if}
 				</li>
 			{/each}
 		</ul>
@@ -87,7 +87,7 @@
 				aria-label="Work type"
 				options={workTypes.map((w) => ({ value: w.id, label: w.name }))}
 			/>
-			<Input name="workedOn" type="date" aria-label="Day" value={today} max={today} />
+			<Input name="workedOn" type="date" aria-label="Day" defaultValue={today} max={today} />
 			<Button type="submit" size="sm">Log Time</Button>
 			<div class="sm:col-span-4">
 				<Input

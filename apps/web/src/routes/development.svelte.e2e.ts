@@ -235,6 +235,7 @@ test.describe('working a story', () => {
 		await time.getByRole('button', { name: 'Log Time' }).click();
 		await expect(time.getByRole('heading')).toContainText('1h 15m');
 		await expect(time.getByText('Query plan')).toBeVisible();
+		await expect(time.getByLabel('Day')).not.toHaveValue('');
 
 		// A file.
 		const files = page.getByRole('region', { name: 'Files' });
