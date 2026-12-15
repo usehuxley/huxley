@@ -4,6 +4,10 @@
 	import { ArticleBody, Button, Card, Select, toast } from '@usehuxley/ui';
 	import { Archive, ArchiveRestore, Check, Copy, GitBranch, Pencil, Trash2 } from '@lucide/svelte';
 	import StoryFields from '#lib/dev/StoryFields.svelte';
+	import StoryComments from '#lib/dev/StoryComments.svelte';
+	import StoryFiles from '#lib/dev/StoryFiles.svelte';
+	import StoryLinks from '#lib/dev/StoryLinks.svelte';
+	import StoryTasks from '#lib/dev/StoryTasks.svelte';
 	import { LABEL_TONES, TYPE_TONES, typeLabel } from '#lib/dev/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -108,13 +112,28 @@
 		</Card>
 	{:else}
 		<div class="grid gap-5 lg:grid-cols-[1fr_18rem]">
-			<Card>
-				{#if story.description.trim()}
-					<ArticleBody html={story.descriptionHtml ?? ''} label="Description" />
-				{:else}
-					<p class="text-sm text-fg-muted">No description.</p>
-				{/if}
-			</Card>
+			<div class="flex min-w-0 flex-col gap-5">
+				<Card>
+					{#if story.description.trim()}
+						<ArticleBody html={story.descriptionHtml ?? ''} label="Description" />
+					{:else}
+						<p class="text-sm text-fg-muted">No description.</p>
+					{/if}
+				</Card>
+				<Card>
+					<div class="flex flex-col gap-6">
+						<StoryTasks tasks={data.tasks} canWrite={data.canWrite} />
+						<StoryLinks links={data.links} canWrite={data.canWrite} />
+						<StoryFiles attachments={data.attachments} canWrite={data.canWrite} />
+					</div>
+				</Card>
+				<StoryComments
+					comments={data.comments}
+					people={data.refs.people}
+					userId={data.userId}
+					canWrite={data.canWrite}
+				/>
+			</div>
 			<aside class="flex flex-col gap-4">
 				{#if data.canWrite}
 					<form method="POST" action="?/move" use:enhance={done('Story moved.')}>

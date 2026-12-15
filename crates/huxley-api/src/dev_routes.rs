@@ -66,6 +66,7 @@ pub(crate) fn map(e: DevError) -> ApiError {
             ApiError::conflict("Someone changed it meanwhile; reload and try again.")
         }
         DevError::InUse(why) => ApiError::conflict(&why),
+        DevError::Forbidden(why) => forbidden(&why),
         DevError::Sqlx(e) => ApiError::internal(&e),
         DevError::Db(e) => ApiError::internal(&e),
     }

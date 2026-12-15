@@ -176,3 +176,76 @@ test.describe('development planning', () => {
 		await expect(column('In Progress').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
 	});
 });
+
+test.describe('working a story', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'modules stay off in this run');
+
+	test('tasks, linked stories, files and comments', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/development', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId?: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => !o.parentId)!.id;
+		const make = (title: string) =>
+			ok<{ id: string; reference: string }>(
+				api.post('/api/v1/dev/stories', { data: { orgId: root, story: { title } } })
+			);
+		const story = await make(`Search ${stamp}`);
+		const other = await make(`Index ${stamp}`);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/dev/stories/${story.id}`);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Search ${stamp}`);
+
+		// A checklist.
+		const tasks = page.getByRole('region', { name: 'Tasks' });
+		await tasks.getByLabel('New task').fill('Write the query');
+		await tasks.getByRole('button', { name: 'Add Task' }).click();
+		await expect(tasks.getByRole('checkbox', { name: 'Write the query' })).toBeVisible();
+		await tasks.getByLabel('New task').fill('Add an index');
+		await tasks.getByRole('button', { name: 'Add Task' }).click();
+		await tasks.getByRole('checkbox', { name: 'Write the query' }).check();
+		await expect(tasks.getByRole('heading')).toContainText('1/2');
+
+		// It's blocked by the other story, by reference.
+		const links = page.getByRole('region', { name: 'Linked stories' });
+		await links.getByLabel('Relation').selectOption('blocks');
+		await links.getByLabel('Story to link').fill(other.reference);
+		await links.getByRole('button', { name: 'Link' }).click();
+		await expect(links.getByRole('link', { name: new RegExp(`Index ${stamp}`) })).toBeVisible();
+		await links.getByRole('link', { name: new RegExp(`Index ${stamp}`) }).click();
+		await expect(
+			page.getByRole('region', { name: 'Linked stories' }).getByText('Blocked by')
+		).toBeVisible();
+		await page.goBack();
+
+		// A file.
+		const files = page.getByRole('region', { name: 'Files' });
+		await files.getByLabel('File').setInputFiles({
+			name: 'notes.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('query plan')
+		});
+		await files.getByRole('button', { name: 'Upload' }).click();
+		await expect(files.getByText('notes.txt')).toBeVisible();
+
+		// A comment in Markdown, and a reply.
+		const comments = page.getByRole('region', { name: 'Comments' });
+		await comments.getByLabel('New comment').fill('Use **trigram** search');
+		await comments.getByRole('button', { name: 'Comment', exact: true }).click();
+		await expect(comments.locator('strong')).toHaveText('trigram');
+		await comments.getByRole('button', { name: 'Reply' }).click();
+		await comments.getByLabel('New comment').fill('Agreed');
+		await comments.getByRole('button', { name: 'Comment', exact: true }).click();
+		await expect(comments.getByText('Agreed')).toBeVisible();
+	});
+});

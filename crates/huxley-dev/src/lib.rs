@@ -6,6 +6,7 @@
 //! provider's own for internal work, a client's for work done for them
 //! (whose time can be billed).
 
+pub mod collab;
 pub mod config;
 pub mod epics;
 pub mod stories;
@@ -27,6 +28,9 @@ pub enum DevError {
     Invalid(&'static str, String),
     #[error("it changed meanwhile")]
     VersionConflict,
+    /// Not yours to change: why.
+    #[error("{0}")]
+    Forbidden(String),
     /// It's in use and can't be deleted: why.
     #[error("{0}")]
     InUse(String),

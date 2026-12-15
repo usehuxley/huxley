@@ -450,3 +450,145 @@ async fn epics_iterations_states_and_labels() {
     let (status, _) = s.story(&s.owner, s.acme, json!({ "title": "Off" })).await;
     assert_ne!(status, StatusCode::CREATED);
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story worked on, start to end
+async fn comments_tasks_and_links() {
+    let Some(s) = setup().await else { return };
+    let (_, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech).await;
+    let (pat_id, pat) = user(&s.pools, Some(("technician", s.provider))).await;
+    let pat = login(&s.app, &pat).await;
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (_, first) = s.story(&tech, s.provider, json!({ "title": "API" })).await;
+    let (_, second) = s.story(&tech, s.acme, json!({ "title": "Portal" })).await;
+    let base = format!("/api/v1/dev/stories/{}", first["id"].as_str().unwrap());
+
+    // A comment mentioning Pat tells Pat; a reply to it; not to a reply.
+    let (status, comment) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Can you **review**, @Pat?", "mentions": [pat_id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{comment}");
+    assert!(
+        comment["bodyHtml"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>review</strong>")
+    );
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'dev.mentioned'",
+    )
+    .bind(pat_id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(told, 1);
+    let (status, reply) = s
+        .call(
+            &pat,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "On it", "parentId": comment["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{reply}");
+    let (status, _) = s
+        .call(
+            &pat,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Deeper", "parentId": reply["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Read-only people read but don't comment; only the author deletes.
+    let (status, all) = s
+        .call(&viewer, "GET", &format!("{base}/comments"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 2);
+    let (status, _) = s
+        .call(
+            &viewer,
+            "POST",
+            &format!("{base}/comments"),
+            Some(json!({ "body": "Hi" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let curi = format!("{base}/comments/{}", comment["id"].as_str().unwrap());
+    let (status, _) = s.call(&pat, "DELETE", &curi, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(&tech, "DELETE", &curi, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, all) = s
+        .call(&tech, "GET", &format!("{base}/comments"), None)
+        .await;
+    assert_eq!(all.as_array().unwrap().len(), 0, "replies go with it");
+
+    // Tasks: added in order, ticked, deleted.
+    for text in ["Write it", "Test it"] {
+        let (status, _) = s
+            .call(
+                &tech,
+                "POST",
+                &format!("{base}/tasks"),
+                Some(json!({ "text": text })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (_, tasks) = s.call(&tech, "GET", &format!("{base}/tasks"), None).await;
+    assert_eq!(tasks[0]["text"], "Write it");
+    let turi = format!("{base}/tasks/{}", tasks[0]["id"].as_str().unwrap());
+    let (_, ticked) = s
+        .call(
+            &tech,
+            "PUT",
+            &turi,
+            Some(json!({ "text": "Write it", "done": true })),
+        )
+        .await;
+    assert_eq!(ticked["done"], true);
+    let (status, _) = s.call(&tech, "DELETE", &turi, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Links: by reference, seen from both sides.
+    let (status, links) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/links"),
+            Some(json!({ "verb": "blocks", "story": second["reference"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{links}");
+    assert_eq!(links[0]["relation"], "blocks");
+    assert_eq!(links[0]["reference"], second["reference"]);
+    let buri = format!(
+        "/api/v1/dev/stories/{}/links",
+        second["id"].as_str().unwrap()
+    );
+    let (_, theirs) = s.call(&tech, "GET", &buri, None).await;
+    assert_eq!(theirs[0]["relation"], "blocked_by");
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{base}/links"),
+            Some(json!({ "verb": "relates_to", "story": first["reference"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not to itself");
+    let luri = format!("{buri}/{}", theirs[0]["id"].as_str().unwrap());
+    let (status, _) = s.call(&tech, "DELETE", &luri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, links) = s.call(&tech, "GET", &format!("{base}/links"), None).await;
+    assert_eq!(links.as_array().unwrap().len(), 0);
+}

@@ -65,6 +65,7 @@ pub mod kinds {
     pub const EXPENSE_MENTIONED: &str = "expense.mentioned";
     pub const EXPENSE_REVIEWED: &str = "expense.reviewed";
     pub const SALES_TASK: &str = "sales.task";
+    pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
 
     pub const ALL: &[Kind] = &[
@@ -155,6 +156,14 @@ pub mod kinds {
             email: true,
             mandatory: false,
             module: Some("servicedesk"),
+        },
+        Kind {
+            key: DEV_MENTIONED,
+            description: "You were mentioned in a comment on a development story",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("development"),
         },
         Kind {
             key: QUOTE_MENTIONED,

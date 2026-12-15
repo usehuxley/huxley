@@ -18,6 +18,17 @@ A story has:
 
 On a story's page, the **State** picker moves it, and **Branch** shows the branch name to use for it, `dev-<n>/<title>`, with a copy button. **Archive** hides a story without losing it (tick **Archived** on the list to see archived stories). **Delete** removes it for good.
 
+## Working a story
+
+Below a story's description:
+
+- **Tasks:** a checklist (up to 100). Tick them off as you go; the heading shows how many are done.
+- **Linked stories:** *blocks*, *relates to* or *duplicates* another story, picked by its reference (`DEV-12`). The other story shows the link from its side (*blocked by*, *duplicated by*). Links to done stories are struck through.
+- **Files:** attachments, scanned like other uploads.
+- **Comments** in Markdown, with one level of replies. **Mention someone** adds `@Name` to the comment and notifies them (`dev.mentioned`, in the app and by email unless they've turned it off). You can delete your own comments (their replies go with them).
+
+Commenting, tasks, links and files need `dev:write`; anyone with `dev:read` sees them.
+
 ## The board
 
 **Development → Board** shows a column per workflow state, with each column's story count and points. It shows the **current iteration** (the one whose dates include today) unless you pick another or **All iterations**, and can be narrowed to an epic, an organization, or your own stories.
@@ -57,6 +68,7 @@ Stories raise events that an `event` trigger can start workflows on, as tickets 
 | `story.created` | a story is created |
 | `story.updated` | a story is changed or moved |
 | `story.state_changed` | a story moves to another state; `change.from` has the old state |
+| `story.commented` | someone comments; the payload has `commentId`, `body` and `mentions` |
 
 The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category`, `epicId`, `iterationId`, `ownerIds`, `estimate`, `billable`, `actorId` and `change`.
 
@@ -74,6 +86,10 @@ The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category
 | `GET, POST /api/v1/dev/iterations`, `PUT, DELETE /api/v1/dev/iterations/{id}` | iterations |
 | `GET, POST /api/v1/dev/states`, `PUT, DELETE /api/v1/dev/states/{id}`, `POST /api/v1/dev/states/order` | workflow states |
 | `GET, POST /api/v1/dev/labels`, `PUT, DELETE /api/v1/dev/labels/{id}` | labels |
+| `GET, POST /api/v1/dev/stories/{id}/comments`, `DELETE …/comments/{commentId}` | comments: `{ body, parentId?, mentions? }` |
+| `GET, POST /api/v1/dev/stories/{id}/tasks`, `PUT, DELETE …/tasks/{taskId}` | tasks: `{ text, done? }` |
+| `GET, POST /api/v1/dev/stories/{id}/links`, `DELETE …/links/{linkId}` | links: `{ verb: blocks \| relates_to \| duplicates, story }`, `story` being an id or a reference |
+| `/api/v1/entities/dev_story/{id}/attachments` | files, as for other records |
 | `GET /api/v1/dev/people` | the people stories can be owned or requested by |
 
 Changes are audited (`dev.story.created`, `dev.story.updated`, `dev.story.moved`, `dev.story.deleted`, and the same for epics, iterations, states and labels).
