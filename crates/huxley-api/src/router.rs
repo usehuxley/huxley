@@ -94,6 +94,7 @@ fn organizing_routes() -> Router<AppState> {
     Router::new()
         .nest("/folders", crate::folder_routes::routes())
         .nest("/engine-projects", crate::engine_project_routes::routes())
+        .merge(crate::link_routes::routes())
 }
 
 pub fn router(state: AppState) -> Router {

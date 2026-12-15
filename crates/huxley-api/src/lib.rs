@@ -62,6 +62,7 @@ mod integration_event_routes;
 mod integration_routes;
 pub mod inventory_routes;
 pub mod kb_routes;
+pub mod link_routes;
 pub mod mcp;
 pub mod metrics;
 pub mod mfa_routes;

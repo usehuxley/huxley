@@ -2658,6 +2658,7 @@ dependencies = [
  "huxley-integrations",
  "huxley-inventory",
  "huxley-knowledge",
+ "huxley-links",
  "huxley-mail",
  "huxley-modules",
  "huxley-notify",
@@ -3203,6 +3204,23 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "huxley-links"
+version = "0.1.0"
+dependencies = [
+ "huxley-core",
+ "huxley-db",
+ "huxley-orgs",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "url",
  "utoipa",
  "uuid",
 ]
