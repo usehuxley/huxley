@@ -1,0 +1,70 @@
+# Development
+
+The **development** module tracks software work the way tools like Shortcut do: **stories** (features, bugs and chores) on a board of workflow states, grouped into **epics** and planned in **iterations** (ADR-131). It's in the Desk space under **Development**. It needs the clients module (`crm`).
+
+Work can be **internal** (your own organization) or **for a client**. A client's story is billable by default, so time logged on it can be billed like ticket time.
+
+## Stories
+
+**Development → Stories** lists stories in board order, with filters for type, state, epic, iteration, your own (**Mine**) and archived ones. Search finds words in the title, or a number (`42` or `DEV-42`).
+
+A story has:
+
+- a **reference**, `DEV-<n>`: numbers are instance-wide, like tickets'. The same key links Git branches and pull requests to the story;
+- a **type** (feature, bug, chore), a **title** and a **description** in Markdown;
+- a **state**, an **estimate** in points, an **epic**, an **iteration**, **owners**, a **requester** (you, by default) and a **deadline**;
+- **labels**;
+- **billable** (client stories only): whether time logged on it is billed to the client.
+
+On a story's page, the **State** picker moves it, and **Branch** shows the branch name to use for it, `dev-<n>/<title>`, with a copy button. **Archive** hides a story without losing it (tick **Archived** on the list to see archived stories). **Delete** removes it for good.
+
+## Epics and iterations
+
+An **epic** belongs to an organization, like its stories (a story can only be in an epic of its own organization). It has a state (to do, in progress, done), an owner and a deadline, and shows how many of its stories and points are done.
+
+An **iteration** is a period of work (a sprint), with start and end dates. Iterations are instance-wide.
+
+## Setup
+
+**Development → Development Settings** (needs `dev:configure`) sets up:
+
+- **Workflow states:** the board's columns, in order. Each is *not started*, *started* or *done*. A story that enters a done state is finished (`completedAt`); one that leaves it isn't any more. There must always be at least one not-started and one done state, and a state can only be deleted when no story is in it. New instances start with Backlog, Ready, In Progress, In Review and Done.
+- **Labels**, each with a colour. Deleting a label takes it off every story.
+
+## Who can do what
+
+| Permission | Allows | Who has it |
+|---|---|---|
+| `dev:read` | See stories and epics where it's held, and the states, labels and iterations | Technicians, Read-only |
+| `dev:write` | Create, change, move, archive and delete stories and epics where it's held. Held anywhere: plan iterations | Technicians |
+| `dev:configure` | Workflow states and labels (instance-wide) | Owners and admins |
+
+## Workflows
+
+Stories raise events that an `event` trigger can start workflows on, as tickets do:
+
+| Event | When |
+|---|---|
+| `story.created` | a story is created |
+| `story.updated` | a story is changed or moved |
+| `story.state_changed` | a story moves to another state; `change.from` has the old state |
+
+The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category`, `epicId`, `iterationId`, `ownerIds`, `estimate`, `billable`, `actorId` and `change`.
+
+## The API
+
+| | |
+|---|---|
+| `GET /api/v1/dev/stories` | stories, in board order. Filters: `orgId`, `stateId`, `epicId`, `iterationId`, `ownerId` (or `me`), `labelId`, `storyType`, `search`, `archived`, `limit` |
+| `POST /api/v1/dev/stories` | `{ orgId, story: { title, storyType?, description?, stateId?, epicId?, iterationId?, ownerIds?, labelIds?, requesterUserId?, estimate?, deadline?, billable? } }` |
+| `GET /api/v1/dev/stories/{id}` | one story, with `descriptionHtml` |
+| `PUT /api/v1/dev/stories/{id}` | replaces its fields; send `version` (`409` if it changed). `archived` archives or restores it |
+| `POST /api/v1/dev/stories/{id}/move` | `{ stateId, afterId?, beforeId? }`: to a state, between two of its stories |
+| `DELETE /api/v1/dev/stories/{id}` | deletes it |
+| `GET, POST /api/v1/dev/epics`, `GET, PUT, DELETE /api/v1/dev/epics/{id}` | epics, with `stories`, `storiesDone`, `points` and `pointsDone` |
+| `GET, POST /api/v1/dev/iterations`, `PUT, DELETE /api/v1/dev/iterations/{id}` | iterations |
+| `GET, POST /api/v1/dev/states`, `PUT, DELETE /api/v1/dev/states/{id}`, `POST /api/v1/dev/states/order` | workflow states |
+| `GET, POST /api/v1/dev/labels`, `PUT, DELETE /api/v1/dev/labels/{id}` | labels |
+| `GET /api/v1/dev/people` | the people stories can be owned or requested by |
+
+Changes are audited (`dev.story.created`, `dev.story.updated`, `dev.story.moved`, `dev.story.deleted`, and the same for epics, iterations, states and labels).

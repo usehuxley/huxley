@@ -110,6 +110,7 @@ export default defineConfig({
 					{ text: 'Product catalog', link: '/catalog' },
 					{ text: 'Agreements', link: '/agreements' },
 					{ text: 'Projects', link: '/projects' },
+					{ text: 'Development', link: '/development' },
 					{ text: 'Sales and quoting', link: '/sales' },
 					{ text: 'Inventory', link: '/inventory' },
 					{ text: 'Purchasing', link: '/purchasing' },

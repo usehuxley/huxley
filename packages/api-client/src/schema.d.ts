@@ -5023,6 +5023,223 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dev/epics': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_epics'];
+		put?: never;
+		post: operations['create_dev_epic'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/epics/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_dev_epic'];
+		put: operations['update_dev_epic'];
+		post?: never;
+		/** Deletes an epic; its stories stay, in no epic. */
+		delete: operations['delete_dev_epic'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/iterations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_iterations'];
+		put?: never;
+		post: operations['create_dev_iteration'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/iterations/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_iteration'];
+		post?: never;
+		delete: operations['delete_dev_iteration'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/labels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_labels'];
+		put?: never;
+		post: operations['create_dev_label'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/labels/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_label'];
+		post?: never;
+		/** Deletes a label, taking it off every story. */
+		delete: operations['delete_dev_label'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/people': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** People stories can go to (active, not service accounts). */
+		get: operations['list_dev_people'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/states': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_dev_states'];
+		put?: never;
+		post: operations['create_dev_state'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/states/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['order_dev_states'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/states/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_dev_state'];
+		post?: never;
+		/** Deletes a state no story is in (`409` otherwise). */
+		delete: operations['delete_dev_state'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Stories you can see, in board order. `ownerId=me` for yours. */
+		get: operations['list_dev_stories'];
+		put?: never;
+		post: operations['create_dev_story'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One story, with its description as HTML and its suggested branch name. */
+		get: operations['get_dev_story'];
+		/** Replaces a story's fields (send the `version` you read). */
+		put: operations['update_dev_story'];
+		post?: never;
+		/** Deletes a story for good (archive it to keep it). */
+		delete: operations['delete_dev_story'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/move': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Moves a story on the board: to a state, between two of its stories. */
+		post: operations['move_dev_story'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -18328,6 +18545,216 @@ export interface components {
 				[key: string]: unknown;
 			} | null;
 		};
+		DevEpic: {
+			/** Format: date */
+			deadline?: string | null;
+			/** @description Markdown. */
+			description: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerUserId?: string | null;
+			/** Format: int64 */
+			points: number;
+			/** Format: int64 */
+			pointsDone: number;
+			state: components['schemas']['EpicState'];
+			/**
+			 * Format: int64
+			 * @description Its stories (not archived), how many are done, and their points.
+			 */
+			stories: number;
+			/** Format: int64 */
+			storiesDone: number;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevEpicInput: {
+			/** Format: date */
+			deadline?: string | null;
+			description?: string;
+			name: string;
+			/** Format: uuid */
+			ownerUserId?: string | null;
+			state?: components['schemas']['EpicState'] | null;
+			/** Format: int32 */
+			version?: number | null;
+		};
+		DevIteration: {
+			description?: string | null;
+			/** Format: date */
+			endsOn: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: date */
+			startsOn: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevIterationInput: {
+			description?: string | null;
+			/** Format: date */
+			endsOn: string;
+			name: string;
+			/** Format: date */
+			startsOn: string;
+			/** Format: int32 */
+			version?: number | null;
+		};
+		DevLabel: {
+			color: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevLabelInput: {
+			/** @description One of blue, indigo, violet, pink, orange, amber, green, teal, slate. */
+			color?: string | null;
+			name: string;
+		};
+		/** @description Someone a story can be owned or requested by. */
+		DevPerson: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/** @description A workflow state: a column on the board. */
+		DevState: {
+			category: components['schemas']['StateCategory'];
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			position: number;
+			/** Format: int32 */
+			version: number;
+		};
+		DevStateInput: {
+			category: components['schemas']['StateCategory'];
+			name: string;
+		};
+		DevStateOrder: {
+			/** @description Every state's id, in the new order. */
+			ids: string[];
+		};
+		DevStory: {
+			archived: boolean;
+			billable: boolean;
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date */
+			deadline?: string | null;
+			/** @description Markdown. */
+			description: string;
+			/** @description The description as HTML (one story only, not in lists). */
+			descriptionHtml?: string | null;
+			/** Format: uuid */
+			epicId?: string | null;
+			epicName?: string | null;
+			/** Format: int32 */
+			estimate?: number | null;
+			/** @description It's for a client (not internal work), so it can be billed. */
+			forClient: boolean;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			iterationId?: string | null;
+			iterationName?: string | null;
+			labelIds: string[];
+			/** Format: int64 */
+			number: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			ownerIds: string[];
+			/**
+			 * Format: double
+			 * @description Its place in its state's column (lower first).
+			 */
+			position: number;
+			/** @description `DEV-<number>`. */
+			reference: string;
+			/** Format: uuid */
+			requesterUserId?: string | null;
+			stateCategory: components['schemas']['StateCategory'];
+			/** Format: uuid */
+			stateId: string;
+			stateName: string;
+			storyType: components['schemas']['StoryType'];
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		DevStoryInput: {
+			/** @description Archive it (or bring it back). Changing only. */
+			archived?: boolean | null;
+			/**
+			 * @description Bill time logged on it (a client's story only). Default: yes for a
+			 *     client's story.
+			 */
+			billable?: boolean | null;
+			/** Format: date */
+			deadline?: string | null;
+			/** @description Markdown. */
+			description?: string;
+			/** Format: uuid */
+			epicId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Points, 0 to 1000.
+			 */
+			estimate?: number | null;
+			/** Format: uuid */
+			iterationId?: string | null;
+			labelIds?: string[];
+			ownerIds?: string[];
+			/**
+			 * Format: uuid
+			 * @description Default (on creating): you.
+			 */
+			requesterUserId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Default: the first not-started state.
+			 */
+			stateId?: string | null;
+			storyType?: components['schemas']['StoryType'] | null;
+			title: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (changing only), to not overwrite someone
+			 *     else's change.
+			 */
+			version?: number | null;
+		};
+		/** @description Where a story goes on the board: a state, between two of its stories. */
+		DevStoryMove: {
+			/**
+			 * Format: uuid
+			 * @description The story it goes after (none: the top).
+			 */
+			afterId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The story it goes before (none: the bottom).
+			 */
+			beforeId?: string | null;
+			/** Format: uuid */
+			stateId: string;
+		};
 		/** @enum {string} */
 		DeviceStatus: 'pending' | 'active' | 'quarantined' | 'revoked';
 		DeviceView: {
@@ -18670,6 +19097,8 @@ export interface components {
 			key: string;
 			label: string;
 		};
+		/** @enum {string} */
+		EpicState: 'todo' | 'in_progress' | 'done';
 		/** @description A connection's inbound event endpoint. */
 		EventEndpointView: {
 			/** @description Whether the integration declares events at all. */
@@ -21629,6 +22058,19 @@ export interface components {
 		/** @description A new link, with its token (shown only now). */
 		NewAuditLink: components['schemas']['AuditLink'] & {
 			token: string;
+		};
+		NewDevEpic: {
+			epic: components['schemas']['DevEpicInput'];
+			/** Format: uuid */
+			orgId: string;
+		};
+		NewDevStory: {
+			/**
+			 * Format: uuid
+			 * @description Whose work it is: your own organization (internal) or a client's.
+			 */
+			orgId: string;
+			story: components['schemas']['DevStoryInput'];
 		};
 		/** @description A page to make. It goes last in the project's order. */
 		NewEngineProjectPage: {
@@ -26833,6 +27275,11 @@ export interface components {
 			 */
 			state: string;
 		};
+		/**
+		 * @description Where a state is in the work: stories in a `done` state are finished.
+		 * @enum {string}
+		 */
+		StateCategory: 'unstarted' | 'started' | 'done';
 		Status: {
 			/** @description `new`, `open`, `pending`, `resolved` or `closed`. */
 			category: string;
@@ -26897,6 +27344,8 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		/** @enum {string} */
+		StoryType: 'feature' | 'bug' | 'chore';
 		/** @description A new stream, or changes to one. */
 		StreamInput: {
 			enabled?: boolean;
@@ -38077,6 +38526,615 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_dev_epics: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevEpic'][];
+				};
+			};
+		};
+	};
+	create_dev_epic: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewDevEpic'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevEpic'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_dev_epic: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevEpic'];
+				};
+			};
+		};
+	};
+	update_dev_epic: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevEpicInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevEpic'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_epic: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_iterations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevIteration'][];
+				};
+			};
+		};
+	};
+	create_dev_iteration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevIterationInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevIteration'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_dev_iteration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevIterationInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevIteration'];
+				};
+			};
+		};
+	};
+	delete_dev_iteration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_labels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevLabel'][];
+				};
+			};
+		};
+	};
+	create_dev_label: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevLabelInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevLabel'];
+				};
+			};
+		};
+	};
+	update_dev_label: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevLabelInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevLabel'];
+				};
+			};
+		};
+	};
+	delete_dev_label: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_people: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevPerson'][];
+				};
+			};
+		};
+	};
+	list_dev_states: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevState'][];
+				};
+			};
+		};
+	};
+	create_dev_state: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStateInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevState'];
+				};
+			};
+		};
+	};
+	order_dev_states: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStateOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevState'][];
+				};
+			};
+		};
+	};
+	update_dev_state: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStateInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevState'];
+				};
+			};
+		};
+	};
+	delete_dev_state: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_dev_stories: {
+		parameters: {
+			query?: {
+				orgId?: string;
+				stateId?: string;
+				epicId?: string;
+				iterationId?: string;
+				/** @description A user id, or `me` (the API fills it in). */
+				ownerId?: string;
+				labelId?: string;
+				storyType?: components['schemas']['StoryType'];
+				/** @description Words in the title, or a number (`42`, `DEV-42`). */
+				search?: string;
+				archived?: boolean;
+				/** @description Up to 1000 (default 500). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStory'][];
+				};
+			};
+		};
+	};
+	create_dev_story: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewDevStory'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStory'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_dev_story: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStory'];
+				};
+			};
+		};
+	};
+	update_dev_story: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStoryInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStory'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_story: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	move_dev_story: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DevStoryMove'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DevStory'];
 				};
 			};
 		};

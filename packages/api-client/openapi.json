@@ -12972,6 +12972,814 @@
 				}
 			}
 		},
+		"/api/v1/dev/epics": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_epics",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevEpic"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "create_dev_epic",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewDevEpic"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevEpic"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/epics/{id}": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "get_dev_epic",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevEpic"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_epic",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevEpicInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevEpic"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes an epic; its stories stay, in no epic.",
+				"operationId": "delete_dev_epic",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/iterations": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_iterations",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevIteration"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "create_dev_iteration",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevIterationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevIteration"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/iterations/{id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_iteration",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevIterationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevIteration"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"operationId": "delete_dev_iteration",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/labels": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_labels",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevLabel"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "create_dev_label",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevLabelInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevLabel"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/labels/{id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_label",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevLabelInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevLabel"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes a label, taking it off every story.",
+				"operationId": "delete_dev_label",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/people": {
+			"get": {
+				"tags": ["development"],
+				"summary": "People stories can go to (active, not service accounts).",
+				"operationId": "list_dev_people",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevPerson"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/states": {
+			"get": {
+				"tags": ["development"],
+				"operationId": "list_dev_states",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevState"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "create_dev_state",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevState"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/states/order": {
+			"post": {
+				"tags": ["development"],
+				"operationId": "order_dev_states",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStateOrder"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevState"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/states/{id}": {
+			"put": {
+				"tags": ["development"],
+				"operationId": "update_dev_state",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevState"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes a state no story is in (`409` otherwise).",
+				"operationId": "delete_dev_state",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories": {
+			"get": {
+				"tags": ["development"],
+				"summary": "Stories you can see, in board order. `ownerId=me` for yours.",
+				"operationId": "list_dev_stories",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "stateId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "epicId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "iterationId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "ownerId",
+						"in": "query",
+						"description": "A user id, or `me` (the API fills it in).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "labelId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "storyType",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/StoryType"
+						}
+					},
+					{
+						"name": "search",
+						"in": "query",
+						"description": "Words in the title, or a number (`42`, `DEV-42`).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "archived",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "Up to 1000 (default 500).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DevStory"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["development"],
+				"operationId": "create_dev_story",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewDevStory"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevStory"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}": {
+			"get": {
+				"tags": ["development"],
+				"summary": "One story, with its description as HTML and its suggested branch name.",
+				"operationId": "get_dev_story",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevStory"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["development"],
+				"summary": "Replaces a story's fields (send the `version` you read).",
+				"operationId": "update_dev_story",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStoryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevStory"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["development"],
+				"summary": "Deletes a story for good (archive it to keep it).",
+				"operationId": "delete_dev_story",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/dev/stories/{id}/move": {
+			"post": {
+				"tags": ["development"],
+				"summary": "Moves a story on the board: to a state, between two of its stories.",
+				"operationId": "move_dev_story",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DevStoryMove"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DevStory"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -48508,6 +49316,509 @@
 				},
 				"additionalProperties": false
 			},
+			"DevEpic": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"description",
+					"state",
+					"stories",
+					"storiesDone",
+					"points",
+					"pointsDone",
+					"version",
+					"updatedAt"
+				],
+				"properties": {
+					"deadline": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"description": {
+						"type": "string",
+						"description": "Markdown."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"points": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"pointsDone": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"state": {
+						"$ref": "#/components/schemas/EpicState"
+					},
+					"stories": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Its stories (not archived), how many are done, and their points."
+					},
+					"storiesDone": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevEpicInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"deadline": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ownerUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"state": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/EpicState"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevIteration": {
+				"type": "object",
+				"required": ["id", "name", "startsOn", "endsOn", "version"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"endsOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"startsOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevIterationInput": {
+				"type": "object",
+				"required": ["name", "startsOn", "endsOn"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"endsOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"name": {
+						"type": "string"
+					},
+					"startsOn": {
+						"type": "string",
+						"format": "date"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevLabel": {
+				"type": "object",
+				"required": ["id", "name", "color", "version"],
+				"properties": {
+					"color": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevLabelInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"color": {
+						"type": ["string", "null"],
+						"description": "One of blue, indigo, violet, pink, orange, amber, green, teal, slate."
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevPerson": {
+				"type": "object",
+				"description": "Someone a story can be owned or requested by.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"DevState": {
+				"type": "object",
+				"description": "A workflow state: a column on the board.",
+				"required": ["id", "name", "category", "position", "version"],
+				"properties": {
+					"category": {
+						"$ref": "#/components/schemas/StateCategory"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevStateInput": {
+				"type": "object",
+				"required": ["name", "category"],
+				"properties": {
+					"category": {
+						"$ref": "#/components/schemas/StateCategory"
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevStateOrder": {
+				"type": "object",
+				"required": ["ids"],
+				"properties": {
+					"ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Every state's id, in the new order."
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevStory": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"forClient",
+					"number",
+					"reference",
+					"storyType",
+					"title",
+					"description",
+					"stateId",
+					"stateName",
+					"stateCategory",
+					"ownerIds",
+					"labelIds",
+					"billable",
+					"position",
+					"archived",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"archived": {
+						"type": "boolean"
+					},
+					"billable": {
+						"type": "boolean"
+					},
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"deadline": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"description": {
+						"type": "string",
+						"description": "Markdown."
+					},
+					"descriptionHtml": {
+						"type": ["string", "null"],
+						"description": "The description as HTML (one story only, not in lists)."
+					},
+					"epicId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"epicName": {
+						"type": ["string", "null"]
+					},
+					"estimate": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"forClient": {
+						"type": "boolean",
+						"description": "It's for a client (not internal work), so it can be billed."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"iterationId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"iterationName": {
+						"type": ["string", "null"]
+					},
+					"labelIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"position": {
+						"type": "number",
+						"format": "double",
+						"description": "Its place in its state's column (lower first)."
+					},
+					"reference": {
+						"type": "string",
+						"description": "`DEV-<number>`."
+					},
+					"requesterUserId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"stateCategory": {
+						"$ref": "#/components/schemas/StateCategory"
+					},
+					"stateId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"stateName": {
+						"type": "string"
+					},
+					"storyType": {
+						"$ref": "#/components/schemas/StoryType"
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DevStoryInput": {
+				"type": "object",
+				"required": ["title"],
+				"properties": {
+					"archived": {
+						"type": ["boolean", "null"],
+						"description": "Archive it (or bring it back). Changing only."
+					},
+					"billable": {
+						"type": ["boolean", "null"],
+						"description": "Bill time logged on it (a client's story only). Default: yes for a\nclient's story."
+					},
+					"deadline": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"description": {
+						"type": "string",
+						"description": "Markdown."
+					},
+					"epicId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"estimate": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Points, 0 to 1000."
+					},
+					"iterationId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"labelIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"ownerIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"requesterUserId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Default (on creating): you."
+					},
+					"stateId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Default: the first not-started state."
+					},
+					"storyType": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StoryType"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (changing only), to not overwrite someone\nelse's change."
+					}
+				},
+				"additionalProperties": false
+			},
+			"DevStoryMove": {
+				"type": "object",
+				"description": "Where a story goes on the board: a state, between two of its stories.",
+				"required": ["stateId"],
+				"properties": {
+					"afterId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The story it goes after (none: the top)."
+					},
+					"beforeId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The story it goes before (none: the bottom)."
+					},
+					"stateId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"DeviceStatus": {
 				"type": "string",
 				"enum": ["pending", "active", "quarantined", "revoked"]
@@ -49364,6 +50675,10 @@
 						"type": "string"
 					}
 				}
+			},
+			"EpicState": {
+				"type": "string",
+				"enum": ["todo", "in_progress", "done"]
 			},
 			"EventEndpointView": {
 				"type": "object",
@@ -56328,6 +57643,35 @@
 					}
 				],
 				"description": "A new link, with its token (shown only now)."
+			},
+			"NewDevEpic": {
+				"type": "object",
+				"required": ["orgId", "epic"],
+				"properties": {
+					"epic": {
+						"$ref": "#/components/schemas/DevEpicInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewDevStory": {
+				"type": "object",
+				"required": ["orgId", "story"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Whose work it is: your own organization (internal) or a client's."
+					},
+					"story": {
+						"$ref": "#/components/schemas/DevStoryInput"
+					}
+				},
+				"additionalProperties": false
 			},
 			"NewEngineProjectPage": {
 				"type": "object",
@@ -69041,6 +70385,11 @@
 					}
 				}
 			},
+			"StateCategory": {
+				"type": "string",
+				"description": "Where a state is in the work: stories in a `done` state are finished.",
+				"enum": ["unstarted", "started", "done"]
+			},
 			"Status": {
 				"type": "object",
 				"required": ["id", "key", "name", "category", "pausesSla", "requires"],
@@ -69183,6 +70532,10 @@
 			"StepStatus": {
 				"type": "string",
 				"enum": ["running", "waiting", "succeeded", "failed", "skipped", "cancelled"]
+			},
+			"StoryType": {
+				"type": "string",
+				"enum": ["feature", "bug", "chore"]
 			},
 			"StreamInput": {
 				"type": "object",
@@ -73124,6 +74477,10 @@
 		{
 			"name": "links",
 			"description": "Links under Home: bookmarks to the tools people use, narrowed to teams"
+		},
+		{
+			"name": "development",
+			"description": "Development (ADR-131): stories, epics, iterations, workflow states and labels for software teams"
 		},
 		{
 			"name": "portal",

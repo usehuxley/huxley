@@ -1,0 +1,158 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { Button, EmptyState, Select } from '@usehuxley/ui';
+	import { Code2, Plus, Search } from '@lucide/svelte';
+	import StoryRow from '#lib/dev/StoryRow.svelte';
+	import { STORY_TYPES } from '#lib/dev/labels.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filter.q);
+
+	function set(key: string, value: string) {
+		const url = new URL(page.url.href);
+		if (value) url.searchParams.set(key, value);
+		else url.searchParams.delete(key);
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the same page, new filters
+		void goto(`${url.pathname}${url.search}`, { reset: false });
+	}
+	const any = (label: string) => ({ value: '', label });
+	let filtered = $derived(
+		[...page.url.searchParams.keys()].some((k) =>
+			['q', 'state', 'epic', 'iteration', 'owner', 'label', 'type', 'archived'].includes(k)
+		)
+	);
+</script>
+
+<svelte:head>
+	<title>Stories · Development · Huxley</title>
+</svelte:head>
+
+<div class="flex flex-col gap-5">
+	<header class="flex flex-wrap items-end justify-between gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold text-fg">Stories</h1>
+			<p class="mt-1 text-sm text-fg-muted">Features, bugs and chores, internal or for clients.</p>
+		</div>
+		{#if data.canWrite}
+			<Button variant="primary" href="/dev/stories/new"><Plus size={16} /> New Story</Button>
+		{/if}
+	</header>
+
+	<div class="flex flex-wrap items-center gap-2">
+		<form
+			class="relative min-w-0 flex-1 sm:max-w-xs"
+			role="search"
+			onsubmit={(e) => {
+				e.preventDefault();
+				set('q', query.trim());
+			}}
+		>
+			<label class="sr-only" for="story-search">Search stories</label>
+			<Search
+				size={16}
+				class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-subtle"
+			/>
+			<input
+				id="story-search"
+				type="search"
+				bind:value={query}
+				placeholder="Title or DEV-number"
+				class="h-9 w-full rounded-control border border-border bg-bg pr-2.5 pl-8 text-sm text-fg placeholder:text-fg-subtle"
+			/>
+		</form>
+		<div class="w-36">
+			<Select
+				aria-label="Type"
+				value={data.filter.storyType ?? ''}
+				onchange={(e: Event) => set('type', (e.currentTarget as HTMLSelectElement).value)}
+				options={[any('All types'), ...STORY_TYPES.map((t) => ({ ...t }))]}
+			/>
+		</div>
+		<div class="w-40">
+			<Select
+				aria-label="State"
+				value={data.filter.stateId ?? ''}
+				onchange={(e: Event) => set('state', (e.currentTarget as HTMLSelectElement).value)}
+				options={[
+					any('All states'),
+					...data.refs.states.map((s) => ({ value: s.id, label: s.name }))
+				]}
+			/>
+		</div>
+		{#if data.refs.epics.length}
+			<div class="w-44">
+				<Select
+					aria-label="Epic"
+					value={data.filter.epicId ?? ''}
+					onchange={(e: Event) => set('epic', (e.currentTarget as HTMLSelectElement).value)}
+					options={[
+						any('All epics'),
+						...data.refs.epics.map((x) => ({ value: x.id, label: x.name }))
+					]}
+				/>
+			</div>
+		{/if}
+		{#if data.refs.iterations.length}
+			<div class="w-44">
+				<Select
+					aria-label="Iteration"
+					value={data.filter.iterationId ?? ''}
+					onchange={(e: Event) => set('iteration', (e.currentTarget as HTMLSelectElement).value)}
+					options={[
+						any('All iterations'),
+						...data.refs.iterations.map((x) => ({ value: x.id, label: x.name }))
+					]}
+				/>
+			</div>
+		{/if}
+		<label class="flex items-center gap-2 text-sm text-fg">
+			<input
+				type="checkbox"
+				checked={data.filter.ownerId === 'me'}
+				onchange={(e) => set('owner', e.currentTarget.checked ? 'me' : '')}
+			/>
+			Mine
+		</label>
+		<label class="flex items-center gap-2 text-sm text-fg">
+			<input
+				type="checkbox"
+				checked={data.filter.archived}
+				onchange={(e) => set('archived', e.currentTarget.checked ? '1' : '')}
+			/>
+			Archived
+		</label>
+	</div>
+
+	{#if data.stories.length === 0}
+		<EmptyState
+			title={filtered ? 'No stories match' : 'No stories yet'}
+			description={filtered
+				? 'Try other filters.'
+				: 'Stories are the features, bugs and chores your team builds.'}
+		>
+			{#snippet icon()}<Code2 size={20} />{/snippet}
+		</EmptyState>
+	{:else}
+		<div class="overflow-x-auto rounded-card border border-border bg-surface">
+			<table class="w-full text-sm">
+				<thead class="border-b border-border text-left text-xs text-fg-muted">
+					<tr>
+						<th class="px-4 py-2.5 font-medium">Story</th>
+						<th class="px-4 py-2.5 font-medium">State</th>
+						<th class="hidden px-4 py-2.5 font-medium lg:table-cell">Owners</th>
+						<th class="hidden px-4 py-2.5 font-medium md:table-cell">For</th>
+						<th class="px-4 py-2.5 text-right font-medium">Points</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each data.stories as story (story.id)}
+						<StoryRow {story} refs={data.refs} />
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+</div>

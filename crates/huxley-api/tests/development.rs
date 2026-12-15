@@ -1,0 +1,452 @@
+//! Development (ADR-131) over HTTP, against a real PostgreSQL: stories for
+//! internal and client work, the board, epics, iterations, states and
+//! labels, who may do what, and the events workflows see.
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "development api passphrase";
+
+struct Setup {
+    pools: TestPools,
+    app: axum::Router,
+    provider: Uuid,
+    acme: Uuid,
+    owner: String,
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(&mut tx, &ctx, parent, kind, &unique(name))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn setup() -> Option<Setup> {
+    let pools = pools().await?;
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "development"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let provider = org(&pools, root, huxley_orgs::OrgKind::Provider, "Dev MSP").await;
+    let acme = org(&pools, provider, huxley_orgs::OrgKind::Client, "Acme").await;
+    let owner = login(&app, &user(&pools, None).await.1).await;
+    Some(Setup {
+        pools,
+        app,
+        provider,
+        acme,
+        owner,
+    })
+}
+
+/// A user, optionally with a built-in role at an organization.
+async fn user(pools: &TestPools, role_at: Option<(&str, Uuid)>) -> (Uuid, String) {
+    let email = format!("{}@example.com", unique("sales").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Sales User", PASSWORD)
+        .await
+        .unwrap();
+    match role_at {
+        None => huxley_authz::grant_root_owner(&mut tx, &ctx, u.id)
+            .await
+            .unwrap(),
+        Some((role, org)) => {
+            sqlx::query(
+                "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+                 SELECT $1, $2, id, $3 FROM roles WHERE key = $4 AND is_system",
+            )
+            .bind(Uuid::now_v7())
+            .bind(u.id)
+            .bind(org)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    (u.id, email)
+}
+
+async fn login(app: &axum::Router, email: &str) -> String {
+    huxley_testkit::sign_in(app, email, PASSWORD).await
+}
+
+impl Setup {
+    async fn call(
+        &self,
+        cookie: &str,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie);
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+impl Setup {
+    async fn story(&self, cookie: &str, org: Uuid, story: Value) -> (StatusCode, Value) {
+        self.call(
+            cookie,
+            "POST",
+            "/api/v1/dev/stories",
+            Some(json!({ "orgId": org, "story": story })),
+        )
+        .await
+    }
+
+    async fn states(&self) -> Vec<Value> {
+        let (status, all) = self
+            .call(&self.owner, "GET", "/api/v1/dev/states", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{all}");
+        all.as_array().unwrap().clone()
+    }
+
+    async fn state_named(&self, name: &str) -> String {
+        self.states()
+            .await
+            .into_iter()
+            .find(|s| s["name"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story's life, start to end
+async fn stories_are_internal_or_for_a_client_and_move_on_the_board() {
+    let Some(s) = setup().await else { return };
+    let (tech_id, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech).await;
+    let ready = s.state_named("Ready").await;
+    let done = s.state_named("Done").await;
+
+    // Internal work isn't billable; a client's is by default.
+    let (status, internal) = s
+        .story(
+            &tech,
+            s.provider,
+            json!({ "title": "Faster login", "ownerIds": [tech_id],
+                                          "estimate": 3, "storyType": "bug" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{internal}");
+    assert_eq!(internal["billable"], false);
+    assert_eq!(internal["forClient"], false);
+    assert_eq!(internal["stateName"], "Backlog");
+    assert_eq!(internal["requesterUserId"], json!(tech_id));
+    let reference = internal["reference"].as_str().unwrap();
+    assert_eq!(reference, format!("DEV-{}", internal["number"]));
+    let (status, _) = s
+        .story(
+            &tech,
+            s.provider,
+            json!({ "title": "Bill me", "billable": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, portal) = s
+        .story(
+            &tech,
+            s.acme,
+            json!({ "title": "Client portal", "description": "**Bold** plan",
+                                      "stateId": ready }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{portal}");
+    assert_eq!(portal["billable"], true);
+    assert!(portal["orgName"].as_str().unwrap().starts_with("Acme"));
+
+    // One story has its description as HTML.
+    let uri = format!("/api/v1/dev/stories/{}", portal["id"].as_str().unwrap());
+    let (_, got) = s.call(&tech, "GET", &uri, None).await;
+    assert!(
+        got["descriptionHtml"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>Bold</strong>")
+    );
+
+    // Searching by number or title; filtering by owner.
+    let q = format!("/api/v1/dev/stories?search={reference}");
+    let (_, found) = s.call(&tech, "GET", &q, None).await;
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    let (_, mine) = s
+        .call(&tech, "GET", "/api/v1/dev/stories?ownerId=me", None)
+        .await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["id"], internal["id"]);
+
+    // Moving onto the board above the client story, then to done.
+    let move_uri = format!(
+        "/api/v1/dev/stories/{}/move",
+        internal["id"].as_str().unwrap()
+    );
+    let (status, moved) = s
+        .call(
+            &tech,
+            "POST",
+            &move_uri,
+            Some(json!({ "stateId": ready, "beforeId": portal["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert!(moved["position"].as_f64().unwrap() < portal["position"].as_f64().unwrap());
+    let q = format!("/api/v1/dev/stories?stateId={ready}&orgId={}", s.provider);
+    let (_, column) = s.call(&tech, "GET", &q, None).await;
+    assert_eq!(column[0]["id"], internal["id"]);
+    let (_, finished) = s
+        .call(&tech, "POST", &move_uri, Some(json!({ "stateId": done })))
+        .await;
+    assert!(finished["completedAt"].is_string());
+    assert_eq!(finished["stateCategory"], "done");
+
+    // Workflows see it: created, then moved (state_changed and updated).
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let events: Vec<String> = sqlx::query_scalar(
+        "SELECT event_type FROM events_outbox WHERE subject_id = $1 ORDER BY id",
+    )
+    .bind(Uuid::parse_str(internal["id"].as_str().unwrap()).unwrap())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(events.first().map(String::as_str), Some("story.created"));
+    assert!(events.iter().any(|e| e == "story.state_changed"));
+
+    // Changing it: a stale version conflicts; archiving hides it.
+    let change = json!({ "title": "Faster sign-in", "storyType": "bug", "ownerIds": [tech_id],
+                         "estimate": 5, "version": finished["version"], "archived": true });
+    let iuri = format!("/api/v1/dev/stories/{}", internal["id"].as_str().unwrap());
+    let (status, changed) = s.call(&tech, "PUT", &iuri, Some(change.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["archived"], true);
+    assert_eq!(changed["stateName"], "Done");
+    let (status, _) = s.call(&tech, "PUT", &iuri, Some(change)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let q = format!("/api/v1/dev/stories?orgId={}", s.provider);
+    let (_, left) = s.call(&tech, "GET", &q, None).await;
+    assert_eq!(left.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn who_may_do_what() {
+    let Some(s) = setup().await else { return };
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (_, client_tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let client_tech = login(&s.app, &client_tech).await;
+    let (_, ours) = s
+        .story(&s.owner, s.provider, json!({ "title": "Ours" }))
+        .await;
+
+    // Read-only sees but can't write; a technician at the client can't see
+    // the provider's internal work.
+    let (status, _) = s.story(&viewer, s.provider, json!({ "title": "No" })).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let uri = format!("/api/v1/dev/stories/{}", ours["id"].as_str().unwrap());
+    let (status, _) = s.call(&viewer, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = s
+        .call(&viewer, "PUT", &uri, Some(json!({ "title": "Mine now" })))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(&client_tech, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // States and labels are set up with dev:configure only.
+    let (status, _) = s
+        .call(
+            &viewer,
+            "POST",
+            "/api/v1/dev/labels",
+            Some(json!({ "name": "nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .call(
+            &client_tech,
+            "POST",
+            "/api/v1/dev/states",
+            Some(json!({ "name": "QA", "category": "started" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Iterations: anyone who writes stories somewhere plans them.
+    let (status, _) = s
+        .call(
+            &viewer,
+            "POST",
+            "/api/v1/dev/iterations",
+            Some(json!({ "name": "Sprint", "startsOn": "2027-01-04", "endsOn": "2027-01-15" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, it) = s
+        .call(&client_tech, "POST", "/api/v1/dev/iterations",
+              Some(json!({ "name": unique("Sprint"), "startsOn": "2027-01-04", "endsOn": "2027-01-15" })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{it}");
+}
+
+#[tokio::test]
+async fn epics_iterations_states_and_labels() {
+    let Some(s) = setup().await else { return };
+    // A label and an iteration; a story with them in an epic.
+    let (status, label) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/labels",
+            Some(json!({ "name": unique("ux"), "color": "violet" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{label}");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/labels",
+            Some(json!({ "name": "x", "color": "plaid" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, it) = s
+        .call(&s.owner, "POST", "/api/v1/dev/iterations",
+              Some(json!({ "name": unique("Sprint"), "startsOn": "2027-02-01", "endsOn": "2027-02-12" })))
+        .await;
+    let (status, bad) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/iterations",
+            Some(json!({ "name": "Backwards", "startsOn": "2027-02-12", "endsOn": "2027-02-01" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    let (status, epic) = s
+        .call(&s.owner, "POST", "/api/v1/dev/epics",
+              Some(json!({ "orgId": s.acme, "epic": { "name": "Portal v2", "deadline": "2027-03-01" } })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{epic}");
+    let done = s.state_named("Done").await;
+    for (title, state) in [("One", None), ("Two", Some(done.clone()))] {
+        let (status, story) = s
+            .story(
+                &s.owner,
+                s.acme,
+                json!({ "title": title, "epicId": epic["id"],
+                     "iterationId": it["id"], "labelIds": [label["id"]], "estimate": 2,
+                     "stateId": state }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{story}");
+        assert_eq!(story["epicName"], "Portal v2");
+    }
+    // An epic of another organization doesn't fit.
+    let (status, _) = s
+        .story(
+            &s.owner,
+            s.provider,
+            json!({ "title": "Wrong", "epicId": epic["id"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The epic's progress.
+    let uri = format!("/api/v1/dev/epics/{}", epic["id"].as_str().unwrap());
+    let (_, got) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(got["stories"], 2);
+    assert_eq!(got["storiesDone"], 1);
+    assert_eq!(got["points"], 4);
+    assert_eq!(got["pointsDone"], 2);
+    let q = format!(
+        "/api/v1/dev/stories?labelId={}",
+        label["id"].as_str().unwrap()
+    );
+    let (_, labelled) = s.call(&s.owner, "GET", &q, None).await;
+    assert_eq!(labelled.as_array().unwrap().len(), 2);
+
+    // Deleting the label takes it off the stories.
+    let luri = format!("/api/v1/dev/labels/{}", label["id"].as_str().unwrap());
+    let (status, _) = s.call(&s.owner, "DELETE", &luri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, labelled) = s.call(&s.owner, "GET", &q, None).await;
+    assert_eq!(labelled.as_array().unwrap().len(), 0);
+
+    // A new state; one in use can't be deleted.
+    let (status, qa) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/states",
+            Some(json!({ "name": unique("QA"), "category": "started" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{qa}");
+    let suri = format!("/api/v1/dev/states/{done}");
+    let (status, _) = s.call(&s.owner, "DELETE", &suri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let quri = format!("/api/v1/dev/states/{}", qa["id"].as_str().unwrap());
+    let (status, _) = s.call(&s.owner, "DELETE", &quri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Without the module, nothing.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_for_org(&mut tx, &ctx, s.provider, "development", false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, _) = s.story(&s.owner, s.acme, json!({ "title": "Off" })).await;
+    assert_ne!(status, StatusCode::CREATED);
+}

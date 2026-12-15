@@ -118,6 +118,9 @@ permissions! {
     DASHBOARD_MANAGE = "dashboard:manage", Org, "Add, change and delete shared dashboards";
     LINK_READ = "link:read", Org, "See links on Home";
     LINK_MANAGE = "link:manage", Org, "Add, change and delete links";
+    DEV_READ = "dev:read", Org, "View development stories, epics and iterations";
+    DEV_WRITE = "dev:write", Org, "Create and work development stories and epics, and plan iterations";
+    DEV_CONFIGURE = "dev:configure", Instance, "Set up development: workflow states, labels and Git sources";
     TIMESHEET_SUBMIT = "timesheet:submit", Instance, "Submit your own timesheets";
     TIMESHEET_APPROVE = "timesheet:approve", Instance, "Approve, reject and reopen the timesheets of people in teams you lead";
     SALES_READ = "sales:read", Org, "View leads, opportunities and the pipeline";

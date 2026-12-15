@@ -104,7 +104,7 @@
 				label: 'Desk',
 				icon: Inbox,
 				href: '/tickets',
-				paths: ['/tickets', '/dispatch', '/changes', '/projects'],
+				paths: ['/tickets', '/dispatch', '/changes', '/projects', '/dev'],
 				menu: [
 					{
 						label: 'Service desk',
@@ -128,6 +128,17 @@
 								on('projects') && can('project:manage'),
 								'/projects/templates',
 								'Project Templates'
+							)
+						]
+					},
+					{
+						label: 'Development',
+						items: [
+							...item(on('development') && can('dev:read'), '/dev/stories', 'Stories'),
+							...item(
+								on('development') && can('dev:configure'),
+								'/dev/settings',
+								'Development Settings'
 							)
 						]
 					}

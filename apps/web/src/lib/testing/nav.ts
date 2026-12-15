@@ -10,6 +10,8 @@ const SPACE_OF: Record<string, string> = {
 	Capacity: 'Desk',
 	'Ticket Templates': 'Desk',
 	'Project Templates': 'Desk',
+	Stories: 'Desk',
+	'Development Settings': 'Desk',
 	Knowledge: 'Clients',
 	Overview: 'Engine',
 	Studio: 'Engine',
