@@ -905,3 +905,27 @@ async fn git_deliveries_link_work_and_merges_finish_stories() {
     let (status, _) = s.deliver("/hooks/dev/nope", &[], &push).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn stories_are_found_by_search() {
+    let Some(s) = setup().await else { return };
+    let title = unique("Quantum widget");
+    let (_, story) = s.story(&s.owner, s.acme, json!({ "title": title })).await;
+    for q in [story["reference"].as_str().unwrap(), title.as_str()] {
+        let uri = format!("/api/v1/search?q={}", q.replace(' ', "%20"));
+        let (status, hits) = s.call(&s.owner, "GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{hits}");
+        let hit = hits
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["kind"] == "story" && h["id"] == story["id"])
+            .unwrap_or_else(|| panic!("{q}: {hits}"));
+        assert!(
+            hit["subtitle"]
+                .as_str()
+                .unwrap()
+                .starts_with(story["reference"].as_str().unwrap())
+        );
+    }
+}

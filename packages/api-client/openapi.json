@@ -69511,7 +69511,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "`ticket`, `client`, `contact`, `workflow` or `person`."
+						"description": "`ticket`, `story`, `client`, `contact`, `workflow` or `person`."
 					},
 					"subtitle": {
 						"type": "string",

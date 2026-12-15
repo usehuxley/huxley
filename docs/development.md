@@ -6,6 +6,8 @@ Work can be **internal** (your own organization) or **for a client**. A client's
 
 ## Stories
 
+Search (**⌘K**) finds stories by title or reference.
+
 **Development → Stories** lists stories in board order, with filters for type, state, epic, iteration, your own (**Mine**) and archived ones. Search finds words in the title, or a number (`42` or `DEV-42`).
 
 A story has:

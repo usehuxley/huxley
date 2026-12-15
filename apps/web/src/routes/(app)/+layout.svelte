@@ -384,6 +384,7 @@
 	type Hit = { kind: string; id: string; title: string; subtitle: string };
 	const KIND_LABELS: Record<string, string> = {
 		ticket: 'Ticket',
+		story: 'Story',
 		client: 'Client',
 		contact: 'Contact',
 		workflow: 'Workflow',
@@ -395,6 +396,8 @@
 		switch (hit.kind) {
 			case 'ticket':
 				return resolve('/(app)/tickets/[id]', { id: hit.id });
+			case 'story':
+				return resolve('/(app)/dev/stories/[id]', { id: hit.id });
 			case 'client':
 				return resolve('/(app)/clients/[id]', { id: hit.id });
 			case 'contact':

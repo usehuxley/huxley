@@ -26845,7 +26845,7 @@ export interface components {
 		SearchHit: {
 			/** Format: uuid */
 			id: string;
-			/** @description `ticket`, `client`, `contact`, `workflow` or `person`. */
+			/** @description `ticket`, `story`, `client`, `contact`, `workflow` or `person`. */
 			kind: string;
 			/**
 			 * @description A line of context: a ticket's reference and client, a contact's
