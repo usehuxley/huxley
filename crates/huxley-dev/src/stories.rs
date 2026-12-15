@@ -660,7 +660,16 @@ pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> 
         sqlx::query_as("DELETE FROM dev_stories WHERE id = $1 RETURNING org_id, number, title")
             .bind(id)
             .fetch_optional(&mut *conn)
-            .await?;
+            .await
+            .map_err(|e| match &e {
+                // RESTRICT (23001), or a foreign key check (23503).
+                sqlx::Error::Database(d)
+                    if d.is_foreign_key_violation() || d.code().as_deref() == Some("23001") =>
+                {
+                    DevError::InUse("Time is logged on this story: archive it instead.".into())
+                }
+                _ => DevError::Sqlx(e),
+            })?;
     let (org, number, title) = gone.ok_or(DevError::NotFound)?;
     audit(
         conn,

@@ -175,6 +175,10 @@ pub struct TimeEntry {
     pub ticket_id: Option<Uuid>,
     pub ticket_reference: Option<String>,
     pub ticket_title: Option<String>,
+    /// On a development story instead (ADR-131).
+    pub story_id: Option<Uuid>,
+    pub story_reference: Option<String>,
+    pub story_title: Option<String>,
     pub work_type_id: Uuid,
     pub work_type_name: String,
     /// `YYYY-MM-DD`.
@@ -206,10 +210,11 @@ pub struct TimeEntryInput {
 
 const ENTRIES: &str = "SELECT e.id, e.user_id, u.display_name AS user_name, e.ticket_id, \
     t.number_prefix || '-' || t.number AS ticket_reference, t.title AS ticket_title, \
+    e.story_id, 'DEV-' || ds.number AS story_reference, ds.title AS story_title, \
     e.work_type_id, w.name AS work_type_name, to_char(e.worked_on, 'YYYY-MM-DD') AS worked_on, \
     e.minutes, e.billable, e.notes, e.version \
     FROM sd_time_entries e JOIN users u ON u.id = e.user_id JOIN sd_work_types w ON w.id = e.work_type_id \
-    LEFT JOIN sd_tickets t ON t.id = e.ticket_id";
+    LEFT JOIN sd_tickets t ON t.id = e.ticket_id LEFT JOIN dev_stories ds ON ds.id = e.story_id";
 
 pub async fn entry(conn: &mut PgConnection, id: Uuid) -> DeskResult<TimeEntry> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{ENTRIES} WHERE e.id = $1")))
@@ -366,6 +371,46 @@ pub async fn log(
         crate::projects::after_time(&mut *conn, t.id).await?;
     }
     entry(conn, id).await
+}
+
+/// Logs `user`'s time on a development story (ADR-131): billable only if
+/// the story is (`story_billable`) and the input or work type says so.
+pub async fn log_on_story(
+    conn: &mut PgConnection,
+    user: Uuid,
+    story: (Uuid, Uuid, bool),
+    input: &TimeEntryInput,
+) -> DeskResult<TimeEntry> {
+    let (story_id, org_id, story_billable) = story;
+    let c = check(conn, input, true).await?;
+    unlocked(conn, user, &c.worked_on).await?;
+    let id = huxley_core::new_id();
+    sqlx::query(
+        "INSERT INTO sd_time_entries (id, user_id, org_id, story_id, work_type_id, worked_on, minutes, billable, notes) \
+         VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(org_id)
+    .bind(story_id)
+    .bind(input.work_type_id)
+    .bind(&c.worked_on)
+    .bind(input.minutes)
+    .bind(c.billable && story_billable)
+    .bind(&c.notes)
+    .execute(&mut *conn)
+    .await?;
+    entry(conn, id).await
+}
+
+/// Time on a development story, newest first.
+pub async fn for_story(conn: &mut PgConnection, story: Uuid) -> DeskResult<Vec<TimeEntry>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{ENTRIES} WHERE e.story_id = $1 ORDER BY e.worked_on DESC, e.created_at DESC"
+    )))
+    .bind(story)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Changes one of `user`'s entries (send the `version` you read).

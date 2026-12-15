@@ -46,6 +46,9 @@ pub struct Evaluation {
     pub time_entry_id: Uuid,
     pub ticket_id: Option<Uuid>,
     pub ticket_reference: Option<String>,
+    /// On a development story instead (ADR-131).
+    pub story_id: Option<Uuid>,
+    pub story_reference: Option<String>,
     pub user_name: String,
     pub work_type_id: Uuid,
     pub work_type_name: String,
@@ -142,7 +145,9 @@ pub(crate) struct Entry {
     pub id: Uuid,
     pub ticket_id: Option<Uuid>,
     pub ticket_reference: Option<String>,
-    /// The ticket's organization's path.
+    pub story_id: Option<Uuid>,
+    pub story_reference: Option<String>,
+    /// The ticket's (or story's) organization's path.
     pub org_path: Option<String>,
     pub user_name: String,
     pub work_type_id: Uuid,
@@ -209,6 +214,8 @@ pub(crate) fn evaluate_one(
         time_entry_id: entry.id,
         ticket_id: entry.ticket_id,
         ticket_reference: entry.ticket_reference.clone(),
+        story_id: entry.story_id,
+        story_reference: entry.story_reference.clone(),
         user_name: entry.user_name.clone(),
         work_type_id: entry.work_type_id,
         work_type_name: entry.work_type_name.clone(),
@@ -289,13 +296,15 @@ pub(crate) fn evaluate_one(
     e
 }
 
-const ENTRY: &str = "SELECT e.id, e.ticket_id, t.number_prefix || '-' || t.number AS ticket_reference, o.path::text AS org_path, \
+const ENTRY: &str = "SELECT e.id, e.ticket_id, t.number_prefix || '-' || t.number AS ticket_reference, \
+    e.story_id, 'DEV-' || ds.number AS story_reference, o.path::text AS org_path, \
     u.display_name AS user_name, e.work_type_id, w.name AS work_type_name, e.worked_on, e.minutes, \
     e.billable, e.created_at \
     FROM sd_time_entries e \
     JOIN users u ON u.id = e.user_id \
     JOIN sd_work_types w ON w.id = e.work_type_id \
     LEFT JOIN sd_tickets t ON t.id = e.ticket_id \
+    LEFT JOIN dev_stories ds ON ds.id = e.story_id \
     LEFT JOIN organizations o ON o.id = e.org_id";
 
 /// Every active agreement (evaluation looks across organizations: run it
@@ -467,7 +476,7 @@ pub async fn evaluate(
             continue;
         };
         let mut window: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "{ENTRY} WHERE e.billable AND e.ticket_id IS NOT NULL AND e.worked_on BETWEEN $2 AND $3 \
+            "{ENTRY} WHERE e.billable AND e.org_id IS NOT NULL AND e.worked_on BETWEEN $2 AND $3 \
                AND o.path <@ $1::ltree"
         )))
         .bind(&t.path)
@@ -625,6 +634,8 @@ mod tests {
             id: Uuid::now_v7(),
             ticket_id: Some(Uuid::now_v7()),
             ticket_reference: Some("T-1".into()),
+            story_id: None,
+            story_reference: None,
             org_path: Some(path.into()),
             user_name: "Ada".into(),
             work_type_id: work_type,

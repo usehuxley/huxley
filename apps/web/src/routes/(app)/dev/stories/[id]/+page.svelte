@@ -8,6 +8,7 @@
 	import StoryFiles from '#lib/dev/StoryFiles.svelte';
 	import StoryLinks from '#lib/dev/StoryLinks.svelte';
 	import StoryTasks from '#lib/dev/StoryTasks.svelte';
+	import StoryTime from '#lib/dev/StoryTime.svelte';
 	import { LABEL_TONES, TYPE_TONES, typeLabel } from '#lib/dev/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -124,6 +125,13 @@
 					<div class="flex flex-col gap-6">
 						<StoryTasks tasks={data.tasks} canWrite={data.canWrite} />
 						<StoryLinks links={data.links} canWrite={data.canWrite} />
+						<StoryTime
+							time={data.time}
+							workTypes={data.workTypes}
+							userId={data.userId}
+							canWrite={data.canWrite}
+							billable={story.billable}
+						/>
 						<StoryFiles attachments={data.attachments} canWrite={data.canWrite} />
 					</div>
 				</Card>

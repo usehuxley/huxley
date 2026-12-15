@@ -29,6 +29,14 @@ Below a story's description:
 
 Commenting, tasks, links and files need `dev:write`; anyone with `dev:read` sees them.
 
+## Time and billing
+
+**Time** on a story logs your work on it: how long (`45m`, `1h30m`), the kind of work (the service desk's work types offered on tickets), the day and notes. Time on stories counts on timesheets like ticket time. You can delete your own entries.
+
+Time on a **billable** story (a client's, unless it's marked not billable) is billable unless its work type says otherwise. A billing run for the client bills it like ticket time: the client's agreements decide the rate and what's covered, and each story gets its own invoice line, `DEV-<n> <title>`, in hours. Time on internal stories is never billed. Changing a story's **billable** setting affects time logged afterwards, not time already logged.
+
+A story with time logged can't be deleted (archive it instead).
+
 ## The board
 
 **Development → Board** shows a column per workflow state, with each column's story count and points. It shows the **current iteration** (the one whose dates include today) unless you pick another or **All iterations**, and can be narrowed to an epic, an organization, or your own stories.
@@ -89,6 +97,8 @@ The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category
 | `GET, POST /api/v1/dev/stories/{id}/comments`, `DELETE …/comments/{commentId}` | comments: `{ body, parentId?, mentions? }` |
 | `GET, POST /api/v1/dev/stories/{id}/tasks`, `PUT, DELETE …/tasks/{taskId}` | tasks: `{ text, done? }` |
 | `GET, POST /api/v1/dev/stories/{id}/links`, `DELETE …/links/{linkId}` | links: `{ verb: blocks \| relates_to \| duplicates, story }`, `story` being an id or a reference |
+| `GET, POST /api/v1/dev/stories/{id}/time`, `DELETE …/time/{entryId}` | time: `{ workTypeId, minutes, workedOn?, notes?, billable? }` |
+| `GET /api/v1/dev/work-types` | the work types time on stories can have |
 | `/api/v1/entities/dev_story/{id}/attachments` | files, as for other records |
 | `GET /api/v1/dev/people` | the people stories can be owned or requested by |
 

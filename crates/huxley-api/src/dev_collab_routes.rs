@@ -6,10 +6,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, put};
 use axum::{Json, Router};
-use huxley_db::begin_scoped;
+use huxley_db::{OrgScope, begin_scoped};
 use huxley_dev::DevError;
 use huxley_dev::collab::{self, Comment, CommentInput, Link, LinkInput, Task, TaskInput};
 use huxley_dev::stories;
+use huxley_servicedesk::DeskError;
+use huxley_servicedesk::time::{self, TimeEntry, TimeEntryInput, WorkType};
 use uuid::Uuid;
 
 use crate::authz::Authed;
@@ -33,6 +35,102 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/dev/stories/{id}/links", get(list_links).post(add_link))
         .route("/dev/stories/{id}/links/{link_id}", delete(delete_link))
+        .route("/dev/stories/{id}/time", get(list_time).post(log_time))
+        .route("/dev/stories/{id}/time/{entry_id}", delete(delete_time))
+        .route("/dev/work-types", get(list_work_types))
+}
+
+fn desk(e: DeskError) -> ApiError {
+    match e {
+        DeskError::NotFound => ApiError::not_found(),
+        DeskError::Invalid { field, message } => {
+            ApiError::validation().with_field_error(format!("/{field}"), message)
+        }
+        DeskError::VersionConflict => ApiError::conflict("It changed meanwhile; try again."),
+        DeskError::Db(e) => ApiError::internal(&e),
+        DeskError::Sqlx(e) => ApiError::internal(&e),
+    }
+}
+
+/// The story's time, newest first.
+#[utoipa::path(get, path = "/api/v1/dev/stories/{id}/time", operation_id = "list_dev_story_time", tag = "development",
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<TimeEntry>)))]
+pub async fn list_time(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<TimeEntry>>> {
+    let scope = reader(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    stories::get(&mut tx, id).await.map_err(map)?;
+    let all = time::for_story(&mut tx, id).await.map_err(desk)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(all))
+}
+
+/// Logs your time on the story. It's billable only if the story is (a
+/// client's) and the input or work type says so.
+#[utoipa::path(post, path = "/api/v1/dev/stories/{id}/time", operation_id = "log_dev_story_time", tag = "development",
+    params(("id" = Uuid, Path)), request_body = TimeEntryInput,
+    responses((status = 201, body = TimeEntry), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn log_time(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TimeEntryInput>,
+) -> ApiResult<(StatusCode, Json<TimeEntry>)> {
+    let org = story_writer(&state, &authed, id).await?;
+    let scope = reader(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let story = stories::get(&mut tx, id).await.map_err(map)?;
+    let entry = time::log_on_story(
+        &mut tx,
+        authed.user.auth.user.id,
+        (id, org, story.billable),
+        &body,
+    )
+    .await
+    .map_err(desk)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// Deletes one of your entries on the story.
+#[utoipa::path(delete, path = "/api/v1/dev/stories/{id}/time/{entry_id}", operation_id = "delete_dev_story_time", tag = "development",
+    params(("id" = Uuid, Path), ("entry_id" = Uuid, Path)), responses((status = 204)))]
+pub async fn delete_time(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, entry_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    story_writer(&state, &authed, id).await?;
+    let scope = reader(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let entry = time::entry(&mut tx, entry_id).await.map_err(desk)?;
+    if entry.story_id != Some(id) {
+        return Err(ApiError::not_found());
+    }
+    time::delete(&mut tx, authed.user.auth.user.id, entry_id)
+        .await
+        .map_err(desk)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The kinds of work time on stories can be (those offered on tickets).
+#[utoipa::path(get, path = "/api/v1/dev/work-types", operation_id = "list_dev_work_types", tag = "development",
+    responses((status = 200, body = Vec<WorkType>)))]
+pub async fn list_work_types(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<WorkType>>> {
+    reader(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let all = time::work_types(&mut tx, false).await.map_err(desk)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(all.into_iter().filter(|w| w.on_tickets).collect()))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {

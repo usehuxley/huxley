@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
 import { formString } from '#lib/forms.ts';
 import { devRefs, inputOf, storyOf } from '#lib/dev/server.ts';
+import { parseDuration } from '#lib/tickets/duration.ts';
 import { fieldErrors } from '#lib/tickets/server.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -9,7 +10,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const path = { params: { path: { id: event.params.id } } };
 	const client = api(event);
-	const [story, refs, comments, tasks, links, attachments] = await Promise.all([
+	const [story, refs, comments, tasks, links, attachments, time, workTypes] = await Promise.all([
 		client.GET('/api/v1/dev/stories/{id}', path),
 		devRefs(event),
 		client.GET('/api/v1/dev/stories/{id}/comments', path),
@@ -17,7 +18,9 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/dev/stories/{id}/links', path),
 		client.GET('/api/v1/entities/{entity_type}/{id}/attachments', {
 			params: { path: { entity_type: 'dev_story', id: event.params.id } }
-		})
+		}),
+		client.GET('/api/v1/dev/stories/{id}/time', path),
+		client.GET('/api/v1/dev/work-types')
 	]);
 	if (story.response.status === 404) error(404, 'Story not found.');
 	if (!story.data) error(story.response.status, 'Could not load the story.');
@@ -29,6 +32,8 @@ export const load: PageServerLoad = async (event) => {
 		tasks: tasks.data ?? [],
 		links: links.data ?? [],
 		attachments: attachments.data ?? [],
+		time: time.data ?? [],
+		workTypes: workTypes.data ?? [],
 		userId: user.id,
 		canWrite: user.grantedPermissions.includes('dev:write')
 	};
@@ -123,6 +128,35 @@ export const actions: Actions = {
 		);
 		if (!response.ok) return failed(response.status, problem, 'Could not unlink it.');
 		return { linked: true };
+	},
+	logTime: async (event) => {
+		const form = await event.request.formData();
+		const minutes = parseDuration(formString(form, 'duration'));
+		if (!minutes) return fail(400, { message: 'Say how long, e.g. 45m or 1h30m.' });
+		const {
+			data,
+			response,
+			error: problem
+		} = await api(event).POST('/api/v1/dev/stories/{id}/time', {
+			params: { path: { id: event.params.id } },
+			body: {
+				workTypeId: formString(form, 'workTypeId'),
+				workedOn: formString(form, 'workedOn') || null,
+				minutes,
+				notes: formString(form, 'notes') || null
+			}
+		});
+		if (!data) return failed(response.status, problem, 'Could not log the time.');
+		return { logged: true };
+	},
+	deleteTime: async (event) => {
+		const form = await event.request.formData();
+		const { response, error: problem } = await api(event).DELETE(
+			'/api/v1/dev/stories/{id}/time/{entry_id}',
+			{ params: { path: { id: event.params.id, entry_id: formString(form, 'id') } } }
+		);
+		if (!response.ok) return failed(response.status, problem, 'Could not delete it.');
+		return { deleted: true };
 	},
 	upload: async (event) => {
 		const form = await event.request.formData();

@@ -434,8 +434,8 @@ async fn epics_iterations_states_and_labels() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{qa}");
     let suri = format!("/api/v1/dev/states/{done}");
-    let (status, _) = s.call(&s.owner, "DELETE", &suri, None).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, why) = s.call(&s.owner, "DELETE", &suri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
     let quri = format!("/api/v1/dev/states/{}", qa["id"].as_str().unwrap());
     let (status, _) = s.call(&s.owner, "DELETE", &quri, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -591,4 +591,106 @@ async fn comments_tasks_and_links() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, links) = s.call(&tech, "GET", &format!("{base}/links"), None).await;
     assert_eq!(links.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn time_on_a_client_story_is_billed() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    for module in ["servicedesk", "contracts", "billing"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/billing/settings",
+            Some(
+                json!({ "orgId": s.provider, "hourlyRate": "120", "currency": "USD",
+                           "paymentDays": 30, "approvedTimeOnly": false }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, kinds) = s
+        .call(&s.owner, "GET", "/api/v1/dev/work-types", None)
+        .await;
+    let remote = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["name"] == "Remote support")
+        .unwrap()["id"]
+        .clone();
+    let day: String = sqlx::query_scalar("SELECT (current_date - 1)::text")
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+
+    // Client work, billable; client work marked not billable; internal work.
+    let (_, billed) = s
+        .story(&s.owner, s.acme, json!({ "title": "Portal SSO" }))
+        .await;
+    let (_, free) = s
+        .story(
+            &s.owner,
+            s.acme,
+            json!({ "title": "Goodwill fix", "billable": false }),
+        )
+        .await;
+    let (_, internal) = s
+        .story(&s.owner, s.provider, json!({ "title": "Refactor" }))
+        .await;
+    for (story, minutes) in [(&billed, 60), (&billed, 30), (&free, 45), (&internal, 120)] {
+        let uri = format!("/api/v1/dev/stories/{}/time", story["id"].as_str().unwrap());
+        let (status, entry) = s
+            .call(
+                &s.owner,
+                "POST",
+                &uri,
+                Some(json!({ "workTypeId": remote, "workedOn": day, "minutes": minutes })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        assert_eq!(entry["storyReference"], story["reference"]);
+        assert_eq!(entry["billable"], story["billable"]);
+    }
+    let uri = format!(
+        "/api/v1/dev/stories/{}/time",
+        billed["id"].as_str().unwrap()
+    );
+    let (_, logged) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(logged.as_array().unwrap().len(), 2);
+
+    // A billing run for the client: one line for the billable story.
+    let (status, run) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/billing/runs",
+            Some(json!({ "orgId": s.provider, "from": day, "to": day, "clients": [s.acme] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    let q = format!("/api/v1/invoices?runId={}", run["id"].as_str().unwrap());
+    let (_, invoices) = s.call(&s.owner, "GET", &q, None).await;
+    assert_eq!(invoices.as_array().unwrap().len(), 1, "{invoices}");
+    let iuri = format!("/api/v1/invoices/{}", invoices[0]["id"].as_str().unwrap());
+    let (_, invoice) = s.call(&s.owner, "GET", &iuri, None).await;
+    let lines = invoice["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{invoice}");
+    assert_eq!(
+        lines[0]["description"],
+        format!("{} Portal SSO", billed["reference"].as_str().unwrap())
+    );
+    assert_eq!(lines[0]["quantity"], "1.5");
+
+    // A story with time on it can't be deleted.
+    let suri = format!("/api/v1/dev/stories/{}", billed["id"].as_str().unwrap());
+    let (status, why) = s.call(&s.owner, "DELETE", &suri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
 }

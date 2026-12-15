@@ -228,6 +228,14 @@ test.describe('working a story', () => {
 		).toBeVisible();
 		await page.goBack();
 
+		// Time, in words.
+		const time = page.getByRole('region', { name: 'Time' });
+		await time.getByLabel('How long').fill('1h15m');
+		await time.getByLabel('Time notes').fill('Query plan');
+		await time.getByRole('button', { name: 'Log Time' }).click();
+		await expect(time.getByRole('heading')).toContainText('1h 15m');
+		await expect(time.getByText('Query plan')).toBeVisible();
+
 		// A file.
 		const files = page.getByRole('region', { name: 'Files' });
 		await files.getByLabel('File').setInputFiles({

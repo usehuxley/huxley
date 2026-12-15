@@ -124,6 +124,9 @@ async fn expenses(
         .collect())
 }
 
+/// What a time line is for: a ticket, or a development story.
+type Target = (Option<Uuid>, Option<Uuid>);
+
 async fn time(
     conn: &mut PgConnection,
     client: Uuid,
@@ -163,7 +166,8 @@ async fn time(
     .fetch_all(&mut *conn)
     .await?;
     let mut left: BTreeMap<Uuid, Decimal> = caps.iter().map(|(_, p, l)| (*p, *l)).collect();
-    let mut lines: Vec<(Option<Uuid>, Decimal, Candidate)> = Vec::new();
+    // One line per ticket or story, rate and currency.
+    let mut lines: Vec<(Target, Decimal, Candidate)> = Vec::new();
     for ev in evaluated {
         if ev.billable_minutes <= 0 {
             continue;
@@ -198,15 +202,16 @@ async fn time(
             period: None,
             amount,
         };
+        let target = (ev.ticket_id, ev.story_id);
         if let Some((_, _, c)) = lines
             .iter_mut()
-            .find(|(t, r, c)| *t == ev.ticket_id && *r == rate && c.currency == currency)
+            .find(|(t, r, c)| *t == target && *r == rate && c.currency == currency)
         {
             c.quantity += hours;
             c.sources.push(source);
         } else {
             let c = time_line(&mut *conn, &ev, rate, hours, currency, source).await?;
-            lines.push((ev.ticket_id, rate, c));
+            lines.push((target, rate, c));
         }
     }
     Ok(lines
@@ -218,7 +223,7 @@ async fn time(
         .collect())
 }
 
-/// A new time line for a ticket at a rate.
+/// A new time line for a ticket (or a development story) at a rate.
 async fn time_line(
     conn: &mut PgConnection,
     ev: &huxley_contracts::coverage::Evaluation,
@@ -230,15 +235,22 @@ async fn time_line(
     let what = ev
         .ticket_reference
         .clone()
+        .or_else(|| ev.story_reference.clone())
         .unwrap_or_else(|| "Time".to_owned());
-    let title: Option<String> = match ev.ticket_id {
-        Some(t) => {
+    let title: Option<String> = match (ev.ticket_id, ev.story_id) {
+        (Some(t), _) => {
             sqlx::query_scalar("SELECT title FROM sd_tickets WHERE id = $1")
                 .bind(t)
                 .fetch_optional(conn)
                 .await?
         }
-        None => None,
+        (None, Some(story)) => {
+            sqlx::query_scalar("SELECT title FROM dev_stories WHERE id = $1")
+                .bind(story)
+                .fetch_optional(conn)
+                .await?
+        }
+        (None, None) => None,
     };
     Ok(Candidate {
         kind: LineKind::Time,

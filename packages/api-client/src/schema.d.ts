@@ -5340,6 +5340,61 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dev/stories/{id}/time': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The story's time, newest first. */
+		get: operations['list_dev_story_time'];
+		put?: never;
+		/**
+		 * Logs your time on the story. It's billable only if the story is (a
+		 *     client's) and the input or work type says so.
+		 */
+		post: operations['log_dev_story_time'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/stories/{id}/time/{entry_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes one of your entries on the story. */
+		delete: operations['delete_dev_story_time'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dev/work-types': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The kinds of work time on stories can be (those offered on tickets). */
+		get: operations['list_dev_work_types'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -28184,6 +28239,12 @@ export interface components {
 			outcome: components['schemas']['CoverageOutcome'];
 			/** @description Why, in a few words. */
 			reason: string;
+			/**
+			 * Format: uuid
+			 * @description On a development story instead (ADR-131).
+			 */
+			storyId?: string | null;
+			storyReference?: string | null;
 			/** Format: uuid */
 			ticketId?: string | null;
 			ticketReference?: string | null;
@@ -28202,6 +28263,13 @@ export interface components {
 			/** Format: int32 */
 			minutes: number;
 			notes: string;
+			/**
+			 * Format: uuid
+			 * @description On a development story instead (ADR-131).
+			 */
+			storyId?: string | null;
+			storyReference?: string | null;
+			storyTitle?: string | null;
 			/** Format: uuid */
 			ticketId?: string | null;
 			ticketReference?: string | null;
@@ -39542,6 +39610,99 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	list_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TimeEntry'][];
+				};
+			};
+		};
+	};
+	log_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TimeEntryInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TimeEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_dev_story_time: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				entry_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_dev_work_types: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkType'][];
+				};
 			};
 		};
 	};
