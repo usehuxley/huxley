@@ -2945,7 +2945,6 @@ dependencies = [
  "huxley-core",
  "huxley-db",
  "huxley-knowledge",
- "huxley-notify",
  "serde",
  "serde_json",
  "sqlx",
