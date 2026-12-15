@@ -25,6 +25,7 @@ huxley-authz.workspace = true
 huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true
+huxley-dev.workspace = true
 huxley-entity.workspace = true
 huxley-storage.workspace = true
 huxley-scan.workspace = true

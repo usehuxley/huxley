@@ -36,6 +36,7 @@ huxley-core = { path = "crates/huxley-core" }
 huxley-crypto = { path = "crates/huxley-crypto" }
 huxley-sso = { path = "crates/huxley-sso" }
 huxley-db = { path = "crates/huxley-db" }
+huxley-dev = { path = "crates/huxley-dev" }
 huxley-email = { path = "crates/huxley-email" }
 huxley-entity = { path = "crates/huxley-entity" }
 huxley-modules = { path = "crates/huxley-modules" }

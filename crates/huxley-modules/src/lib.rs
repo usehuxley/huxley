@@ -166,6 +166,14 @@ pub const REGISTRY: &[Module] = &[
         released: true,
     },
     Module {
+        key: "development",
+        name: "Development",
+        description: "Stories, epics, iterations and a board for software work, with Git linking and billable client work.",
+        requires: &["crm"],
+        phase: 15,
+        released: true,
+    },
+    Module {
         key: "advisory",
         name: "Advisory (vCIO and vCISO)",
         description: "Client profiles, standards and alignment reviews, roadmaps, budgets, and business reviews.",
