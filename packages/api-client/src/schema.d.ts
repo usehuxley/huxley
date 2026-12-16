@@ -10295,6 +10295,58 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/projects/{id}/phases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Adds a phase at the end of a project. */
+		post: operations['add_project_phase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Puts a project's phases in a new order. */
+		put: operations['reorder_project_phases'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/{phase}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a phase; its tasks stay in the project, in no phase. */
+		delete: operations['delete_project_phase'];
+		options?: never;
+		head?: never;
+		/** Renames a phase or changes its budget. */
+		patch: operations['update_project_phase'];
+		trace?: never;
+	};
 	'/api/v1/projects/{id}/scope-changes': {
 		parameters: {
 			query?: never;
@@ -22495,6 +22547,12 @@ export interface components {
 			/** @description `public` (the requester can see it), `internal` or `resolution`. */
 			kind: string;
 		};
+		/** @description A phase to add to a project (at the end). */
+		NewPhase: {
+			/** Format: double */
+			budgetHours?: number | null;
+			name: string;
+		};
 		NewProject: {
 			/**
 			 * Format: uuid
@@ -23174,6 +23232,18 @@ export interface components {
 			 * @description Remaining estimates of their project tasks falling that week.
 			 */
 			projectHours: number;
+		};
+		/** @description Changes to a phase (send what changes). */
+		PhaseChanges: {
+			/** Format: double */
+			budgetHours?: number | null;
+			/** @description Remove the phase's budget. */
+			clearBudget?: boolean;
+			name?: string | null;
+		};
+		PhaseOrder: {
+			/** @description Every phase of the project, in the new order. */
+			phaseIds: string[];
 		};
 		/** @description Items needed of a kind the caller can't view: only how many. */
 		PlanHidden: {
@@ -27958,6 +28028,8 @@ export interface components {
 		 *     date clears it).
 		 */
 		TaskChanges: {
+			/** @description Take the task out of its phase. */
+			clearPhase?: boolean;
 			clientVisible?: boolean | null;
 			dependsOn?: string[] | null;
 			dueOn?: string | null;
@@ -49710,6 +49782,128 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	add_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPhase'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_project_phases: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	update_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

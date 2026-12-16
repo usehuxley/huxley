@@ -20,6 +20,8 @@ The project page's **Billing** card changes the billing method and sets the **fe
 
 Creating it lays everything out. Phases and milestones are dated from the start, and every task becomes a ticket of the **Project task** type, assigned as you chose. Assignees see their tasks in **My Work** and log time on them like any ticket. You can add more tasks on the project's page.
 
+The project page's **Phases** card changes the phases after that (you need *project:manage*): add one (with an optional budget), rename it or change its budget, move it up or down, or remove it. Removing a phase keeps its tasks; they show under **Other tasks** until you move them into another phase with **Edit** on the task.
+
 ## Views
 
 A project's tasks show as:
