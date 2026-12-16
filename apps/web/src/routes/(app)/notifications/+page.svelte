@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { Badge, Button, Card } from '@usehuxley/ui';
+	import { resolve } from '$app/paths';
+	import { Button, Card } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -20,11 +21,16 @@
 			<h1 class="text-2xl font-semibold text-fg">Notifications</h1>
 			<p class="mt-1 text-fg-muted">{data.feed.unreadCount} unread</p>
 		</div>
-		{#if data.feed.unreadCount > 0}
-			<form method="POST" action="?/readAll" use:enhance>
-				<Button type="submit" size="sm">Mark All Read</Button>
-			</form>
-		{/if}
+		<div class="flex items-center gap-2">
+			<Button href={`${resolve('/(app)/profile')}#notifications`} size="sm" variant="ghost">
+				Notification Settings
+			</Button>
+			{#if data.feed.unreadCount > 0}
+				<form method="POST" action="?/readAll" use:enhance>
+					<Button type="submit" size="sm">Mark All Read</Button>
+				</form>
+			{/if}
+		</div>
 	</div>
 
 	<Card title="Recent">
@@ -57,44 +63,5 @@
 				{/each}
 			</ul>
 		{/if}
-	</Card>
-
-	<Card title="How you're notified" description="Security notices always come both ways.">
-		<ul class="flex flex-col divide-y divide-border">
-			{#each data.preferences as pref (pref.kind)}
-				<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-					<p class="flex items-center gap-2 text-sm text-fg">
-						{pref.description}
-						{#if pref.mandatory}<Badge>Always on</Badge>{/if}
-					</p>
-					<form
-						method="POST"
-						action="?/preference"
-						class="flex items-center gap-4 text-sm"
-						use:enhance
-					>
-						<input type="hidden" name="kind" value={pref.kind} />
-						<label class="flex items-center gap-1.5">
-							<input
-								type="checkbox"
-								name="inApp"
-								checked={pref.inApp}
-								disabled={pref.mandatory}
-								onchange={(e) => e.currentTarget.form?.requestSubmit()}
-							/> In Huxley
-						</label>
-						<label class="flex items-center gap-1.5">
-							<input
-								type="checkbox"
-								name="email"
-								checked={pref.email}
-								disabled={pref.mandatory}
-								onchange={(e) => e.currentTarget.form?.requestSubmit()}
-							/> Email
-						</label>
-					</form>
-				</li>
-			{/each}
-		</ul>
 	</Card>
 </div>
