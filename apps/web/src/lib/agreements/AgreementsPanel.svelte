@@ -10,7 +10,8 @@
 		Field,
 		Input,
 		Select,
-		toast
+		toast,
+		CurrencySelect
 	} from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import { hours, KINDS, kindLabel, OUTCOME, type AgreementKind } from './coverage.ts';
@@ -316,7 +317,7 @@
 				<Select id="ag-status" bind:value={status} options={STATUS} />
 			</Field>
 			<Field label="Currency" for="ag-currency" error={errors.currency}>
-				<Input id="ag-currency" bind:value={currency} maxlength={3} />
+				<CurrencySelect id="ag-currency" bind:value={currency} />
 			</Field>
 			<Field label="Starts" for="ag-starts" error={errors.startsOn}>
 				<Input id="ag-starts" type="date" bind:value={startsOn} required />

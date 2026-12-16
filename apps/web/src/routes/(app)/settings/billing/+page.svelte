@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CurrencySelect,
+		Dialog,
+		Field,
+		Input,
+		Select,
+		toast
+	} from '@usehuxley/ui';
 	import { INVOICE_RULE_KINDS } from '#lib/billing/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -71,10 +81,9 @@
 					/>
 				</Field>
 				<Field label="Currency" for="currency-{p.orgId}">
-					<Input
+					<CurrencySelect
 						id="currency-{p.orgId}"
 						name="currency"
-						maxlength={3}
 						value={p.settings?.currency ?? 'USD'}
 					/>
 				</Field>

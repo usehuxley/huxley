@@ -1,16 +1,18 @@
 import { fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [categories, rates] = await Promise.all([
+	const [categories, rates, currency] = await Promise.all([
 		client.GET('/api/v1/expense-categories'),
-		client.GET('/api/v1/mileage-rates')
+		client.GET('/api/v1/mileage-rates'),
+		defaultCurrency(event)
 	]);
-	return { categories: categories.data ?? [], rates: rates.data ?? [] };
+	return { categories: categories.data ?? [], rates: rates.data ?? [], defaultCurrency: currency };
 };
 
 const failed = (status: number, problem: unknown, fallback: string) =>
