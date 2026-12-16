@@ -9533,6 +9533,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/orgs/{id}/role-assignments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The role assignments made at an organization itself (not those
+		 *     inherited from above it): its users and teams, and their roles.
+		 */
+		get: operations['list_org_assignments'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/orgs/{id}/settings': {
 		parameters: {
 			query?: never;
@@ -16595,11 +16615,14 @@ export interface components {
 			 */
 			teamId?: string | null;
 			teamName?: string | null;
+			userEmail?: string | null;
 			/**
 			 * Format: uuid
 			 * @description Set for an assignment to a user.
 			 */
 			userId?: string | null;
+			/** @description The user's name and email, for an assignment to a user. */
+			userName?: string | null;
 		};
 		AssignmentInput: {
 			/**
@@ -37740,6 +37763,11 @@ export interface operations {
 				search?: string | null;
 				/** @description Include provider organizations too (default: clients only). */
 				providers?: boolean;
+				/**
+				 * @description `client` or `provider`: only organizations of this kind. Providers
+				 *     include the root organization. Overrides `providers`.
+				 */
+				kind?: string | null;
 			};
 			header?: never;
 			path?: never;
@@ -48461,6 +48489,36 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_org_assignments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Organization id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assignment'][];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -556,6 +556,37 @@ async fn the_company_list_follows_permissions_and_the_module() {
     let (_, listed) = s.call(&s.owner, "GET", &providers, None).await;
     assert_eq!(listed[0]["kind"], "provider", "{listed}");
 
+    // `kind` lists one kind: providers (with the root) or clients.
+    let (status, only) = s
+        .call(&s.owner, "GET", "/api/v1/companies?kind=provider", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{only}");
+    let only = only.as_array().unwrap();
+    assert!(only.iter().all(|c| c["kind"] == "provider"), "{only:?}");
+    assert!(only.iter().any(|c| c["orgId"] == json!(s.provider)));
+    assert!(
+        only.iter().any(|c| c["parentId"].is_null()),
+        "the root is listed"
+    );
+    let (_, clients) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("{}&kind=client", search("")),
+            None,
+        )
+        .await;
+    assert_eq!(clients.as_array().unwrap().len(), 1, "{clients}");
+    let (status, _) = s
+        .call(&s.owner, "GET", "/api/v1/companies?kind=vendor", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A technician at a client sees no providers.
+    let (_, none) = s
+        .call(&tech, "GET", "/api/v1/companies?kind=provider", None)
+        .await;
+    assert_eq!(none, json!([]));
+
     // Off for the provider: its clients leave the list.
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
     narrow_off(&mut tx, s.provider, "crm").await;
@@ -564,4 +595,28 @@ async fn the_company_list_follows_permissions_and_the_module() {
     assert_eq!(gone, json!([]));
     let (_, tech_list) = s.call(&tech, "GET", "/api/v1/companies", None).await;
     assert_eq!(tech_list, json!([]));
+}
+
+#[tokio::test]
+async fn an_organizations_users_are_its_role_assignments() {
+    let Some(s) = setup().await else { return };
+    let (tech_id, tech) = user(&s.pools, Some(("technician", s.provider))).await;
+    let path = format!("/api/v1/orgs/{}/role-assignments", s.provider);
+    let (status, listed) = s.call(&s.owner, "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["userId"], json!(tech_id));
+    assert_eq!(listed[0]["userName"], "Crm User");
+    assert_eq!(listed[0]["userEmail"], json!(tech));
+    assert_eq!(listed[0]["roleKey"], "technician");
+
+    // Assignments above it aren't listed; nor is an org you can't see.
+    let at_acme = format!("/api/v1/orgs/{}/role-assignments", s.acme);
+    let (_, acme) = s.call(&s.owner, "GET", &at_acme, None).await;
+    assert_eq!(acme, json!([]));
+    let (_, other) = user(&s.pools, Some(("technician", s.globex))).await;
+    let other = login(&s.app, &other).await;
+    let (status, _) = s.call(&other, "GET", &at_acme, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
