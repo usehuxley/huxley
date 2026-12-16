@@ -23,7 +23,7 @@
 
 <div class="flex flex-col gap-4">
 	<div>
-		<a href={resolve('/(app)/dashboards')} class="text-sm text-accent hover:underline">
+		<a href={resolve('/(app)/engine/dashboards')} class="text-sm text-accent hover:underline">
 			Dashboards
 		</a>
 		<h1 class="mt-1 flex flex-wrap items-center gap-2 text-2xl font-semibold text-fg">

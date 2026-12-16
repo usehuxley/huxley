@@ -11,9 +11,10 @@ export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
 	const { data: dashboard } = await client.GET('/api/v1/dashboards/{id}', { params });
-	// Only those who may change it get its draft.
-	if (!dashboard || dashboard.builtin || !dashboard.draft || !dashboard.orgId) {
-		error(404, 'There’s no such dashboard to change.');
+	if (!dashboard) error(404, 'There’s no such dashboard.');
+	// Only those who may change it get its draft: the rest see it.
+	if (dashboard.builtin || !dashboard.draft || !dashboard.orgId) {
+		redirect(303, `/dashboards/${encodeURIComponent(dashboard.id)}`);
 	}
 	const [versions, available, catalog, orgs] = await Promise.all([
 		client.GET('/api/v1/dashboards/{id}/versions', { params }),
@@ -103,6 +104,6 @@ export const actions: Actions = {
 		if (response.status !== 204) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not delete it.') });
 		}
-		redirect(303, '/dashboards');
+		redirect(303, '/engine/dashboards');
 	}
 };

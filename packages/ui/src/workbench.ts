@@ -11,6 +11,8 @@ export type SpaceMenuItem = {
 	count?: number | null;
 	/** Shows the count as urgent. */
 	hot?: boolean;
+	/** Other path prefixes it's lit on, e.g. the pages its list opens. */
+	paths?: string[];
 };
 
 export type SpaceMenuGroup = { label?: string; items: SpaceMenuItem[] };
