@@ -597,3 +597,187 @@ async fn warranties_and_dates_round_trip() {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+impl Setup {
+    /// A call that answers with bytes (a PDF): its status, content type
+    /// and body.
+    async fn bytes(&self, cookie: &str, uri: &str, body: Value) -> (StatusCode, String, Vec<u8>) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let kind = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, kind, bytes.to_vec())
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn asset_tags_are_generated_and_printed_as_labels() {
+    let Some(s) = setup().await else { return };
+    let p = people(&s).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_orgs::settings::set(
+        &mut tx,
+        &ctx,
+        s.provider,
+        huxley_orgs::settings::ASSET_TAG_PREFIX,
+        "ACME",
+        false,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let desk = type_id(&s, &p.tech, "workstation").await;
+    let new = |name: &str, tag: Option<&str>| json!({ "orgId": s.provider, "typeId": desk, "name": name, "serialNumber": "SN-LBL", "assetTag": tag });
+    let tagged = s
+        .ok(
+            &p.tech,
+            "POST",
+            "/api/v1/assets",
+            Some(new("Desk one", Some("MY-1"))),
+        )
+        .await;
+    let untagged = s
+        .ok(
+            &p.tech,
+            "POST",
+            "/api/v1/assets",
+            Some(new("Desk two", None)),
+        )
+        .await;
+    assert_eq!(
+        (tagged["assetTag"].as_str(), untagged["assetTag"].as_str()),
+        (Some("MY-1"), Some(""))
+    );
+    let (a, b) = (
+        tagged["id"].as_str().unwrap(),
+        untagged["id"].as_str().unwrap(),
+    );
+
+    // A tag is unique in its organization, ignoring case.
+    let (status, problem) = s
+        .call(
+            &p.tech,
+            "POST",
+            "/api/v1/assets",
+            Some(new("Desk three", Some("my-1"))),
+        )
+        .await;
+    assert_eq!(
+        (status, field(&problem).as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "/assetTag")
+    );
+
+    let formats = s
+        .ok(&p.reader, "GET", "/api/v1/asset-labels/formats", None)
+        .await;
+    assert!(
+        formats
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["key"] == "avery-5160" && f["columns"] == 3)
+    );
+
+    let print = |generate: bool| {
+        json!({ "assetIds": [a, b], "format": "avery-5160", "code": "qr", "logo": "provider",
+                "fields": ["name", "client", "serial"], "start": 4, "generateTags": generate })
+    };
+    // Readers print what's there; generating tags needs asset:write.
+    let (status, kind, pdf) = s
+        .bytes(&p.reader, "/api/v1/asset-labels", print(false))
+        .await;
+    assert_eq!((status, kind.as_str()), (StatusCode::OK, "application/pdf"));
+    assert!(pdf.starts_with(b"%PDF-"));
+    assert!(String::from_utf8_lossy(&pdf).contains("(MY-1) Tj"));
+    let (status, _, _) = s
+        .bytes(&p.reader, "/api/v1/asset-labels", print(true))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, pdf) = s.bytes(&p.tech, "/api/v1/asset-labels", print(true)).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(
+        text.contains("(ACME-00001) Tj"),
+        "the generated tag is printed"
+    );
+    assert!(text.contains("(S/N SN-LBL) Tj"));
+    let two = s
+        .ok(&p.tech, "GET", &format!("/api/v1/assets/{b}"), None)
+        .await;
+    assert_eq!(two["assetTag"], "ACME-00001");
+    // Printing again doesn't renumber; tagging on demand keeps a tag.
+    s.bytes(&p.tech, "/api/v1/asset-labels", print(true)).await;
+    let again = s
+        .ok(&p.tech, "POST", &format!("/api/v1/assets/{b}/tag"), None)
+        .await;
+    assert_eq!(again["assetTag"], "ACME-00001");
+    let listed = s
+        .ok(&p.reader, "GET", "/api/v1/assets?q=ACME-00001", None)
+        .await;
+    assert_eq!(listed["items"][0]["id"], b);
+
+    // A cleared tag gets the next number, never a used one.
+    let change =
+        json!({ "typeId": desk, "name": "Desk two", "assetTag": "", "version": again["version"] });
+    s.ok(&p.tech, "PUT", &format!("/api/v1/assets/{b}"), Some(change))
+        .await;
+    let renumbered = s
+        .ok(&p.tech, "POST", &format!("/api/v1/assets/{b}/tag"), None)
+        .await;
+    assert_eq!(renumbered["assetTag"], "ACME-00002");
+
+    // Code 128 on a label printer: a page a label.
+    let (status, _, pdf) = s
+        .bytes(
+            &p.tech,
+            "/api/v1/asset-labels",
+            json!({ "assetIds": [a, b], "format": "dymo-30252", "code": "code128" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&pdf).contains("/Count 2"));
+
+    // Bad requests, and someone else's assets.
+    for (body, pointer) in [
+        (json!({ "assetIds": [a], "format": "nope" }), "/format"),
+        (
+            json!({ "assetIds": [a], "format": "avery-5160", "start": 31 }),
+            "/start",
+        ),
+        (
+            json!({ "assetIds": [], "format": "avery-5160" }),
+            "/assetIds",
+        ),
+    ] {
+        let (status, problem) = s
+            .call(&p.tech, "POST", "/api/v1/asset-labels", Some(body))
+            .await;
+        assert_eq!(
+            (status, field(&problem).as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, pointer)
+        );
+    }
+    let (status, _, _) = s
+        .bytes(
+            &p.outsider,
+            "/api/v1/asset-labels",
+            json!({ "assetIds": [a], "format": "avery-5160" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

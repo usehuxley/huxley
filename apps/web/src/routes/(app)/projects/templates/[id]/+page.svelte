@@ -17,27 +17,31 @@
 		dependsOn: string[];
 		clientVisible: boolean;
 	};
-	type Phase = { name: string; budgetHours: number | null; tasks: Task[] };
+	type Phase = { name: string; budgetHours: number | null; tasks: Task[]; qc: string[] };
 	type Mile = { name: string; offsetDays: number; clientVisible: boolean };
 	const initial = untrack(() => data.template);
 	let name = $state(initial?.name ?? '');
 	let description = $state(initial?.description ?? '');
 	let phases: Phase[] = $state(
-		(initial?.structure.phases ?? [{ name: 'Phase 1', budgetHours: null, tasks: [] }]).map((p) => ({
-			name: p.name,
-			budgetHours: p.budgetHours ?? null,
-			tasks: (p.tasks ?? []).map((t) => ({
-				key: t.key,
-				title: t.title,
-				estimateHours: t.estimateHours ?? null,
-				dependsOn: [...(t.dependsOn ?? [])],
-				clientVisible: t.clientVisible ?? false,
-				startOffsetDays: t.startOffsetDays ?? null,
-				durationDays: t.durationDays ?? null,
-				skills: (t.skills ?? []).map((k) => ({ skillId: k.skillId, minLevel: k.minLevel }))
-			}))
-		}))
+		(initial?.structure.phases ?? [{ name: 'Phase 1', budgetHours: null, tasks: [], qc: [] }]).map(
+			(p) => ({
+				name: p.name,
+				budgetHours: p.budgetHours ?? null,
+				tasks: (p.tasks ?? []).map((t) => ({
+					key: t.key,
+					title: t.title,
+					estimateHours: t.estimateHours ?? null,
+					dependsOn: [...(t.dependsOn ?? [])],
+					clientVisible: t.clientVisible ?? false,
+					startOffsetDays: t.startOffsetDays ?? null,
+					durationDays: t.durationDays ?? null,
+					skills: (t.skills ?? []).map((k) => ({ skillId: k.skillId, minLevel: k.minLevel }))
+				})),
+				qc: [...(p.qc ?? [])]
+			})
+		)
 	);
+	let qc: string[] = $state([...(initial?.structure.qc ?? [])]);
 	let milestones: Mile[] = $state(
 		(initial?.structure.milestones ?? []).map((m) => ({
 			name: m.name,
@@ -71,8 +75,10 @@
 							? undefined
 							: Number(t.durationDays),
 					skills: t.skills
-				}))
+				})),
+				qc: p.qc.filter((q) => q.trim())
 			})),
+			qc: qc.filter((q) => q.trim()),
 			milestones: milestones.map((m) => ({
 				name: m.name,
 				offsetDays: Number(m.offsetDays) || 0,
@@ -232,6 +238,26 @@
 							<Plus size={16} /> Add a Task
 						</Button>
 					</div>
+					{#each phase.qc, k (k)}
+						<div class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+							<Field label="QC item" for="phq-{i}-{k}">
+								<Input id="phq-{i}-{k}" bind:value={phase.qc[k]} required maxlength={300} />
+							</Field>
+							<Button
+								type="button"
+								variant="ghost"
+								aria-label="Remove QC item"
+								onclick={() => phase.qc.splice(k, 1)}
+							>
+								<Trash2 size={16} />
+							</Button>
+						</div>
+					{/each}
+					<div>
+						<Button type="button" variant="ghost" onclick={() => phase.qc.push('')}>
+							<Plus size={16} /> Add a QC Item
+						</Button>
+					</div>
 				</div>
 			</Card>
 		{/each}
@@ -239,7 +265,12 @@
 			<Button
 				type="button"
 				onclick={() =>
-					phases.push({ name: `Phase ${phases.length + 1}`, budgetHours: null, tasks: [] })}
+					phases.push({
+						name: `Phase ${phases.length + 1}`,
+						budgetHours: null,
+						tasks: [],
+						qc: []
+					})}
 			>
 				<Plus size={16} /> Add a Phase
 			</Button>
@@ -274,6 +305,33 @@
 						onclick={() => milestones.push({ name: '', offsetDays: 0, clientVisible: true })}
 					>
 						<Plus size={16} /> Add a Milestone
+					</Button>
+				</div>
+			</div>
+		</Card>
+		<Card
+			title="QC Checklist"
+			description="Items to confirm for the project as a whole. Add items for one phase in that phase. Projects made from the template start with them."
+		>
+			<div class="flex flex-col gap-2" role="group" aria-label="Project QC items">
+				{#each qc, k (k)}
+					<div class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+						<Field label="QC item" for="pq-{k}">
+							<Input id="pq-{k}" bind:value={qc[k]} required maxlength={300} />
+						</Field>
+						<Button
+							type="button"
+							variant="ghost"
+							aria-label="Remove QC item"
+							onclick={() => qc.splice(k, 1)}
+						>
+							<Trash2 size={16} />
+						</Button>
+					</div>
+				{/each}
+				<div>
+					<Button type="button" variant="ghost" onclick={() => qc.push('')}>
+						<Plus size={16} /> Add a QC Item
 					</Button>
 				</div>
 			</div>

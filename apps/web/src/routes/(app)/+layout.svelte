@@ -91,11 +91,12 @@
 				label: 'Clients',
 				icon: Building2,
 				href: '/clients',
-				paths: ['/clients', '/contacts', '/assets', '/knowledge'],
+				paths: ['/clients', '/providers', '/contacts', '/assets', '/knowledge'],
 				menu: [
 					{
 						items: [
 							...item(on('crm') && can('crm:read'), '/clients', 'Clients'),
+							...item(on('crm') && can('crm:read'), '/providers', 'Providers'),
 							...item(on('cmdb') && can('asset:read'), '/assets', 'Assets'),
 							...item(on('knowledge') && can('kb:read'), '/knowledge', 'Knowledge')
 						]

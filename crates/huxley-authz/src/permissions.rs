@@ -88,6 +88,7 @@ permissions! {
     VARIABLE_MANAGE = "variable:manage", Org, "Set organization variables and secrets for workflows, and lock them for sub-organizations";
     CRM_READ = "crm:read", Org, "View company details, contacts and sites";
     CRM_MANAGE = "crm:manage", Org, "Create and change contacts and sites, and edit company details";
+    CRM_CONFIGURE = "crm:configure", Instance, "Keep the list of roles people hold on clients' account teams";
     TICKET_READ = "ticket:read", Org, "View tickets, their notes and activity";
     TICKET_WRITE = "ticket:write", Org, "Create and work tickets: change them, add notes, change status, assign";
     PROJECT_READ = "project:read", Org, "View projects, their phases, milestones, tasks and budget";

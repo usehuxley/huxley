@@ -39,6 +39,15 @@ test.describe('sales pipeline', () => {
 		await api.dispose();
 
 		await signIn(page);
+		// Sources are a list kept in Settings.
+		const source = `Trade show ${stamp}`;
+		await page.goto('/settings/sales');
+		const sources = page.getByRole('list', { name: 'Lead and Opportunity Sources' });
+		await expect(sources).toContainText('Referral');
+		await page.getByLabel('Add to Lead and Opportunity Sources').fill(source);
+		await page.getByLabel('Add to Lead and Opportunity Sources').press('Enter');
+		await expect(sources).toContainText(source);
+
 		await openFromMenu(page, 'Leads');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Leads');
 		await page.getByRole('button', { name: 'New Lead' }).click();
@@ -47,7 +56,7 @@ test.describe('sales pipeline', () => {
 		await add.getByLabel('First name').fill('Peter');
 		await add.getByLabel('Last name').fill('Gibbons');
 		await add.getByLabel('Email').fill(`peter-${stamp}@initech.example`);
-		await add.getByLabel('Source').fill('Referral');
+		await add.getByLabel('Source').selectOption(source);
 		await add.getByRole('button', { name: 'Add Lead' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(company);
 
@@ -66,6 +75,8 @@ test.describe('sales pipeline', () => {
 			timeout: 20_000
 		});
 		await expect(page.getByLabel('Contact')).toHaveText(/Peter Gibbons/);
+		await expect(page.getByLabel('Source')).toHaveValue(source);
+		const opportunity = page.url();
 
 		// Moving along the stages keeps history.
 		const stages = page.getByRole('group', { name: 'Stage' });
@@ -93,6 +104,15 @@ test.describe('sales pipeline', () => {
 			.filter({ hasText: `Managed services ${stamp}` });
 		await expect(row).toContainText(company);
 		await expect(row).toContainText('$5,000');
+
+		// Renaming a source renames it where it's used.
+		await page.goto('/settings/sales');
+		await page.getByRole('button', { name: `Rename ${source}` }).click();
+		await page.getByLabel(`New name for ${source}`).fill(`Expo ${stamp}`);
+		await page.getByLabel(`New name for ${source}`).press('Enter');
+		await expect(sources).toContainText(`Expo ${stamp}`);
+		await page.goto(opportunity);
+		await expect(page.getByLabel('Source')).toHaveValue(`Expo ${stamp}`);
 	});
 });
 

@@ -9,6 +9,7 @@ Turn on **Projects** (Settings → Modules). It needs CRM and the service desk. 
 - **Phases**, each with an optional budget in hours.
 - **Tasks** in each phase: an estimate in hours, the day it **starts on** (counted from the project's start) and how many **days it takes**, a task it comes **after** (it shows *Waiting on another task* until that one is done), and whether **the client sees it** in the portal.
 - **Milestones**, due a number of **days after the start**, and whether the client sees them.
+- **QC items**: what has to be confirmed before the work is done, for the project as a whole or in a phase. See [QC checklist](#qc-checklist).
 
 **Workflows** on a template's page lists the workflows that run for its projects: those on a project event whose trigger filter names the template, e.g. `{{ event.payload.templateId == '<id>' }}`. **New Workflow for This Template** drafts one on `project.created`, ready to fill in (send a kickoff email, create a Teams channel, order hardware).
 
@@ -19,6 +20,8 @@ Turn on **Projects** (Settings → Modules). It needs CRM and the service desk. 
 The project page's **Billing** card changes the billing method and sets the **fee**: the fixed fee, or the not-to-exceed cap. On a milestone-billed project, the Milestones card sets what each milestone bills when it's reached. See [Invoicing](./billing.md).
 
 Creating it lays everything out. Phases and milestones are dated from the start, and every task becomes a ticket of the **Project task** type, assigned as you chose. Assignees see their tasks in **My Work** and log time on them like any ticket. You can add more tasks on the project's page.
+
+The project page's **Phases** card changes the phases after that (you need *project:manage*): add one (with an optional budget), rename it or change its budget, move it up or down, or remove it. Removing a phase keeps its tasks; they show under **Other tasks** until you move them into another phase with **Edit** on the task.
 
 ## Views
 
@@ -50,6 +53,12 @@ Each budget threshold (50, 75, 90 and 100% by default) raises `project.budget_th
 Tasks without dates are counted as **undated**. Filter by team, and page through the weeks.
 
 Template tasks can **need a skill** at a level, which becomes the task's requirement. For each unassigned task, the project page suggests up to three people who are qualified and available, with their skill match and free hours this week. Assign one with a click.
+
+## QC checklist
+
+The project page's **QC Checklist** lists what has to be confirmed before the work is done, grouped by phase, with how many are checked. Projects made from a template start with the template's QC items. People who manage projects (*project:manage*) add, reword, move or remove items. Anyone who works the project (*project:write*) can **Check Off** an item, with an optional note. The project records who checked it and when, and shows both. **Undo** clears the check. Each check-off and undo is audited (`project.qc_checked`, `project.qc_unchecked`), and so are changes to the items.
+
+By default a project can't be marked **Completed** until every QC item is checked. Clear **Require every QC item checked before the project is completed** on the checklist to turn that off for one project.
 
 ## Scope changes
 

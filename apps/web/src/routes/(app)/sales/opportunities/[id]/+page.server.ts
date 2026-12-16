@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
+import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
 import { addActivity, completeActivity } from '#lib/sales/activities.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -10,14 +11,15 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
-	const [found, history, stages, reasons, people, quotes, activities] = await Promise.all([
+	const [found, history, stages, reasons, people, quotes, activities, sources] = await Promise.all([
 		client.GET('/api/v1/opportunities/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/opportunities/{id}/history', { params: { path: { id } } }),
 		client.GET('/api/v1/sales/stages'),
 		client.GET('/api/v1/sales/reasons'),
 		assignees(event),
 		client.GET('/api/v1/quotes', { params: { query: { opportunityId: id } } }),
-		client.GET('/api/v1/activities', { params: { query: { opportunityId: id } } })
+		client.GET('/api/v1/activities', { params: { query: { opportunityId: id } } }),
+		picklist(event, 'sales-sources')
 	]);
 	if (found.response.status === 404) error(404, 'Opportunity not found.');
 	if (!found.data) error(503, 'Could not load the opportunity.');
@@ -29,6 +31,7 @@ export const load: PageServerLoad = async (event) => {
 		opportunity: found.data,
 		history: history.data ?? [],
 		activities: activities.data ?? [],
+		sources,
 		quotes: (quotes.data ?? []).map((q) => ({
 			id: q.id,
 			number: q.number,

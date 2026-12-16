@@ -4,13 +4,17 @@
 //! - `asset:read` at an organization: its assets, relationships and impact.
 //! - `asset:write`: add, change, relate and delete them.
 //! - `cmdb:configure` (instance-wide): keep asset types and their fields.
+//! - Labels (sc-136): `asset:read` to print an asset's tag label,
+//!   `asset:write` to give it a generated tag.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_cmdb::assets::{self, Asset, AssetInput, Filter};
+use huxley_cmdb::labels::{self, CodeKind, LabelFormat};
 use huxley_cmdb::mappings::{self, Mapping, MappingInput, SyncResult};
 use huxley_cmdb::relationships::{self, DependencyMap, Impacted, Relationship, RelationshipInput};
 use huxley_cmdb::tickets::{self, AssetTicket, TicketAsset};
@@ -19,6 +23,7 @@ use huxley_cmdb::warranties::{self, Warranty, WarrantyInput};
 use huxley_cmdb::{CmdbError, MODULE};
 use huxley_db::{OrgScope, begin_scoped};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -63,6 +68,9 @@ pub fn routes() -> Router<AppState> {
             put(update_warranty).delete(delete_warranty),
         )
         .route("/assets/{id}/tickets", get(asset_tickets))
+        .route("/assets/{id}/tag", post(assign_asset_tag))
+        .route("/asset-labels", post(asset_labels))
+        .route("/asset-labels/formats", get(list_asset_label_formats))
         .route(
             "/tickets/{ticket_id}/assets",
             get(ticket_assets).post(link_ticket_asset),
@@ -817,4 +825,298 @@ pub async fn delete_warranty(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- Tags and labels ----
+
+/// The asset tag prefix (`numbering.asset_tag_prefix`) at an organization.
+async fn tag_prefix(state: &AppState, org_id: Uuid) -> ApiResult<String> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let prefix =
+        huxley_orgs::settings::value(&mut tx, org_id, huxley_orgs::settings::ASSET_TAG_PREFIX)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(prefix.unwrap_or_else(|| "ASSET".into()))
+}
+
+/// Gives the asset the next tag of its organization's sequence (e.g.
+/// `ACME-00042`), unless it already has one (`asset:write`).
+#[utoipa::path(post, path = "/api/v1/assets/{id}/tag", tag = "cmdb", params(("id" = Uuid, Path)),
+    responses((status = 200, body = AssetView), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn assign_asset_tag(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<AssetView>> {
+    let org = owner(&state, "assets", id).await?;
+    let scope = allow(&state, &authed, permissions::ASSET_WRITE, org).await?;
+    let prefix = tag_prefix(&state, org).await?;
+    let ctx = authed.user.ctx.clone();
+    let asset = scoped(&state, &scope, async |tx| {
+        huxley_cmdb::tags::assign(tx, &ctx, id, &prefix).await
+    })
+    .await?;
+    Ok(Json(view(&state, &authed, &scope, asset).await?))
+}
+
+/// The built-in label formats: sheets for an office printer, and single
+/// labels for label printers.
+#[utoipa::path(get, path = "/api/v1/asset-labels/formats", tag = "cmdb",
+    responses((status = 200, body = Vec<LabelFormat>)))]
+pub async fn list_asset_label_formats(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<LabelFormat>>> {
+    require_module(&state, MODULE).await?;
+    if !authed
+        .principal
+        .granted_anywhere()
+        .contains(&permissions::ASSET_READ)
+    {
+        return Err(ApiError::forbidden());
+    }
+    Ok(Json(labels::FORMATS.to_vec()))
+}
+
+/// Whose logo goes on the labels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = AssetLabelLogo)]
+pub enum LabelLogo {
+    #[default]
+    None,
+    /// The provider's (the MSP's branding logo).
+    Provider,
+    /// The asset's organization's branding logo (the provider's if it has
+    /// none of its own).
+    Client,
+}
+
+/// A line on the label under the tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = AssetLabelField)]
+pub enum LabelField {
+    Name,
+    Client,
+    Serial,
+}
+
+/// What to print.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssetLabelsRequest {
+    /// The assets, one label each, in this order (at most 1,000).
+    pub asset_ids: Vec<Uuid>,
+    /// A format's key, from `/api/v1/asset-labels/formats`.
+    pub format: String,
+    /// `qr` (the asset's page; the default), `code128` (its tag) or `none`.
+    #[serde(default = "default_code")]
+    pub code: CodeKind,
+    #[serde(default)]
+    pub logo: LabelLogo,
+    /// The lines under the tag, in order.
+    #[serde(default)]
+    pub fields: Vec<LabelField>,
+    /// On a sheet, the position to start at (1, the top left, by default),
+    /// to use up a part-used sheet.
+    #[serde(default)]
+    pub start: Option<u32>,
+    /// Give assets without a tag the next one of their organization's
+    /// sequence first (`asset:write` there).
+    #[serde(default)]
+    pub generate_tags: bool,
+}
+
+fn default_code() -> CodeKind {
+    CodeKind::Qr
+}
+
+/// The nearest provider organization at or above `org_id`.
+async fn provider_of(tx: &mut sqlx::PgConnection, org_id: Uuid) -> ApiResult<Uuid> {
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM organizations o JOIN organizations p ON p.path @> o.path \
+          WHERE o.id = $1 AND p.kind = 'provider' ORDER BY nlevel(p.path) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(tx)
+    .await
+    .map_err(db_err)?;
+    Ok(found.unwrap_or(org_id))
+}
+
+/// Each organization's logo (`branding.logo`, its provider's or its own),
+/// decoded once: the images, and which one each organization uses.
+async fn label_logos(
+    state: &AppState,
+    orgs: &[Uuid],
+    whose: LabelLogo,
+) -> ApiResult<(Vec<Option<labels::Image>>, HashMap<Uuid, Option<usize>>)> {
+    let mut logos: Vec<Option<labels::Image>> = Vec::new();
+    let mut logo_at: HashMap<Uuid, Option<usize>> = HashMap::new();
+    if whose == LabelLogo::None {
+        return Ok((logos, logo_at));
+    }
+    let mut by_url: HashMap<String, usize> = HashMap::new();
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    for org in orgs {
+        let from = match whose {
+            LabelLogo::Provider => provider_of(&mut tx, *org).await?,
+            _ => *org,
+        };
+        let url = huxley_orgs::settings::value(&mut tx, from, huxley_orgs::settings::BRAND_LOGO)
+            .await
+            .map_err(db_err)?;
+        let index = url.map(|url| {
+            *by_url.entry(url).or_insert_with_key(|url| {
+                logos.push(labels::decode_logo(url));
+                logos.len() - 1
+            })
+        });
+        logo_at.insert(*org, index);
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok((logos, logo_at))
+}
+
+/// Asset tag labels as a PDF: a sheet for an office printer, or a page a
+/// label for a label printer. Needs `asset:read` where each asset is, and
+/// `asset:write` there to generate missing tags.
+#[utoipa::path(post, path = "/api/v1/asset-labels", tag = "cmdb", request_body = AssetLabelsRequest,
+    responses((status = 200, description = "The PDF", content_type = "application/pdf", body = Vec<u8>),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn asset_labels(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<AssetLabelsRequest>,
+) -> ApiResult<Response> {
+    require_module(&state, MODULE).await?;
+    let format = labels::format(&body.format).ok_or_else(|| {
+        ApiError::validation().with_field_error("/format", "there's no such label format")
+    })?;
+    if body.asset_ids.is_empty() || body.asset_ids.len() > labels::MAX_LABELS {
+        return Err(ApiError::validation().with_field_error(
+            "/assetIds",
+            format!("choose 1 to {} assets", labels::MAX_LABELS),
+        ));
+    }
+    let start = body.start.unwrap_or(1) as usize;
+    if start < 1 || start > format.per_page() {
+        return Err(ApiError::validation().with_field_error(
+            "/start",
+            format!("a position from 1 to {}", format.per_page()),
+        ));
+    }
+    // Where each asset is; the caller may read (and tag) there.
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let owners: Vec<(Uuid, Uuid, bool)> =
+        sqlx::query_as("SELECT id, org_id, asset_tag = '' FROM assets WHERE id = ANY($1)")
+            .bind(&body.asset_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let wanted: HashSet<Uuid> = body.asset_ids.iter().copied().collect();
+    if owners.len() != wanted.len() {
+        return Err(ApiError::not_found());
+    }
+    let mut orgs: Vec<Uuid> = owners.iter().map(|(_, org, _)| *org).collect();
+    orgs.sort_unstable();
+    orgs.dedup();
+    let mut scope = None;
+    for org in &orgs {
+        scope = Some(allow(&state, &authed, permissions::ASSET_READ, *org).await?);
+    }
+    let scope = scope.ok_or_else(ApiError::not_found)?;
+    if body.generate_tags {
+        let mut prefixes: HashMap<Uuid, String> = HashMap::new();
+        for (_, org, untagged) in &owners {
+            if *untagged && !prefixes.contains_key(org) {
+                authed
+                    .require_at(&state, permissions::ASSET_WRITE, *org)
+                    .await?;
+                prefixes.insert(*org, tag_prefix(&state, *org).await?);
+            }
+        }
+        // In the order asked for, so the numbers follow the labels.
+        let untagged: Vec<(Uuid, Uuid)> = body
+            .asset_ids
+            .iter()
+            .filter_map(|id| owners.iter().find(|(o, _, u)| o == id && *u))
+            .map(|(id, org, _)| (*id, *org))
+            .collect();
+        if !untagged.is_empty() {
+            let ctx = authed.user.ctx.clone();
+            scoped(&state, &scope, async |tx| {
+                for (id, org) in &untagged {
+                    huxley_cmdb::tags::assign(tx, &ctx, *id, &prefixes[org]).await?;
+                }
+                Ok(())
+            })
+            .await?;
+        }
+    }
+    let ids = body.asset_ids.clone();
+    let assets = scoped(&state, &scope, async |tx| assets::get_many(tx, &ids).await).await?;
+    let (logos, logo_at) = label_logos(&state, &orgs, body.logo).await?;
+
+    let origin = state
+        .auth
+        .public_url()
+        .unwrap_or_default()
+        .trim_end_matches('/')
+        .to_owned();
+    let items = label_items(&origin, &assets, &body.fields, &logo_at);
+    let bytes = labels::render(format, &items, body.code, start, &logos);
+    // One tagged asset: its tag, in characters safe in a header.
+    let name: String = match assets.as_slice() {
+        [one] if !one.asset_tag.is_empty() => one
+            .asset_tag
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect(),
+        _ => "asset-tags".to_owned(),
+    };
+    Response::builder()
+        .header(axum::http::header::CONTENT_TYPE, "application/pdf")
+        .header(
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}.pdf\""),
+        )
+        .body(axum::body::Body::from(bytes))
+        .map_err(|e| ApiError::internal(&e))
+}
+
+/// Each asset's label: its tag, the fields asked for, its page for the QR
+/// code, and its organization's logo.
+fn label_items(
+    origin: &str,
+    assets: &[Asset],
+    fields: &[LabelField],
+    logo_at: &HashMap<Uuid, Option<usize>>,
+) -> Vec<labels::Label> {
+    assets
+        .iter()
+        .map(|a| labels::Label {
+            tag: a.asset_tag.clone(),
+            lines: fields
+                .iter()
+                .map(|f| match f {
+                    LabelField::Name => a.name.clone(),
+                    LabelField::Client => a.org_name.clone(),
+                    LabelField::Serial if a.serial_number.is_empty() => String::new(),
+                    LabelField::Serial => format!("S/N {}", a.serial_number),
+                })
+                .collect(),
+            link: format!("{origin}/assets/{}", a.id),
+            logo: logo_at.get(&a.org_id).copied().flatten(),
+        })
+        .collect()
 }
