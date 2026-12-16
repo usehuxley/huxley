@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -388,7 +389,7 @@
 							{:else}
 								<button
 									type="button"
-									class="flex items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-danger hover:bg-surface-sunken"
+									class={menuButton('archive')}
 									onclick={() => {
 										moreOpen = false;
 										archiveOpen = true;
@@ -400,7 +401,7 @@
 							{#if !workflow.system}
 								<button
 									type="button"
-									class="flex items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-danger hover:bg-surface-sunken"
+									class={menuButton('delete')}
 									onclick={() => {
 										moreOpen = false;
 										deleteOpen = true;

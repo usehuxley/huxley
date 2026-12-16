@@ -1,4 +1,11 @@
-import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import {
+	expect,
+	request,
+	test,
+	type APIRequestContext,
+	type Locator,
+	type Page
+} from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
@@ -10,6 +17,23 @@ async function made(api: APIRequestContext, uri: string, data: object): Promise<
 	const response = await api.post(uri, { data });
 	expect(response.status(), await response.text()).toBe(201);
 	return ((await response.json()) as { id: string }).id;
+}
+
+/** A theme colour (`--hx-…`) as the browser computes it. */
+const token = (page: Page, name: string) =>
+	page.evaluate((name) => {
+		const probe = document.createElement('span');
+		probe.style.color = `var(${name})`;
+		document.body.append(probe);
+		const color = getComputedStyle(probe).color;
+		probe.remove();
+		return color;
+	}, name);
+
+/** Archive is orange and Delete red, in every engine menu. */
+async function expectTones(page: Page, archive: Locator, remove: Locator) {
+	await expect(archive).toHaveCSS('color', await token(page, '--hx-caution'));
+	await expect(remove).toHaveCSS('color', await token(page, '--hx-danger'));
 }
 
 /** A published workflow with these steps and triggers. */
@@ -94,10 +118,13 @@ test.describe('deleting engine items', () => {
 			hasText: scriptName
 		});
 		await row.getByRole('button', { name: `Actions for ${scriptName}` }).click();
-		await page
-			.getByRole('menu', { name: `Actions for ${scriptName}` })
-			.getByRole('menuitem', { name: 'Delete…' })
-			.click();
+		const rowMenu = page.getByRole('menu', { name: `Actions for ${scriptName}` });
+		await expectTones(
+			page,
+			rowMenu.getByRole('menuitem', { name: 'Archive…' }),
+			rowMenu.getByRole('menuitem', { name: 'Delete…' })
+		);
+		await rowMenu.getByRole('menuitem', { name: 'Delete…' }).click();
 		await expect(confirm).toContainText("This can't be undone.");
 		await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
 		const usedBy = confirm.getByRole('list', { name: 'Used by' });
@@ -114,6 +141,11 @@ test.describe('deleting engine items', () => {
 		await page.goto(`/workflows/${runner}`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'More' }).click();
+		await expectTones(
+			page,
+			page.getByRole('button', { name: 'Archive…' }),
+			page.getByRole('button', { name: 'Delete…' })
+		);
 		await page.getByRole('button', { name: 'Delete…' }).click();
 		const confirmWorkflow = page.getByRole('dialog', { name: `Delete ${runnerName}?` });
 		await expect(confirmWorkflow).toContainText('Its past runs stay in Runs.');

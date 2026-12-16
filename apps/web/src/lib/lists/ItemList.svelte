@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts" generics="T extends FolderItem">
+	import { menuItem } from './menu.ts';
 	import type { Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { DropdownMenu } from 'bits-ui';
@@ -749,14 +750,14 @@
 							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 						</DropdownMenu.Item>
 					{:else}
-						<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => archive(item)}>
+						<DropdownMenu.Item class={menuItem('archive')} onSelect={() => archive(item)}>
 							<Archive size={15} /> Archive…
 						</DropdownMenu.Item>
 					{/if}
 				{/if}
 				{#if canDelete}
 					{#if !canArchive}<DropdownMenu.Separator class="my-1 h-px bg-border" />{/if}
-					<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => startDelete(item)}>
+					<DropdownMenu.Item class={menuItem('delete')} onSelect={() => startDelete(item)}>
 						<Trash2 size={15} /> Delete…
 					</DropdownMenu.Item>
 				{/if}
