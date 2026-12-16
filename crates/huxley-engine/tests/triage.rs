@@ -538,6 +538,46 @@ async fn a_report_is_emailed_as_a_spreadsheet() {
 }
 
 #[tokio::test]
+async fn a_dashboard_is_emailed_as_the_pdf_it_downloads_as() {
+    let Some(db) = isolated("report_send_pdf").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let (provider, _, _, _) = world(&pools).await;
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (mailer, sent) = huxley_email::Mailer::memory();
+    let engine = Engine::with_config(pools.app.clone(), crypto, &EngineConfig::default())
+        .with_mailer(mailer);
+    let yaml = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: report, name: Report }\nspec:\n  steps:\n    \
+         - id: send\n      type: core.report.send\n      with: { dashboard_id: service-desk, paper: letter, to: ops@example.com }\n";
+    let (status, error) = run_pack(&engine, &pools, provider, Uuid::now_v7(), yaml, "manual").await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let sent = sent.lock().unwrap();
+    let attached = &sent[0].attachments[0];
+    assert_eq!(
+        (attached.filename.as_str(), attached.content_type.as_str()),
+        ("service-desk-overview.pdf", "application/pdf")
+    );
+    let pdf = &attached.bytes;
+    let (lines, objects) = huxley_pdf_fonts::testing::extract(pdf);
+    for want in [
+        "Service desk overview",
+        "Open tickets",
+        "Tickets raised per day",
+        "Open by queue",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want:?} not in {lines:?}");
+    }
+    // Drawn as the grid shows (cards, clipped), landscape Letter.
+    let drawn = objects
+        .values()
+        .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+        .any(|s| s.contains(" re W n"));
+    assert!(drawn);
+    assert!(String::from_utf8_lossy(pdf).contains("/MediaBox [0 0 792 612]"));
+}
+
+#[tokio::test]
 async fn active_projects_get_a_drafted_status_report() {
     let Some(db) = isolated("status_reports").await else {
         return;
