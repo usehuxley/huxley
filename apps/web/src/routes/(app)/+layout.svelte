@@ -137,12 +137,7 @@
 							...item(on('development') && can('dev:read'), '/dev/stories', 'Stories'),
 							...item(on('development') && can('dev:read'), '/dev/board', 'Board'),
 							...item(on('development') && can('dev:read'), '/dev/epics', 'Epics'),
-							...item(on('development') && can('dev:read'), '/dev/iterations', 'Iterations'),
-							...item(
-								on('development') && can('dev:configure'),
-								'/dev/settings',
-								'Development Settings'
-							)
+							...item(on('development') && can('dev:read'), '/dev/iterations', 'Iterations')
 						]
 					}
 				]
@@ -533,6 +528,7 @@
 	onNavigate={(href: string) => goto(href)}
 	onDiscard={discard}
 	flush={FLUSH_ROUTES.includes(page.route.id ?? '')}
+	menuKey="hx-menu-hidden:{data.user.id}"
 	bind:shortcutsOpen
 >
 	{#snippet railEnd()}

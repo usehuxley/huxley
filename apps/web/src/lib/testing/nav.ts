@@ -14,7 +14,6 @@ const SPACE_OF: Record<string, string> = {
 	Board: 'Desk',
 	Epics: 'Desk',
 	Iterations: 'Desk',
-	'Development Settings': 'Desk',
 	Knowledge: 'Clients',
 	Overview: 'Engine',
 	Studio: 'Engine',
@@ -55,7 +54,8 @@ const SPACE_OF: Record<string, string> = {
 	'Vendor Risk': 'Advisory',
 	'Policies to Read': 'Advisory',
 	Frameworks: 'Advisory',
-	Controls: 'Advisory'
+	Controls: 'Advisory',
+	Development: 'Settings'
 };
 
 /** Opens a page the way a person would: its space on the rail, then the space's menu. */
