@@ -35,6 +35,9 @@ pub struct Asset {
     pub type_name: String,
     pub name: String,
     pub status: String,
+    /// The number on its label (empty: none yet), unique in its
+    /// organization.
+    pub asset_tag: String,
     pub serial_number: String,
     pub hostname: String,
     pub manufacturer: String,
@@ -72,7 +75,7 @@ pub struct Asset {
 }
 
 const SELECT: &str = "SELECT a.id, a.org_id, o.name AS org_name, a.type_id, t.key AS type_key, t.name AS type_name, \
-    a.name, a.status, a.serial_number, a.hostname, a.manufacturer, a.model, a.site_id, s.name AS site_name, \
+    a.name, a.status, a.asset_tag, a.serial_number, a.hostname, a.manufacturer, a.model, a.site_id, s.name AS site_name, \
     a.contact_id, nullif(btrim(c.first_name || ' ' || c.last_name), '') AS contact_name, a.purchased_on, \
     a.warranty_ends_on, a.notes, a.attributes, a.custom_fields, a.external_ids, a.field_sources, a.synced_at, a.updated_at, a.version \
     FROM assets a JOIN organizations o ON o.id = a.org_id JOIN cmdb_asset_types t ON t.id = a.type_id \
@@ -81,7 +84,8 @@ const SELECT: &str = "SELECT a.id, a.org_id, o.name AS org_name, a.type_id, t.ke
 /// What to list.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
-    /// Words in the name, serial number, hostname, model or manufacturer.
+    /// Words in the name, asset tag, serial number, hostname, model or
+    /// manufacturer.
     pub q: Option<String>,
     pub org_id: Option<Uuid>,
     pub type_id: Option<Uuid>,
@@ -109,7 +113,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> CmdbResult<(Vec<A
         builder.push(" WHERE true");
         if let Some(q) = q {
             builder
-                .push(" AND ((a.name || ' ' || a.serial_number || ' ' || a.hostname || ' ' || a.model || ' ' || a.manufacturer) ILIKE '%' || ")
+                .push(" AND ((a.name || ' ' || a.asset_tag || ' ' || a.serial_number || ' ' || a.hostname || ' ' || a.model || ' ' || a.manufacturer) ILIKE '%' || ")
                 .push_bind(q.to_owned())
                 .push(" || '%' OR a.name % ")
                 .push_bind(q.to_owned())
@@ -162,6 +166,20 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> CmdbResult<Asset> {
         .ok_or(CmdbError::NotFound)
 }
 
+/// Assets by id, in the order given (those the scope can't see are left
+/// out).
+pub async fn get_many(conn: &mut PgConnection, ids: &[Uuid]) -> CmdbResult<Vec<Asset>> {
+    let rows: Vec<Asset> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT} WHERE a.id = ANY($1)"
+    )))
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    let mut by_id: std::collections::HashMap<Uuid, Asset> =
+        rows.into_iter().map(|a| (a.id, a)).collect();
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
 /// An asset's fields, for creating it or changing it (all of them).
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -175,6 +193,10 @@ pub struct AssetInput {
     /// `retired` or `disposed`.
     #[serde(default)]
     pub status: Option<String>,
+    /// The number on its label, unique in its organization. Left out:
+    /// unchanged (empty clears it).
+    #[serde(default)]
+    pub asset_tag: Option<String>,
     #[serde(default)]
     pub serial_number: Option<String>,
     #[serde(default)]
@@ -238,6 +260,8 @@ fn manual(after: &Values, before: &Values) -> Map<String, Json> {
 struct Checked {
     name: String,
     status: String,
+    /// `None`: keep it.
+    tag: Option<String>,
     serial: String,
     hostname: String,
     manufacturer: String,
@@ -325,6 +349,10 @@ async fn check(conn: &mut PgConnection, org_id: Uuid, input: &AssetInput) -> Cmd
         name: text("name", Some(&input.name), 200)?
             .ok_or_else(|| CmdbError::invalid("name", "an asset needs a name"))?,
         status,
+        tag: match input.asset_tag.as_deref() {
+            None => None,
+            Some(t) => Some(check_tag(t)?),
+        },
         serial: text("serialNumber", input.serial_number.as_deref(), 200)?.unwrap_or_default(),
         hostname: text("hostname", input.hostname.as_deref(), 255)?.unwrap_or_default(),
         manufacturer: text("manufacturer", input.manufacturer.as_deref(), 200)?.unwrap_or_default(),
@@ -333,6 +361,25 @@ async fn check(conn: &mut PgConnection, org_id: Uuid, input: &AssetInput) -> Cmd
         attributes: ty.check(&input.attributes)?,
         type_key: ty.key,
     })
+}
+
+/// Checks an asset tag: up to 64 characters, no control characters (empty
+/// is none).
+pub(crate) fn check_tag(tag: &str) -> CmdbResult<String> {
+    Ok(text("assetTag", Some(tag), 64)?.unwrap_or_default())
+}
+
+/// Another asset of the organization already has the tag.
+pub(crate) fn tag_taken(e: sqlx::Error) -> CmdbError {
+    match &e {
+        sqlx::Error::Database(d) if d.constraint() == Some("assets_asset_tag") => {
+            CmdbError::invalid(
+                "assetTag",
+                "another asset of this organization has this tag",
+            )
+        }
+        _ => CmdbError::Sqlx(e),
+    }
 }
 
 /// Audits and announces a change.
@@ -363,6 +410,7 @@ pub(crate) async fn record(
                 "name": a.name,
                 "type": a.type_key,
                 "status": a.status,
+                "assetTag": a.asset_tag,
                 "serialNumber": a.serial_number,
                 "hostname": a.hostname,
                 "actorId": ctx.actor.id(),
@@ -386,8 +434,9 @@ pub async fn create(
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO assets (id, org_id, type_id, name, status, serial_number, hostname, manufacturer, model, site_id, \
-                contact_id, purchased_on, warranty_ends_on, notes, attributes, external_ids, created_by, updated_by, field_sources) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)",
+                contact_id, purchased_on, warranty_ends_on, notes, attributes, external_ids, created_by, updated_by, field_sources, \
+                asset_tag) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19)",
     )
     .bind(id)
     .bind(org_id)
@@ -407,8 +456,10 @@ pub async fn create(
     .bind(sqlx::types::Json(input.external_ids.clone().unwrap_or_default()))
     .bind(ctx.actor.id())
     .bind(sqlx::types::Json(manual(&c.values(), &Map::new())))
+    .bind(c.tag.clone().unwrap_or_default())
     .execute(&mut *conn)
-    .await?;
+    .await
+    .map_err(tag_taken)?;
     let asset = get(conn, id).await?;
     record(
         conn,
@@ -438,7 +489,7 @@ pub async fn update(
         "UPDATE assets SET type_id = $3, name = $4, status = $5, serial_number = $6, hostname = $7, manufacturer = $8, \
                 model = $9, site_id = $10, contact_id = $11, purchased_on = $12, warranty_ends_on = $13, notes = $14, \
                 attributes = $15, external_ids = COALESCE($16, external_ids), updated_by = $17, updated_at = now(), \
-                field_sources = field_sources || $18, version = version + 1 \
+                field_sources = field_sources || $18, asset_tag = COALESCE($19, asset_tag), version = version + 1 \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -459,8 +510,10 @@ pub async fn update(
     .bind(input.external_ids.clone().map(sqlx::types::Json))
     .bind(ctx.actor.id())
     .bind(sqlx::types::Json(manual(&c.values(), &values_of(&before))))
+    .bind(&c.tag)
     .execute(&mut *conn)
-    .await?
+    .await
+    .map_err(tag_taken)?
     .rows_affected();
     if rows == 0 {
         return Err(CmdbError::VersionConflict);

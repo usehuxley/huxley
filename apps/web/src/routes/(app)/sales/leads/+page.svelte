@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { Plus, Search } from '@lucide/svelte';
 	import { Badge, Button, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { LEAD_STATUSES, label, leadTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -126,7 +127,7 @@
 			<Field label="Phone" for="phone"><Input id="phone" name="phone" maxlength={50} /></Field>
 		</div>
 		<Field label="Source" for="source">
-			<Input id="source" name="source" maxlength={60} placeholder="Referral, web, event…" />
+			<Select id="source" name="source" value="" options={picklistOptions(data.sources, null)} />
 		</Field>
 		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 	</form>

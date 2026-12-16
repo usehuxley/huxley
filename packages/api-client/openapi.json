@@ -2809,6 +2809,170 @@
 				]
 			}
 		},
+		"/api/v1/account-team-roles": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "The roles people can hold on account teams, in order. Needs `crm:read`\nsomewhere, or `crm:configure`.",
+				"operationId": "list_team_roles",
+				"parameters": [
+					{
+						"name": "archived",
+						"in": "query",
+						"description": "Include archived ones.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AccountTeamRole"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["crm"],
+				"summary": "Adds an account team role. Needs `crm:configure`.",
+				"operationId": "create_team_role",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamRoleInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamRole"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/account-team-roles/{id}": {
+			"put": {
+				"tags": ["crm"],
+				"summary": "Renames an account team role; send back the `version` you read.",
+				"operationId": "update_team_role",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamRoleInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamRole"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["crm"],
+				"summary": "Archives an account team role: no longer offered; the people holding\nit keep it until they're taken off.",
+				"operationId": "archive_team_role",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/account-team/{id}": {
+			"delete": {
+				"tags": ["crm"],
+				"summary": "Takes someone off a client's account team in one role.",
+				"operationId": "remove_from_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/activities": {
 			"get": {
 				"tags": ["sales"],
@@ -7334,6 +7498,70 @@
 				}
 			}
 		},
+		"/api/v1/asset-labels": {
+			"post": {
+				"tags": ["cmdb"],
+				"summary": "Asset tag labels as a PDF: a sheet for an office printer, or a page a\nlabel for a label printer. Needs `asset:read` where each asset is, and\n`asset:write` there to generate missing tags.",
+				"operationId": "asset_labels",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AssetLabelsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "The PDF",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"format": "int32",
+										"minimum": 0
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/asset-labels/formats": {
+			"get": {
+				"tags": ["cmdb"],
+				"summary": "The built-in label formats: sheets for an office printer, and single\nlabels for label printers.",
+				"operationId": "list_asset_label_formats",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AssetLabelFormat"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/asset-mappings": {
 			"get": {
 				"tags": ["cmdb"],
@@ -8092,6 +8320,44 @@
 				"responses": {
 					"204": {},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/assets/{id}/tag": {
+			"post": {
+				"tags": ["cmdb"],
+				"summary": "Gives the asset the next tag of its organization's sequence (e.g.\n`ACME-00042`), unless it already has one (`asset:write`).",
+				"operationId": "assign_asset_tag",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AssetView"
+								}
+							}
+						}
+					},
+					"404": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -10984,6 +11250,15 @@
 						"required": false,
 						"schema": {
 							"type": "boolean"
+						}
+					},
+					{
+						"name": "kind",
+						"in": "query",
+						"description": "`client` or `provider`: only organizations of this kind. Providers\ninclude the root organization. Overrides `providers`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
 						}
 					}
 				],
@@ -25198,6 +25473,93 @@
 				}
 			}
 		},
+		"/api/v1/orgs/{id}/account-team": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "A client's account team: who looks after it, and as what. One person\nmay hold several roles, and a role may have several people.",
+				"operationId": "list_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AccountTeamMember"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["crm"],
+				"summary": "Puts someone on a client's account team in a role (a role they hold\nalready comes back unchanged).",
+				"operationId": "add_to_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamMember"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/orgs/{id}/archive": {
 			"post": {
 				"tags": ["orgs"],
@@ -25814,6 +26176,48 @@
 						}
 					},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/orgs/{id}/role-assignments": {
+			"get": {
+				"tags": ["users"],
+				"summary": "The role assignments made at an organization itself (not those\ninherited from above it): its users and teams, and their roles.",
+				"operationId": "list_org_assignments",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "Organization id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Assignment"
+									}
+								}
+							}
+						}
+					},
+					"404": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -26791,6 +27195,206 @@
 							}
 						}
 					}
+				}
+			}
+		},
+		"/api/v1/picklists/{list}": {
+			"get": {
+				"tags": ["picklists"],
+				"summary": "A list's choices, in order. Lists: `sales-sources`, `risk-categories`.",
+				"operationId": "list_picklist_entries",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PicklistEntry"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["picklists"],
+				"summary": "Adds a choice at the end of the list.",
+				"operationId": "add_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistEntryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PicklistEntry"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/picklists/{list}/order": {
+			"put": {
+				"tags": ["picklists"],
+				"summary": "Puts the list's choices in a new order.",
+				"operationId": "reorder_picklist_entries",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistOrder"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PicklistEntry"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/picklists/{list}/{id}": {
+			"put": {
+				"tags": ["picklists"],
+				"summary": "Renames a choice, and the records that use it.",
+				"operationId": "rename_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistEntryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PicklistEntry"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["picklists"],
+				"summary": "Removes a choice. Records that use it keep their value.",
+				"operationId": "remove_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
 				}
 			}
 		},
@@ -27877,6 +28481,393 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/phases": {
+			"post": {
+				"tags": ["projects"],
+				"summary": "Adds a phase at the end of a project.",
+				"operationId": "add_project_phase",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewPhase"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/phases/order": {
+			"put": {
+				"tags": ["projects"],
+				"summary": "Puts a project's phases in a new order.",
+				"operationId": "reorder_project_phases",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PhaseOrder"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/phases/{phase}": {
+			"delete": {
+				"tags": ["projects"],
+				"summary": "Removes a phase; its tasks stay in the project, in no phase.",
+				"operationId": "delete_project_phase",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "phase",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["projects"],
+				"summary": "Renames a phase or changes its budget.",
+				"operationId": "update_project_phase",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "phase",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PhaseChanges"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/qc": {
+			"post": {
+				"tags": ["projects"],
+				"summary": "Adds an item to a project's QC/QA checklist, for the project as a whole\nor one phase.",
+				"operationId": "add_project_qc_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewProjectQcItem"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/qc/{item}": {
+			"delete": {
+				"tags": ["projects"],
+				"summary": "Removes a QC item.",
+				"operationId": "delete_project_qc_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "item",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["projects"],
+				"summary": "Rewords a QC item or moves it to another phase.",
+				"operationId": "update_project_qc_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "item",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ProjectQcItemChanges"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/projects/{id}/qc/{item}/check": {
+			"post": {
+				"tags": ["projects"],
+				"summary": "Checks a QC item off as confirmed by you (now, with an optional note),\nor undoes that. Audited.",
+				"operationId": "check_project_qc_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "item",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ProjectQcCheck"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Project"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -41411,6 +42402,104 @@
 				},
 				"additionalProperties": false
 			},
+			"AccountTeamInput": {
+				"type": "object",
+				"required": ["userId", "roleId"],
+				"properties": {
+					"roleId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A role from the list, not archived."
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A person (not a service account), active."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccountTeamMember": {
+				"type": "object",
+				"description": "Someone on a client's account team, in one role.",
+				"required": [
+					"id",
+					"orgId",
+					"userId",
+					"userName",
+					"userEmail",
+					"roleId",
+					"roleName",
+					"createdAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"roleId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"roleName": {
+						"type": "string"
+					},
+					"userEmail": {
+						"type": "string"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"userName": {
+						"type": "string"
+					}
+				}
+			},
+			"AccountTeamRole": {
+				"type": "object",
+				"description": "A role on an account team.",
+				"required": ["id", "name", "archived", "version"],
+				"properties": {
+					"archived": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"AccountTeamRoleInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"AccountingMapping": {
 				"type": "object",
 				"required": ["id", "kind", "localKey", "remoteId"],
@@ -44650,6 +45739,7 @@
 					"typeName",
 					"name",
 					"status",
+					"assetTag",
 					"serialNumber",
 					"hostname",
 					"manufacturer",
@@ -44663,6 +45753,10 @@
 					"version"
 				],
 				"properties": {
+					"assetTag": {
+						"type": "string",
+						"description": "The number on its label (empty: none yet), unique in its\norganization."
+					},
 					"attributes": {
 						"type": "object",
 						"description": "The type's fields.",
@@ -44817,6 +45911,10 @@
 				"description": "An asset's fields, for creating it or changing it (all of them).",
 				"required": ["typeId", "name"],
 				"properties": {
+					"assetTag": {
+						"type": ["string", "null"],
+						"description": "The number on its label, unique in its organization. Left out:\nunchanged (empty clears it)."
+					},
 					"attributes": {
 						"type": "object",
 						"description": "Values for the type's fields.",
@@ -44885,6 +45983,142 @@
 					"warrantyEndsOn": {
 						"type": ["string", "null"],
 						"format": "date"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AssetLabelCode": {
+				"type": "string",
+				"description": "Which code a label carries.",
+				"enum": ["qr", "code128", "none"]
+			},
+			"AssetLabelField": {
+				"type": "string",
+				"description": "A line on the label under the tag.",
+				"enum": ["name", "client", "serial"]
+			},
+			"AssetLabelFormat": {
+				"type": "object",
+				"description": "A sheet of labels, or one label a page for a label printer.",
+				"required": [
+					"key",
+					"name",
+					"kind",
+					"pageWidth",
+					"pageHeight",
+					"columns",
+					"rows",
+					"labelWidth",
+					"labelHeight",
+					"left",
+					"top",
+					"pitchX",
+					"pitchY"
+				],
+				"properties": {
+					"columns": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"key": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"description": "`sheet` (an office printer) or `roll` (a label printer)."
+					},
+					"labelHeight": {
+						"type": "number",
+						"format": "double"
+					},
+					"labelWidth": {
+						"type": "number",
+						"format": "double",
+						"description": "A label, in points."
+					},
+					"left": {
+						"type": "number",
+						"format": "double",
+						"description": "From the page's left and top edges to the first label."
+					},
+					"name": {
+						"type": "string"
+					},
+					"pageHeight": {
+						"type": "number",
+						"format": "double"
+					},
+					"pageWidth": {
+						"type": "number",
+						"format": "double",
+						"description": "The page, in points."
+					},
+					"pitchX": {
+						"type": "number",
+						"format": "double",
+						"description": "From one label's left (top) edge to the next one's."
+					},
+					"pitchY": {
+						"type": "number",
+						"format": "double"
+					},
+					"rows": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"top": {
+						"type": "number",
+						"format": "double"
+					}
+				}
+			},
+			"AssetLabelLogo": {
+				"type": "string",
+				"description": "Whose logo goes on the labels.",
+				"enum": ["none", "provider", "client"]
+			},
+			"AssetLabelsRequest": {
+				"type": "object",
+				"description": "What to print.",
+				"required": ["assetIds", "format"],
+				"properties": {
+					"assetIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The assets, one label each, in this order (at most 1,000)."
+					},
+					"code": {
+						"$ref": "#/components/schemas/AssetLabelCode",
+						"description": "`qr` (the asset's page; the default), `code128` (its tag) or `none`."
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AssetLabelField"
+						},
+						"description": "The lines under the tag, in order."
+					},
+					"format": {
+						"type": "string",
+						"description": "A format's key, from `/api/v1/asset-labels/formats`."
+					},
+					"generateTags": {
+						"type": "boolean",
+						"description": "Give assets without a tag the next one of their organization's\nsequence first (`asset:write` there)."
+					},
+					"logo": {
+						"$ref": "#/components/schemas/AssetLabelLogo"
+					},
+					"start": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "On a sheet, the position to start at (1, the top left, by default),\nto use up a part-used sheet.",
+						"minimum": 0
 					}
 				},
 				"additionalProperties": false
@@ -45396,10 +46630,17 @@
 					"teamName": {
 						"type": ["string", "null"]
 					},
+					"userEmail": {
+						"type": ["string", "null"]
+					},
 					"userId": {
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "Set for an assignment to a user."
+					},
+					"userName": {
+						"type": ["string", "null"],
+						"description": "The user's name and email, for an assignment to a user."
 					}
 				}
 			},
@@ -60269,6 +61510,21 @@
 				},
 				"additionalProperties": false
 			},
+			"NewPhase": {
+				"type": "object",
+				"description": "A phase to add to a project (at the end).",
+				"required": ["name"],
+				"properties": {
+					"budgetHours": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewProject": {
 				"type": "object",
 				"required": ["orgId", "name", "startOn"],
@@ -60340,6 +61596,22 @@
 							"type": "integer",
 							"format": "int32"
 						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewProjectQcItem": {
+				"type": "object",
+				"description": "An item to add to a project's QC/QA checklist.",
+				"required": ["title"],
+				"properties": {
+					"phaseId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The phase it checks (none: the project as a whole)."
+					},
+					"title": {
+						"type": "string"
 					}
 				},
 				"additionalProperties": false
@@ -61738,6 +63010,81 @@
 						"description": "Remaining estimates of their project tasks falling that week."
 					}
 				}
+			},
+			"PhaseChanges": {
+				"type": "object",
+				"description": "Changes to a phase (send what changes).",
+				"properties": {
+					"budgetHours": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"clearBudget": {
+						"type": "boolean",
+						"description": "Remove the phase's budget."
+					},
+					"name": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"PhaseOrder": {
+				"type": "object",
+				"required": ["phaseIds"],
+				"properties": {
+					"phaseIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Every phase of the project, in the new order."
+					}
+				},
+				"additionalProperties": false
+			},
+			"PicklistEntry": {
+				"type": "object",
+				"required": ["id", "name", "position"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"PicklistEntryInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"PicklistOrder": {
+				"type": "object",
+				"required": ["ids"],
+				"properties": {
+					"ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Every entry's id, in the new order."
+					}
+				},
+				"additionalProperties": false
 			},
 			"PlanHidden": {
 				"type": "object",
@@ -64708,6 +66055,9 @@
 					"tasks",
 					"scopeChanges",
 					"statusReports",
+					"qcItems",
+					"qcProgress",
+					"qcRequired",
 					"version"
 				],
 				"properties": {
@@ -64797,6 +66147,21 @@
 					},
 					"progress": {
 						"$ref": "#/components/schemas/Progress"
+					},
+					"qcItems": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProjectQcItem"
+						},
+						"description": "Its QC/QA checklist, project-wide items first, then by phase."
+					},
+					"qcProgress": {
+						"$ref": "#/components/schemas/Progress",
+						"description": "QC items checked off of all."
+					},
+					"qcRequired": {
+						"type": "boolean",
+						"description": "It can't be marked completed until every QC item is checked."
 					},
 					"scopeChanges": {
 						"type": "array",
@@ -64905,6 +66270,10 @@
 					"portalVisible": {
 						"type": ["boolean", "null"]
 					},
+					"qcRequired": {
+						"type": ["boolean", "null"],
+						"description": "Whether it can be completed only once every QC item is checked."
+					},
 					"status": {
 						"type": ["string", "null"]
 					},
@@ -64967,6 +66336,71 @@
 						"format": "double"
 					}
 				}
+			},
+			"ProjectQcCheck": {
+				"type": "object",
+				"description": "Checking an item off (or undoing that), with an optional note.",
+				"required": ["checked"],
+				"properties": {
+					"checked": {
+						"type": "boolean"
+					},
+					"note": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"ProjectQcItem": {
+				"type": "object",
+				"description": "An item on a project's QC/QA checklist, and who confirmed it.",
+				"required": ["id", "title"],
+				"properties": {
+					"checkedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"checkedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"checkedByName": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"phaseId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The phase it checks (none: the project as a whole)."
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"ProjectQcItemChanges": {
+				"type": "object",
+				"description": "Changes to a QC item (send what changes).",
+				"properties": {
+					"clearPhase": {
+						"type": "boolean",
+						"description": "Make it about the project as a whole."
+					},
+					"phaseId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
 			},
 			"ProjectTask": {
 				"type": "object",
@@ -73765,6 +75199,13 @@
 						"items": {
 							"$ref": "#/components/schemas/TemplatePhase"
 						}
+					},
+					"qc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "QC/QA checklist items for the project as a whole."
 					}
 				},
 				"additionalProperties": false
@@ -74233,6 +75674,10 @@
 				"type": "object",
 				"description": "Changes to a task's place in its project (send what changes; an empty\ndate clears it).",
 				"properties": {
+					"clearPhase": {
+						"type": "boolean",
+						"description": "Take the task out of its phase."
+					},
 					"clientVisible": {
 						"type": ["boolean", "null"]
 					},
@@ -74459,6 +75904,13 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"qc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "QC/QA checklist items for the phase."
 					},
 					"tasks": {
 						"type": "array",
@@ -77661,6 +79113,10 @@
 		{
 			"name": "links",
 			"description": "Links under Home: bookmarks to the tools people use, narrowed to teams"
+		},
+		{
+			"name": "picklists",
+			"description": "Lists of choices kept in Settings: lead and opportunity sources, risk categories"
 		},
 		{
 			"name": "development",

@@ -6,6 +6,7 @@
 pub mod companies;
 pub mod contacts;
 pub mod sites;
+pub mod team;
 
 /// The module's key in the registry.
 pub const MODULE: &str = "crm";
