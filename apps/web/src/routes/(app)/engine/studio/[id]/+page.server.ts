@@ -54,7 +54,9 @@ async function listOf(event: RequestEvent, kind: ProjectKind): Promise<Listed[]>
 							? await client.GET('/api/v1/reports')
 							: kind === 'report_block'
 								? await client.GET('/api/v1/report-blocks')
-								: await client.GET('/api/v1/datasets');
+								: kind === 'widget'
+									? await client.GET('/api/v1/widgets')
+									: await client.GET('/api/v1/datasets');
 	return response.data ?? [];
 }
 

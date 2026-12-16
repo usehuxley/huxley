@@ -13,6 +13,7 @@ export type TaggedType =
 	| 'dataset'
 	| 'report'
 	| 'report_block'
+	| 'widget'
 	| 'engine_project';
 
 /** The colors a new tag may be given. */

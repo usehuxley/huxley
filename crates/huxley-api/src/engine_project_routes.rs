@@ -319,6 +319,8 @@ pub struct EngineProjectItems {
     pub reports: Option<Vec<ProjectItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report_blocks: Option<Vec<ProjectItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widgets: Option<Vec<ProjectItem>>,
 }
 
 /// What's in a project, grouped by kind: only the kinds the caller can view.
@@ -357,6 +359,7 @@ pub async fn list_project_items(
             FolderKind::Dataset => out.datasets = items,
             FolderKind::Report => out.reports = items,
             FolderKind::ReportBlock => out.report_blocks = items,
+            FolderKind::Widget => out.widgets = items,
         }
     }
     tx.commit().await.map_err(db_err)?;

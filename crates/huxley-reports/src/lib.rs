@@ -24,6 +24,7 @@ pub mod review;
 pub mod run;
 pub mod store;
 pub mod svg;
+pub mod svgcode;
 pub mod template;
 
 use std::collections::BTreeMap;

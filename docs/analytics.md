@@ -74,6 +74,38 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
 - Answers are reused for a minute, per access level and spec.
 - Set `HUXLEY_DATABASE__READ_URL` to send these queries to a read replica.
 
+## Widgets
+
+A **widget** (ADR-134) is a question over these sources and how to show its answer: a number, a table, bars, a line, an area, a donut, or your own drawing. Widgets are a library (**Engine → Widgets**), like snippets and report blocks: each has a draft and published versions, folders, tags and engine projects, and a widget at an organization can be placed by the organizations below it. People with `dashboard:read` see and run them; `dashboard:manage` makes, changes and publishes them.
+
+The **widget designer** shows the widget at the size it takes when placed, live, over a range and organization you pick, beside two panels:
+
+- **Data:** the source (or a dataset), its measures (how many, how many different, total, average, lowest, highest), up to two groupings (by day, week, month, quarter or year for dates), conditions, the order and how many rows. **Ignore the page's range** keeps it on its own filters (for "open now" numbers).
+- **Visual:** the chart (it must suit the data: a number is one measure, not grouped; a donut one measure by one grouping; bars, lines and areas one or two groupings), series colors, how numbers are written (decimal places; money with a currency; percent), **colors by value** (a number, and a table's numbers, take the color of the highest threshold they reach), its size when placed (columns of 12 and rows), and whether it **may show in the client portal** (tickets, time entries and assets only).
+
+**Code** shows the widget as its YAML (`kind: Widget`), as packs and Git sync write it, and changing it there changes the draft.
+
+### Code visuals
+
+For a chart Huxley doesn't have, choose **Code** and write a minijinja template that draws one `<svg>`. It sees the answer as `rows` (each a map by column key, e.g. `r.count`, `r.client`), `columns` (`key`, `label`, `kind`), `maxima` (each numeric column's largest value), `colors`, `title`, `range`, `width` (400) and `height` (240), and the `number`, `money`, `percent` and `date` filters.
+
+```jinja
+<svg viewBox="0 0 {{ width }} {{ height }}">
+  {% for r in rows %}
+    {% set w = r.count / maxima.count * (width - 120) %}
+    <text x="110" y="{{ loop.index * 24 }}" font-size="12" text-anchor="end">{{ r.client }}</text>
+    <rect x="116" y="{{ loop.index * 24 - 12 }}" width="{{ w }}" height="16" rx="3" fill="{{ colors[0] }}"/>
+  {% endfor %}
+</svg>
+```
+
+It's drawn on the server and cleaned: only shapes, paths, text and groups survive (`svg`, `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `tspan`, `title`), with their geometry, colors, strokes, transforms and text placement. Scripts, links, images, styles, `url(…)` references and event handlers are refused, and the designer says what and where. Pages show the drawing as an image. Its **Table** view, downloads and emails show the query's rows.
+
+### API
+
+- `/api/v1/widgets` like report blocks: list, create (`{ orgId, key, name, description?, spec, publish? }`), get, `PATCH` (name, description), `DELETE`, `PUT …/draft`, `POST …/publish`, `…/versions`, `…/archive`, `…/restore`.
+- `POST /api/v1/widgets/run` `{ spec, title?, range?, orgId? }`: the widget's `answer`, a code visual's `svg`, or a `problem`, with your own access (a source you can't read is a problem, not an error).
+
 ## Dashboards
 
 **Dashboards** in the staff app show widgets built on these sources: a number, a table, bars, a line, an area, or a donut.

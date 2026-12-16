@@ -51,6 +51,10 @@
 				return resolve('/(app)/reports/[id]', { id: use.id });
 			case 'report_block':
 				return resolve('/(app)/report-blocks/[id]', { id: use.id });
+			case 'widget':
+				return resolve('/(app)/widgets/[id]', { id: use.id });
+			case 'dashboard':
+				return resolve('/(app)/dashboards/[id]', { id: use.id });
 			case 'organization':
 				return resolve('/(app)/reports');
 			default:

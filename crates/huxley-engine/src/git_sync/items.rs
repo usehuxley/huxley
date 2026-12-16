@@ -2,7 +2,7 @@
 //! the files it becomes in the repository, and how to tell it changed.
 //!
 //! The layout follows packs' (`workflows/`, `forms/`, `scripts/`,
-//! `snippets/`, `reports/`, `report-blocks/`, `integrations/`,
+//! `snippets/`, `reports/`, `report-blocks/`, `widgets/`, `integrations/`,
 //! `kb-templates/`), with folders in Huxley
 //! as directories for the kinds that have them. Workflows are written
 //! exactly as `huxley workflows pull` writes them.
@@ -179,7 +179,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
 async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> EngineResult<()> {
     let rows: Vec<(String, Uuid, Vec<String>, String)> = sqlx::query_as(
         "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 \
-            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'report', 'report_block', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
+            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'report', 'report_block', 'widget', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
     )
     .bind(c.org_id)
     .fetch_all(conn)
@@ -216,6 +216,8 @@ async fn with_projects(
          UNION ALL SELECT 'report', i.id, p.key FROM reports i JOIN engine_projects p ON p.id = i.project_id \
           WHERE i.org_id = $1 \
          UNION ALL SELECT 'report_block', i.id, p.key FROM report_blocks i \
+           JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1 \
+         UNION ALL SELECT 'widget', i.id, p.key FROM widgets i \
            JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1",
     )
     .bind(c.org_id)
@@ -386,7 +388,8 @@ async fn snippets(
     Ok(())
 }
 
-/// Reports and report blocks (ADR-133): their published versions.
+/// Reports and report blocks (ADR-133), and widgets (ADR-134): their
+/// published versions.
 async fn reports(
     conn: &mut PgConnection,
     c: &Scope<'_>,
@@ -396,6 +399,7 @@ async fn reports(
     for (kind, table, dir) in [
         ("report", "reports", "reports"),
         ("report_block", "report_blocks", "report-blocks"),
+        ("widget", "widgets", "widgets"),
     ] {
         let rows: Vec<(Uuid, String, Option<Uuid>, i32)> =
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -521,7 +525,7 @@ pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult
         "form" => render_form(conn, item).await,
         "script" => render_script(conn, item).await,
         "snippet" => render_snippet(conn, item).await,
-        "report" | "report_block" => render_report(conn, item).await,
+        "report" | "report_block" | "widget" => render_report(conn, item).await,
         "integration" => render_integration(conn, item).await,
         "kb_template" => render_kb_template(conn, item).await,
         "engine_project" => render_engine_project(conn, item).await,
@@ -643,15 +647,15 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
 }
 
 async fn render_report(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
-    let (table, versions, fk, kind) = if item.kind == "report" {
-        ("reports", "report_versions", "report_id", ItemKind::Report)
-    } else {
-        (
+    let (table, versions, fk, kind) = match item.kind {
+        "report" => ("reports", "report_versions", "report_id", ItemKind::Report),
+        "widget" => ("widgets", "widget_versions", "widget_id", ItemKind::Widget),
+        _ => (
             "report_blocks",
             "report_block_versions",
             "block_id",
             ItemKind::ReportBlock,
-        )
+        ),
     };
     let (name, description, spec, notes, by): (
         String,

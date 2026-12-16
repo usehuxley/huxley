@@ -101,6 +101,7 @@ pub struct ItemCounts {
     pub datasets: i64,
     pub reports: i64,
     pub report_blocks: i64,
+    pub widgets: i64,
 }
 
 /// An item in a project.
@@ -350,7 +351,8 @@ pub async fn counts(conn: &mut PgConnection, id: Uuid) -> EngineProjectResult<It
                 (SELECT count(*) FROM snippets WHERE project_id = $1) AS snippets, \
                 (SELECT count(*) FROM datasets WHERE project_id = $1) AS datasets, \
                 (SELECT count(*) FROM reports WHERE project_id = $1) AS reports, \
-                (SELECT count(*) FROM report_blocks WHERE project_id = $1) AS report_blocks",
+                (SELECT count(*) FROM report_blocks WHERE project_id = $1) AS report_blocks, \
+                (SELECT count(*) FROM widgets WHERE project_id = $1) AS widgets",
     )
     .bind(id)
     .fetch_one(conn)
@@ -377,7 +379,8 @@ pub async fn counts_of(
                 (SELECT count(*) FROM snippets WHERE project_id = p.id) AS snippets, \
                 (SELECT count(*) FROM datasets WHERE project_id = p.id) AS datasets, \
                 (SELECT count(*) FROM reports WHERE project_id = p.id) AS reports, \
-                (SELECT count(*) FROM report_blocks WHERE project_id = p.id) AS report_blocks \
+                (SELECT count(*) FROM report_blocks WHERE project_id = p.id) AS report_blocks, \
+                (SELECT count(*) FROM widgets WHERE project_id = p.id) AS widgets \
            FROM engine_projects p WHERE p.id = ANY($1)",
     )
     .bind(ids)

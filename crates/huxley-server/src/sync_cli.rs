@@ -105,6 +105,7 @@ const KIND_DIRS: &[(&str, &str)] = &[
     ("snippets", "snippet"),
     ("reports", "report"),
     ("report-blocks", "report_block"),
+    ("widgets", "widget"),
     ("integrations", "integration"),
     ("kb-templates", "kb_template"),
 ];
@@ -393,6 +394,7 @@ fn flat(text: &str, key: Option<&str>) -> anyhow::Result<Json> {
             "Snippet" => Some(ItemKind::Snippet),
             "Report" => Some(ItemKind::Report),
             "ReportBlock" => Some(ItemKind::ReportBlock),
+            "Widget" => Some(ItemKind::Widget),
             _ => None,
         });
     match item {
@@ -507,6 +509,7 @@ async fn push(
                 "snippet" => "/api/v1/snippets",
                 "report" => "/api/v1/reports",
                 "report_block" => "/api/v1/report-blocks",
+                "widget" => "/api/v1/widgets",
                 "integration" => "/api/v1/integrations",
                 _ => "/api/v1/kb/templates",
             };
@@ -529,6 +532,7 @@ async fn push(
             "report_block" => {
                 push_report(client, &item, existing.as_ref(), ItemKind::ReportBlock).await
             }
+            "widget" => push_report(client, &item, existing.as_ref(), ItemKind::Widget).await,
             "integration" => push_integration(client, &item, existing.as_ref()).await,
             _ => push_template(client, &item, existing.as_ref()).await,
         };
@@ -542,7 +546,7 @@ async fn push(
         saved_count += 1;
         if matches!(
             kind,
-            "form" | "script" | "snippet" | "report" | "report_block"
+            "form" | "script" | "snippet" | "report" | "report_block" | "widget"
         ) {
             // Tags, by name, when the file's differ from the server's.
             let here = item.main().and_then(|m| load(&m.file));
@@ -1030,18 +1034,19 @@ async fn push_snippet(
     Ok(snippet.clone())
 }
 
-/// A report or report block (ADR-133): made and published, or its name
-/// and description saved, and a changed spec published as a new version.
+/// A report or report block (ADR-133), or a widget (ADR-134): made and
+/// published, or its name and description saved, and a changed spec
+/// published as a new version.
 async fn push_report(
     client: &Client,
     item: &Pushing<'_>,
     existing: Option<&Json>,
     kind: ItemKind,
 ) -> anyhow::Result<Json> {
-    let (base, noun) = if kind == ItemKind::Report {
-        ("/api/v1/reports", "report")
-    } else {
-        ("/api/v1/report-blocks", "report block")
+    let (base, noun) = match kind {
+        ItemKind::Report => ("/api/v1/reports", "report"),
+        ItemKind::Widget => ("/api/v1/widgets", "widget"),
+        _ => ("/api/v1/report-blocks", "report block"),
     };
     let v = load(&item.main()?.file)?;
     let spec = Json::Object(

@@ -134,6 +134,7 @@ pub mod user_routes;
 mod variable_routes;
 pub mod vault_routes;
 mod vendor_routes;
+mod widget_routes;
 mod workflow_routes;
 pub mod workforce_routes;
 

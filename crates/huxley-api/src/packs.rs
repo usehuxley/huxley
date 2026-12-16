@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 13] = [
     "frameworks",
     "standards",
     "datasets",
@@ -33,6 +33,7 @@ pub const KINDS: [&str; 12] = [
     "snippets",
     "reports",
     "report_blocks",
+    "widgets",
     "kb_templates",
     "templates",
 ];
@@ -277,6 +278,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "snippets" => &c.snippets,
         "reports" => &c.reports,
         "report_blocks" => &c.report_blocks,
+        "widgets" => &c.widgets,
         "kb_templates" => &c.kb_templates,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
@@ -300,6 +302,7 @@ pub(crate) async fn existing(
         "snippets" => "snippets",
         "reports" => "reports",
         "report_blocks" => "report_blocks",
+        "widgets" => "widgets",
         "kb_templates" => "kb_templates",
         "datasets" => "datasets",
         // Templates have no key: a pack's own are tracked by id.
@@ -500,6 +503,7 @@ fn taggable(kind: &str) -> Option<&'static str> {
         "snippets" => Some(huxley_entity::SNIPPET),
         "reports" => Some(huxley_entity::REPORT),
         "report_blocks" => Some(huxley_entity::REPORT_BLOCK),
+        "widgets" => Some(huxley_entity::WIDGET),
         "datasets" => Some(huxley_entity::DATASET),
         "workflows" => Some(huxley_entity::WORKFLOW),
         _ => None,
@@ -979,10 +983,10 @@ impl Target<'_> {
         use huxley_reports::store;
         let bad = |e: &dyn std::fmt::Display| content_error(kind, key, e);
         let item = ItemKind::of_folder(kind).ok_or_else(|| bad(&"not a report"))?;
-        let store_kind = if item == ItemKind::Report {
-            store::Kind::Report
-        } else {
-            store::Kind::Block
+        let store_kind = match item {
+            ItemKind::Report => store::Kind::Report,
+            ItemKind::Widget => store::Kind::Widget,
+            _ => store::Kind::Block,
         };
         let flat = item_flat(pack, kind, key)?;
         let name = flat["name"]
@@ -1292,6 +1296,7 @@ pub async fn install(
         "snippets",
         "report_blocks",
         "reports",
+        "widgets",
         "kb_templates",
         "workflows",
     ] {
@@ -1316,6 +1321,7 @@ pub async fn install(
                 "integrations" => Some(Versioned::Integration),
                 "reports" => Some(Versioned::Report),
                 "report_blocks" => Some(Versioned::ReportBlock),
+                "widgets" => Some(Versioned::Widget),
                 _ => None,
             };
             let before = match (versioned, at) {
@@ -1327,7 +1333,9 @@ pub async fn install(
                 "forms" => target.form(pack, key, at).await?,
                 "scripts" => target.script(pack, key, at).await?,
                 "snippets" => target.snippet(pack, key, at).await?,
-                "reports" | "report_blocks" => target.report(pack, kind, key, at).await?,
+                "reports" | "report_blocks" | "widgets" => {
+                    target.report(pack, kind, key, at).await?
+                }
                 "kb_templates" => target.kb_template(pack, key, at, &origin).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
@@ -1388,6 +1396,7 @@ pub async fn install(
                 "snippets" => Some(FolderKind::Snippet),
                 "reports" => Some(FolderKind::Report),
                 "report_blocks" => Some(FolderKind::ReportBlock),
+                "widgets" => Some(FolderKind::Widget),
                 "datasets" => Some(FolderKind::Dataset),
                 "workflows" => Some(FolderKind::Workflow),
                 _ => None,
@@ -1502,6 +1511,9 @@ pub struct ExportRequest {
     pub reports: Vec<Uuid>,
     #[serde(default)]
     pub report_blocks: Vec<Uuid>,
+    /// Dashboard widgets (ADR-134): their published versions.
+    #[serde(default)]
+    pub widgets: Vec<Uuid>,
     /// Knowledge templates (without their category, which is particular
     /// to this instance).
     #[serde(default)]
@@ -1640,6 +1652,7 @@ pub async fn export(
     for (ids, kind) in [
         (&request.reports, huxley_reports::store::Kind::Report),
         (&request.report_blocks, huxley_reports::store::Kind::Block),
+        (&request.widgets, huxley_reports::store::Kind::Widget),
     ] {
         let (noun, item, entity, dir) = match kind {
             huxley_reports::store::Kind::Report => {
@@ -1651,6 +1664,9 @@ pub async fn export(
                 huxley_entity::REPORT_BLOCK,
                 "report-blocks",
             ),
+            huxley_reports::store::Kind::Widget => {
+                ("widget", ItemKind::Widget, huxley_entity::WIDGET, "widgets")
+            }
         };
         for id in ids {
             let report = huxley_reports::store::get(&mut *conn, kind, *id)
@@ -1678,6 +1694,7 @@ pub async fn export(
                 huxley_reports::store::Kind::Block => {
                     contents.report_blocks.push(summary.key.clone());
                 }
+                huxley_reports::store::Kind::Widget => contents.widgets.push(summary.key.clone()),
             }
         }
     }
@@ -1871,6 +1888,7 @@ const ARCHIVABLE: &[&str] = &[
     "snippets",
     "reports",
     "report_blocks",
+    "widgets",
 ];
 
 /// What the installed version added (`installed`) that `pack` no longer has.
@@ -1943,6 +1961,12 @@ async fn unpublished_draft(
                LEFT JOIN report_block_versions v ON v.block_id = r.id AND v.version = r.current_version \
               WHERE r.id = $1"
         }
+        "widgets" => {
+            "SELECT r.current_version IS NOT NULL AND r.draft IS DISTINCT FROM v.spec \
+               FROM widgets r \
+               LEFT JOIN widget_versions v ON v.widget_id = r.id AND v.version = r.current_version \
+              WHERE r.id = $1"
+        }
         _ => return Ok(false),
     };
     let found: Option<bool> = sqlx::query_scalar(query)
@@ -2010,13 +2034,9 @@ async fn settings_choice(
             );
             (installed, snippet_settings(&file))
         }
-        "reports" | "report_blocks" => {
+        "reports" | "report_blocks" | "widgets" => {
             let file = item_flat(pack, kind, key)?;
-            let store_kind = if kind == "reports" {
-                huxley_reports::store::Kind::Report
-            } else {
-                huxley_reports::store::Kind::Block
-            };
+            let store_kind = report_store_kind(kind);
             let here = huxley_reports::store::summary(conn, store_kind, id)
                 .await
                 .map_err(|e| content_error(kind, key, e))?;
@@ -2060,20 +2080,12 @@ async fn archive(
             .await
             .map(|_| ())
             .map_err(|e| e.to_string()),
-        "reports" | "report_blocks" => huxley_reports::store::set_archived(
-            conn,
-            ctx,
-            if kind == "reports" {
-                huxley_reports::store::Kind::Report
-            } else {
-                huxley_reports::store::Kind::Block
-            },
-            id,
-            true,
-        )
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string()),
+        "reports" | "report_blocks" | "widgets" => {
+            huxley_reports::store::set_archived(conn, ctx, report_store_kind(kind), id, true)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
         _ => Ok(()),
     }
 }
@@ -2114,6 +2126,11 @@ async fn changed_since_install(
         }
         "report_blocks" => {
             Versioned::ReportBlock
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "widgets" => {
+            Versioned::Widget
                 .changed_since_install(&mut *conn, id, pack_key)
                 .await?
         }
@@ -2200,6 +2217,7 @@ fn fill_defaults(path: &str, value: &mut Json) {
         "snippets/",
         "reports/",
         "report-blocks/",
+        "widgets/",
     ]
     .iter()
     .any(|p| path.starts_with(p))
@@ -2278,6 +2296,7 @@ async fn installed_files(
         snippets: Vec::new(),
         reports: Vec::new(),
         report_blocks: Vec::new(),
+        widgets: Vec::new(),
         kb_templates: Vec::new(),
         datasets: Vec::new(),
         project_id: None,
@@ -2290,6 +2309,7 @@ async fn installed_files(
         "snippets" => request.snippets.push(id),
         "reports" => request.reports.push(id),
         "report_blocks" => request.report_blocks.push(id),
+        "widgets" => request.widgets.push(id),
         "kb_templates" => request.kb_templates.push(id),
         "datasets" => request.datasets.push(id),
         _ => return Ok(BTreeMap::new()),
@@ -2572,15 +2592,26 @@ async fn review_project(
 }
 
 /// The kinds of items that go in a project, and their folder kinds.
-const PROJECT_KINDS: [(&str, FolderKind); 7] = [
+const PROJECT_KINDS: [(&str, FolderKind); 8] = [
     ("workflows", FolderKind::Workflow),
     ("forms", FolderKind::Form),
     ("scripts", FolderKind::Script),
     ("snippets", FolderKind::Snippet),
     ("reports", FolderKind::Report),
     ("report_blocks", FolderKind::ReportBlock),
+    ("widgets", FolderKind::Widget),
     ("datasets", FolderKind::Dataset),
 ];
+
+/// The report store's kind for a pack kind: reports, report blocks or
+/// widgets.
+fn report_store_kind(kind: &str) -> huxley_reports::store::Kind {
+    match kind {
+        "reports" => huxley_reports::store::Kind::Report,
+        "widgets" => huxley_reports::store::Kind::Widget,
+        _ => huxley_reports::store::Kind::Block,
+    }
+}
 
 /// The pack's project: made if the organization has none with its key
 /// (an archived one refuses the install). Checked before anything is

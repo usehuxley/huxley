@@ -190,6 +190,7 @@ const READ: &[(&str, &str)] = &[
     ("snippet", permissions::SNIPPET_READ),
     ("report", permissions::REPORT_READ),
     ("report_block", permissions::REPORT_READ),
+    ("widget", permissions::DASHBOARD_READ),
     ("integration", permissions::INTEGRATION_READ),
     ("kb_template", permissions::KB_WRITE),
     ("engine_project", permissions::ENGINE_PROJECT_READ),

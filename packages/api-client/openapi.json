@@ -40184,6 +40184,475 @@
 				}
 			}
 		},
+		"/api/v1/widgets": {
+			"get": {
+				"tags": ["analytics"],
+				"operationId": "list_widgets",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemSummary"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["analytics"],
+				"operationId": "create_widget",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateReportItemRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/run": {
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Runs a widget with your own access (as a dashboard does): its answer,\nand a code visual's SVG. A source you can't read is a `problem`, not an\nerror, so a page shows the rest; a spec that's wrong is a 422.",
+				"operationId": "run_widget",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RunWidgetRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WidgetResult"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}": {
+			"get": {
+				"tags": ["analytics"],
+				"operationId": "get_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["analytics"],
+				"summary": "Deletes it with its versions. Refused (409, with `usedBy`) while\nsomething uses it, and for built-in ones.",
+				"operationId": "delete_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["analytics"],
+				"summary": "Renames it or changes its description (not a new version).",
+				"operationId": "update_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDetails"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/archive": {
+			"post": {
+				"tags": ["analytics"],
+				"operationId": "archive_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/draft": {
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile\n(another `revision`) is a 409.",
+				"operationId": "save_widget_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/publish": {
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Publishes the draft as the next version.",
+				"operationId": "publish_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/restore": {
+			"post": {
+				"tags": ["analytics"],
+				"operationId": "restore_widget",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/versions": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Every version, newest first.",
+				"operationId": "list_widget_versions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemVersion"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/widgets/{id}/versions/{version}": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "One version's spec.",
+				"operationId": "get_widget_version",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReportVersionSpec"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/work-types": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -51020,6 +51489,13 @@
 							"type": "string"
 						}
 					},
+					"widgets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Dashboard widgets (`widgets/<key>.yaml`, ADR-134: a `kind: Widget`\ndocument)."
+					},
 					"workflows": {
 						"type": "array",
 						"items": {
@@ -52667,7 +53143,8 @@
 					"integrations",
 					"kbTemplates",
 					"reports",
-					"reportBlocks"
+					"reportBlocks",
+					"widgets"
 				]
 			},
 			"DependencyMap": {
@@ -53969,6 +54446,12 @@
 						}
 					},
 					"snippets": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"widgets": {
 						"type": ["array", "null"],
 						"items": {
 							"$ref": "#/components/schemas/ProjectItem"
@@ -55343,6 +55826,14 @@
 						"type": "string",
 						"description": "Semver, e.g. `1.0.0`."
 					},
+					"widgets": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Dashboard widgets (ADR-134): their published versions."
+					},
 					"workflows": {
 						"type": "array",
 						"items": {
@@ -56074,7 +56565,16 @@
 			"FolderKind": {
 				"type": "string",
 				"description": "What a folder holds.",
-				"enum": ["workflow", "form", "script", "dataset", "snippet", "report", "report_block"]
+				"enum": [
+					"workflow",
+					"form",
+					"script",
+					"dataset",
+					"snippet",
+					"report",
+					"report_block",
+					"widget"
+				]
 			},
 			"ForecastCategory": {
 				"type": "string",
@@ -56732,7 +57232,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "workflow, form, script, snippet, report, `report_block`,\nintegration, `kb_template` or\n`engine_project`."
+						"description": "workflow, form, script, snippet, report, `report_block`, widget,\nintegration, `kb_template` or\n`engine_project`."
 					},
 					"path": {
 						"type": "string",
@@ -59293,7 +59793,8 @@
 					"snippets",
 					"datasets",
 					"reports",
-					"reportBlocks"
+					"reportBlocks",
+					"widgets"
 				],
 				"properties": {
 					"datasets": {
@@ -59317,6 +59818,10 @@
 						"format": "int64"
 					},
 					"snippets": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"widgets": {
 						"type": "integer",
 						"format": "int64"
 					},
@@ -62237,6 +62742,30 @@
 						"format": "date-time"
 					}
 				}
+			},
+			"NumberFormat": {
+				"type": "object",
+				"properties": {
+					"currency": {
+						"type": ["string", "null"],
+						"description": "For money, e.g. `USD`."
+					},
+					"places": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Decimal places (default: as many as needed, up to two).",
+						"minimum": 0
+					},
+					"style": {
+						"$ref": "#/components/schemas/NumberStyle"
+					}
+				},
+				"additionalProperties": false
+			},
+			"NumberStyle": {
+				"type": "string",
+				"description": "How numbers are written.",
+				"enum": ["number", "money", "percent"]
 			},
 			"Op": {
 				"type": "string",
@@ -71477,6 +72006,30 @@
 					}
 				}
 			},
+			"RunWidgetRequest": {
+				"type": "object",
+				"required": ["spec"],
+				"properties": {
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Only this organization and those below it."
+					},
+					"range": {
+						"type": ["string", "null"],
+						"description": "A named range, e.g. `last_30_days` (the default)."
+					},
+					"spec": {
+						"$ref": "#/components/schemas/WidgetSpec",
+						"description": "The widget: a library widget's published spec, a draft, or a\ndashboard's one-off widget."
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "Its title (a code visual's template sees it)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"RunnerNameRequest": {
 				"type": "object",
 				"required": ["name"],
@@ -76228,6 +76781,22 @@
 				},
 				"additionalProperties": false
 			},
+			"Threshold": {
+				"type": "object",
+				"description": "A value from `from` up shows in `color` (the highest threshold reached\nwins).",
+				"required": ["from", "color"],
+				"properties": {
+					"color": {
+						"type": "string",
+						"description": "`#rrggbb`."
+					},
+					"from": {
+						"type": "number",
+						"format": "double"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Ticket": {
 				"type": "object",
 				"required": [
@@ -78916,6 +79485,126 @@
 						"format": "int32",
 						"description": "Grid columns, 1 to 12.",
 						"minimum": 0
+					}
+				},
+				"additionalProperties": false
+			},
+			"WidgetChart": {
+				"type": "string",
+				"description": "How a widget shows its answer.",
+				"enum": ["number", "table", "bar", "line", "area", "pie", "code"]
+			},
+			"WidgetResult": {
+				"type": "object",
+				"description": "A widget's answer, or why there's none.",
+				"properties": {
+					"answer": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AnalyticsResult"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"problem": {
+						"type": ["string", "null"],
+						"description": "Why there's no answer (or no drawing), for people."
+					},
+					"svg": {
+						"type": ["string", "null"],
+						"description": "A code visual's drawing: an SVG cleaned of anything but drawing\n(show it as an image)."
+					}
+				}
+			},
+			"WidgetSize": {
+				"type": "object",
+				"description": "The size a widget takes when it's placed: grid columns (of 12) and rows.",
+				"required": ["w", "h"],
+				"properties": {
+					"h": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"w": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				},
+				"additionalProperties": false
+			},
+			"WidgetSpec": {
+				"type": "object",
+				"description": "A widget's spec: its question and how it's shown.",
+				"required": ["query", "visual"],
+				"properties": {
+					"fixedRange": {
+						"type": "boolean",
+						"description": "Ignore the page's range (e.g. \"open now\")."
+					},
+					"portal": {
+						"type": "boolean",
+						"description": "It may be shown in the client portal (its source must be one the\nportal shows: tickets, time entries or assets)."
+					},
+					"query": {
+						"$ref": "#/components/schemas/QuerySpec",
+						"description": "The question: an analytics query over a source (or `dataset:<key>`)."
+					},
+					"size": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/WidgetSize",
+								"description": "Its size when placed (default: by chart)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"visual": {
+						"$ref": "#/components/schemas/WidgetVisual"
+					}
+				},
+				"additionalProperties": false
+			},
+			"WidgetVisual": {
+				"type": "object",
+				"description": "How a widget looks.",
+				"required": ["type"],
+				"properties": {
+					"colors": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Series colors (`#rrggbb`), in order; the default palette otherwise."
+					},
+					"format": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/NumberFormat"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"template": {
+						"type": ["string", "null"],
+						"description": "A code visual's template: minijinja that writes one `<svg>` (see\nADR-134 for the elements and attributes it may use)."
+					},
+					"thresholds": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Threshold"
+						},
+						"description": "Colors by value: a number's color, a table's measure cells, a bar."
+					},
+					"type": {
+						"$ref": "#/components/schemas/WidgetChart"
 					}
 				},
 				"additionalProperties": false

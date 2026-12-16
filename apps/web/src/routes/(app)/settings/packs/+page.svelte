@@ -92,6 +92,7 @@
 		['snippets', 'Snippets'],
 		['reports', 'Reports'],
 		['reportBlocks', 'Report blocks'],
+		['widgets', 'Widgets'],
 		['kbTemplates', 'Knowledge templates'],
 		['datasets', 'Datasets (their columns, not their rows)']
 	] as const;

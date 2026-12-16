@@ -9,6 +9,7 @@ pub mod datasets;
 pub mod export;
 pub mod publishing;
 pub mod query;
+pub mod widgets;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

@@ -1,0 +1,103 @@
+# ADR-134: Widgets as library items, a dashboard designer, and widgets on other pages
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+
+## Context
+
+A dashboard (ADR-041, ADR-045) was a list of widgets in its own JSON, each edited in a small form (source, one measure, group by, chart) and laid out in rows by width. A widget lived only inside its dashboard: the same "Open tickets" number was copied into every dashboard that wanted it, and nothing outside dashboards could show one.
+
+The product owner asked for a widget designer and a dashboard designer like the report designer (sc-151) and decided:
+
+1. **Widgets are reusable library items**, shared across dashboards, with drafts, published versions and tags, shared down the organization tree like report blocks and snippets.
+2. **The dashboard layout is a free drag-and-resize grid**, with library widgets, one-off widgets, and text and heading widgets.
+3. **Visuals are built-in configurable charts, plus a code escape hatch** for charts Huxley doesn't ship.
+4. **No dashboard parameters** beyond today's range and organization, for now.
+5. **Widgets can be placed elsewhere:** the home page, client (company) pages and the client portal, not only dashboards.
+
+## Decision
+
+### Widgets
+
+A **widget** is an engine item stored exactly like a report block (ADR-133): `widgets` and `widget_versions`, the same store (`huxley_reports::store::Kind::Widget`), so drafts, published versions, folders, engine projects, tags, archive, delete with usage checks, packs and Git sync all work the same way. Its spec (`huxley_analytics::widgets::WidgetSpec`), as a document (ADR-130):
+
+```yaml
+apiVersion: usehuxley.io/v1
+kind: Widget
+metadata:
+  key: open-tickets
+  name: Open tickets
+spec:
+  query:                      # an analytics query (ADR-041): a catalog source or dataset:<key>
+    source: tickets
+    measures: [{ fn: count }]
+    filters: [{ field: open, op: eq, value: true }]
+  fixedRange: true            # ignore the page's range ("open now")
+  visual:
+    type: number              # number, table, bar, line, area, pie or code
+    colors: ["#2a78d6"]       # series colors instead of the palette
+    format: { style: number, places: 0 }     # number, money (with currency) or percent
+    thresholds: [{ from: 10, color: "#e34948" }]   # colors by value
+    # template: "<svg>…</svg>"  # a code visual
+  size: { w: 3, h: 2 }        # its size when placed (columns of 12, rows)
+  portal: true                # may show in the client portal
+```
+
+The chart must suit the query's shape (a number is one measure, not grouped; a pie one measure by one grouping; bars, lines and areas one or two groupings), as dashboards checked before.
+
+**Permissions:** widgets use dashboards' permissions: `dashboard:read` to see and run them, `dashboard:manage` to change, publish, archive and delete them. They're part of dashboards, so a separate pair would only be another thing to grant.
+
+**Running a widget** (`POST /api/v1/widgets/run`, `{ spec, title, range, orgId }`) runs its query for the range (on the source's time field unless it's fixed or the query already filters it), with the reader's own access exactly as `/api/v1/analytics/query` does: each source at the organizations where the reader holds its permission (and its module is on), narrowed to `orgId` and below when given. A source the reader can't read comes back as a `problem` ("Not available to you."), not an error, so a page shows the rest. Any staff reader may run any spec: it's no more than they can already ask the analytics API.
+
+### The code escape hatch: an SVG template, drawn on the server
+
+A code visual (`type: code`) has a **minijinja template that writes one `<svg>`**, over the widget's answer: `rows` (maps by column key), `columns`, `maxima` (each numeric column's largest value), `colors` (the widget's or the palette), `title`, `range`, `width` (400) and `height` (240). It renders on the server with reports' template environment (`money`, `number`, `percent` and `date` filters, HTML escaping, fuel and output limits), and then:
+
+- **What it wrote is parsed against an allow-list and written out again from the parsed tree** (`huxley_reports::svgcode`), so only drawing survives. Elements: `svg`, `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `tspan`, `title`. Attributes: geometry, paint (`#hex`, color names, `rgb()`, `none`, `currentColor`), strokes, `opacity`, `transform` (the six functions with numbers), text placement and fonts, `aria-label`, `role`. Each value is checked by its kind. Anything else is an error naming it and its line, shown in the designer: no `<script>`, `<foreignObject>`, `<style>`, `<image>`, `<use>`, `<a>`; no `on…` handlers, `href`, `style` or `url(…)` (so no external or internal references); no DOCTYPE, entities beyond XML's, CDATA or processing instructions. At most 512 KB and 5,000 elements.
+- **Pages show it as an image** (`<img src="data:image/svg+xml,…">`), which can't run scripts or fetch anything even if something slipped through.
+- Because it's drawn on the server, the same SVG is available wherever a widget goes: the portal (rendered for the portal account, see below), and later exports.
+
+We chose this over a client-side grammar like Vega-Lite: no large library in the web and portal bundles, no sandboxed iframe, and the drawing exists on the server, so it can go into PDFs without a browser. **Dashboard PDF and XLSX/CSV exports and scheduled emails** keep writing every widget's numbers as a table, as they did for every chart (a code visual's table is its query's rows); the SVG subset maps one-to-one onto the report layout's drawing operations, so drawing charts and code visuals into dashboard PDFs can follow without changing widgets.
+
+### Dashboards
+
+*(The dashboard designer: the second pull request.)*
+
+A dashboard's spec is a grid layout:
+
+```yaml
+spec:
+  range: last_30_days
+  cells:
+    - { id: open, x: 0, y: 0, w: 3, h: 2, widget: open-tickets }                 # a library widget, by key
+    - { id: raised, x: 3, y: 0, w: 3, h: 2, title: Raised, inline: { query: …, visual: … } }   # one-off
+    - { id: note, x: 0, y: 2, w: 12, h: 1, text: { heading: Queues, body: "Where tickets wait." } }
+```
+
+- **The grid** has 12 columns and rows of 80 pixels; a cell is placed at `x`, `y` and spans `w` columns and `h` rows. Cells don't overlap. On a phone the cells stack in reading order.
+- **A cell** is a library widget by key (resolved from the dashboard's organization up, its published version, as report blocks are; an optional `title` overrides its name), a one-off widget (a full widget spec, saved with the dashboard), or text (a heading and plain paragraphs).
+- **Drafts and versions:** a dashboard has a draft and published versions like other library items. People see the published version; editors save drafts and publish them.
+- **Existing dashboards are converted** by the migration (pre-1.0, no compatibility): each widget becomes a one-off cell, laid out in rows by its width (numbers 2 rows high, the rest 4), and the result is version 1. Submissions' snapshots are converted the same way.
+- Range and organization selection, publishing to an audience (ADR-045), the portal flag, **Email this regularly**, downloads (PDF, XLSX, CSV) and copies keep working on the published version, with library widgets resolved.
+- A widget can't be deleted while a dashboard's draft or published version places it.
+
+### Widgets on other pages
+
+*(The third pull request.)*
+
+A **page layout** is the same grid as a dashboard's, set for a place at an organization (`widget_layouts`: organization, place, cells), and found from an organization up (the nearest one set wins), like report defaults:
+
+- **Home page:** one layout per organization, edited by those with `dashboard:manage` there, shown to everyone whose home organization (the top one they can see) is there or below. Each widget runs with the viewer's own access, as on a dashboard. Personal home layouts aren't offered yet: one shared layout is simpler to manage and to support, and it can grow a per-person override later.
+- **Client pages:** a Widgets section on a company's page shows the company-page layout set at it or above (usually at the provider), with each widget limited to that company and below (`orgId` = the company) and to what the viewer may see there.
+- **Client portal:** a portal home layout, set at the company or above. Only **library widgets published with `portal: true`** can be placed there (and only over the portal's sources: tickets, time entries and assets; no datasets), and the layout is checked when it's saved and again when it renders. The portal never sends a spec or a key: it asks for its layout, and the server resolves each cell, checks it's still a portal widget, and runs it **with the portal account's company only** (`PortalAuthed::scope()`), ignoring any organization a query names. Its module must be on there.
+
+### Packs and Git sync
+
+Widgets travel as `widgets/<key>.yaml` (`kind: Widget`) in packs, Git sync and `huxley sync`, like report blocks; a widget names the dataset its query reads as a dependency. Dashboards travel as `dashboards/<key>.yaml` (`kind: Dashboard`), shared ones only and without their audience; a dashboard's library widgets are its dependencies, installed first. *(The last pull request.)*
+
+## Consequences
+
+- One "Open tickets" widget, changed once, changes every dashboard and page that places it. Publishing a widget is the change; the dashboard's approval (ADR-045) covered its layout, not the widgets' later versions.
+- Code visuals can draw anything an SVG of shapes and text can, and nothing else; authors see exactly what was refused and where.
+- The portal shows only what was explicitly published to it, for the viewer's own company, over the portal's sources.
+- Dashboard PDFs still show tables, not charts.

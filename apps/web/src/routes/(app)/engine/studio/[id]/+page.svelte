@@ -68,6 +68,8 @@
 				return resolve('/(app)/reports/[id]', { id });
 			case 'report_block':
 				return resolve('/(app)/report-blocks/[id]', { id });
+			case 'widget':
+				return resolve('/(app)/widgets/[id]', { id });
 		}
 	}
 	/** The kind's list, with its New … dialog open for this project. */
@@ -79,7 +81,8 @@
 			snippet: resolve('/(app)/snippets'),
 			dataset: resolve('/(app)/datasets'),
 			report: resolve('/(app)/reports'),
-			report_block: resolve('/(app)/report-blocks')
+			report_block: resolve('/(app)/report-blocks'),
+			widget: resolve('/(app)/widgets')
 		}[kind];
 		return newInProject(list, project.id);
 	}

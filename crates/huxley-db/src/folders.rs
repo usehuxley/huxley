@@ -34,10 +34,11 @@ pub enum FolderKind {
     Report,
     #[serde(rename = "report_block")]
     ReportBlock,
+    Widget,
 }
 
 impl FolderKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Workflow,
         Self::Form,
         Self::Script,
@@ -45,6 +46,7 @@ impl FolderKind {
         Self::Snippet,
         Self::Report,
         Self::ReportBlock,
+        Self::Widget,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +58,7 @@ impl FolderKind {
             Self::Snippet => "snippet",
             Self::Report => "report",
             Self::ReportBlock => "report_block",
+            Self::Widget => "widget",
         }
     }
 
@@ -70,6 +73,7 @@ impl FolderKind {
             Self::Snippet => "snippets",
             Self::Report => "reports",
             Self::ReportBlock => "report_blocks",
+            Self::Widget => "widgets",
         }
     }
 
@@ -159,6 +163,9 @@ const SELECT: &str = "SELECT f.id, f.org_id, f.kind, f.parent_id, f.name, f.syst
             WHEN 'form' THEN (SELECT count(*) FROM forms i WHERE i.folder_id = f.id) \
             WHEN 'script' THEN (SELECT count(*) FROM scripts i WHERE i.folder_id = f.id) \
             WHEN 'snippet' THEN (SELECT count(*) FROM snippets i WHERE i.folder_id = f.id) \
+            WHEN 'report' THEN (SELECT count(*) FROM reports i WHERE i.folder_id = f.id) \
+            WHEN 'report_block' THEN (SELECT count(*) FROM report_blocks i WHERE i.folder_id = f.id) \
+            WHEN 'widget' THEN (SELECT count(*) FROM widgets i WHERE i.folder_id = f.id) \
             ELSE (SELECT count(*) FROM datasets i WHERE i.folder_id = f.id) END) AS items, \
         f.created_at \
    FROM folders f";
