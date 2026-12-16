@@ -804,6 +804,52 @@ spec:
 		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada!');
 	});
 
+	test('the large editor is one standard size, whatever it opens from', async ({ browser }) => {
+		const page = await signIn(browser);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		const key = `expand-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Expand ${key}`);
+		await page.getByLabel('Key', { exact: true }).fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		// Forty lines, escaped onto one YAML line (the editor indents typed
+		// block scalars).
+		const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\\n');
+		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata: { key: ${key}, name: Expand ${key} }
+spec:
+  steps:
+    - { id: short, type: transform, output: "hi" }
+    - { id: long, type: transform, output: "${long}" }
+`);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+		await page.getByRole('radio', { name: 'Design' }).click();
+
+		const settings = page.getByLabel('Step settings');
+		const dialog = page.getByRole('dialog', { name: 'Output' });
+		const sizeFrom = async (step: string) => {
+			await page.getByRole('button', { name: `Step ${step}, Transform` }).click();
+			await settings.getByRole('button', { name: 'Expand Output' }).click();
+			await expect(dialog.getByRole('textbox', { name: 'Output (expanded)' })).toBeFocused();
+			const box = await dialog.boundingBox();
+			await dialog.getByRole('button', { name: 'Done' }).click();
+			await expect(dialog).toHaveCount(0);
+			return box!;
+		};
+		// A one-line field and a forty-line one open the same large editor.
+		const small = await sizeFrom('short');
+		const large = await sizeFrom('long');
+		expect(large.width).toBeCloseTo(small.width, 0);
+		expect(large.height).toBeCloseTo(small.height, 0);
+		// Near the whole screen: 75rem wide, 85% of the height.
+		expect(small.width).toBeCloseTo(1200, 0);
+		expect(small.height).toBeCloseTo(900 * 0.85, 0);
+	});
+
 	test('a run can be run again from a step', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `rerun-${Date.now().toString(36)}`;
