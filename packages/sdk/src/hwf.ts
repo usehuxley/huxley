@@ -3940,22 +3940,41 @@ export interface TimeSuggest {
 	user_id?: unknown;
 }
 /**
- * A report to email (`core.report.send`): a shared dashboard (at the
- * run's organization, above or below it) or a prebuilt one by key, with
- * the numbers of the run's organization and below over `range` (default:
- * the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the default),
- * attached to an email to `to` (`user:<id>`, `team:<id>` or `role:<key>`
- * entries) with an optional `subject` and `message`. Output: `{ sent,
- * file_name }`.
+ * A report to email (`core.report.send`): either a shared dashboard (at
+ * the run's organization, above or below it) or a prebuilt one by key,
+ * with the numbers of the run's organization and below over `range`
+ * (default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the
+ * default); or a report (ADR-133) by key, found from the run's
+ * organization up, rendered as a PDF with `params`, or for the record
+ * `record_id` (a record kind's name, e.g. `invoice`, renders that kind's
+ * PDF as its downloads do). It's attached to an email to `to` (`user:<id>`,
+ * `team:<id>` or `role:<key>` entries, or email addresses) with an
+ * optional `subject` and `message`. Output: `{ sent, file_name }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "ReportSend".
  */
 export interface ReportSend {
-	dashboard_id: unknown;
+	/**
+	 * A dashboard: its id, or a prebuilt one's key. Give this or `report`.
+	 */
+	dashboard_id?: unknown;
 	format?: unknown;
 	message?: unknown;
+	/**
+	 * The report's parameters, by key.
+	 */
+	params?: unknown;
 	range?: unknown;
+	/**
+	 * For a record report: the record (at the run's organization or below).
+	 */
+	record_id?: unknown;
+	/**
+	 * A report's key, or a record kind (`invoice`, `quote`,
+	 * `purchase_order`, `business_review`, `ticket`) for its PDF.
+	 */
+	report?: unknown;
 	subject?: unknown;
 	to: unknown;
 }

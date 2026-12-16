@@ -599,3 +599,78 @@ async fn active_projects_get_a_drafted_status_report() {
     );
     assert_eq!((visible, author.as_str()), (false, "AI status reports"));
 }
+
+#[tokio::test]
+async fn reports_are_rendered_and_emailed_by_key_or_for_a_record() {
+    let Some(db) = isolated("report_send_reports").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let (provider, _, _, ticket) = world(&pools).await;
+    // A data report with a parameter, at the provider.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let made = huxley_reports::store::create(
+        &mut tx,
+        &ctx,
+        huxley_reports::store::Kind::Report,
+        provider,
+        &huxley_reports::store::NewItem {
+            key: "weekly".into(),
+            name: "Weekly".into(),
+            description: None,
+            spec: json!({
+                "parameters": [{ "key": "who", "type": "text", "default": "everyone" }],
+                "blocks": [{ "type": "heading", "text": "Hello {{ params.who }} at {{ org.name }}" }]
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    huxley_reports::store::publish(
+        &mut tx,
+        &ctx,
+        huxley_reports::store::Kind::Report,
+        made.summary.id,
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (mailer, sent) = huxley_email::Mailer::memory();
+    let engine = Engine::with_config(pools.app.clone(), crypto, &EngineConfig::default())
+        .with_mailer(mailer);
+    // By key, with a parameter, to an address.
+    let yaml = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: weekly, name: Weekly }\nspec:\n  steps:\n    \
+         - id: send\n      type: core.report.send\n      with: { report: weekly, params: { who: Ada }, to: ops@example.com }\n";
+    let (status, error) = run_pack(&engine, &pools, provider, Uuid::now_v7(), yaml, "manual").await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    // A record kind: the ticket's PDF, as its downloads render it.
+    let yaml = format!(
+        "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: ticket-pdf, name: Ticket PDF }}\nspec:\n  steps:\n    \
+         - id: send\n      type: core.report.send\n      with: {{ report: ticket, record_id: \"{ticket}\", to: [ops@example.com], subject: Your ticket }}\n"
+    );
+    let (status, error) =
+        run_pack(&engine, &pools, provider, Uuid::now_v7(), &yaml, "manual").await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    // A report that isn't there fails the step.
+    let yaml = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: missing, name: Missing }\nspec:\n  steps:\n    \
+         - id: send\n      type: core.report.send\n      with: { report: nope, to: ops@example.com }\n";
+    let (status, _) = run_pack(&engine, &pools, provider, Uuid::now_v7(), yaml, "manual").await;
+    assert_eq!(status, RunStatus::Failed);
+
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].to, "ops@example.com");
+    assert_eq!(sent[0].subject, "Weekly");
+    let attached = &sent[0].attachments[0];
+    assert_eq!(
+        (attached.filename.as_str(), attached.content_type.as_str()),
+        ("weekly.pdf", "application/pdf")
+    );
+    assert!(attached.bytes.starts_with(b"%PDF-1.4"));
+    assert_eq!(sent[1].subject, "Your ticket");
+    assert!(sent[1].attachments[0].bytes.starts_with(b"%PDF-1.4"));
+}

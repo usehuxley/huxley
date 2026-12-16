@@ -270,52 +270,9 @@ pub(crate) async fn report_record(
     Ok(quote_data(&q))
 }
 
-/// What a report sees of a quote: the quote without its costs and margin
-/// (a quote's PDF goes to the client), with its lines grouped under their
-/// headings (`sections`: `title`, `lines`) and its optional lines
-/// (`options`).
+/// What a report sees of a quote (ADR-133): without its costs.
 pub(crate) fn quote_data(q: &Quote) -> crate::report_render::RecordData {
-    use huxley_sales::quotes::LineKind;
-    let mut record = serde_json::to_value(q).unwrap_or_default();
-    let strip = |line: &mut serde_json::Value| {
-        if let Some(m) = line.as_object_mut() {
-            m.remove("unitCost");
-        }
-    };
-    if let Some(lines) = record.get_mut("lines").and_then(|l| l.as_array_mut()) {
-        lines.iter_mut().for_each(strip);
-    }
-    if let Some(t) = record.get_mut("totals").and_then(|t| t.as_object_mut()) {
-        t.remove("firstYearCost");
-        t.remove("marginPct");
-    }
-    let lines = record["lines"].as_array().cloned().unwrap_or_default();
-    let mut sections: Vec<serde_json::Value> = Vec::new();
-    let mut current = serde_json::json!({ "title": "Quote", "lines": [] });
-    let mut options = Vec::new();
-    for (l, json) in q.lines.iter().zip(lines) {
-        if l.kind == LineKind::Heading {
-            if current["lines"].as_array().is_some_and(|a| !a.is_empty()) {
-                sections.push(current);
-            }
-            current = serde_json::json!({ "title": l.name, "lines": [] });
-        } else if l.optional {
-            options.push(json);
-        } else if let Some(a) = current["lines"].as_array_mut() {
-            a.push(json);
-        }
-    }
-    if current["lines"].as_array().is_some_and(|a| !a.is_empty()) {
-        sections.push(current);
-    }
-    record["sections"] = serde_json::Value::Array(sections);
-    record["options"] = serde_json::Value::Array(options);
-    crate::report_render::RecordData {
-        org_id: q.org_id,
-        record,
-        file_name: format!("Q-{}-r{}.pdf", q.number, q.revision),
-        title: format!("Quote Q-{}: {}", q.number, q.title),
-    }
+    huxley_reports::records::quote(q)
 }
 
 /// How the client answered in the portal: who, what (the revision's

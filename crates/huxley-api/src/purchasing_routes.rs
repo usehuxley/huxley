@@ -319,12 +319,7 @@ pub(crate) async fn report_record(
     })
     .await?;
     let o = scoped(state, &scope, async |tx| orders::get(tx, id).await).await?;
-    Ok(crate::report_render::RecordData {
-        org_id: o.org_id,
-        record: serde_json::to_value(&o).unwrap_or_default(),
-        file_name: format!("PO-{}.pdf", o.number),
-        title: format!("Purchase order PO-{}", o.number),
-    })
+    Ok(huxley_reports::records::purchase_order(&o))
 }
 
 // ---- reordering and settings ----

@@ -204,6 +204,13 @@ impl Engine {
             .as_ref()
             .filter(|m| m.enabled())
             .ok_or_else(|| error("email_disabled", "Email isn't set up on this instance"))?;
+        if let Some(key) = input["report"]
+            .as_str()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+        {
+            return self.report_send_report(mailer, org_id, key, input).await;
+        }
         let format = export::Format::parse(input["format"].as_str().unwrap_or("pdf"))
             .ok_or_else(|| error("input", "format is csv, xlsx or pdf"))?;
         let key = input["dashboard_id"]
@@ -237,15 +244,7 @@ impl Engine {
                     .ok_or_else(|| "No such source here.".to_owned()),
             );
         }
-        let users = crate::notify::recipients(&mut tx, org_id, &input["to"])
-            .await
-            .map_err(internal)??;
-        let emails: Vec<String> =
-            sqlx::query_scalar("SELECT email FROM users WHERE id = ANY($1) AND status = 'active'")
-                .bind(&users)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(internal)?;
+        let emails = recipient_emails(&mut tx, org_id, &input["to"]).await?;
         tx.commit().await.map_err(internal)?;
         let cache = huxley_analytics::Cache::default();
         let tables = export::tables(self.db(), &cache, &dashboard, &range, &resolved).await;
@@ -271,11 +270,113 @@ impl Engine {
             &emails,
             &subject,
             (&text, &html),
-            (&file_name, format, &bytes),
+            (&file_name, format.content_type(), &bytes),
         )
         .await?;
         Ok(json!({ "sent": sent, "file_name": file_name }))
     }
+
+    /// `core.report.send` with a `report` (ADR-133): rendered as a PDF for
+    /// the run's organization (its queries cover it and those below), or
+    /// for `record_id`, and emailed.
+    async fn report_send_report(
+        &self,
+        mailer: &huxley_email::Mailer,
+        org_id: Uuid,
+        key: &str,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        use huxley_reports::run::RunError;
+        let record_id = match &input["record_id"] {
+            Json::Null => None,
+            Json::String(s) if s.trim().is_empty() => None,
+            v => Some(
+                v.as_str()
+                    .and_then(|s| s.trim().parse::<Uuid>().ok())
+                    .ok_or_else(|| error("input", "record_id is a record's id"))?,
+            ),
+        };
+        let params = match &input["params"] {
+            Json::Null => serde_json::Map::new(),
+            Json::Object(m) => m.clone(),
+            _ => return Err(error("input", "params is a map of the report's parameters")),
+        };
+        let cache = huxley_analytics::Cache::default();
+        let file = huxley_reports::run::render(self.db(), &cache, org_id, key, record_id, &params)
+            .await
+            .map_err(|e| match e {
+                RunError::NotFound(_) => error("not_found", e.to_string()),
+                RunError::Input(..) => error("input", e.to_string()),
+                RunError::Render(_) => error("render", e.to_string()),
+                RunError::Internal(m) => internal(m),
+            })?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let emails = recipient_emails(&mut tx, org_id, &input["to"]).await?;
+        tx.commit().await.map_err(internal)?;
+        let subject = input["subject"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map_or_else(|| file.title.clone(), str::to_owned);
+        let message = input["message"].as_str().unwrap_or_default();
+        let text = format!("{message}\n\nAttached: {}.", file.file_name)
+            .trim()
+            .to_owned();
+        let html = format!(
+            "<p>{}</p><p>Attached: {}.</p>",
+            message.replace('&', "&amp;").replace('<', "&lt;"),
+            file.file_name.replace('&', "&amp;").replace('<', "&lt;")
+        );
+        let sent = send_all(
+            mailer,
+            &emails,
+            &subject,
+            (&text, &html),
+            (&file.file_name, "application/pdf", &file.pdf),
+        )
+        .await?;
+        Ok(json!({ "sent": sent, "file_name": file.file_name }))
+    }
+}
+
+/// The addresses `to` names: people (`user:`, `team:` and `role:`
+/// entries, active users only) and email addresses as written.
+async fn recipient_emails(
+    tx: &mut sqlx::PgConnection,
+    org_id: Uuid,
+    to: &Json,
+) -> Result<Vec<String>, Json> {
+    let entries: Vec<Json> = match to {
+        Json::Array(items) => items.clone(),
+        other => vec![other.clone()],
+    };
+    let (addresses, people): (Vec<Json>, Vec<Json>) = entries
+        .into_iter()
+        .partition(|e| e.as_str().is_some_and(|s| s.contains('@')));
+    let mut emails: Vec<String> = addresses
+        .iter()
+        .filter_map(Json::as_str)
+        .map(|s| s.trim().to_owned())
+        .collect();
+    if !people.is_empty() {
+        let users = crate::notify::recipients(&mut *tx, org_id, &Json::Array(people))
+            .await
+            .map_err(internal)??;
+        let found: Vec<String> =
+            sqlx::query_scalar("SELECT email FROM users WHERE id = ANY($1) AND status = 'active'")
+                .bind(&users)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(internal)?;
+        emails.extend(found);
+    }
+    emails.sort();
+    emails.dedup();
+    if emails.len() > 50 {
+        return Err(error("input", "at most 50 recipients"));
+    }
+    Ok(emails)
 }
 
 /// The dashboard a report is of: prebuilt by key, or shared at the run's
@@ -326,7 +427,7 @@ async fn send_all(
     emails: &[String],
     subject: &str,
     (text, html): (&str, &str),
-    (file_name, format, bytes): (&str, huxley_analytics::export::Format, &[u8]),
+    (file_name, content_type, bytes): (&str, &str, &[u8]),
 ) -> Result<usize, Json> {
     let mut sent = 0;
     for to in emails {
@@ -339,7 +440,7 @@ async fn send_all(
                 reply: None,
                 attachments: vec![huxley_email::Attachment {
                     filename: file_name.to_owned(),
-                    content_type: format.content_type().to_owned(),
+                    content_type: content_type.to_owned(),
                     bytes: bytes.to_vec(),
                 }],
             })

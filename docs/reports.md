@@ -91,6 +91,30 @@ Downloading an invoice, credit memo, quote, purchase order, business review or t
 
 To change how invoices look: start a report from the built-in invoice (`GET /api/v1/reports/builtins` has each one's document), change it, publish it, and choose it for invoices: `PUT /api/v1/reports/defaults/invoice` with `{ "orgId": …, "reportId": … }`. `DELETE` the same path (with `?orgId=`) goes back to the one above, or the built-in one. Who may download a record doesn't change: it's still the record's own permission.
 
+## Delivery
+
+- **Download:** a published data report's page has **Download PDF**; `POST /api/v1/reports/{id}/render` returns it with any parameters.
+- **Email regularly:** a published data report's page has **Email Regularly**: how often, at what hour and to whom. It's made as a workflow at the report's organization, with a schedule trigger and a `core.report.send` step, so it shows in runs and can be changed or paused like any workflow.
+- **In a workflow:** `core.report.send` renders a report and emails it as a PDF attachment:
+
+```yaml
+- id: send
+  type: core.report.send
+  with:
+    report: monthly-service        # a report's key, found from the run's organization up
+    params: { range: last_month }
+    to: [role:admin, accounts@example.com]
+    subject: "Service report for {{ trigger.org.name }}"
+- id: invoice
+  type: core.report.send
+  with:
+    report: invoice                # a record kind: its PDF, as downloads render it
+    record_id: "{{ trigger.subject_id }}"
+    to: "{{ steps.contact.output.email }}"
+```
+
+In a workflow, a report's queries cover the run's organization and those below it, and a record must be there too. A record kind's name renders the report chosen for that kind (or the built-in one), unless a report has that key. While an active workflow sends a report, the report can't be deleted.
+
 ## Code mode and markup
 
 The designer's code view shows the template the blocks compile to. A report can instead have a hand-written `template`: minijinja that renders **report markup**, a small XML vocabulary like HTML:
@@ -121,7 +145,7 @@ Templates up to 256 KB; rendered markup up to 4 MB; images up to 2 MB each; 500 
 
 Technicians and Read-only users have `report:read`; owners and admins have both.
 
-A report block can't be deleted while a report or block includes it, and a report can't be deleted while an organization's record PDFs use it.
+A report block can't be deleted while a report or block includes it, and a report can't be deleted while an organization's record PDFs use it or an active workflow sends it.
 
 ## The API
 

@@ -29,14 +29,7 @@ pub(crate) fn render_error(e: &RenderError) -> ApiError {
     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, slug, title).with_detail(e.to_string())
 }
 
-/// A record to render: where it belongs and what the template sees as
-/// `record`, with the file name and title to use.
-pub(crate) struct RecordData {
-    pub org_id: Uuid,
-    pub record: Json,
-    pub file_name: String,
-    pub title: String,
-}
+pub(crate) use huxley_reports::records::RecordData;
 
 /// Who a report's queries run for.
 pub(crate) enum QueryAs<'a> {

@@ -77,6 +77,14 @@ test.describe('report designer', () => {
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
+		// Emailed regularly: made as a workflow that sends it.
+		await page.getByRole('button', { name: 'Email Regularly' }).click();
+		const schedule = page.getByRole('dialog', { name: 'Email this regularly' });
+		await schedule.getByRole('button', { name: 'Schedule' }).click();
+		await expect(schedule.getByText('Scheduled.')).toBeVisible();
+		await schedule.getByRole('link', { name: 'see or change it' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toContainText(`Monthly ${stamp}`);
+
 		// The block can't be deleted while the report includes it.
 		await openFromMenu(page, 'Report Blocks');
 		await page.getByRole('link', { name: `Header ${stamp}` }).click();

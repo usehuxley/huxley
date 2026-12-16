@@ -717,19 +717,9 @@ pub(crate) async fn report_record(
     Ok(invoice_data(&i))
 }
 
-/// What a report sees of an invoice: the invoice as the API returns it.
+/// What a report sees of an invoice (ADR-133).
 pub(crate) fn invoice_data(i: &Invoice) -> crate::report_render::RecordData {
-    let what = if i.kind == "credit_memo" {
-        "Credit memo"
-    } else {
-        "Invoice"
-    };
-    crate::report_render::RecordData {
-        org_id: i.org_id,
-        record: serde_json::to_value(i).unwrap_or_default(),
-        file_name: format!("INV-{}.pdf", i.number),
-        title: format!("{what} INV-{}", i.number),
-    }
+    huxley_reports::records::invoice(i)
 }
 
 // ---- accounting sync (ADR-077) ----
