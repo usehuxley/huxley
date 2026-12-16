@@ -13,6 +13,7 @@ const KINDS = [
 	'reports',
 	'reportBlocks',
 	'widgets',
+	'dashboards',
 	'kbTemplates',
 	'datasets'
 ] as const;

@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 13] = [
+pub const KINDS: [&str; 14] = [
     "frameworks",
     "standards",
     "datasets",
@@ -34,6 +34,7 @@ pub const KINDS: [&str; 13] = [
     "reports",
     "report_blocks",
     "widgets",
+    "dashboards",
     "kb_templates",
     "templates",
 ];
@@ -279,6 +280,7 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "reports" => &c.reports,
         "report_blocks" => &c.report_blocks,
         "widgets" => &c.widgets,
+        "dashboards" => &c.dashboards,
         "kb_templates" => &c.kb_templates,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
@@ -303,6 +305,7 @@ pub(crate) async fn existing(
         "reports" => "reports",
         "report_blocks" => "report_blocks",
         "widgets" => "widgets",
+        "dashboards" => "dashboards",
         "kb_templates" => "kb_templates",
         "datasets" => "datasets",
         // Templates have no key: a pack's own are tracked by id.
@@ -970,6 +973,74 @@ impl Target<'_> {
         Ok(snippet.summary.id)
     }
 
+    /// Adds a shared dashboard (ADR-134) with its key, or publishes a new
+    /// version of the pack's own. Its name and description stay as they are
+    /// here unless the installer chose the pack's; its audience and the
+    /// portal are this organization's to choose.
+    async fn dashboard(
+        &mut self,
+        pack: &Pack,
+        key: &str,
+        current: Option<Uuid>,
+    ) -> Result<Uuid, InstallError> {
+        use huxley_analytics::dashboards;
+        let kind = "dashboards";
+        let bad = |e: &dyn std::fmt::Display| content_error(kind, key, e);
+        let flat = item_flat(pack, kind, key)?;
+        let name = flat["name"]
+            .as_str()
+            .ok_or_else(|| bad(&"metadata.name is missing"))?
+            .to_owned();
+        let description = flat["description"].as_str().map(str::to_owned);
+        let spec: dashboards::DashboardSpec = serde_json::from_value(json!({
+            "range": flat.get("range").cloned().unwrap_or(json!("last_30_days")),
+            "cells": flat.get("cells").cloned().unwrap_or(json!([])),
+        }))
+        .map_err(|e| bad(&e))?;
+        let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
+        if let Some(id) = current {
+            dashboards::publish_spec(&mut *self.conn, self.ctx, id, &spec, Some(&notes))
+                .await
+                .map_err(|e| bad(&e))?
+                .ok_or_else(|| bad(&"it changed while installing"))?;
+            if self
+                .choices
+                .replace_settings
+                .contains(&format!("{kind}/{key}"))
+            {
+                dashboards::update_details(
+                    &mut *self.conn,
+                    self.ctx,
+                    id,
+                    &dashboards::DashboardDetails {
+                        name,
+                        description,
+                        portal: None,
+                        shared: None,
+                    },
+                )
+                .await
+                .map_err(|e| bad(&e))?;
+            }
+            return Ok(id);
+        }
+        let created = dashboards::create(
+            &mut *self.conn,
+            self.ctx,
+            self.org_id,
+            None,
+            Some(key),
+            &dashboards::DashboardInput {
+                name,
+                description,
+                spec: Some(spec),
+            },
+        )
+        .await
+        .map_err(|e| bad(&e))?;
+        created.id.parse().map_err(|e| bad(&e))
+    }
+
     /// Adds a report or report block (ADR-133), or publishes a new version
     /// of the pack's own. Its name and description stay as they are here
     /// unless the installer chose the pack's.
@@ -1297,6 +1368,7 @@ pub async fn install(
         "report_blocks",
         "reports",
         "widgets",
+        "dashboards",
         "kb_templates",
         "workflows",
     ] {
@@ -1322,6 +1394,7 @@ pub async fn install(
                 "reports" => Some(Versioned::Report),
                 "report_blocks" => Some(Versioned::ReportBlock),
                 "widgets" => Some(Versioned::Widget),
+                "dashboards" => Some(Versioned::Dashboard),
                 _ => None,
             };
             let before = match (versioned, at) {
@@ -1336,6 +1409,7 @@ pub async fn install(
                 "reports" | "report_blocks" | "widgets" => {
                     target.report(pack, kind, key, at).await?
                 }
+                "dashboards" => target.dashboard(pack, key, at).await?,
                 "kb_templates" => target.kb_template(pack, key, at, &origin).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
@@ -1514,6 +1588,10 @@ pub struct ExportRequest {
     /// Dashboard widgets (ADR-134): their published versions.
     #[serde(default)]
     pub widgets: Vec<Uuid>,
+    /// Shared dashboards (ADR-134): their published versions, without
+    /// their audience or the portal.
+    #[serde(default)]
+    pub dashboards: Vec<Uuid>,
     /// Knowledge templates (without their category, which is particular
     /// to this instance).
     #[serde(default)]
@@ -1697,6 +1775,23 @@ pub async fn export(
                 huxley_reports::store::Kind::Widget => contents.widgets.push(summary.key.clone()),
             }
         }
+    }
+    for id in &request.dashboards {
+        let d = huxley_analytics::dashboards::get_any(&mut *conn, *id)
+            .await
+            .map_err(|_| elsewhere("dashboard"))?
+            .ok_or_else(|| elsewhere("dashboard"))?;
+        if d.org_id != Some(request.org_id) || d.owner_user_id.is_some() {
+            return Err(elsewhere("dashboard"));
+        }
+        let key = d.key.clone().unwrap_or_default();
+        let file = json!({ "name": d.name, "description": d.description,
+                           "range": d.spec.range, "cells": d.spec.cells });
+        files.insert(
+            format!("dashboards/{key}.yaml"),
+            item_bytes(ItemKind::Dashboard, &key, &file)?,
+        );
+        contents.dashboards.push(key);
     }
     for id in &request.kb_templates {
         let template = huxley_knowledge::templates::get(&mut *conn, *id)
@@ -1967,6 +2062,12 @@ async fn unpublished_draft(
                LEFT JOIN widget_versions v ON v.widget_id = r.id AND v.version = r.current_version \
               WHERE r.id = $1"
         }
+        "dashboards" => {
+            "SELECT r.current_version IS NOT NULL AND r.draft IS DISTINCT FROM v.spec \
+               FROM dashboards r \
+               LEFT JOIN dashboard_versions v ON v.dashboard_id = r.id AND v.version = r.current_version \
+              WHERE r.id = $1"
+        }
         _ => return Ok(false),
     };
     let found: Option<bool> = sqlx::query_scalar(query)
@@ -2040,6 +2141,16 @@ async fn settings_choice(
             let here = huxley_reports::store::summary(conn, store_kind, id)
                 .await
                 .map_err(|e| content_error(kind, key, e))?;
+            let installed =
+                snippet_settings(&json!({ "name": here.name, "description": here.description }));
+            (installed, snippet_settings(&file))
+        }
+        "dashboards" => {
+            let file = item_flat(pack, kind, key)?;
+            let here = huxley_analytics::dashboards::get_any(conn, id)
+                .await
+                .map_err(|e| content_error(kind, key, e))?
+                .ok_or_else(|| content_error(kind, key, "not found"))?;
             let installed =
                 snippet_settings(&json!({ "name": here.name, "description": here.description }));
             (installed, snippet_settings(&file))
@@ -2134,6 +2245,11 @@ async fn changed_since_install(
                 .changed_since_install(&mut *conn, id, pack_key)
                 .await?
         }
+        "dashboards" => {
+            Versioned::Dashboard
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
         "workflows" => {
             huxley_db::origin::workflow_changed_since_install(&mut *conn, id, pack_key).await?
         }
@@ -2218,6 +2334,7 @@ fn fill_defaults(path: &str, value: &mut Json) {
         "reports/",
         "report-blocks/",
         "widgets/",
+        "dashboards/",
     ]
     .iter()
     .any(|p| path.starts_with(p))
@@ -2297,6 +2414,7 @@ async fn installed_files(
         reports: Vec::new(),
         report_blocks: Vec::new(),
         widgets: Vec::new(),
+        dashboards: Vec::new(),
         kb_templates: Vec::new(),
         datasets: Vec::new(),
         project_id: None,
@@ -2310,6 +2428,7 @@ async fn installed_files(
         "reports" => request.reports.push(id),
         "report_blocks" => request.report_blocks.push(id),
         "widgets" => request.widgets.push(id),
+        "dashboards" => request.dashboards.push(id),
         "kb_templates" => request.kb_templates.push(id),
         "datasets" => request.datasets.push(id),
         _ => return Ok(BTreeMap::new()),

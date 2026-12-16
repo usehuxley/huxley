@@ -307,7 +307,7 @@ pub(crate) const fn read_permission(kind: Kind) -> &'static str {
         // Writers read templates to start articles.
         Kind::KbTemplates => permissions::KB_WRITE,
         Kind::Reports | Kind::ReportBlocks => permissions::REPORT_READ,
-        Kind::Widgets => permissions::DASHBOARD_READ,
+        Kind::Widgets | Kind::Dashboards => permissions::DASHBOARD_READ,
     }
 }
 
@@ -379,6 +379,16 @@ fn query(kind: Kind) -> &'static str {
                LEFT JOIN widget_versions v ON v.widget_id = x.id AND v.version = x.current_version \
               WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
         }
+        // Shared dashboards: in no project, never archived.
+        Kind::Dashboards => {
+            "SELECT x.id, x.key, x.name, x.org_id, NULL::uuid AS project_id, false AS system, \
+                    false AS archived, nlevel(o.path) AS depth, \
+                    CASE WHEN x.org_id = $1 THEN jsonb_build_array(x.draft, v.spec) END AS content \
+               FROM dashboards x JOIN organizations o ON o.id = x.org_id \
+               LEFT JOIN dashboard_versions v ON v.dashboard_id = x.id AND v.version = x.current_version \
+              WHERE x.owner_user_id IS NULL \
+                AND o.path @> (SELECT path FROM organizations WHERE id = $1)"
+        }
         Kind::Scripts => {
             "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
                     nlevel(o.path) AS depth, NULL::jsonb AS content \
@@ -430,6 +440,10 @@ fn refs_of(kind: Kind, content: &JsonValue) -> Option<Refs> {
         Kind::Widgets => {
             let specs: Vec<&JsonValue> = content.as_array()?.iter().collect();
             Some(dependencies::widget_refs(&specs))
+        }
+        Kind::Dashboards => {
+            let specs: Vec<&JsonValue> = content.as_array()?.iter().collect();
+            Some(dependencies::dashboard_refs(&specs))
         }
         _ => None,
     }

@@ -27,10 +27,11 @@ pub enum Kind {
     Reports,
     ReportBlocks,
     Widgets,
+    Dashboards,
 }
 
 impl Kind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Workflows,
         Self::Forms,
         Self::Scripts,
@@ -41,6 +42,7 @@ impl Kind {
         Self::Reports,
         Self::ReportBlocks,
         Self::Widgets,
+        Self::Dashboards,
     ];
 
     /// As a pack's contents name it (`kb_templates`).
@@ -56,6 +58,7 @@ impl Kind {
             Self::Reports => "reports",
             Self::ReportBlocks => "report_blocks",
             Self::Widgets => "widgets",
+            Self::Dashboards => "dashboards",
         }
     }
 }
@@ -297,6 +300,26 @@ pub fn widget_refs(specs: &[&Json]) -> Refs {
             .filter(|k| !k.is_empty())
         {
             refs.items.insert((Kind::Datasets, key.to_owned()));
+        }
+    }
+    refs
+}
+
+/// What a dashboard's specs (draft and published) name: the library
+/// widgets its cells place, and the datasets its one-off widgets read.
+pub fn dashboard_refs(specs: &[&Json]) -> Refs {
+    let mut refs = Refs::default();
+    for spec in specs {
+        for cell in spec
+            .get("cells")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            refs.add(Kind::Widgets, &cell["widget"]);
+            if let Some(inline) = cell.get("inline") {
+                refs.items.extend(widget_refs(&[inline]).items);
+            }
         }
     }
     refs

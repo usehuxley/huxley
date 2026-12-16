@@ -19325,6 +19325,11 @@ export interface components {
 		/** @description What a pack adds, by key. */
 		Contents: {
 			/**
+			 * @description Shared dashboards (`dashboards/<key>.yaml`, ADR-134: a `kind:
+			 *     Dashboard` document), placing the pack's widgets.
+			 */
+			dashboards?: string[];
+			/**
 			 * @description Datasets the pack's workflows write to (`datasets/<key>.json`: a
 			 *     dataset definition without its key). Installing makes or changes
 			 *     the definition; rows are never touched.
@@ -19581,6 +19586,8 @@ export interface components {
 		};
 		CreateDashboard: {
 			dashboard: components['schemas']['DashboardInput'];
+			/** @description Its key (default: made from its name), how packs and Git sync name it. */
+			key?: string | null;
 			/**
 			 * Format: uuid
 			 * @description Where it lives: shared there (and below), or personal.
@@ -20215,7 +20222,8 @@ export interface components {
 			| 'kbTemplates'
 			| 'reports'
 			| 'reportBlocks'
-			| 'widgets';
+			| 'widgets'
+			| 'dashboards';
 		/** @description The neighborhood of an asset, for its dependency map. */
 		DependencyMap: {
 			edges: components['schemas']['MapEdge'][];
@@ -21274,6 +21282,11 @@ export interface components {
 		 *     of the organization's items to include.
 		 */
 		ExportRequest: {
+			/**
+			 * @description Shared dashboards (ADR-134): their published versions, without
+			 *     their audience or the portal.
+			 */
+			dashboards?: string[];
 			/**
 			 * @description Datasets: their definitions (columns and primary key), never their
 			 *     rows or sync settings.

@@ -352,6 +352,7 @@ async fn widgets_are_library_items_that_run_with_your_own_access() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // export, then install elsewhere
 async fn widgets_travel_in_packs() {
     let Some(db) = isolated("widgets_packs").await else {
         return;
@@ -368,8 +369,51 @@ async fn widgets_travel_in_packs() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
+    // A shared dashboard placing it travels with it; a personal one doesn't.
+    let dashboard = |shared: bool, name: &str| {
+        json!({ "orgId": w.root, "shared": shared, "key": name.to_lowercase(),
+                "dashboard": { "name": name, "description": "The desk", "spec": { "range": "last_7_days", "cells": [
+                    { "id": "a", "x": 0, "y": 0, "w": 3, "h": 2, "widget": "open-tickets" },
+                    { "id": "t", "x": 3, "y": 0, "w": 9, "h": 1, "text": { "heading": "Hello" } }
+                ] } } })
+    };
+    let (status, ops) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        dashboard(true, "Ops"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{ops}");
+    assert_eq!(ops["key"], "ops");
+    let (_, mine) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        dashboard(false, "Mine"),
+    )
+    .await;
+    let refused = json!({ "orgId": w.root, "key": "contoso/mine", "name": "Mine",
+                          "version": "1.0.0", "publisher": "Contoso", "dashboards": [mine["id"]] });
+    let (status, _) = raw(
+        app,
+        owner,
+        "POST",
+        "/api/v1/packs/export",
+        "application/json",
+        refused.to_string(),
+    )
+    .await;
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "personal dashboards stay out of packs"
+    );
     let body = json!({ "orgId": w.root, "key": "contoso/widgets", "name": "Widgets",
-                       "version": "1.0.0", "publisher": "Contoso", "widgets": [made["id"]] });
+                       "version": "1.0.0", "publisher": "Contoso", "widgets": [made["id"]],
+                       "dashboards": [ops["id"]] });
     let (status, bytes) = raw(
         app,
         owner,
@@ -388,6 +432,11 @@ async fn widgets_travel_in_packs() {
     assert_eq!(file["metadata"]["description"], "Right now");
     assert_eq!(file["spec"]["visual"]["type"], "number");
     assert_eq!(file["spec"]["fixedRange"], true);
+    assert_eq!(pack.manifest.contents.dashboards, ["ops"]);
+    let file: Value = serde_saphyr::from_str(pack.text("dashboards/ops.yaml").unwrap()).unwrap();
+    assert_eq!(file["kind"], "Dashboard");
+    assert_eq!(file["spec"]["range"], "last_7_days");
+    assert_eq!(file["spec"]["cells"][0]["widget"], "open-tickets");
 
     // Installed at a provider: published there, from the pack.
     let other = org(
@@ -433,6 +482,39 @@ async fn widgets_travel_in_packs() {
         owner,
         "GET",
         &format!("/api/v1/widgets/{}/versions", here["id"].as_str().unwrap()),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(versions[0]["pack"]["key"], "contoso/widgets", "{versions}");
+    // The dashboard came with its key, published, placing the widget that
+    // came with it there.
+    let (_, all) = call(app, owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let installed = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["orgId"] == other.to_string().as_str() && d["key"] == "ops")
+        .expect("installed");
+    assert_eq!(installed["ownerUserId"], Value::Null);
+    let id = installed["id"].as_str().unwrap().to_owned();
+    let (_, installed) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(installed["currentVersion"], 1, "{installed}");
+    assert_eq!(
+        installed["library"]["open-tickets"]["id"], here["id"],
+        "{installed}"
+    );
+    let (_, versions) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}/versions"),
         Value::Null,
     )
     .await;

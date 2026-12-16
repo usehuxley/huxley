@@ -1220,3 +1220,57 @@ async fn reports_and_report_blocks_are_committed() {
     let block = &files["huxley/report-blocks/letterhead.yaml"];
     assert!(block.contains("kind: ReportBlock"), "{block}");
 }
+
+/// A widget, and shared and personal dashboards that place it (ADR-134).
+const DASHBOARDS: &str = "INSERT INTO widgets (id, org_id, key, name, draft, current_version) VALUES
+           ('00000000-0000-7000-8000-0000000000c1', $ORG, 'open-tickets', 'Open tickets',
+            '{\"query\": {\"source\": \"tickets\", \"measures\": [{\"fn\": \"count\"}]}, \"visual\": {\"type\": \"number\"}}', 1);
+         INSERT INTO widget_versions (widget_id, version, org_id, spec) VALUES
+           ('00000000-0000-7000-8000-0000000000c1', 1, $ORG,
+            '{\"query\": {\"source\": \"tickets\", \"measures\": [{\"fn\": \"count\"}]}, \"visual\": {\"type\": \"number\"}}');
+         INSERT INTO dashboards (id, org_id, key, name, description, draft, current_version) VALUES
+           ('00000000-0000-7000-8000-0000000000c2', $ORG, 'ops', 'Ops', 'The desk',
+            '{\"range\": \"last_7_days\", \"cells\": []}', 1);
+         INSERT INTO dashboard_versions (dashboard_id, version, org_id, spec) VALUES
+           ('00000000-0000-7000-8000-0000000000c2', 1, $ORG,
+            '{\"range\": \"last_7_days\", \"cells\": [{\"id\": \"a\", \"x\": 0, \"y\": 0, \"w\": 3, \"h\": 2, \"widget\": \"open-tickets\"}]}');
+         INSERT INTO users (id, email, display_name) VALUES ('00000000-0000-7000-8000-0000000000c9', 'dash@example.com', 'Dash');
+         INSERT INTO dashboards (id, org_id, owner_user_id, key, name, draft, current_version) VALUES
+           ('00000000-0000-7000-8000-0000000000c3', $ORG, '00000000-0000-7000-8000-0000000000c9', 'mine', 'Mine',
+            '{\"cells\": []}', 1);
+         INSERT INTO dashboard_versions (dashboard_id, version, org_id, spec) VALUES
+           ('00000000-0000-7000-8000-0000000000c3', 1, $ORG, '{\"cells\": []}');";
+
+#[tokio::test]
+async fn widgets_and_shared_dashboards_are_committed() {
+    let Some(db) = isolated("git_sync_dashboards").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let org = ensure_root(&pools).await;
+    let engine = engine(&pools);
+    let ctx = RequestContext::system(Via::System);
+    let repo = repo_with_readme();
+    let base = serve(github(repo.clone())).await;
+    run(&pools, org, DASHBOARDS).await;
+    engine
+        .save_git_connection(&ctx, org, &github_input(&base))
+        .await
+        .unwrap();
+    assert_eq!(engine.sync_git().await.unwrap(), 2, "not the personal one");
+    let repo = repo.lock().unwrap();
+    let files = repo.files("main");
+    let dashboard = &files["huxley/dashboards/ops.yaml"];
+    assert!(
+        dashboard.starts_with(
+            "apiVersion: usehuxley.io/v1\nkind: Dashboard\nmetadata:\n  key: ops\n  name: Ops\n  description: The desk\n"
+        ),
+        "{dashboard}"
+    );
+    assert!(
+        dashboard.contains("range: last_7_days") && dashboard.contains("widget: open-tickets"),
+        "{dashboard}"
+    );
+    let widget = &files["huxley/widgets/open-tickets.yaml"];
+    assert!(widget.contains("kind: Widget"), "{widget}");
+}

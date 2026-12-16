@@ -29,6 +29,7 @@ pub enum Versioned {
     Report,
     ReportBlock,
     Widget,
+    Dashboard,
 }
 
 impl Versioned {
@@ -41,6 +42,7 @@ impl Versioned {
             Self::Report => ("reports", "report_versions", "report_id"),
             Self::ReportBlock => ("report_blocks", "report_block_versions", "block_id"),
             Self::Widget => ("widgets", "widget_versions", "widget_id"),
+            Self::Dashboard => ("dashboards", "dashboard_versions", "dashboard_id"),
         }
     }
 

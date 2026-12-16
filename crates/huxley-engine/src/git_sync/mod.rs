@@ -616,6 +616,7 @@ pub const KINDS: &[&str] = &[
     "report",
     "report_block",
     "widget",
+    "dashboard",
     "integration",
     "kb_template",
     "engine_project",

@@ -321,6 +321,9 @@ pub struct CreateDashboard {
     /// Share it (needs `dashboard:manage` there); otherwise it's yours.
     #[serde(default)]
     pub shared: bool,
+    /// Its key (default: made from its name), how packs and Git sync name it.
+    #[serde(default)]
+    pub key: Option<String>,
     pub dashboard: DashboardInput,
 }
 
@@ -349,7 +352,7 @@ pub async fn create_dashboard(
         &authed.user.ctx,
         body.org_id,
         owner,
-        None,
+        body.key.as_deref(),
         &body.dashboard,
     )
     .await

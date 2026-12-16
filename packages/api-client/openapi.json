@@ -51910,6 +51910,13 @@
 				"type": "object",
 				"description": "What a pack adds, by key.",
 				"properties": {
+					"dashboards": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Shared dashboards (`dashboards/<key>.yaml`, ADR-134: a `kind:\nDashboard` document), placing the pack's widgets."
+					},
 					"datasets": {
 						"type": "array",
 						"items": {
@@ -52463,6 +52470,10 @@
 				"properties": {
 					"dashboard": {
 						"$ref": "#/components/schemas/DashboardInput"
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "Its key (default: made from its name), how packs and Git sync name it."
 					},
 					"orgId": {
 						"type": "string",
@@ -53858,7 +53869,8 @@
 					"kbTemplates",
 					"reports",
 					"reportBlocks",
-					"widgets"
+					"widgets",
+					"dashboards"
 				]
 			},
 			"DependencyMap": {
@@ -56455,6 +56467,14 @@
 				"description": "What to put in an exported pack: the manifest's identity, and the ids\nof the organization's items to include.",
 				"required": ["orgId", "key", "name", "version"],
 				"properties": {
+					"dashboards": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Shared dashboards (ADR-134): their published versions, without\ntheir audience or the portal."
+					},
 					"datasets": {
 						"type": "array",
 						"items": {

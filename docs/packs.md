@@ -142,6 +142,7 @@ snippets/<key>.yaml        a snippet document (kind: Snippet; spec: format, cont
 reports/<key>.yaml         a report document (kind: Report; spec: record, page, parameters, data, blocks or template) (see Reports)
 report-blocks/<key>.yaml   a report block document (kind: ReportBlock; spec: blocks or template)
 widgets/<key>.yaml         a dashboard widget document (kind: Widget; spec: query, fixedRange, visual, size, portal)
+dashboards/<key>.yaml      a shared dashboard (kind: Dashboard; spec: range, cells), installed after the widgets it places
 kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }

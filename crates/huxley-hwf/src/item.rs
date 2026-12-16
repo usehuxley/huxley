@@ -37,6 +37,8 @@ pub enum ItemKind {
     ReportBlock,
     /// A dashboard widget (ADR-134).
     Widget,
+    /// A shared dashboard (ADR-134).
+    Dashboard,
 }
 
 /// The metadata keys of the flat shape (`key` is the item's, given
@@ -53,6 +55,7 @@ impl ItemKind {
             Self::Report => "Report",
             Self::ReportBlock => "ReportBlock",
             Self::Widget => "Widget",
+            Self::Dashboard => "Dashboard",
         }
     }
 
@@ -65,6 +68,7 @@ impl ItemKind {
             Self::Report => &["record", "page", "parameters", "data", "blocks", "template"],
             Self::ReportBlock => &["blocks", "template"],
             Self::Widget => &["query", "fixedRange", "visual", "size", "portal"],
+            Self::Dashboard => &["range", "cells"],
         }
     }
 
@@ -77,6 +81,7 @@ impl ItemKind {
             "reports" => Some(Self::Report),
             "report_blocks" | "report-blocks" => Some(Self::ReportBlock),
             "widgets" => Some(Self::Widget),
+            "dashboards" => Some(Self::Dashboard),
             _ => None,
         }
     }
