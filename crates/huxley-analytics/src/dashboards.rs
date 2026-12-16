@@ -429,6 +429,29 @@ pub fn check_portal(
     Ok(())
 }
 
+/// Widens the transaction's scope to every organization, returning the
+/// scope it had: a library at an organization is placed by those below it,
+/// which may not see it (the published versions are read, nothing else).
+async fn widen(conn: &mut PgConnection) -> AnalyticsResult<Option<String>> {
+    let prev: Option<String> =
+        sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
+            .fetch_one(&mut *conn)
+            .await?;
+    sqlx::query("SELECT set_config('huxley.org_scope', '*', true)")
+        .execute(conn)
+        .await?;
+    Ok(prev)
+}
+
+/// Puts back the scope [`widen`] returned.
+async fn restore(conn: &mut PgConnection, prev: Option<String>) -> AnalyticsResult<()> {
+    sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
+        .bind(prev.unwrap_or_default())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// The library widgets `keys` refer to from `org_id`: each the published
 /// version of the nearest at the organization or above it (not archived).
 pub async fn library(
@@ -443,6 +466,7 @@ pub async fn library(
     if keys.is_empty() {
         return Ok(out);
     }
+    let prev = widen(&mut *conn).await?;
     let rows: Vec<(String, Uuid, String, i32, Json)> = sqlx::query_as(
         "SELECT DISTINCT ON (w.key) w.key, w.id, w.name, w.current_version, v.spec \
            FROM widgets w JOIN organizations o ON o.id = w.org_id \
@@ -453,8 +477,9 @@ pub async fn library(
     )
     .bind(keys)
     .bind(org_id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
+    restore(conn, prev).await?;
     for (key, id, name, version, spec) in rows {
         if let Ok(spec) = serde_json::from_value::<WidgetSpec>(spec) {
             out.insert(
@@ -478,6 +503,7 @@ pub async fn available(
     conn: &mut PgConnection,
     org_id: Uuid,
 ) -> AnalyticsResult<Vec<LibraryWidget>> {
+    let prev = widen(&mut *conn).await?;
     let rows: Vec<(String, Uuid, String, i32, Json)> = sqlx::query_as(
         "SELECT DISTINCT ON (w.key) w.key, w.id, w.name, w.current_version, v.spec \
            FROM widgets w JOIN organizations o ON o.id = w.org_id \
@@ -486,8 +512,9 @@ pub async fn available(
           ORDER BY w.key, nlevel(o.path) DESC",
     )
     .bind(org_id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
+    restore(conn, prev).await?;
     let mut out: Vec<LibraryWidget> = rows
         .into_iter()
         .filter_map(|(key, id, name, version, spec)| {

@@ -520,6 +520,51 @@ async fn dashboards_place_library_widgets_by_key() {
         "This widget isn't available here."
     );
 
+    // Acme's people can't see the root's library, but Acme's dashboard
+    // places its widgets: a portal widget lets it into the portal, once
+    // the widget that isn't there is gone.
+    let (status, problem) = call(
+        app,
+        owner,
+        "PATCH",
+        &format!("/api/v1/dashboards/{id}"),
+        json!({ "name": "Acme board", "portal": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/cells/2/widget");
+    let (status, saved) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/dashboards/{id}/draft"),
+        json!({ "revision": 1, "spec": { "cells": [
+            { "id": "a", "x": 0, "y": 0, "w": 3, "h": 2, "widget": "open-tickets" },
+            { "id": "b", "x": 3, "y": 0, "w": 3, "h": 2, "widget": "open-tickets", "title": "Still open" }
+        ] } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = call(
+        app,
+        owner,
+        "POST",
+        &format!("/api/v1/dashboards/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (status, shown) = call(
+        app,
+        owner,
+        "PATCH",
+        &format!("/api/v1/dashboards/{id}"),
+        json!({ "name": "Acme board", "portal": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["portal"], true);
+
     // A new version of the widget shows on the dashboard at once.
     let mut changed = open_tickets();
     changed["visual"]["type"] = json!("table");
