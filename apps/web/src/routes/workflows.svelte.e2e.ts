@@ -797,17 +797,25 @@ spec:
   steps:
     - { id: first, type: transform, output: "first {{ inputs.name }}" }
     - { id: second, type: transform, output: "{{ steps.first.output }}!" }
+    # Still running after \`second\`: opening it must survive the live updates.
+    - { id: pause, type: wait, duration: 1s }
   outputs: { result: "{{ steps.second.output }}" }
 `);
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 		await startRun(page, { inputs: '{"name": "Ada"}' });
-		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
+		const steps = page.getByRole('list', { name: 'Steps' });
+		const second = steps.getByRole('listitem').filter({
+			has: page.getByText('second', { exact: true })
+		});
+		await expect(second).toBeVisible({ timeout: 20_000 });
+		await second.getByText('second', { exact: true }).click();
+		await expect(page.getByLabel('Run outputs')).toContainText('"result": "first Ada!"', {
+			timeout: 20_000
+		});
 		const firstRun = page.url();
 
-		const steps = page.getByRole('list', { name: 'Steps' });
-		await steps.getByText('second', { exact: true }).click();
-		await page.getByRole('button', { name: 'Run Again From Here' }).click();
+		await second.getByRole('button', { name: 'Run Again From Here' }).click();
 		await expect(page).not.toHaveURL(firstRun);
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"result": "first Ada!"');

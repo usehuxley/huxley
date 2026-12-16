@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft, Lightbulb, Sparkles } from '@lucide/svelte';
 	import { Button, Card, tray } from '@usehuxley/ui';
@@ -67,14 +68,16 @@
 			null
 	);
 	let picked = $state<string | null>(null);
-	let opened = $state<string | null>(null);
+	// Steps whose details are open. Kept here, not only in the DOM: each live
+	// update re-renders the step rows, which re-applies `open` from this.
+	const opened = new SvelteSet<string>();
 	async function pick(stepId: string) {
 		picked = stepId;
 		const step =
 			run.steps.find((s) => s.stepId === stepId && s.status === 'failed') ??
 			run.steps.findLast((s) => s.stepId === stepId);
 		if (!step) return;
-		opened = step.stepKey;
+		opened.add(step.stepKey);
 		await tick();
 		document
 			.getElementById(`step-${step.stepKey}`)
@@ -202,7 +205,13 @@
 			<ol class="flex flex-col divide-y divide-border" aria-label="Steps">
 				{#each run.steps as step (step.stepKey)}
 					<li class="scroll-mt-24 py-2 first:pt-0 last:pb-0" id="step-{step.stepKey}">
-						<details open={opened === step.stepKey}>
+						<details
+							open={opened.has(step.stepKey)}
+							ontoggle={(e) => {
+								if (e.currentTarget.open) opened.add(step.stepKey);
+								else opened.delete(step.stepKey);
+							}}
+						>
 							<summary class="flex cursor-pointer items-center justify-between gap-4">
 								<span class="min-w-0">
 									<span class="font-mono text-sm text-fg">{step.stepKey}</span>

@@ -63,6 +63,9 @@ test.describe('saved ticket views', () => {
 		await page.goto(`/tickets?view=open&org=${org}`);
 		const table = page.getByRole('table', { name: 'Tickets' });
 		await expect(table).toContainText(`New mouse ${stamp}`);
+		// The filter applies on change, once the page is hydrated: a choice
+		// made before then is lost.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Priority').selectOption('p1');
 		await expect(table).not.toContainText(`New mouse ${stamp}`);
 		await expect(table).toContainText(`Server down ${stamp}`);
@@ -106,6 +109,7 @@ test.describe('saved ticket views', () => {
 		await page.goto(`/tickets?view=open&org=${org}`);
 		const table = page.getByRole('table', { name: 'Tickets' });
 		await expect(table.getByRole('row')).toHaveCount(3);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Select all').check();
 		const bar = page.getByRole('form', { name: 'Change selected tickets' });
 		await expect(bar).toContainText('2 selected');
