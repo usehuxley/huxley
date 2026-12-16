@@ -1,12 +1,11 @@
 //! Exporting dashboards (ADR-052): each widget's answer as a table, in CSV
-//! (blocks one after another), XLSX (a sheet per widget) or PDF (tables on
-//! A4 pages, in the bundled Noto Sans, embedded as a subset by
-//! `huxley-pdf-fonts`). Written here, without further dependencies.
+//! (blocks one after another) or XLSX (a sheet per widget), written here
+//! without further dependencies. PDFs draw the grid with its charts, so
+//! they're written by `huxley_reports::dashboard`, which also runs these.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use huxley_pdf_fonts::{self as fonts, Font};
 use serde_json::Value as Json;
 
 use crate::Answer;
@@ -311,192 +310,9 @@ pub fn xlsx(tables: &[Table]) -> std::io::Result<Vec<u8>> {
     Ok(zip.finish().map_err(std::io::Error::other)?.into_inner())
 }
 
-const PAGE_W: f64 = 595.0;
-const PAGE_H: f64 = 842.0;
-const MARGIN: f64 = 40.0;
-
-/// Lines laid out on pages: (font, size, x, y, text).
-type Page = Vec<(Font, f64, f64, f64, String)>;
-
-const REGULAR: Font = Font::SANS;
-const BOLD: Font = Font::SANS.bold(true);
-
-/// Lays text out down A4 pages.
-struct Layout {
-    pages: Vec<Page>,
-    y: f64,
-}
-
-impl Layout {
-    /// Text at `x`, `gap` below the last line (0: on the same line), on a
-    /// new page when this one is full.
-    fn line(&mut self, font: Font, size: f64, x: f64, text: String, gap: f64) {
-        if self.y - gap < MARGIN {
-            self.pages.push(Vec::new());
-            self.y = PAGE_H - MARGIN;
-        }
-        self.y -= gap;
-        let y = self.y;
-        self.pages
-            .last_mut()
-            .expect("a page")
-            .push((font, size, x, y, text));
-    }
-
-    /// A table row: each cell in its column, cut to fit.
-    fn row(&mut self, font: Font, cells: Vec<String>, col_w: f64) {
-        for (i, text) in cells.into_iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let x = MARGIN + col_w * i as f64;
-            self.line(
-                font,
-                9.0,
-                x,
-                fonts::fit(font, 9.0, col_w - 4.0, &text),
-                if i == 0 { 13.0 } else { 0.0 },
-            );
-        }
-    }
-}
-
-fn layout(heading: &str, subheading: &str, tables: &[Table]) -> Vec<Page> {
-    let mut l = Layout {
-        pages: vec![Vec::new()],
-        y: PAGE_H - MARGIN,
-    };
-    let width = PAGE_W - 2.0 * MARGIN;
-    l.line(
-        BOLD,
-        16.0,
-        MARGIN,
-        fonts::fit(BOLD, 16.0, width, heading),
-        16.0,
-    );
-    l.line(
-        REGULAR,
-        9.0,
-        MARGIN,
-        fonts::fit(REGULAR, 9.0, width, subheading),
-        14.0,
-    );
-    for t in tables {
-        l.line(
-            BOLD,
-            12.0,
-            MARGIN,
-            fonts::fit(BOLD, 12.0, width, &t.title),
-            26.0,
-        );
-        if let Some(note) = &t.note {
-            l.line(
-                REGULAR,
-                9.0,
-                MARGIN,
-                fonts::fit(REGULAR, 9.0, width, note),
-                13.0,
-            );
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let col_w = width / t.columns.len().max(1) as f64;
-        if !t.columns.is_empty() {
-            l.row(BOLD, t.columns.clone(), col_w);
-        }
-        for r in &t.rows {
-            l.row(
-                REGULAR,
-                r.iter().map(|c| c.text().to_owned()).collect(),
-                col_w,
-            );
-        }
-    }
-    l.pages
-}
-
-/// The tables as a PDF: a heading, a subheading (e.g. the range), then
-/// each table, on as many A4 pages as it takes.
-pub fn pdf(heading: &str, subheading: &str, tables: &[Table]) -> Vec<u8> {
-    let pages = layout(heading, subheading, tables);
-    // The pages' content first: it decides which glyphs the fonts carry.
-    let mut usage = fonts::Usage::new();
-    let contents: Vec<Vec<u8>> = pages
-        .iter()
-        .map(|page| {
-            page.iter()
-                .fold(String::new(), |mut out, (font, size, x, y, text)| {
-                    let _ = writeln!(
-                        out,
-                        "BT /{} {size} Tf {x:.1} {y:.1} Td {} Tj ET",
-                        fonts::resource(*font),
-                        usage.show(*font, text)
-                    );
-                    out
-                })
-                .into_bytes()
-        })
-        .collect();
-    let embedding = usage.embed();
-    let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
-    let mut offsets: Vec<usize> = Vec::new();
-    let object = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, body: &[u8]| -> usize {
-        offsets.push(out.len());
-        let n = offsets.len();
-        out.extend_from_slice(format!("{n} 0 obj\n").as_bytes());
-        out.extend_from_slice(body);
-        out.extend_from_slice(b"\nendobj\n");
-        n
-    };
-    // 1 catalog, 2 pages, then the fonts, then a page and its content for
-    // each page.
-    let first_page = 3 + embedding.objects();
-    let kids = (0..pages.len()).fold(String::new(), |mut acc, i| {
-        let _ = write!(acc, "{} 0 R ", first_page + i * 2);
-        acc
-    });
-    object(&mut out, &mut offsets, b"<< /Type /Catalog /Pages 2 0 R >>");
-    object(
-        &mut out,
-        &mut offsets,
-        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()).as_bytes(),
-    );
-    let font_refs = embedding.write(|body| object(&mut out, &mut offsets, body));
-    for (i, content) in contents.iter().enumerate() {
-        object(
-            &mut out,
-            &mut offsets,
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] \
-                 /Resources << /Font << {font_refs}>> >> /Contents {} 0 R >>",
-                first_page + i * 2 + 1
-            )
-            .as_bytes(),
-        );
-        let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
-        stream.extend_from_slice(content);
-        stream.extend_from_slice(b"\nendstream");
-        object(&mut out, &mut offsets, &stream);
-    }
-    let xref = out.len();
-    out.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
-    );
-    for o in &offsets {
-        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
-    }
-    out.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            offsets.len() + 1
-        )
-        .as_bytes(),
-    );
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
-
-    use huxley_pdf_fonts::testing::{embedded_subsets, extract};
 
     use super::*;
 
@@ -552,78 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn pdf_text_is_unicode_in_embedded_subset_fonts() {
-        let polish = "Zażółć gęślą jaźń — Łódź";
-        let greek = "Τιμολόγια ανά ουρά";
-        let cyrillic = "Заявки по очереди: Київ";
-        let tables = vec![Table {
-            title: greek.into(),
-            columns: vec!["Очередь".into(), "Liczba".into()],
-            rows: vec![
-                vec![Cell::Text(cyrillic.into()), Cell::Number("12".into())],
-                vec![Cell::Text("Ελλάδα".into()), Cell::Number("3".into())],
-            ],
-            note: Some("Wierszy: 2 — Σημείωση".into()),
-        }];
-        let bytes = pdf(polish, "Ostatnie 30 dni", &tables);
-        let (lines, objects) = extract(&bytes);
-        let all = lines.join("\n");
-        for want in [polish, greek, cyrillic, "Очередь", "Ελλάδα", "Σημείωση"]
-        {
-            assert!(all.contains(want), "{want} not in {all}");
-        }
-        assert!(!all.contains('?') && !all.contains('\u{fffd}'), "{all}");
-        // Regular and bold, each a subset of the glyphs used.
-        let (files, names) = embedded_subsets(&objects);
-        assert_eq!(names.len(), 2);
-        for file in files {
-            assert!(fonts::number_of_glyphs(file).unwrap() < 80);
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        assert!(!text.contains("Helvetica") && !text.contains("WinAnsi"));
-    }
-
-    #[test]
-    fn long_cells_are_cut_to_their_column_by_width() {
-        let wide = "W".repeat(60);
-        let narrow = "i".repeat(100);
-        let t = Table {
-            title: "T".into(),
-            columns: vec!["A".into(), "B".into(), "C".into()],
-            rows: vec![vec![Cell::Text(wide), Cell::Text(narrow), Cell::Empty]],
-            note: None,
-        };
-        let pages = layout("H", "S", &[t]);
-        let col_w = (PAGE_W - 2.0 * MARGIN) / 3.0;
-        let cells: Vec<_> = pages[0]
-            .iter()
-            .filter(|(_, size, ..)| (*size - 9.0).abs() < 1e-9)
-            .collect();
-        let (w, i) = (&cells[cells.len() - 3].4, &cells[cells.len() - 2].4);
-        assert!(w.ends_with("...") && i.ends_with("..."));
-        assert!(i.len() > w.len(), "narrow letters fit more");
-        for (font, size, _, _, text) in &cells {
-            assert!(fonts::width(*font, *size, text) <= col_w - 4.0);
-        }
-    }
-
-    #[test]
-    fn pdf_is_a_pdf_with_its_pages() {
-        let many = vec![Table {
-            title: "Long".into(),
-            columns: vec!["N".into()],
-            rows: (0..200)
-                .map(|i| vec![Cell::Number(i.to_string())])
-                .collect(),
-            note: None,
-        }];
-        let bytes = pdf("Report (café)", "Last 30 days", &many);
-        let text = String::from_utf8_lossy(&bytes);
-        assert!(text.starts_with("%PDF-1.4") && text.trim_end().ends_with("%%EOF"));
-        assert!(text.contains("/Count 4 "), "200 rows take four pages");
-        let (lines, _) = extract(&bytes);
-        assert_eq!(lines[0], "Report (café)");
-        assert_eq!(lines.iter().filter(|l| l.as_str() == "199").count(), 1);
+    fn sheet_names_and_columns() {
         assert_eq!(sheet_name("Bad/Name:[x]", &mut vec![]), "BadNamex");
         assert_eq!(column(27), "AB");
     }
@@ -744,8 +489,12 @@ pub async fn tables(
     out
 }
 
-/// The tables written out as `format`, headed by the dashboard's name and
-/// the range.
+/// The tables written out as CSV or XLSX, headed by the dashboard's name
+/// and the range.
+///
+/// # Errors
+/// Writing the workbook failed, or `format` is a PDF (drawn by
+/// `huxley_reports::dashboard`, not from tables).
 pub fn render(
     format: Format,
     heading: &str,
@@ -756,6 +505,8 @@ pub fn render(
     match format {
         Format::Csv => Ok(csv(&format!("{heading} ({sub})"), tables)),
         Format::Xlsx => xlsx(tables),
-        Format::Pdf => Ok(pdf(heading, &sub, tables)),
+        Format::Pdf => Err(std::io::Error::other(
+            "dashboard PDFs are drawn by huxley_reports::dashboard",
+        )),
     }
 }

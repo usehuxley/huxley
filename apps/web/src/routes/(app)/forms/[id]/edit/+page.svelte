@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -7,14 +8,18 @@
 		ArchiveRestore,
 		ChevronRight,
 		ClipboardList,
+		Code,
 		Ellipsis,
 		ExternalLink,
+		Eye,
 		History,
 		Link2,
 		Pencil,
+		PencilRuler,
 		Trash2
 	} from '@lucide/svelte';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
+	import CanvasModes from '#lib/library/CanvasModes.svelte';
 	import { Popover } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import {
@@ -131,6 +136,21 @@
 	const previewOptions = (name: string): string =>
 		resolve('/(app)/forms/[id]/fields/[name]/options', { id: item.id, name });
 
+	// The designer fills the form in when previewing.
+	let previewing = $state(false);
+	type CanvasMode = 'design' | 'code' | 'preview';
+	let canvasMode: CanvasMode = $derived(
+		mode === 'yaml' ? 'code' : previewing ? 'preview' : 'design'
+	);
+	function switchTo(next: CanvasMode) {
+		if (next === 'code') {
+			toYaml();
+			return;
+		}
+		if (mode === 'yaml' && !toDesigner()) return;
+		previewing = next === 'preview';
+	}
+
 	function toYaml() {
 		yamlText = formYaml(built.schema, built.ui);
 		mode = 'yaml';
@@ -139,12 +159,13 @@
 		const parsed = specOf(yamlText);
 		if (!parsed) {
 			toast.push({ title: 'Fix the YAML first.', tone: 'danger' });
-			return;
+			return false;
 		}
 		fields = builderFieldsOf(parsed.schema, parsed.ui);
 		selected = null;
 		picking = null;
 		mode = 'designer';
+		return true;
 	}
 
 	// Where it's filed, for the breadcrumb.
@@ -187,8 +208,7 @@
 			if (unsaved && !blocked) saveForm?.requestSubmit();
 		}
 	}
-	const menuItem =
-		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
+	const menuItem = menuButton();
 	const ACTION_FOR = [
 		{ value: '', label: 'Nothing (fill it in from Forms)' },
 		{ value: 'client', label: 'Clients' },
@@ -278,29 +298,6 @@
 			</div>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
-			<div
-				class="flex overflow-hidden rounded-control border border-border-strong"
-				role="tablist"
-				aria-label="Editor"
-			>
-				{#each [{ value: 'designer', label: 'Designer' }, { value: 'yaml', label: 'YAML' }] as const as tab (tab.value)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={mode === tab.value}
-						class="px-3 py-1.5 text-[12.5px] font-semibold {mode === tab.value
-							? 'bg-fg text-surface'
-							: 'text-fg-muted hover:text-fg'}"
-						onclick={() => {
-							if (tab.value === mode) return;
-							if (tab.value === 'yaml') toYaml();
-							else toDesigner();
-						}}
-					>
-						{tab.label}
-					</button>
-				{/each}
-			</div>
 			<Button variant="secondary" size="sm" onclick={() => (submissionsOpen = true)}>
 				<ClipboardList size={15} /> Submissions
 			</Button>
@@ -364,7 +361,7 @@
 									return keep();
 								}}
 							>
-								<button type="submit" class="{menuItem} {item.archived ? '' : 'text-danger'}">
+								<button type="submit" class={menuButton(item.archived ? 'default' : 'archive')}>
 									{#if item.archived}
 										<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 									{:else}
@@ -375,7 +372,7 @@
 							{#if !item.system}
 								<button
 									type="button"
-									class="{menuItem} text-danger"
+									class={menuButton('delete')}
 									onclick={() => {
 										moreOpen = false;
 										deleteOpen = true;
@@ -404,12 +401,15 @@
 			ui={built.ui}
 			optionsUrl={previewOptions}
 			{overview}
+			preview={previewing}
+			corner={modes}
 		/>
 	{:else}
 		<div
 			class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"
 		>
 			<div class="flex min-h-[28rem] min-w-0 flex-col gap-3 bg-surface p-3 lg:min-h-0">
+				<div class="flex justify-end">{@render modes()}</div>
 				<p class="text-sm text-fg-muted">
 					<span class="font-mono">schema</span> is a JSON Schema of the answers;
 					<span class="font-mono">ui</span> holds hints, e.g. the fields'
@@ -452,6 +452,18 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet modes()}
+	<CanvasModes
+		value={canvasMode}
+		options={[
+			{ value: 'design', label: 'Design', Icon: PencilRuler },
+			{ value: 'code', label: 'Code', Icon: Code },
+			{ value: 'preview', label: 'Preview', Icon: Eye }
+		]}
+		onselect={switchTo}
+	/>
+{/snippet}
 
 {#snippet sectionTitle(text: string)}
 	<h3 class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">{text}</h3>

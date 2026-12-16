@@ -54,7 +54,12 @@ test.describe('forms', () => {
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(formName);
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		// Design, Code and Preview switch at the designer's top right.
+		await expect(
+			page.getByRole('region', { name: 'Form designer' }).getByRole('radio', { name: 'Design' })
+		).toHaveAttribute('aria-checked', 'true');
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await expect(page.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'true');
 		await page.getByLabel('Definition').fill(
 			JSON.stringify({
 				schema: {
@@ -71,7 +76,7 @@ test.describe('forms', () => {
 		await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
 		await expect(page.getByText('Draft saved.')).toBeVisible();
 		// The designer shows them.
-		await page.getByRole('tab', { name: 'Designer' }).click();
+		await page.getByRole('radio', { name: 'Design' }).click();
 		await expect(fieldCards(page)).toHaveCount(2);
 		// Published, it's what people fill in.
 		await publishVersion(page, 1);
@@ -83,7 +88,7 @@ test.describe('forms', () => {
 		await page.getByLabel('Name').fill(`Laptops ${suffix}`);
 		await page.getByLabel('Key', { exact: true }).fill(`laptops-${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
 kind: Workflow
 metadata: { key: laptops-${suffix}, name: Laptops ${suffix} }
@@ -193,7 +198,7 @@ spec:
 		await expect(rename).toBeHidden();
 
 		// The YAML behind it.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await expect(page.getByLabel('Definition')).toContainText('department:');
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			required: string[];
@@ -298,7 +303,7 @@ spec:
 
 		// What's behind it (the YAML view; the saved schema is JSON): questions in
 		// the schema, the rest in the hints.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const schema = JSON.parse(await page.locator('input[name="schema"]').inputValue()) as {
 			properties: Record<string, Record<string, unknown>>;
 		};

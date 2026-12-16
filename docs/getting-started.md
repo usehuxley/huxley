@@ -6,7 +6,7 @@ This tutorial builds a workflow that greets someone, tests it, publishes it, and
 
 Open **Workflows**. Give it a name, for example *Greeter*, with the key `greeter`, and select **Create**.
 
-A new workflow starts as a draft with one step. Open the **YAML** tab to see the whole document:
+A new workflow starts as a draft with one step. Switch the canvas to **Code** (top right) to see the whole document:
 
 ```yaml
 apiVersion: usehuxley.io/v1

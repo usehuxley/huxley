@@ -140,7 +140,7 @@ The designer's code view shows the template the blocks compile to. A report can 
 | `<header>`, `<footer>` | On every page, with `<page-number/>` and `<page-count/>`. |
 | `<h1>`…`<h3>`, `<p>`, `<b>`, `<i>`, `<span>`, `<br/>` | Text. |
 | `<table widths="3,1">`, `<tr header="true">`, `<th>`, `<td colspan="2">` | Tables (`border="rows\|grid\|none"`, `stripe`, `header-background`). |
-| `<chart type="bar" title="…" height="180">` with `<point label value/>` or `<series name>` | Charts. |
+| `<chart type="bar" title="…" height="180">` with `<point label value/>` or `<series name>` | Charts: `type` is `bar`, `line`, `area` or `pie`; `stacked="true"` adds series up, `orientation="horizontal"` lays bars across, `donut="true"` makes a pie a donut, `legend="top"` or `"false"`. |
 | `<img src="data:…" width height optional="true"/>` | Images. |
 | `<columns gap>`, `<column width>` | Side by side. |
 | `<div background border padding keep-together>` | A box. |

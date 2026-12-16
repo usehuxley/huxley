@@ -151,7 +151,7 @@ Widgets also show outside dashboards (ADR-134), laid out on the same grid. Each 
 
 ### Download and email
 
-- **Download:** on a dashboard, **Download** gives a **PDF**, an **Excel** workbook (a sheet per widget) or a **CSV**, for the range and organization you're looking at, with the numbers you may see. Charts come out as their tables. `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…`.
+- **Download:** on a dashboard, **Download** gives a **PDF**, an **Excel** workbook (a sheet per widget) or a **CSV**, for the range and organization you're looking at, with the numbers you may see. The PDF is the dashboard as it shows: the grid on landscape pages (A4, or Letter where your browser's locale uses it), numbers in their format and threshold colors, bars, lines, areas and donuts drawn as charts, code visuals drawn from their SVG, and text cells as written; pages break between rows. The workbook and CSV hold each widget's numbers as a table. `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…&paper=a4|letter`.
 - **Email Regularly** (with `workflow:write`, shared or prebuilt dashboards): pick how often (every day, every Monday or the 1st of the month), the hour, the format and who gets it (you, administrators, or a team).
   - It's made as a workflow with a schedule trigger and the `core.report.send` step, so you can change, pause or follow it under Workflows.
   - Recipients get the numbers of your current organization and those below (ADR-052).

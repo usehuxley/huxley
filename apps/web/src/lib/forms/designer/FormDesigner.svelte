@@ -22,7 +22,9 @@
 		schema,
 		ui,
 		optionsUrl,
-		overview
+		overview,
+		preview = false,
+		corner
 	}: {
 		fields?: BuilderField[];
 		selected?: number | null;
@@ -36,6 +38,10 @@
 		optionsUrl?: (name: string) => string;
 		/** The side panel when nothing is selected. */
 		overview: Snippet;
+		/** Fill the form in instead of designing it. */
+		preview?: boolean;
+		/** Controls at the canvas's top right. */
+		corner?: Snippet;
 	} = $props();
 
 	const labelOf = (f: BuilderField) => f.label.trim() || f.name;
@@ -97,6 +103,8 @@
 			{schema}
 			{ui}
 			{optionsUrl}
+			{preview}
+			{corner}
 		/>
 	</div>
 	<aside

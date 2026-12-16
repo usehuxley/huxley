@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Archive, ArchiveRestore, History, Trash2, TriangleAlert } from '@lucide/svelte';
@@ -91,8 +92,6 @@
 			if (unsaved && previewSchema !== undefined) saveForm?.requestSubmit();
 		}
 	}
-	const menuItem =
-		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
 </script>
 
 <svelte:head>
@@ -193,7 +192,7 @@
 						return ({ update }) => update({ reset: false });
 					}}
 				>
-					<button type="submit" class="{menuItem} {script.archived ? '' : 'text-danger'}">
+					<button type="submit" class={menuButton(script.archived ? 'default' : 'archive')}>
 						{#if script.archived}
 							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 						{:else}
@@ -204,7 +203,7 @@
 				{#if !script.system}
 					<button
 						type="button"
-						class="{menuItem} text-danger"
+						class={menuButton('delete')}
 						onclick={() => {
 							close();
 							deleteOpen = true;

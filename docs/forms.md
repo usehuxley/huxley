@@ -14,7 +14,7 @@ A form's editor is laid out like the workflow editor. The form is drawn on a can
 
 Each field has a **name in workflows**, which a workflow reads as `inputs.<name>`. It's made from the label until you change it, and uses lowercase letters, digits and underscores.
 
-**YAML** shows the definition behind the fields (`schema` and `ui`, as in the form's [file](adr/0130-item-documents.md)), with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
+**Code** (next to **Design** and **Preview** at the canvas's top right) shows the definition behind the fields as YAML (`schema` and `ui`, as in the form's [file](adr/0130-item-documents.md)), with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back to **Design**.
 
 **Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive**, **Restore** and **Delete…**. Deleting a form removes its versions, links and submissions too. It's refused while an active workflow has a form trigger on it: the confirmation lists which, and archiving them first lets it go (`DELETE /api/v1/forms/{id}`, 409 with `usedBy`).
 

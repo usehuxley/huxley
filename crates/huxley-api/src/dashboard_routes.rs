@@ -908,10 +908,13 @@ pub struct ExportParams {
     pub range: Option<String>,
     /// Only this organization and those below.
     pub org_id: Option<Uuid>,
+    /// A PDF's paper, landscape: `a4` (the default) or `letter`.
+    pub paper: Option<String>,
 }
 
-/// Downloads a dashboard: each widget's numbers (as you may see them) as a
-/// CSV, an XLSX workbook (a sheet per widget) or a PDF.
+/// Downloads a dashboard, each widget as you may see it: a CSV or an XLSX
+/// workbook (a sheet per widget) of their numbers, or a PDF of the grid as
+/// it shows, charts and code visuals drawn.
 #[utoipa::path(get, path = "/api/v1/dashboards/{id}/export", operation_id = "export_dashboard", tag = "analytics",
     params(("id" = String, Path), ExportParams),
     responses((status = 200, description = "The file", content_type = "application/octet-stream", body = Vec<u8>)))]
@@ -924,6 +927,11 @@ pub async fn export_dashboard(
     use huxley_analytics::export;
     let format = export::Format::parse(&params.format)
         .ok_or_else(|| ApiError::validation().with_field_error("/format", "csv, xlsx or pdf"))?;
+    let paper = match params.paper.as_deref() {
+        None | Some("") => huxley_reports::dashboard::Paper::default(),
+        Some(p) => huxley_reports::dashboard::Paper::parse(p)
+            .ok_or_else(|| ApiError::validation().with_field_error("/paper", "a4 or letter"))?,
+    };
     let dashboard = visible(&state, &authed, &id).await?;
     let range = params
         .range
@@ -968,8 +976,17 @@ pub async fn export_dashboard(
         };
         resolved.insert(key, found);
     }
-    let tables = export::tables(&pool, &state.analytics, &dashboard, &range, &resolved).await;
-    let bytes = export::render(format, &dashboard.name, &range, &tables).map_err(db_err)?;
+    let bytes = huxley_reports::dashboard::export(
+        &pool,
+        &state.analytics,
+        &dashboard,
+        &range,
+        &resolved,
+        format,
+        paper,
+    )
+    .await
+    .map_err(db_err)?;
     let name = export::file_name(&dashboard.name, format);
     axum::response::Response::builder()
         .header(axum::http::header::CONTENT_TYPE, format.content_type())
