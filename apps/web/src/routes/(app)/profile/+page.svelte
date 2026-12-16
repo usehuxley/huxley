@@ -120,8 +120,8 @@
 		<div>
 			<h1 class="text-2xl font-semibold text-fg">Your profile</h1>
 			<p class="mt-1 text-fg-muted">
-				Manage your password, passkeys, recovery codes, API tokens, connected apps, and where you're
-				signed in.
+				Manage your password, passkeys, recovery codes, notifications, API tokens, connected apps,
+				and where you're signed in.
 			</p>
 		</div>
 		<!-- On phones the top bar has no Sign out: it's here. -->
@@ -176,6 +176,59 @@
 			<p class="text-sm text-fg-muted">Password resets and notifications go here.</p>
 		{/if}
 	</Card>
+
+	{#if data.notificationPreferences.length > 0}
+		<div id="notifications" class="scroll-mt-4">
+			<Card
+				title="Notifications"
+				description="How you're notified. Security notices always come both ways."
+			>
+				<ul class="flex flex-col divide-y divide-border" aria-label="Notification settings">
+					{#each data.notificationPreferences as pref (pref.kind)}
+						<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+							<p class="flex items-center gap-2 text-sm text-fg">
+								{pref.description}
+								{#if pref.mandatory}<Badge>Always on</Badge>{/if}
+							</p>
+							<form
+								method="POST"
+								action="?/notificationPreference"
+								class="flex items-center gap-4 text-sm"
+								use:enhance={() =>
+									async ({ result, update }) => {
+										await update({ reset: false });
+										if (result.type === 'failure')
+											toast.push({ title: 'Could not save.', tone: 'danger' });
+									}}
+							>
+								<input type="hidden" name="kind" value={pref.kind} />
+								<label class="flex items-center gap-1.5">
+									<input
+										type="checkbox"
+										name="inApp"
+										checked={pref.inApp}
+										disabled={pref.mandatory}
+										aria-label="In Huxley: {pref.description}"
+										onchange={(e) => e.currentTarget.form?.requestSubmit()}
+									/> In Huxley
+								</label>
+								<label class="flex items-center gap-1.5">
+									<input
+										type="checkbox"
+										name="email"
+										checked={pref.email}
+										disabled={pref.mandatory}
+										aria-label="Email: {pref.description}"
+										onchange={(e) => e.currentTarget.form?.requestSubmit()}
+									/> Email
+								</label>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		</div>
+	{/if}
 
 	<Card title="Change password" description="Changing it signs you out everywhere else.">
 		<form
