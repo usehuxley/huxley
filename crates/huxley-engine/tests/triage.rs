@@ -674,3 +674,156 @@ async fn reports_are_rendered_and_emailed_by_key_or_for_a_record() {
     assert_eq!(sent[1].subject, "Your ticket");
     assert!(sent[1].attachments[0].bytes.starts_with(b"%PDF-1.4"));
 }
+
+/// The number of pages in a PDF.
+fn pdf_pages(pdf: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(pdf);
+    let rest = &text[text.find("/Type /Pages").expect("a page tree")..];
+    rest[rest.find("/Count ").unwrap() + 7..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the organizations, the report and four runs
+async fn a_record_report_from_a_workflow_sees_what_the_run_sees() {
+    let Some(db) = isolated("report_send_scope").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = org(&mut tx, root, "provider").await;
+    let acme = org(&mut tx, provider, "client").await;
+    let acme_site = org(&mut tx, acme, "client").await;
+    let globex = org(&mut tx, provider, "client").await;
+    for module in ["crm", "contracts", "billing"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    // An invoice report: a page, and one more for each invoice its query
+    // returns.
+    let made = huxley_reports::store::create(
+        &mut tx,
+        &ctx,
+        huxley_reports::store::Kind::Report,
+        provider,
+        &huxley_reports::store::NewItem {
+            key: "per-invoice".into(),
+            name: "Per invoice".into(),
+            description: None,
+            spec: json!({
+                "record": "invoice",
+                "data": { "invoices": {
+                    "source": "invoices", "measures": [{ "fn": "count" }], "dimensions": [{ "field": "number" }]
+                } },
+                "blocks": [
+                    { "type": "text", "text": "Invoice {{ record.number }}" },
+                    { "type": "markup", "content": "{% for r in data.invoices %}<page-break/><p>{{ r.number }}</p>{% endfor %}" }
+                ]
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    huxley_reports::store::publish(
+        &mut tx,
+        &ctx,
+        huxley_reports::store::Kind::Report,
+        made.summary.id,
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let invoice = async |org: Uuid| {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing_invoices (id, org_id, status, issued_on) VALUES ($1, $2, 'sent', current_date)",
+        )
+        .bind(id)
+        .bind(org)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+        id
+    };
+    let acme_invoice = invoice(acme).await;
+    invoice(acme_site).await;
+    let globex_invoice = invoice(globex).await;
+
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (mailer, sent) = huxley_email::Mailer::memory();
+    let engine = Engine::with_config(pools.app.clone(), crypto, &EngineConfig::default())
+        .with_mailer(mailer);
+    let yaml = |record: Uuid| {
+        format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: invoice-pdf, name: Invoice PDF }}\nspec:\n  steps:\n    \
+             - id: send\n      type: core.report.send\n      with: {{ report: per-invoice, record_id: \"{record}\", to: ops@example.com }}\n"
+        )
+    };
+    // A run at Acme: Acme's invoice, with Acme's and its site's invoices
+    // (never Globex's).
+    let (status, error) = run_pack(
+        &engine,
+        &pools,
+        acme,
+        Uuid::now_v7(),
+        &yaml(acme_invoice),
+        "manual",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    // A run at Acme can't read Globex's invoice, nor a run at the site
+    // Acme's (above it).
+    let (status, error) = run_pack(
+        &engine,
+        &pools,
+        acme,
+        Uuid::now_v7(),
+        &yaml(globex_invoice),
+        "manual",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(
+        error.unwrap().to_string().contains("no such record"),
+        "not found in the run's scope"
+    );
+    let (status, _) = run_pack(
+        &engine,
+        &pools,
+        acme_site,
+        Uuid::now_v7(),
+        &yaml(acme_invoice),
+        "manual",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Failed);
+    // A run at the provider: the same, the record's organization and below.
+    let (status, error) = run_pack(
+        &engine,
+        &pools,
+        provider,
+        Uuid::now_v7(),
+        &yaml(acme_invoice),
+        "manual",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    for mail in sent.iter() {
+        assert_eq!(
+            pdf_pages(&mail.attachments[0].bytes),
+            3,
+            "cover, Acme, site"
+        );
+    }
+}

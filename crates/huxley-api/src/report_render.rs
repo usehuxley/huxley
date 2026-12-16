@@ -36,9 +36,49 @@ pub(crate) enum QueryAs<'a> {
     /// The person rendering, with their own permission to each source,
     /// narrowed to `org` and below when given.
     Viewer(&'a Authed, Option<Uuid>),
-    /// A record's organization and those below it (record PDFs: whoever
-    /// may see the record sees what its report shows about it).
-    Record(Uuid),
+    /// A record's PDF (record org, who downloads it): the record's
+    /// organization and those below it, narrowed to what the downloader
+    /// can see there. A source they can't read gives no rows rather than
+    /// an error: whoever may see the record can always download it.
+    Record(Uuid, Downloader<'a>),
+}
+
+/// Who downloads a record's PDF.
+#[derive(Clone, Copy)]
+pub(crate) enum Downloader<'a> {
+    /// Staff (or an API token): each source at the organizations where
+    /// they hold its permission (and its module is on), as on a dashboard.
+    Staff(&'a Authed),
+    /// A portal account: its own company only, as every portal read.
+    Portal(&'a crate::portal_routes::PortalAuthed),
+}
+
+impl Downloader<'_> {
+    /// Where the downloader may read `source` (`key` is how the report
+    /// named it).
+    async fn scope(&self, state: &AppState, key: &str, source: &Source) -> ApiResult<OrgScope> {
+        match self {
+            Self::Staff(authed) => {
+                let (permission, module) = if Source::is_dataset(key) {
+                    (huxley_analytics::datasets::PERMISSION, None)
+                } else {
+                    (source.permission, source.module)
+                };
+                authed.permission_scope(state, permission, module).await
+            }
+            Self::Portal(authed) => Ok(authed.scope()),
+        }
+    }
+}
+
+/// `scope` within `orgs` (a record's organization and those below it).
+fn within(scope: OrgScope, orgs: &[Uuid]) -> Scope {
+    match scope {
+        OrgScope::System => Scope::Orgs(orgs.to_vec()),
+        OrgScope::Orgs(mine) => {
+            Scope::Orgs(orgs.iter().copied().filter(|o| mine.contains(o)).collect())
+        }
+    }
 }
 
 async fn subtree(state: &AppState, org: Uuid) -> ApiResult<Vec<Uuid>> {
@@ -89,7 +129,9 @@ pub(crate) async fn run_queries(
     }
     let pool = state.read_db.as_ref().unwrap_or(&state.db).clone();
     let narrow = match who {
-        QueryAs::Viewer(_, Some(org)) | QueryAs::Record(org) => Some(subtree(state, *org).await?),
+        QueryAs::Viewer(_, Some(org)) | QueryAs::Record(org, _) => {
+            Some(subtree(state, *org).await?)
+        }
         QueryAs::Viewer(_, None) => None,
     };
     for (name, query) in &spec.data {
@@ -118,9 +160,15 @@ pub(crate) async fn run_queries(
                         }
                     })?
             }
-            QueryAs::Record(_) => {
-                let scope = Scope::Orgs(narrow.clone().unwrap_or_default());
-                (source_for_record(state, &q.source, &scope).await?, scope)
+            QueryAs::Record(_, by) => {
+                // The source is found over the record's organizations (a
+                // dataset defined there or above); its rows are read only
+                // where the downloader can see them.
+                let orgs = narrow.clone().unwrap_or_default();
+                let source =
+                    source_for_record(state, &q.source, &Scope::Orgs(orgs.clone())).await?;
+                let scope = within(by.scope(state, &q.source, &source).await?, &orgs);
+                (source, scope)
             }
         };
         let scope = match (scope, &narrow) {
@@ -288,11 +336,14 @@ pub(crate) async fn record_spec(
     Ok(spec.unwrap_or_else(|| huxley_reports::builtin::of(kind).spec))
 }
 
-/// A record's PDF with the report chosen for its kind (else the built-in).
+/// A record's PDF with the report chosen for its kind (else the built-in),
+/// its queries limited to what `by` can see (callers have already checked
+/// that `by` may see the record).
 pub(crate) async fn render_record(
     state: &AppState,
     kind: RecordKind,
     data: RecordData,
+    by: Downloader<'_>,
 ) -> ApiResult<Response> {
     let spec = record_spec(state, data.org_id, kind).await?;
     let params = huxley_reports::params::resolve(&spec.parameters, &Map::new())
@@ -302,7 +353,7 @@ pub(crate) async fn render_record(
         state,
         &spec,
         ctx,
-        &QueryAs::Record(data.org_id),
+        &QueryAs::Record(data.org_id, by),
         data.org_id,
         &data.title,
     )

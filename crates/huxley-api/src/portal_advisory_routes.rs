@@ -180,6 +180,7 @@ pub async fn portal_review_pdf(
         &state,
         huxley_reports::RecordKind::BusinessReview,
         crate::advisory_review_routes::review_data(&d),
+        crate::report_render::Downloader::Portal(&authed),
     )
     .await
 }

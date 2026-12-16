@@ -379,8 +379,13 @@ pub async fn business_review_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let data = report_record(&state, &authed, id).await?;
-    crate::report_render::render_record(&state, huxley_reports::RecordKind::BusinessReview, data)
-        .await
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::BusinessReview,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await
 }
 
 /// A business review for a report (ADR-133), after checking `advisory:read`.

@@ -444,7 +444,13 @@ pub async fn ticket_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<axum::response::Response> {
     let data = report_record(&state, &authed, id).await?;
-    crate::report_render::render_record(&state, huxley_reports::RecordKind::Ticket, data).await
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::Ticket,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await
 }
 
 /// A ticket for a report, after checking `ticket:read`: the ticket with

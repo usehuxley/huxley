@@ -1,5 +1,6 @@
 //! What a report sees as `record` for each record kind (ADR-133), and
-//! loading a record by id (system scope: callers check who may see it).
+//! loading a record by id (in the connection's scope: callers read it as
+//! whoever renders it, or check who may see it first).
 //! The API's PDF routes and the workflow step share these.
 
 use serde_json::{Value as Json, json};
@@ -175,7 +176,8 @@ pub async fn review_items(
     Ok(items)
 }
 
-/// Loads record `id` of `kind` (none: not found).
+/// Loads record `id` of `kind` in the connection's scope (none: not found
+/// there).
 pub async fn load(
     conn: &mut PgConnection,
     kind: RecordKind,

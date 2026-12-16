@@ -85,6 +85,7 @@ pub async fn pdf(
         &state,
         huxley_reports::RecordKind::Invoice,
         crate::billing_routes::invoice_data(&i),
+        crate::report_render::Downloader::Portal(&authed),
     )
     .await
 }

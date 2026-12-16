@@ -1,7 +1,9 @@
 //! Rendering a report for an organization without a person: a workflow
-//! step (ADR-133). The report is found by key from the organization up;
-//! its queries cover the organization and those below it; a record must
-//! belong there too.
+//! step, and so scheduled sends (ADR-133). It runs with the run's scope,
+//! as every workflow step does: the report is found by key from the
+//! organization up; the record is read at the organization and below (one
+//! elsewhere isn't found); its queries cover the organization and those
+//! below it (a record's report: the record's organization and below).
 
 use std::collections::BTreeMap;
 
@@ -186,6 +188,8 @@ pub async fn render(
     record_id: Option<Uuid>,
     params: &Map<String, Json>,
 ) -> Result<RenderedFile, RunError> {
+    // Reports, report blocks, branding and datasets are found from the
+    // organization up: those reads are system scope.
     let mut tx = begin_scoped(pool, &OrgScope::System)
         .await
         .map_err(internal)?;
@@ -196,10 +200,17 @@ pub async fn render(
     let orgs = subtree(&mut tx, org_id).await?;
     let record: Option<RecordData> = match (spec.record, record_id) {
         (Some(kind), Some(id)) => {
-            let data = records::load(&mut tx, kind, id)
+            // The record is read as the run reads everything else: at its
+            // organization and below, so one elsewhere isn't found.
+            let mut scoped = begin_scoped(pool, &OrgScope::Orgs(orgs.clone()))
                 .await
-                .map_err(internal)?
-                .ok_or_else(|| RunError::Input("record_id".into(), "no such record".into()))?;
+                .map_err(internal)?;
+            let data = records::load(&mut scoped, kind, id)
+                .await
+                .map_err(internal)?;
+            scoped.commit().await.map_err(internal)?;
+            let data =
+                data.ok_or_else(|| RunError::Input("record_id".into(), "no such record".into()))?;
             if !orgs.contains(&data.org_id) {
                 return Err(RunError::Input(
                     "record_id".into(),
@@ -235,10 +246,13 @@ pub async fn render(
     if let Some(r) = record {
         ctx["record"] = r.record;
     }
+    // Queries cover the run's organization and those below it (a record's
+    // report: the record's organization and below, within that).
     let scope = huxley_analytics::Scope::Orgs(if for_org == org_id {
         orgs
     } else {
-        subtree(&mut tx, for_org).await?
+        let below = subtree(&mut tx, for_org).await?;
+        below.into_iter().filter(|o| orgs.contains(o)).collect()
     });
     let (data, columns) = queries(pool, cache, &mut tx, &spec, &ctx, &scope).await?;
     ctx["data"] = data;
