@@ -130,6 +130,7 @@ pub mod update_routes;
 pub mod user_routes;
 mod variable_routes;
 pub mod vault_routes;
+mod vendor_routes;
 mod workflow_routes;
 pub mod workforce_routes;
 

@@ -1,4 +1,7 @@
-//! Vendors an organization buys from.
+//! The vendors directory (ADR-132): the companies a provider buys from and
+//! that it and its clients depend on. Purchase orders and vendor risk
+//! assessments (the grc module) point at a directory vendor, and clients
+//! can be marked as using one.
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
@@ -15,6 +18,7 @@ use crate::{InventoryError, InventoryResult, required, text};
 #[serde(rename_all = "camelCase")]
 pub struct Vendor {
     pub id: Uuid,
+    /// The provider organization it belongs to.
     pub org_id: Uuid,
     pub name: String,
     pub account_number: Option<String>,
@@ -28,6 +32,13 @@ pub struct Vendor {
     pub active: bool,
     /// Purchase orders not yet received or cancelled.
     pub open_orders: i64,
+    /// Clients marked as using it (that you can see).
+    pub clients: i64,
+    /// Vendor risk assessments of it (that you can see).
+    pub assessments: i64,
+    /// The highest criticality among its active risk assessments: `low`,
+    /// `medium`, `high` or `critical`.
+    pub criticality: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -67,8 +78,13 @@ const fn yes() -> bool {
 const SELECT: &str = "SELECT v.id, v.org_id, v.name, v.account_number, v.email, v.phone, v.website, v.address, \
         v.currency, v.payment_terms, v.notes, v.active, \
         (SELECT count(*) FROM procurement_orders o WHERE o.vendor_id = v.id \
-           AND o.status NOT IN ('received', 'cancelled')) AS open_orders, v.created_at \
-   FROM procurement_vendors v";
+           AND o.status NOT IN ('received', 'cancelled')) AS open_orders, \
+        (SELECT count(*) FROM vendor_clients c WHERE c.vendor_id = v.id) AS clients, \
+        (SELECT count(*) FROM grc_vendors g WHERE g.vendor_id = v.id) AS assessments, \
+        (SELECT g.criticality FROM grc_vendors g WHERE g.vendor_id = v.id AND g.status = 'active' \
+          ORDER BY CASE g.criticality WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END \
+          LIMIT 1) AS criticality, v.created_at \
+   FROM vendors v";
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +95,8 @@ pub struct VendorFilter {
     /// Include vendors no longer used.
     #[serde(default)]
     pub all: bool,
+    /// Only vendors this client uses.
+    pub client_id: Option<Uuid>,
 }
 
 pub async fn list(conn: &mut PgConnection, filter: &VendorFilter) -> InventoryResult<Vec<Vendor>> {
@@ -96,10 +114,14 @@ pub async fn list(conn: &mut PgConnection, filter: &VendorFilter) -> InventoryRe
             )
         });
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE ($1::text IS NULL OR v.name ILIKE $1) AND ($2 OR v.active) ORDER BY v.name LIMIT 500"
+        "{SELECT} WHERE ($1::text IS NULL OR v.name ILIKE $1) AND ($2 OR v.active) \
+           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM vendor_clients c \
+                                            WHERE c.vendor_id = v.id AND c.org_id = $3)) \
+         ORDER BY lower(v.name) LIMIT 1000"
     )))
     .bind(q)
     .bind(filter.all)
+    .bind(filter.client_id)
     .fetch_all(conn)
     .await?)
 }
@@ -112,13 +134,22 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> InventoryResult<Vendor> {
         .ok_or(InventoryError::NotFound)
 }
 
+/// The vendor's provider organization.
 pub async fn org_of(conn: &mut PgConnection, id: Uuid) -> InventoryResult<Option<Uuid>> {
     Ok(
-        sqlx::query_scalar("SELECT org_id FROM procurement_vendors WHERE id = $1")
+        sqlx::query_scalar("SELECT org_id FROM vendors WHERE id = $1")
             .bind(id)
             .fetch_optional(conn)
             .await?,
     )
+}
+
+/// The provider organization at or above `org`.
+pub async fn provider_of(conn: &mut PgConnection, org: Uuid) -> InventoryResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT huxley_provider_of($1)")
+        .bind(org)
+        .fetch_one(conn)
+        .await?)
 }
 
 struct Checked {
@@ -151,16 +182,7 @@ async fn check(
             "a three-letter code, e.g. USD",
         ));
     }
-    let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM procurement_vendors WHERE org_id = $1 AND lower(name) = lower($2) \
-            AND id IS DISTINCT FROM $3)",
-    )
-    .bind(org_id)
-    .bind(&name)
-    .bind(id)
-    .fetch_one(&mut *conn)
-    .await?;
-    if taken {
+    if taken(&mut *conn, org_id, &name, id).await? {
         return Err(InventoryError::invalid(
             "name",
             "there's already a vendor by that name",
@@ -179,16 +201,41 @@ async fn check(
     })
 }
 
+/// Whether the provider has another vendor by that name (ignoring case),
+/// whether or not the caller can see it.
+async fn taken(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    name: &str,
+    id: Option<Uuid>,
+) -> InventoryResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM vendors WHERE org_id = $1 AND lower(name) = lower($2) \
+            AND id IS DISTINCT FROM $3)",
+    )
+    .bind(org_id)
+    .bind(name)
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     org_id: Uuid,
     input: &VendorInput,
 ) -> InventoryResult<Vendor> {
+    if provider_of(&mut *conn, org_id).await? != Some(org_id) {
+        return Err(InventoryError::invalid(
+            "orgId",
+            "vendors belong to a provider organization; mark clients as using them instead",
+        ));
+    }
     let c = check(&mut *conn, org_id, None, input).await?;
     let id = huxley_core::new_id();
     sqlx::query(
-        "INSERT INTO procurement_vendors (id, org_id, name, account_number, email, phone, website, address, \
+        "INSERT INTO vendors (id, org_id, name, account_number, email, phone, website, address, \
             currency, payment_terms, notes, active) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
@@ -218,6 +265,47 @@ pub async fn create(
     get(conn, id).await
 }
 
+/// The provider's vendor by this name (ignoring case), added to the
+/// directory (with `website`) when there's none. Run in system scope: the
+/// caller may only see the client it's adding the vendor for.
+pub async fn find_or_add(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    provider: Uuid,
+    name: &str,
+    website: Option<&str>,
+) -> InventoryResult<Uuid> {
+    let name = required("name", name, 200)?;
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM vendors WHERE org_id = $1 AND lower(name) = lower($2)")
+            .bind(provider)
+            .bind(&name)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let v = create(
+        conn,
+        ctx,
+        provider,
+        &VendorInput {
+            name,
+            account_number: None,
+            email: None,
+            phone: None,
+            website: website.map(str::to_owned),
+            address: None,
+            currency: usd(),
+            payment_terms: None,
+            notes: None,
+            active: true,
+        },
+    )
+    .await?;
+    Ok(v.id)
+}
+
 pub async fn update(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -227,7 +315,7 @@ pub async fn update(
     let current = get(&mut *conn, id).await?;
     let c = check(&mut *conn, current.org_id, Some(id), input).await?;
     sqlx::query(
-        "UPDATE procurement_vendors SET name = $2, account_number = $3, email = $4, phone = $5, website = $6, \
+        "UPDATE vendors SET name = $2, account_number = $3, email = $4, phone = $5, website = $6, \
             address = $7, currency = $8, payment_terms = $9, notes = $10, active = $11, updated_at = now() \
           WHERE id = $1",
     )
@@ -256,24 +344,32 @@ pub async fn update(
     get(conn, id).await
 }
 
-/// Removes a vendor with no purchase orders (turn others off instead).
+/// Removes a vendor with no purchase orders or risk assessments (turn
+/// others off instead). Run where the provider is in scope.
 pub async fn delete(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
 ) -> InventoryResult<()> {
     let current = get(&mut *conn, id).await?;
-    let used: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1)")
-            .bind(id)
-            .fetch_one(&mut *conn)
-            .await?;
-    if used {
+    let (orders, assessed): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1), \
+                EXISTS (SELECT 1 FROM grc_vendors WHERE vendor_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if orders {
         return Err(InventoryError::Conflict(
             "it has purchase orders; turn it off instead".into(),
         ));
     }
-    sqlx::query("DELETE FROM procurement_vendors WHERE id = $1")
+    if assessed {
+        return Err(InventoryError::Conflict(
+            "it has vendor risk assessments; turn it off instead".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM vendors WHERE id = $1")
         .bind(id)
         .execute(&mut *conn)
         .await?;
@@ -285,6 +381,144 @@ pub async fn delete(
             .target("vendor", id)
             .details(json!({ "name": current.name })),
     )
+    .await?;
+    Ok(())
+}
+
+/// A client marked as using a vendor.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct VendorClient {
+    pub org_id: Uuid,
+    pub org_name: String,
+    /// The client's vendor risk assessment of it, if there is one.
+    pub assessment_id: Option<Uuid>,
+    /// The client's purchase orders to it.
+    pub orders: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// The clients (that the caller can see) using a vendor.
+pub async fn clients(conn: &mut PgConnection, vendor: Uuid) -> InventoryResult<Vec<VendorClient>> {
+    Ok(sqlx::query_as(
+        "SELECT c.org_id, o.name AS org_name, \
+            (SELECT g.id FROM grc_vendors g WHERE g.vendor_id = c.vendor_id AND g.org_id = c.org_id) AS assessment_id, \
+            (SELECT count(*) FROM procurement_orders p WHERE p.vendor_id = c.vendor_id AND p.org_id = c.org_id) AS orders, \
+            c.created_at \
+         FROM vendor_clients c JOIN organizations o ON o.id = c.org_id \
+         WHERE c.vendor_id = $1 ORDER BY lower(o.name)",
+    )
+    .bind(vendor)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Marks `org` (an organization below the vendor's provider) as using the
+/// vendor.
+pub async fn add_client(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    vendor: Uuid,
+    org: Uuid,
+) -> InventoryResult<Vec<VendorClient>> {
+    let current = get(&mut *conn, vendor).await?;
+    if org == current.org_id || provider_of(&mut *conn, org).await? != Some(current.org_id) {
+        return Err(InventoryError::invalid(
+            "orgId",
+            "a client of the vendor's provider",
+        ));
+    }
+    let added = sqlx::query(
+        "INSERT INTO vendor_clients (vendor_id, org_id, created_by) VALUES ($1, $2, $3) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(vendor)
+    .bind(org)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if added > 0 {
+        audit::record(
+            &mut *conn,
+            ctx,
+            AuditRecord::new("vendor.client_added")
+                .org(current.org_id)
+                .target("vendor", vendor)
+                .details(json!({ "name": current.name, "clientId": org })),
+        )
+        .await?;
+    }
+    clients(conn, vendor).await
+}
+
+/// No longer marks `org` as using the vendor. Refused while the client has
+/// a risk assessment of it or purchase orders to it: they need the client
+/// to see the vendor.
+pub async fn remove_client(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    vendor: Uuid,
+    org: Uuid,
+) -> InventoryResult<()> {
+    let current = get(&mut *conn, vendor).await?;
+    let (assessed, ordered): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM grc_vendors WHERE vendor_id = $1 AND org_id = $2), \
+                EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1 AND org_id = $2)",
+    )
+    .bind(vendor)
+    .bind(org)
+    .fetch_one(&mut *conn)
+    .await?;
+    if assessed {
+        return Err(InventoryError::Conflict(
+            "the client has a vendor risk assessment of it".into(),
+        ));
+    }
+    if ordered {
+        return Err(InventoryError::Conflict(
+            "the client has purchase orders to it".into(),
+        ));
+    }
+    let removed = sqlx::query("DELETE FROM vendor_clients WHERE vendor_id = $1 AND org_id = $2")
+        .bind(vendor)
+        .bind(org)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    if removed == 0 {
+        return Err(InventoryError::NotFound);
+    }
+    audit::record(
+        conn,
+        ctx,
+        AuditRecord::new("vendor.client_removed")
+            .org(current.org_id)
+            .target("vendor", vendor)
+            .details(json!({ "name": current.name, "clientId": org })),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Marks `org` as using the vendor unless it's the vendor's provider: an
+/// order or risk assessment there needs the organization to see it.
+pub async fn ensure_client(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    vendor: Uuid,
+    org: Uuid,
+) -> InventoryResult<()> {
+    sqlx::query(
+        "INSERT INTO vendor_clients (vendor_id, org_id, created_by) \
+         SELECT v.id, $2, $3 FROM vendors v WHERE v.id = $1 AND v.org_id <> $2 \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(vendor)
+    .bind(org)
+    .bind(ctx.actor.id())
+    .execute(conn)
     .await?;
     Ok(())
 }

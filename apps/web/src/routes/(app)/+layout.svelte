@@ -167,7 +167,7 @@
 				label: 'Advisory',
 				icon: ShieldCheck,
 				href: '/compliance/programs',
-				paths: ['/advisory', '/compliance'],
+				paths: ['/advisory', '/compliance', '/vendors/risk'],
 				menu: [
 					{
 						label: 'Advisory',
@@ -203,7 +203,11 @@
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),
 							...item(on('grc') && can('grc:read'), '/compliance/policies', 'Policies'),
-							...item(on('grc') && can('grc:read'), '/compliance/vendors', 'Vendor Risk'),
+							...item(
+								on('grc') && can('grc:read') && can('vendor:read'),
+								'/vendors/risk',
+								'Vendor Risk'
+							),
 							...item(on('grc'), '/compliance/my-policies', 'Policies to Read'),
 							...item(
 								on('grc') && (can('grc:read') || can('grc:manage')),
@@ -225,6 +229,7 @@
 				icon: Briefcase,
 				href: '/billing',
 				paths: [
+					'/vendors',
 					'/inventory',
 					'/purchasing',
 					'/billing',
@@ -248,6 +253,7 @@
 					{
 						label: 'Supply',
 						items: [
+							...item((on('inventory') || on('grc')) && can('vendor:read'), '/vendors', 'Vendors'),
 							...item(on('inventory') && can('procurement:read'), '/purchasing', 'Purchasing'),
 							...item(on('inventory') && can('inventory:read'), '/inventory', 'Inventory')
 						]

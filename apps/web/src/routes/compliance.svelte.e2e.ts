@@ -730,5 +730,13 @@ test.describe('vendor risk', () => {
 		await expect(page.getByRole('list', { name: 'Vendor risks' })).toContainText(
 			`Backup vendor breach ${stamp}`
 		);
+
+		// It's in the shared vendors directory, with its contact details there.
+		await openFromMenu(page, 'Vendors');
+		await page.getByRole('link', { name: `Backups ${stamp}` }).click();
+		await expect(page.getByRole('tab', { name: 'Risk (1)' })).toBeVisible();
+		await page.locator('#vendor-email').fill(`help@backups-${stamp}.example`);
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByText(`help@backups-${stamp}.example`).first()).toBeVisible();
 	});
 });

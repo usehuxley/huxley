@@ -126,7 +126,7 @@ const SELECT: &str = "SELECT o.id, o.org_id, o.number, o.vendor_id, v.name AS ve
         coalesce((SELECT sum(round(x.quantity * x.unit_cost, 2)) FROM procurement_order_lines x \
                    WHERE x.order_id = o.id), 0) AS total, \
         o.version, o.created_at, o.updated_at \
-   FROM procurement_orders o JOIN procurement_vendors v ON v.id = o.vendor_id \
+   FROM procurement_orders o JOIN vendors v ON v.id = o.vendor_id \
    LEFT JOIN inventory_locations l ON l.id = o.ship_to \
    LEFT JOIN users c ON c.id = o.created_by LEFT JOIN users a ON a.id = o.approved_by";
 
@@ -265,20 +265,23 @@ async fn check(
     org_id: Uuid,
     input: &OrderInput,
 ) -> InventoryResult<Header> {
-    let vendor: Option<(Uuid, String, bool)> =
-        sqlx::query_as("SELECT org_id, currency, active FROM procurement_vendors WHERE id = $1")
-            .bind(input.vendor_id)
-            .fetch_optional(&mut *conn)
-            .await?;
+    // A directory vendor of the buyer's provider.
+    let vendor: Option<(String, bool)> = sqlx::query_as(
+        "SELECT currency, active FROM vendors WHERE id = $1 AND org_id = huxley_provider_of($2)",
+    )
+    .bind(input.vendor_id)
+    .bind(org_id)
+    .fetch_optional(&mut *conn)
+    .await?;
     let currency = match vendor {
-        Some((o, _, false)) if o == org_id => {
+        Some((_, false)) => {
             return Err(InventoryError::invalid(
                 "vendorId",
                 "that vendor is turned off",
             ));
         }
-        Some((o, c, true)) if o == org_id => c,
-        _ => {
+        Some((c, true)) => c,
+        None => {
             return Err(InventoryError::invalid(
                 "vendorId",
                 "not a vendor of this organization",
@@ -434,6 +437,7 @@ pub async fn create(
     input: &OrderInput,
 ) -> InventoryResult<Order> {
     let h = check(&mut *conn, org_id, input).await?;
+    crate::vendors::ensure_client(&mut *conn, ctx, input.vendor_id, org_id).await?;
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO procurement_orders (id, org_id, vendor_id, currency, expected_on, ship_to, vendor_reference, \
@@ -500,6 +504,7 @@ pub async fn update(
 ) -> InventoryResult<Order> {
     let current = lock(&mut *conn, id, input.version, &[Status::Draft], "changed").await?;
     let h = check(&mut *conn, current.org_id, input).await?;
+    crate::vendors::ensure_client(&mut *conn, ctx, input.vendor_id, current.org_id).await?;
     sqlx::query(
         "UPDATE procurement_orders SET vendor_id = $2, currency = $3, expected_on = $4, ship_to = $5, \
             vendor_reference = $6, notes = $7, version = version + 1, updated_at = now() WHERE id = $1",
@@ -1116,7 +1121,7 @@ pub async fn suggestions(
                          WHERE o.status IN ('draft', 'submitted', 'approved', 'ordered', 'partially_received') \
                          GROUP BY x.item_id) oo ON oo.item_id = v.item_id \
              LEFT JOIN catalog_products p ON p.id = i.product_id \
-             LEFT JOIN procurement_vendors pv ON pv.org_id = i.org_id AND pv.active \
+             LEFT JOIN vendors pv ON pv.org_id = huxley_provider_of(i.org_id) AND pv.active \
                     AND lower(pv.name) = lower(p.vendor) \
             WHERE v.low_since IS NOT NULL AND v.org_id = $1) x \
           WHERE x.quantity > 0 ORDER BY x.vendor_name NULLS LAST, x.name",

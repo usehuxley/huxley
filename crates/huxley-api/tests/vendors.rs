@@ -1,0 +1,467 @@
+//! The vendors directory (ADR-132): provider-owned vendors, the clients
+//! that use them, and the purchase orders and vendor risk assessments that
+//! point at them.
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "vendors api passphrase";
+
+struct Setup {
+    app: axum::Router,
+    provider: Uuid,
+    client: Uuid,
+    other: Uuid,
+    owner: String,
+    tech: String,
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(&mut tx, &ctx, parent, kind, &unique(name))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn setup() -> Option<Setup> {
+    let pools = pools().await?;
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "servicedesk", "contracts", "inventory", "grc"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let provider = org(
+        &pools,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        "Directory MSP",
+    )
+    .await;
+    let client = org(&pools, provider, huxley_orgs::OrgKind::Client, "Clinic").await;
+    let other = org(&pools, provider, huxley_orgs::OrgKind::Client, "Bakery").await;
+    let owner = login(&app, &user(&pools, None).await).await;
+    let tech = login(&app, &user(&pools, Some(("technician", client))).await).await;
+    Some(Setup {
+        app,
+        provider,
+        client,
+        other,
+        owner,
+        tech,
+    })
+}
+
+/// A user, optionally with a built-in role at an organization.
+async fn user(pools: &TestPools, role_at: Option<(&str, Uuid)>) -> String {
+    let email = format!("{}@example.com", unique("vendors").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Vendor User", PASSWORD)
+        .await
+        .unwrap();
+    match role_at {
+        None => huxley_authz::grant_root_owner(&mut tx, &ctx, u.id)
+            .await
+            .unwrap(),
+        Some((role, org)) => {
+            sqlx::query(
+                "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+                 SELECT $1, $2, id, $3 FROM roles WHERE key = $4 AND is_system",
+            )
+            .bind(Uuid::now_v7())
+            .bind(u.id)
+            .bind(org)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    email
+}
+
+async fn login(app: &axum::Router, email: &str) -> String {
+    huxley_testkit::sign_in(app, email, PASSWORD).await
+}
+
+impl Setup {
+    async fn call(
+        &self,
+        cookie: &str,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie);
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn ok(
+        &self,
+        cookie: &str,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+        want: StatusCode,
+    ) -> Value {
+        let (status, v) = self.call(cookie, method, uri, body).await;
+        assert_eq!(status, want, "{method} {uri}: {v}");
+        v
+    }
+
+    async fn vendor(&self, name: &str) -> String {
+        let v = self
+            .ok(
+                &self.owner,
+                "POST",
+                "/api/v1/vendors",
+                Some(json!({ "orgId": self.provider, "vendor": { "name": name } })),
+                StatusCode::CREATED,
+            )
+            .await;
+        v["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn names(&self, cookie: &str, uri: &str) -> Vec<String> {
+        let list = self.ok(cookie, "GET", uri, None, StatusCode::OK).await;
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
+async fn clients_see_the_vendors_they_use_and_pick_them_for_vendor_risk() {
+    let Some(s) = setup().await else { return };
+    let backups = unique("Backups R Us");
+    let microsoft = unique("Microsoft");
+    let backups_id = s.vendor(&backups).await;
+    let ms_id = s.vendor(&microsoft).await;
+
+    // The directory is the provider's: not a client's, and one name each.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/vendors",
+            Some(json!({ "orgId": s.client, "vendor": { "name": "Elsewhere" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/vendors",
+            Some(json!({ "orgId": s.provider, "vendor": { "name": backups.to_uppercase() } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A technician at the client sees none of it until the client uses a vendor.
+    assert_eq!(
+        s.names(&s.tech, "/api/v1/vendors").await,
+        Vec::<String>::new()
+    );
+    let clients = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/vendors/{backups_id}/clients"),
+            Some(json!({ "orgId": s.client })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(clients[0]["orgId"], s.client.to_string());
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/vendors/{backups_id}/clients"),
+            Some(json!({ "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        s.names(&s.tech, "/api/v1/vendors").await,
+        vec![backups.clone()]
+    );
+    let (status, _) = s
+        .call(&s.tech, "GET", &format!("/api/v1/vendors/{ms_id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "PUT",
+            &format!("/api/v1/vendors/{backups_id}"),
+            Some(json!({ "name": "Renamed" })),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status}");
+    assert_eq!(
+        s.names(&s.owner, &format!("/api/v1/vendors?clientId={}", s.client))
+            .await,
+        vec![backups.clone()]
+    );
+
+    // The client's register picks from the directory: what it can see, or a name.
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(json!({ "orgId": s.client, "vendorId": ms_id, "criticality": "high" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let assessed = s
+        .ok(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(
+                json!({ "orgId": s.client, "vendorId": backups_id, "criticality": "critical",
+                "service": "Offsite backup" }),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(assessed["name"], backups.as_str());
+    assert_eq!(assessed["vendorId"], backups_id.as_str());
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(json!({ "orgId": s.client, "vendorId": backups_id, "criticality": "low" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let by_name = s
+        .ok(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(json!({ "orgId": s.client, "name": microsoft.to_lowercase(),
+                "criticality": "medium" })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(by_name["vendorId"], ms_id.as_str());
+    assert_eq!(by_name["name"], microsoft.as_str());
+    let mut seen = s.names(&s.tech, "/api/v1/vendors").await;
+    seen.sort();
+    let mut want = vec![backups.clone(), microsoft.clone()];
+    want.sort();
+    assert_eq!(seen, want);
+    let directory = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/vendors/{backups_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(directory["criticality"], "critical");
+    assert_eq!(directory["assessments"], 1);
+    assert_eq!(directory["clients"], 1);
+
+    // A new name joins the directory, used by the client.
+    let fresh = unique("Payroll Co");
+    let added = s
+        .ok(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/vendors",
+            Some(
+                json!({ "orgId": s.client, "name": fresh, "website": "https://payroll.example",
+                "criticality": "low" }),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(added["website"], "https://payroll.example");
+    let fresh_id = added["vendorId"].as_str().unwrap().to_owned();
+    let v = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/vendors/{fresh_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(v["orgId"], s.provider.to_string());
+
+    // Names live in the directory: renaming there shows in the register.
+    s.ok(
+        &s.owner,
+        "PUT",
+        &format!("/api/v1/vendors/{backups_id}"),
+        Some(json!({ "name": format!("{backups} Ltd"), "email": "help@backups.example" })),
+        StatusCode::OK,
+    )
+    .await;
+    let register = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/vendors?orgId={}", s.client),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert!(
+        register
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == format!("{backups} Ltd")),
+        "{register}"
+    );
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "PUT",
+            &format!("/api/v1/grc/vendors/{}", assessed["id"].as_str().unwrap()),
+            Some(json!({ "orgId": s.client, "name": "Other", "criticality": "low" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Usage stays while the client has an assessment; vendors with one aren't removed.
+    let clients = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/vendors/{backups_id}/clients"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(clients[0]["assessmentId"], assessed["id"]);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/vendors/{backups_id}/clients/{}", s.client),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/vendors/{backups_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // An order at another client marks the vendor as used there.
+    let parts_id = s.vendor(&unique("Parts Direct")).await;
+    s.ok(
+        &s.owner,
+        "POST",
+        "/api/v1/purchase-orders",
+        Some(json!({ "orgId": s.other, "order": { "vendorId": parts_id } })),
+        StatusCode::CREATED,
+    )
+    .await;
+    let clients = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/vendors/{parts_id}/clients"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(clients[0]["orgId"], s.other.to_string());
+    assert_eq!(clients[0]["orders"], 1);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/vendors/{parts_id}/clients/{}", s.other),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // A vendor nobody uses is unmarked and removed.
+    let short_id = s.vendor(&unique("Short Lived")).await;
+    s.ok(
+        &s.owner,
+        "POST",
+        &format!("/api/v1/vendors/{short_id}/clients"),
+        Some(json!({ "orgId": s.other })),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        &s.owner,
+        "DELETE",
+        &format!("/api/v1/vendors/{short_id}/clients/{}", s.other),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    s.ok(
+        &s.owner,
+        "DELETE",
+        &format!("/api/v1/vendors/{short_id}"),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+}
