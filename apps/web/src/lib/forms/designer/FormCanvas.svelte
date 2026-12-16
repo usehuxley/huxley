@@ -4,16 +4,8 @@
 	field (or use its arrows) to move it. Preview fills it in for real.
 -->
 <script lang="ts">
-	import {
-		ArrowDown,
-		ArrowUp,
-		Copy,
-		Eye,
-		GripVertical,
-		PencilRuler,
-		Plus,
-		Trash2
-	} from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Trash2 } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
 	import { FormRenderer } from '@usehuxley/ui';
 	import { duplicateField, moveField, type BuilderField } from '#lib/form-renderer/builder.ts';
 	import FieldPreview from './FieldPreview.svelte';
@@ -30,7 +22,9 @@
 		schema,
 		ui,
 		optionsUrl,
-		onchange
+		onchange,
+		preview = false,
+		corner
 	}: {
 		fields?: BuilderField[];
 		/** The field (by position) whose settings are open. */
@@ -49,9 +43,12 @@
 		optionsUrl?: (name: string) => string;
 		/** Fields were added, moved or removed. */
 		onchange?: () => void;
+		/** Fill it in for real instead of designing it. */
+		preview?: boolean;
+		/** Controls at the top right (the Design / Code / Preview switch). */
+		corner?: Snippet;
 	} = $props();
 
-	let mode = $state<'design' | 'preview'>('design');
 	let values = $state<Record<string, unknown>>({});
 
 	const labelOf = (f: BuilderField) => f.label.trim() || f.name;
@@ -116,27 +113,7 @@
 	<div
 		class="pointer-events-none sticky top-0 z-20 flex justify-end px-3 pt-3 [&>*]:pointer-events-auto"
 	>
-		<div
-			class="flex overflow-hidden rounded-control border border-border bg-surface shadow-sm"
-			role="radiogroup"
-			aria-label="Canvas"
-		>
-			{#each [{ value: 'design', label: 'Design', Icon: PencilRuler }, { value: 'preview', label: 'Preview', Icon: Eye }] as const as option (option.value)}
-				<button
-					type="button"
-					role="radio"
-					aria-checked={mode === option.value}
-					class="flex h-8 items-center gap-1.5 px-2.5 text-[12.5px] font-semibold {mode ===
-					option.value
-						? 'bg-accent text-white'
-						: 'text-fg-muted hover:bg-surface-sunken hover:text-fg'}"
-					onclick={() => (mode = option.value)}
-				>
-					<option.Icon size={14} />
-					{option.label}
-				</button>
-			{/each}
-		</div>
+		{@render corner?.()}
 	</div>
 
 	<div class="mx-auto mt-3 w-full max-w-2xl px-4 pb-16 sm:px-6">
@@ -158,7 +135,7 @@
 				{#if description}<span class="mt-1 block text-sm text-fg-muted">{description}</span>{/if}
 			</button>
 
-			{#if mode === 'preview'}
+			{#if preview}
 				<div class="px-6 py-5" aria-label="Form preview" role="group">
 					{#if fields.length === 0}
 						<p class="text-sm text-fg-muted">No fields yet.</p>

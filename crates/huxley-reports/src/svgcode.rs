@@ -150,15 +150,15 @@ fn valid(kind: Value, v: &str) -> bool {
 }
 
 #[derive(Debug)]
-struct Element {
-    name: String,
-    attrs: BTreeMap<String, String>,
-    children: Vec<Node>,
+pub(crate) struct Element {
+    pub(crate) name: String,
+    pub(crate) attrs: BTreeMap<String, String>,
+    pub(crate) children: Vec<Node>,
     line: usize,
 }
 
 #[derive(Debug)]
-enum Node {
+pub(crate) enum Node {
     Element(Element),
     Text(String),
 }
@@ -214,7 +214,7 @@ fn element(start: &BytesStart<'_>, line: usize) -> Result<Element, RenderError> 
 }
 
 /// Parses an SVG against the allow-list.
-fn parse(source: &str) -> Result<Element, RenderError> {
+pub(crate) fn parse(source: &str) -> Result<Element, RenderError> {
     let mut reader = quick_xml::Reader::from_str(source);
     let mut stack: Vec<Element> = Vec::new();
     let mut root: Option<Element> = None;

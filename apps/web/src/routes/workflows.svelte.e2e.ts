@@ -133,7 +133,7 @@ test.describe('workflows', () => {
 		await expect(start).toContainText('Webhook (off)');
 		await expect(start).not.toContainText('Schedule');
 		await save();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText('disabled: true');
 		await expect(yaml).not.toContainText('type: schedule');
@@ -157,7 +157,7 @@ test.describe('workflows', () => {
 		await keyField.fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long ${key}`);
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const steps = Array.from(
 			{ length: 80 },
 			(_, i) => `    - id: step_${i}\n      type: transform\n      output: "{{ inputs.name }}"`
@@ -190,7 +190,7 @@ test.describe('workflows', () => {
 		await expect(page.getByText('Not published', { exact: true })).toBeVisible();
 
 		// A broken reference saves, and is reported.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const editor = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await editor.fill(definition(key, 'Hi {{ steps.nope.output }}'));
 		await page.getByRole('button', { name: 'Save Draft' }).click();
@@ -254,7 +254,7 @@ test.describe('workflows', () => {
 		await expect(page.getByText('Says hello.')).toBeVisible();
 
 		// From the title again, with an unsaved YAML edit: the edit is saved with it.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText(`name: Retitled ${key}`);
 		await yaml.fill(`apiVersion: usehuxley.io/v1
@@ -453,7 +453,7 @@ spec:
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page
 			.getByRole('textbox', { name: 'Workflow YAML' })
 			.fill(definition(key, `{{ vars.${word} }} {{ inputs.name }}`));
@@ -476,7 +476,7 @@ spec:
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page
 			.getByRole('textbox', { name: 'Workflow YAML' })
 			.fill(definition(key, `{{ vars.${flag}.upper() }} {{ inputs.name }}`));
@@ -588,11 +588,35 @@ spec:
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The canvas can flow left to right instead; the same steps show.
-		const ltr = page.getByRole('radio', { name: 'Left to right' });
-		await ltr.click();
-		await expect(ltr).toHaveAttribute('aria-checked', 'true');
+		// One button in the canvas's controls flips it.
+		await page.getByRole('button', { name: 'Lay Out Left to Right' }).click();
+		const ttb = page.getByRole('button', { name: 'Lay Out Top to Bottom' });
+		await expect(ttb).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Step cheer, Transform' })).toBeAttached();
-		await page.getByRole('radio', { name: 'Top to bottom' }).click();
+		await ttb.click();
+		await expect(page.getByRole('button', { name: 'Lay Out Left to Right' })).toBeVisible();
+
+		// The minimap hides and shows, and stays hidden after a reload.
+		const minimap = page.getByRole('button', { name: 'Minimap' });
+		const map = page.locator('.svelte-flow__minimap');
+		await expect(minimap).toHaveAttribute('aria-pressed', 'true');
+		await expect(map).toBeVisible();
+		await minimap.click();
+		await expect(minimap).toHaveAttribute('aria-pressed', 'false');
+		await expect(map).toHaveCount(0);
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await expect(minimap).toHaveAttribute('aria-pressed', 'false');
+		await expect(map).toHaveCount(0);
+		await minimap.click();
+		await expect(map).toBeVisible();
+
+		// Design and Code switch at the canvas's top right.
+		const canvasModes = page.getByRole('radiogroup', { name: 'Canvas' });
+		await expect(canvasModes.getByRole('radio', { name: 'Design' })).toHaveAttribute(
+			'aria-checked',
+			'true'
+		);
 
 		// Finish edits what the workflow returns.
 		const finish = page.getByRole('button', { name: /^Finish: .*Edit outputs$/ });
@@ -614,7 +638,7 @@ spec:
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The YAML view shows the same document.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText('type: if');
 		await expect(yaml).toContainText('id: cheer');
@@ -660,7 +684,7 @@ spec:
 		await page.getByLabel('Name').fill(`Approve ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
 kind: Workflow
 metadata: { key: ${key}, name: Approve ${key} }
@@ -788,7 +812,7 @@ spec:
 		await page.getByLabel('Name').fill(`Rerun ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
 		await page.getByRole('button', { name: 'Create' }).click();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).fill(`apiVersion: usehuxley.io/v1
 kind: Workflow
 metadata: { key: ${key}, name: Rerun ${key} }
@@ -846,7 +870,7 @@ spec:
 		await replace('Query', '{ viewer { login } }');
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await expect(yaml).toContainText('type: graphql.request');
 		await expect(yaml).toContainText('url: https://api.example.com/graphql');

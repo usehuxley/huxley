@@ -56,7 +56,6 @@ test.describe('with the API', () => {
 			/^Good (morning|afternoon|evening), /
 		);
 		await expect(page.getByRole('navigation', { name: 'Spaces' })).toBeVisible();
-		await expect(page.getByText('Operational')).toBeVisible();
 
 		await page.getByRole('button', { name: /^Your account/ }).click();
 

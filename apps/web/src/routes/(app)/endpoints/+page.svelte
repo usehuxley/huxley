@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Button, FilterMenu, type FilterOption } from '@usehuxley/ui';
+	import { Button, FilterMenu, SearchBox, type FilterOption } from '@usehuxley/ui';
 	import {
 		Building2,
 		CircleDot,
 		Laptop,
 		MonitorSmartphone,
-		Search,
 		Settings,
 		ShieldAlert
 	} from '@lucide/svelte';
@@ -139,18 +138,7 @@
 		{/if}
 
 		<div class="mb-2.5 flex flex-wrap items-center gap-2">
-			<label
-				class="inline-flex h-[30px] w-64 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
-			>
-				<Search size={15} aria-hidden="true" />
-				<input
-					class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
-					placeholder="Search devices"
-					aria-label="Search devices"
-					autocomplete="off"
-					bind:value={query}
-				/>
-			</label>
+			<SearchBox label="Search devices" bind:value={query} />
 			<FilterMenu
 				label="Status"
 				icon={CircleDot}

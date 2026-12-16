@@ -24,7 +24,8 @@
 		check,
 		selected = $bindable(null),
 		picking = $bindable(null),
-		overview
+		overview,
+		corner
 	}: {
 		draft: Record<string, unknown>;
 		/** Edits to start from instead of the draft (unsaved ones kept from before). */
@@ -45,6 +46,8 @@
 		picking?: Insert | null;
 		/** The side panel when nothing is selected, under the problems. */
 		overview?: Snippet;
+		/** Controls at the canvas's top right (the Design / Code switch). */
+		corner?: Snippet;
 	} = $props();
 
 	// The working copy; replaced whenever the saved draft changes.
@@ -132,6 +135,9 @@
 				picking = insert;
 			}}
 		/>
+		{#if corner}
+			<div class="absolute top-3 right-3 z-10">{@render corner()}</div>
+		{/if}
 	</div>
 	<aside
 		class="flex min-h-0 flex-col border-t border-border bg-surface lg:border-t-0 lg:border-l"

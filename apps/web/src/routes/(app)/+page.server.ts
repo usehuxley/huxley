@@ -1,23 +1,6 @@
 import { api } from '#lib/server/api.ts';
 import { homeOrg } from '#lib/dashboards/server.ts';
-import { toPlatformStatus } from '#lib/status.ts';
-import { isApiProblem } from '@usehuxley/api-client';
 import type { PageServerLoad } from './$types';
-
-async function platformStatus(event: Parameters<PageServerLoad>[0]) {
-	try {
-		const { data, error } = await api(event).GET('/readyz', {
-			signal: AbortSignal.timeout(3000)
-		});
-		if (data) return toPlatformStatus({ ok: true, version: data.version });
-		return toPlatformStatus({
-			ok: false,
-			detail: isApiProblem(error) ? (error.detail ?? undefined) : undefined
-		});
-	} catch {
-		return toPlatformStatus(null);
-	}
-}
 
 /** Your day: what needs you, what waits on you, and what you started. */
 export const load: PageServerLoad = async (event) => {
@@ -28,8 +11,7 @@ export const load: PageServerLoad = async (event) => {
 	// The home page's widgets (ADR-134): the layout set at your top
 	// organization or above, each widget with your own numbers.
 	const home = can('dashboard:read') ? await homeOrg(event) : null;
-	const [status, work, approvals, runs, widgets] = await Promise.all([
-		platformStatus(event),
+	const [work, approvals, runs, widgets] = await Promise.all([
 		desk
 			? client
 					.GET('/api/v1/my-work')
@@ -65,7 +47,6 @@ export const load: PageServerLoad = async (event) => {
 		for (const w of workflows) names.set(w.id, w.name);
 	}
 	return {
-		status,
 		work,
 		widgets,
 		homeOrg: home,

@@ -48,7 +48,7 @@ With nothing selected, the side panel is the workflow's overview: its problems (
 
 ## The visual editor
 
-The **Visual** tab shows the workflow as a flow chart, from **Start** at the top:
+The canvas (**Design**, at its top right) shows the workflow as a flow chart, from **Start** at the top:
 
 - **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
 - **Completion handlers:** **If the run fails** always has its own column. **Add Handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
@@ -60,7 +60,7 @@ The **Visual** tab shows the workflow as a flow chart, from **Start** at the top
 - **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
 - **Problems:** shown as a badge on the step they belong to.
 
-Connections follow from the order and nesting of the steps, so the canvas can't build a workflow the format doesn't allow. Scroll or drag to move around, zoom with the controls, and use the minimap for large workflows. The arrows in the corner switch the flow between **top to bottom** and **left to right**; your browser remembers the choice. The **YAML** tab edits the same draft.
+Connections follow from the order and nesting of the steps, so the canvas can't build a workflow the format doesn't allow. Scroll or drag to move around, zoom with the controls at the bottom left, and use the minimap for large workflows. Two more buttons there flip the flow between top to bottom and left to right, and show or hide the minimap; your browser remembers both. **Code**, at the canvas's top right, edits the same draft as YAML.
 
 ## Lifecycle
 
@@ -161,7 +161,7 @@ Any trigger but `manual` can be switched off with `disabled: true` (in the visua
 | `core.kb.draft` | Drafts a knowledge article (`title`, Markdown `body`) tagged `ai-draft`, submits it for review unless `submit` is false, and links it to `ticket_id` (the `knowledge` module). With `template` (a [knowledge template](knowledge.md#templates)'s key), the article takes the template's category, visibility and tags, and its title when `title` is empty. Output: `{article_id, status}`. |
 | `core.kb.template` | Reads the [knowledge template](knowledge.md#templates) with key `template`, at the run's organization (or `org_id`) or the nearest one above. Output: `{found, key, name, description, title, body, visibility, tags}`; `found` is false, and the rest null, when there's none. |
 | `core.time.suggest` | Suggests `minutes` on a ticket to `user_id` (default its assignee) unless they logged time on it; they log or dismiss it from My time (see [Auto-documentation](servicedesk.md#auto-documentation)). Output: `{suggestion}`. |
-| `core.report.send` | Emails a [report](reports.md#delivery) as a PDF: `report` (a report's key, found from the run's organization up, or a record kind such as `invoice` for that kind's PDF), with `params`, or for `record_id`. Or a shared or prebuilt dashboard (`dashboard_id`), with the numbers of the run's organization and below over `range`, as `format` (`pdf`, `xlsx` or `csv`) (see [Download and email](analytics.md#download-and-email)). Sent to `to`: `user:`, `team:` or `role:` entries, or email addresses. Output: `{sent, file_name}`. |
+| `core.report.send` | Emails a [report](reports.md#delivery) as a PDF: `report` (a report's key, found from the run's organization up, or a record kind such as `invoice` for that kind's PDF), with `params`, or for `record_id`. Or a shared or prebuilt dashboard (`dashboard_id`), with the numbers of the run's organization and below over `range`, as `format` (`pdf`, `xlsx` or `csv`; a PDF on landscape `paper`, `a4` or `letter`) (see [Download and email](analytics.md#download-and-email)). Sent to `to`: `user:`, `team:` or `role:` entries, or email addresses. Output: `{sent, file_name}`. |
 | `core.change.decide` | Records a submitted change's decision (`decision`: approved or rejected, `by`, `comment`), raising `change.approved` or `change.rejected` (see [Change management](changes.md)). Output: the change. |
 | `core.project.scope.decide` | Records a submitted project scope change's decision (`scope_change_id`, `decision`: approved or rejected, `by`, `comment`). An approved change's hours are added to the budget; raises `project.scope_change_approved` or `project.scope_change_rejected` (see [Projects](projects.md)). Output: the scope change. |
 | `core.quote.review` | Records a quote review's decision (`review_id` from `quote.submitted_for_review`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Only the quote's open review counts; a changed quote fails it with `kind: conflict`. Raises `quote.approved`, `quote.changes_requested` or `quote.rejected` and tells the quote's owner (see [Sales](sales.md#internal-review)). Output: the review state. |
@@ -346,7 +346,7 @@ huxley workflows test workflows/                 # run the *.test.yaml fixture t
 Things to know:
 
 - **Exit codes:** `validate` and `diff` exit 1 when there are problems or differences, so they work as CI checks. `run` exits 1 if the run fails.
-- **Pulled files** use the same key order as the YAML tab in the editor (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
+- **Pulled files** use the same key order as the editor's Code view (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
 - **Matching:** files are matched to workflows by `metadata.key`. The same key in two files is an error.
 - **Folders are directories.**
   - `pull` writes each workflow into its [folder](#folders)'s directory (`workflows/System/ConnectWise Automate/…`, `workflows/Ops/Daily/…`), and unfiled ones at the top. When a workflow has moved, its old file is removed.

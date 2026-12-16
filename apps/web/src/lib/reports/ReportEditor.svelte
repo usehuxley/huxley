@@ -4,6 +4,7 @@
 	choosing it for that kind's PDFs.
 -->
 <script lang="ts">
+	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
 	import { Archive, ArchiveRestore, Download, History, Mail, Trash2 } from '@lucide/svelte';
@@ -178,8 +179,6 @@
 			if (unsaved) saveForm?.requestSubmit();
 		}
 	}
-	const menuItem =
-		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
 	const keep =
 		() =>
 		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
@@ -268,7 +267,7 @@
 						return keep();
 					}}
 				>
-					<button type="submit" class="{menuItem} {item.archived ? '' : 'text-danger'}">
+					<button type="submit" class={menuButton(item.archived ? 'default' : 'archive')}>
 						{#if item.archived}
 							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 						{:else}
@@ -279,7 +278,7 @@
 				{#if !item.system}
 					<button
 						type="button"
-						class="{menuItem} text-danger"
+						class={menuButton('delete')}
 						onclick={() => {
 							close();
 							deleteOpen = true;

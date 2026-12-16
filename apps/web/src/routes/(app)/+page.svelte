@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card } from '@usehuxley/ui';
 	import { WidgetGrid } from '@usehuxley/widgets';
-	import { statusBadge } from '#lib/status.ts';
 	import SlaBar from '#lib/tickets/SlaBar.svelte';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
 	import { ATTENTION } from '#lib/tickets/attention.ts';
@@ -11,7 +10,6 @@
 
 	let { data }: PageProps = $props();
 
-	let badge = $derived(statusBadge(data.status));
 	let firstName = $derived(data.user.displayName.split(/\s+/)[0] ?? data.user.displayName);
 
 	// The greeting and the date follow the browser's clock, not the server's.
@@ -239,22 +237,6 @@
 						{/each}
 					</ul>
 				{/if}
-			</Card>
-
-			<Card title="Platform status">
-				{#snippet actions()}
-					<Badge tone={badge.tone}>{badge.label}</Badge>
-				{/snippet}
-				<p class="text-sm text-fg-muted">
-					{#if data.status.state === 'ready'}
-						API version {data.status.version} is ready.
-					{:else if data.status.state === 'degraded'}
-						{data.status.detail}
-					{:else}
-						The web app could not reach the API. Check that the server is running and
-						<code class="font-mono text-fg">HUXLEY_API_URL</code> points at it.
-					{/if}
-				</p>
 			</Card>
 		</div>
 	</div>

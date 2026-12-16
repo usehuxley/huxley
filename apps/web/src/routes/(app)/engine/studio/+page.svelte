@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuItem } from '#lib/lists/menu.ts';
 	import { DropdownMenu } from 'bits-ui';
 	import { applyAction, deserialize, enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -238,11 +239,11 @@
 							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 						</DropdownMenu.Item>
 					{:else}
-						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => archive(p)}>
-							<Archive size={15} class="text-fg-subtle" /> Archive…
+						<DropdownMenu.Item class={menuItem('archive')} onSelect={() => archive(p)}>
+							<Archive size={15} /> Archive…
 						</DropdownMenu.Item>
 					{/if}
-					<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => startOn(p, 'delete')}>
+					<DropdownMenu.Item class={menuItem('delete')} onSelect={() => startOn(p, 'delete')}>
 						<Trash2 size={15} /> Delete…
 					</DropdownMenu.Item>
 				{/if}
