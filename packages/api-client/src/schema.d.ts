@@ -9920,6 +9920,59 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/picklists/{list}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A list's choices, in order. Lists: `sales-sources`, `risk-categories`. */
+		get: operations['list_picklist_entries'];
+		put?: never;
+		/** Adds a choice at the end of the list. */
+		post: operations['add_picklist_entry'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/picklists/{list}/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Puts the list's choices in a new order. */
+		put: operations['reorder_picklist_entries'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/picklists/{list}/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames a choice, and the records that use it. */
+		put: operations['rename_picklist_entry'];
+		post?: never;
+		/** Removes a choice. Records that use it keep their value. */
+		delete: operations['remove_picklist_entry'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/platform/audit-streams': {
 		parameters: {
 			query?: never;
@@ -23415,6 +23468,20 @@ export interface components {
 		PhaseOrder: {
 			/** @description Every phase of the project, in the new order. */
 			phaseIds: string[];
+		};
+		PicklistEntry: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			position: number;
+		};
+		PicklistEntryInput: {
+			name: string;
+		};
+		PicklistOrder: {
+			/** @description Every entry's id, in the new order. */
+			ids: string[];
 		};
 		/** @description Items needed of a kind the caller can't view: only how many. */
 		PlanHidden: {
@@ -49206,6 +49273,139 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Permission'][];
 				};
+			};
+		};
+	};
+	list_picklist_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'][];
+				};
+			};
+		};
+	};
+	add_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistEntryInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_picklist_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'][];
+				};
+			};
+		};
+	};
+	rename_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistEntryInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

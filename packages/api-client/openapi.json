@@ -26947,6 +26947,206 @@
 				}
 			}
 		},
+		"/api/v1/picklists/{list}": {
+			"get": {
+				"tags": ["picklists"],
+				"summary": "A list's choices, in order. Lists: `sales-sources`, `risk-categories`.",
+				"operationId": "list_picklist_entries",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PicklistEntry"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["picklists"],
+				"summary": "Adds a choice at the end of the list.",
+				"operationId": "add_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistEntryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PicklistEntry"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/picklists/{list}/order": {
+			"put": {
+				"tags": ["picklists"],
+				"summary": "Puts the list's choices in a new order.",
+				"operationId": "reorder_picklist_entries",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistOrder"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PicklistEntry"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/picklists/{list}/{id}": {
+			"put": {
+				"tags": ["picklists"],
+				"summary": "Renames a choice, and the records that use it.",
+				"operationId": "rename_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PicklistEntryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PicklistEntry"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["picklists"],
+				"summary": "Removes a choice. Records that use it keep their value.",
+				"operationId": "remove_picklist_entry",
+				"parameters": [
+					{
+						"name": "list",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/platform/audit-streams": {
 			"get": {
 				"tags": ["audit"],
@@ -60902,6 +61102,48 @@
 				},
 				"additionalProperties": false
 			},
+			"PicklistEntry": {
+				"type": "object",
+				"required": ["id", "name", "position"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"PicklistEntryInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"PicklistOrder": {
+				"type": "object",
+				"required": ["ids"],
+				"properties": {
+					"ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Every entry's id, in the new order."
+					}
+				},
+				"additionalProperties": false
+			},
 			"PlanHidden": {
 				"type": "object",
 				"description": "Items needed of a kind the caller can't view: only how many.",
@@ -76152,6 +76394,10 @@
 		{
 			"name": "links",
 			"description": "Links under Home: bookmarks to the tools people use, narrowed to teams"
+		},
+		{
+			"name": "picklists",
+			"description": "Lists of choices kept in Settings: lead and opportunity sources, risk categories"
 		},
 		{
 			"name": "development",
