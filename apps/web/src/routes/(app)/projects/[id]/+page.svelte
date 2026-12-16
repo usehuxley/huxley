@@ -209,6 +209,102 @@
 		/>
 	{/if}
 
+	{#if data.canManage}
+		<Card
+			title="Phases"
+			description="Group the project's tasks into phases, each with its own budget. Removing a phase keeps its tasks."
+		>
+			<ol class="flex flex-col divide-y divide-border" aria-label="Phases">
+				{#each p.phases as ph, i (ph.id)}
+					<li class="flex flex-wrap items-end gap-2 py-2" aria-label="Phase {ph.name}">
+						<form
+							method="POST"
+							action="?/editPhase"
+							class="flex flex-1 flex-wrap items-end gap-2"
+							use:enhance={() =>
+								({ update }) =>
+									update({ reset: false })}
+						>
+							<input type="hidden" name="phase" value={ph.id} />
+							<Field label="Name" for="ph-name-{ph.id}" class="min-w-48 flex-1">
+								<Input id="ph-name-{ph.id}" name="name" value={ph.name} required maxlength={200} />
+							</Field>
+							<Field label="Budget hours" for="ph-budget-{ph.id}" class="w-32">
+								<Input
+									id="ph-budget-{ph.id}"
+									name="budgetHours"
+									type="number"
+									min="0"
+									step="0.5"
+									value={ph.budgetHours ?? ''}
+								/>
+							</Field>
+							<span class="h-9 content-center text-sm text-fg-muted tabular-nums">
+								{ph.usedHours} h used · {tasksIn(ph.id).length}
+								{tasksIn(ph.id).length === 1 ? 'task' : 'tasks'}
+							</span>
+							<Button type="submit" size="sm">Save</Button>
+						</form>
+						<form method="POST" action="?/movePhase" class="flex gap-1" use:enhance>
+							<input type="hidden" name="phase" value={ph.id} />
+							<Button
+								type="submit"
+								name="direction"
+								value="up"
+								size="sm"
+								variant="ghost"
+								disabled={i === 0}
+								aria-label="Move {ph.name} up"
+							>
+								↑
+							</Button>
+							<Button
+								type="submit"
+								name="direction"
+								value="down"
+								size="sm"
+								variant="ghost"
+								disabled={i === p.phases.length - 1}
+								aria-label="Move {ph.name} down"
+							>
+								↓
+							</Button>
+						</form>
+						<form
+							method="POST"
+							action="?/deletePhase"
+							use:enhance={({ cancel }) => {
+								if (!confirm(`Remove the ${ph.name} phase? Its tasks stay in the project.`))
+									cancel();
+							}}
+						>
+							<input type="hidden" name="phase" value={ph.id} />
+							<Button type="submit" size="sm" variant="danger" aria-label="Remove {ph.name}">
+								Remove
+							</Button>
+						</form>
+					</li>
+				{:else}
+					<li class="py-2 text-sm text-fg-muted">No phases yet.</li>
+				{/each}
+			</ol>
+			<form
+				method="POST"
+				action="?/addPhase"
+				class="mt-2 flex flex-wrap items-end gap-2 border-t border-border pt-3"
+				use:enhance
+			>
+				<Field label="New phase" for="np-name" class="min-w-48 flex-1">
+					<Input id="np-name" name="name" required maxlength={200} />
+				</Field>
+				<Field label="Budget hours" for="np-budget" class="w-32">
+					<Input id="np-budget" name="budgetHours" type="number" min="0" step="0.5" />
+				</Field>
+				<Button type="submit">Add Phase</Button>
+			</form>
+		</Card>
+	{/if}
+
 	<nav class="flex gap-1 border-b border-border" aria-label="Views">
 		{#each [['list', 'List'], ['board', 'Board'], ['timeline', 'Timeline'], ['calendar', 'Calendar']] as [key, name] (key)}
 			<a
@@ -241,7 +337,10 @@
 								<span class="font-normal text-fg-muted">{g.used} of {g.budget} hours</span>
 							{/if}
 						</h2>
-						<ul class="flex flex-col divide-y divide-border" aria-label="{g.name} tasks">
+						<ul
+							class="flex flex-col divide-y divide-border"
+							aria-label={g.id === null ? g.name : `${g.name} tasks`}
+						>
 							{#each tasksIn(g.id) as t (t.ticketId)}
 								<li class="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
 									<a
@@ -296,7 +395,9 @@
 												method="POST"
 												action="?/editTask"
 												class="mt-2 grid gap-2 sm:grid-cols-[10rem_6rem_10rem_10rem_auto_auto] sm:items-end"
-												use:enhance
+												use:enhance={() =>
+													({ update }) =>
+														update({ reset: false })}
 											>
 												<input type="hidden" name="ticket" value={t.ticketId} />
 												<Field label="Phase" for="et-phase-{t.ticketId}">

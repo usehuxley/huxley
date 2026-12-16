@@ -3458,6 +3458,167 @@ async fn project_budget(s: &Setup, project: &Value, audit: &Value, ada: &str) {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn project_phases_are_added_renamed_reordered_and_removed() {
+    let Some(s) = setup().await else { return };
+    let template = onboarding_template(&s).await;
+    let project = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/projects",
+            Some(json!({ "orgId": s.acme, "name": "Acme phases", "startOn": "2026-12-01", "templateId": template["id"] })),
+        )
+        .await;
+    let url = format!("/api/v1/projects/{}", project["id"].as_str().unwrap());
+    let names = |p: &Value| {
+        p["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    // Technicians work tasks; they don't change the plan.
+    let (_, tech_email) = user(&s.pools, Some(("technician", s.provider))).await;
+    let tech = login(&s.app, &tech_email).await;
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("{url}/phases"),
+            Some(json!({ "name": "Nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("{url}/phases"),
+            Some(json!({ "name": "  " })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let p = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("{url}/phases"),
+            Some(json!({ "name": "Handover", "budgetHours": 2 })),
+        )
+        .await;
+    assert_eq!(names(&p), ["Discovery", "Rollout", "Handover"]);
+    let id = |p: &Value, n: &str| {
+        p["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["name"] == n)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (discovery, rollout, handover) =
+        (id(&p, "Discovery"), id(&p, "Rollout"), id(&p, "Handover"));
+    let p = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &format!("{url}/phases/{handover}"),
+            Some(json!({ "name": "Wrap-up", "clearBudget": true })),
+        )
+        .await;
+    assert_eq!(names(&p)[2], "Wrap-up");
+    assert_eq!(p["phases"][2]["budgetHours"], Value::Null);
+    // Reordering needs every phase, once.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("{url}/phases/order"),
+            Some(json!({ "phaseIds": [handover, discovery] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let p = s
+        .ok(
+            &s.owner,
+            "PUT",
+            &format!("{url}/phases/order"),
+            Some(json!({ "phaseIds": [handover, discovery, rollout] })),
+        )
+        .await;
+    assert_eq!(names(&p), ["Wrap-up", "Discovery", "Rollout"]);
+    // A task moves into the new phase, then out of any phase.
+    let deploy = p["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["title"] == "Deploy the agents")
+        .unwrap()["ticketId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let p = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &format!("{url}/tasks/{deploy}"),
+            Some(json!({ "phaseId": handover })),
+        )
+        .await;
+    let phase_of = |p: &Value| {
+        p["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["ticketId"] == deploy.as_str())
+            .unwrap()["phaseId"]
+            .clone()
+    };
+    assert_eq!(phase_of(&p), json!(handover));
+    let p = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &format!("{url}/tasks/{deploy}"),
+            Some(json!({ "clearPhase": true })),
+        )
+        .await;
+    assert_eq!(phase_of(&p), Value::Null);
+    // Removing a phase keeps its tasks, in no phase.
+    let p = s
+        .ok(
+            &s.owner,
+            "DELETE",
+            &format!("{url}/phases/{discovery}"),
+            None,
+        )
+        .await;
+    assert_eq!(names(&p), ["Wrap-up", "Rollout"]);
+    assert_eq!(p["progress"]["total"], 3);
+    assert_eq!(
+        p["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["position"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE target_id = $1 AND action LIKE 'project.phase%'",
+    )
+    .bind(Uuid::parse_str(p["id"].as_str().unwrap()).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audited, 4, "added, updated, reordered, deleted");
+}
+
+#[tokio::test]
 async fn scope_changes_are_submitted_decided_and_grow_the_budget() {
     let Some(s) = setup().await else { return };
     let template = onboarding_template(&s).await;
