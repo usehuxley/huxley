@@ -20,6 +20,7 @@
 	import VaultPanel from '#lib/vault/VaultPanel.svelte';
 	import AgreementsPanel from '#lib/agreements/AgreementsPanel.svelte';
 	import PortalPanel from '#lib/portal/PortalPanel.svelte';
+	import AccountTeamCard from '#lib/crm/AccountTeamCard.svelte';
 	import HealthCard from '#lib/crm/HealthCard.svelte';
 	import SiteForm from '#lib/crm/SiteForm.svelte';
 	import { RELATIONSHIPS, STATUSES, hoursSummary, label, statusTone } from '#lib/crm/labels.ts';
@@ -235,6 +236,7 @@
 						{/if}
 					</form>
 				</Card>
+				{#if data.accountTeam}<AccountTeamCard {...data.accountTeam} />{/if}
 			{:else if value === 'contacts'}
 				<div class="flex flex-col gap-4">
 					<div class="flex flex-wrap items-center justify-between gap-3">

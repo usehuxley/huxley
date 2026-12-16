@@ -235,7 +235,10 @@ async fn company(tx: &mut sqlx::PgConnection, target: Uuid) -> Result<Json, Json
     let sites = huxley_crm::sites::list(tx, target, false)
         .await
         .map_err(crm_error)?;
-    Ok(json!({ "company": details, "sites": sites }))
+    let team = huxley_crm::team::members(tx, target)
+        .await
+        .map_err(crm_error)?;
+    Ok(json!({ "company": details, "sites": sites, "team": team }))
 }
 
 async fn update_company(

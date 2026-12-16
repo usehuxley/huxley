@@ -16,6 +16,12 @@ Each organization has a few company details:
 - **Status:** active, inactive, onboarding or offboarding.
 - **Contact details and notes:** website, phone and notes.
 
+## Account teams
+
+A client's **account team** says who at your end looks after it, and as what: Account Manager, Primary Technician, Backup Technician, vCIO, or a role of your own. One person can hold several roles at a client, and a role can have several people. Set it in the **Account Team** card on the client's Overview (with `crm:manage`); keep the list of roles under **Settings → Account Team Roles** (with `crm:configure`). Archiving a role stops it being offered; the people holding it keep it until they're taken off.
+
+An account team grants nothing: what people can see and do still comes from their role assignments, and tickets still go to queues and their members. It's for knowing who to ask, and for workflows: `core.company.get` returns the team, and changes emit `account_team.added` and `account_team.removed`.
+
 ## Sites
 
 A company's locations: a name, a postal address, a **timezone** and **opening hours** per weekday (for example `"mon": [["09:00", "12:30"], ["13:30", "17:00"]]`, where a missing day is closed). One site is the company's primary site, and its first site is primary automatically. Archived sites stay on the contacts that were at them.
@@ -53,7 +59,7 @@ Four steps work with these records. Like the dataset steps, they act on the run'
 |---|---|
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` |
 | `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values. |
-| `core.company.get` | Company details and sites |
+| `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
 | `core.company.update` | Changes the company details given |
 
 Their outputs are the same objects the API returns, so their fields are in camelCase (`steps.person.output.contact.lastName`), while their inputs, like every step's, are in snake_case.
@@ -63,9 +69,10 @@ Their outputs are the same objects the API returns, so their fields are in camel
 | Permission | Allows |
 |---|---|
 | `crm:read` | Viewing company details, contacts and sites |
-| `crm:manage` | Creating and changing contacts and sites, and editing company details |
+| `crm:manage` | Creating and changing contacts and sites, editing company details, and setting account teams |
+| `crm:configure` | Keeping the list of account team roles (instance-wide) |
 
-Technicians have both, and the Read-only role has `crm:read`.
+Technicians have `crm:read` and `crm:manage`, administrators all three, and the Read-only role has `crm:read`.
 
 ## The API
 
@@ -78,3 +85,6 @@ Technicians have both, and the Read-only role has `crm:read`.
 | `GET`/`POST /api/v1/orgs/{id}/contacts` | Contacts at an organization (`search`, `includeArchived`, `limit`, `offset`) |
 | `GET`/`PUT`/`DELETE /api/v1/contacts/{id}` | A contact (`DELETE` archives it) |
 | `PUT /api/v1/contacts/{id}/companies` | `{ version, companies: [{ orgId, jobTitle, isPrimary }] }` |
+| `GET`/`POST /api/v1/orgs/{id}/account-team` | A client's account team; `POST { userId, roleId }` |
+| `DELETE /api/v1/account-team/{id}` | Takes someone off the team in one role |
+| `GET`/`POST /api/v1/account-team-roles`, `PUT`/`DELETE /api/v1/account-team-roles/{id}` | The roles (`DELETE` archives) |

@@ -119,6 +119,7 @@ export async function loadCompany(
 			? client.GET('/api/v1/orgs/{id}/role-assignments', { params: { path: { id } } })
 			: Promise.resolve({ data: undefined })
 	]);
+	const accountTeam = isClient ? await loadAccountTeam(event, id) : null;
 	// This month's usage of each active agreement.
 	const usage = Object.fromEntries(
 		await Promise.all(
@@ -136,6 +137,7 @@ export async function loadCompany(
 		kind,
 		org: org.data,
 		users: users.data ?? null,
+		accountTeam,
 		company: company.data,
 		sites: sites.data,
 		contacts: contacts.data,
@@ -164,6 +166,31 @@ export async function loadCompany(
 		canManageVault: user.grantedPermissions.includes('vault:manage'),
 		search,
 		tab: event.url.searchParams.get('tab') ?? 'overview'
+	};
+}
+
+/**
+ * A client's account team, the roles, and the people who can be added
+ * (with `user:read`; without it the team is shown but not added to).
+ */
+async function loadAccountTeam(event: ServerLoadEvent<{ id: string }, Parent>, id: string) {
+	const client = api(event);
+	const { user } = await event.parent();
+	const [members, roles, people] = await Promise.all([
+		client.GET('/api/v1/orgs/{id}/account-team', { params: { path: { id } } }),
+		client.GET('/api/v1/account-team-roles'),
+		user.grantedPermissions.includes('user:read')
+			? client.GET('/api/v1/users', { params: { query: { limit: 200, kind: 'human' } } })
+			: Promise.resolve({ data: undefined })
+	]);
+	if (!members.data) return null;
+	return {
+		members: members.data,
+		roles: (roles.data ?? []).map((r) => ({ value: r.id, label: r.name })),
+		people: (people.data?.items ?? [])
+			.filter((u) => u.status === 'active')
+			.map((u) => ({ value: u.id, label: u.displayName })),
+		canManage: user.grantedPermissions.includes('crm:manage')
 	};
 }
 
@@ -216,6 +243,31 @@ function vaultBody(form: FormData) {
 type ProviderInput = components['schemas']['PortalIdentityProviderInput'];
 
 export const companyActions = {
+	teamAdd: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST('/api/v1/orgs/{id}/account-team', {
+			params: { path: { id: event.params.id } },
+			body: { userId: formString(form, 'userId'), roleId: formString(form, 'roleId') }
+		});
+		if (response.status !== 201) {
+			return fail(response.status, {
+				team: { message: problemMessage(problem, 'Could not add them to the team.') }
+			});
+		}
+		return { team: { done: 'Added to the account team.' } };
+	},
+	teamRemove: async (event) => {
+		const memberId = formString(await event.request.formData(), 'memberId');
+		const { error: problem, response } = await api(event).DELETE('/api/v1/account-team/{id}', {
+			params: { path: { id: memberId } }
+		});
+		if (response.status !== 204) {
+			return fail(response.status, {
+				team: { message: problemMessage(problem, 'Could not take them off the team.') }
+			});
+		}
+		return { team: { done: 'Taken off the account team.' } };
+	},
 	providerSave: async (event) => {
 		const form = await event.request.formData();
 		const providerId = formString(form, 'providerId');
