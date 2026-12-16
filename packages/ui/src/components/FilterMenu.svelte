@@ -17,6 +17,9 @@
 	/**
 	 * A list filter: a pill (dashed until something's chosen) that opens a
 	 * checklist. Shows what's chosen in the pill, e.g. "Tags: Billing".
+	 * With `single`, one option at most: picking one replaces the last
+	 * and closes the menu, and picking it again clears it (for filters
+	 * the server applies, which take one value).
 	 */
 	type Props = {
 		label: string;
@@ -26,18 +29,36 @@
 		icon?: Component<{ size?: number }>;
 		/** Instead of an option's plain label, e.g. a tag chip. */
 		item?: Snippet<[FilterOption]>;
+		/** One option at most. */
+		single?: boolean;
+		/** After the person changes what's chosen. */
+		onchange?: (selected: string[]) => void;
 	};
 
-	let { label, options, selected = $bindable([]), icon: Icon, item }: Props = $props();
+	let {
+		label,
+		options,
+		selected = $bindable([]),
+		icon: Icon,
+		item,
+		single = false,
+		onchange
+	}: Props = $props();
 	let open = $state(false);
 	let chosenLabels = $derived(
 		options.filter((o) => selected.includes(o.value)).map((o) => o.label)
 	);
 
 	function toggle(value: string) {
-		selected = selected.includes(value)
-			? selected.filter((v) => v !== value)
-			: [...selected, value];
+		if (single) {
+			selected = selected.includes(value) ? [] : [value];
+			open = false;
+		} else {
+			selected = selected.includes(value)
+				? selected.filter((v) => v !== value)
+				: [...selected, value];
+		}
+		onchange?.(selected);
 	}
 </script>
 

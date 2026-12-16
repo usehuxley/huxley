@@ -110,7 +110,9 @@ test.describe('knowledge base', () => {
 		);
 
 		// Found by a word in its text, with the match shown.
-		await page.goto(`/knowledge?q=${stamp}`);
+		await page.goto('/knowledge');
+		await page.getByLabel('Search articles').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const found = page.getByRole('list', { name: 'Articles' }).getByRole('listitem');
 		await expect(found).toHaveCount(1);
 		await expect(found).toContainText(title);

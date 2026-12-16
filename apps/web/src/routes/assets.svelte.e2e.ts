@@ -347,8 +347,23 @@ test.describe('assets', () => {
 		await expect(warranties).toContainText('(in 20 days)');
 		await expect(page.getByLabel('Details')).toContainText(soon);
 
-		await page.goto(`/assets?q=Laptop%20${stamp}&warranty=30`);
+		// The list's search and filters, as on the engine's lists: typing
+		// searches, and a filter applies as it's picked.
+		await page.goto('/assets');
+		await page.getByLabel('Search assets').fill(`Laptop ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=Laptop/);
+		await page.getByRole('button', { name: 'Warranty', exact: true }).click();
+		await page
+			.getByLabel('Filter by warranty')
+			.getByRole('checkbox', { name: 'Ending in 30 Days' })
+			.check();
+		await expect(page).toHaveURL(/[?&]warranty=30/);
+		await expect(page.getByRole('button', { name: 'Warranty: Ending in 30 Days' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Status: In Use' })).toBeVisible();
 		await expect(page.getByRole('table', { name: 'Assets' })).toContainText(`Laptop ${stamp}`);
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/warranty=/);
+		await expect(page.getByLabel('Search assets')).toHaveValue('');
 		await page.goto(`/assets?q=Laptop%20${stamp}&warranty=30`);
 		await page.getByRole('link', { name: `Laptop ${stamp}` }).click();
 		await page.getByRole('button', { name: `Remove the warranty ending ${soon}` }).click();

@@ -48,6 +48,7 @@
 		Field,
 		FilterMenu,
 		Input,
+		SearchBox,
 		Select,
 		toast
 	} from '@usehuxley/ui';
@@ -67,7 +68,6 @@
 		Lock,
 		Package,
 		Pencil,
-		Search,
 		SquareArrowOutUpRight,
 		Tag as TagIcon,
 		Trash2
@@ -852,18 +852,7 @@
 
 	<!-- Search, filters and layout. -->
 	<div class="mb-2.5 flex flex-wrap items-center gap-2">
-		<label
-			class="inline-flex h-[30px] w-64 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-fg-subtle focus-within:border-accent"
-		>
-			<Search size={15} aria-hidden="true" />
-			<input
-				class="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-fg outline-none"
-				placeholder="Search {noun.many}"
-				aria-label="Search {noun.many}"
-				autocomplete="off"
-				bind:value={query}
-			/>
-		</label>
+		<SearchBox label="Search {noun.many}" bind:value={query} />
 		{#if tagOptions.length}
 			<FilterMenu label="Tags" icon={TagIcon} options={tagOptions} bind:selected={tagFilter}>
 				{#snippet item(option: { value: string; label: string })}

@@ -2,9 +2,10 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { BookOpen, FileText, Plus, Search, Sparkles, Tags } from '@lucide/svelte';
-	import { Badge, Button, Card, EmptyState, Input, Select } from '@usehuxley/ui';
+	import { BookOpen, CircleDot, FileText, Folder, Plus, Sparkles, Tags } from '@lucide/svelte';
+	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
 	import { STATUS_LABELS, statusTone } from '#lib/kb/form.ts';
+	import { debounce, refilter } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -19,21 +20,34 @@
 		return `${resolve('/(app)/knowledge')}${query ? `?${query}` : ''}`;
 	};
 	const when = (v: string) => new Date(v).toLocaleDateString();
+
+	// Search and filters are in the address: the server searches and pages.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	const searchSoon = debounce((q: string) => refilter({ q }));
+	const one = (value: string) => (value ? [value] : []);
+	const pickOne = (key: string) => (selected: string[]) => refilter({ [key]: selected[0] });
+	const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }));
+	let filtering = $derived(Boolean(data.q || data.categoryId || data.status));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, category: undefined, status: undefined });
+	}
 </script>
 
 <svelte:head>
 	<title>Knowledge · Huxley</title>
 </svelte:head>
 
-<div class="flex flex-col gap-6">
-	<header class="flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">Knowledge</h1>
-			<p class="mt-1 text-fg-muted">
+<div class="flex flex-col">
+	<div class="mb-4 flex flex-wrap items-end gap-4">
+		<div class="min-w-0">
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Knowledge</h1>
+			<p class="mt-1 max-w-2xl text-[13.5px] text-fg-subtle">
 				How-tos, fixes and client documentation, reviewed before they're published.
 			</p>
 		</div>
-		<div class="flex gap-2">
+		<div class="ml-auto flex flex-wrap items-center gap-2">
 			{#if data.canPublish}
 				<Button href={resolve('/(app)/knowledge/categories')} variant="secondary">
 					<Tags size={16} /> Categories
@@ -48,62 +62,67 @@
 				</Button>
 			{/if}
 		</div>
-	</header>
+	</div>
 
-	<form method="GET" class="flex flex-wrap items-end gap-2" role="search">
-		<label for="kb-q" class="sr-only">Search articles</label>
-		<Input
-			id="kb-q"
-			name="q"
-			value={data.q}
+	<div class="mb-2.5 flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search articles"
 			placeholder="Search titles, tags and text"
 			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<div class="w-44">
-			<label for="kb-category-filter" class="sr-only">Category</label>
-			<Select
-				id="kb-category-filter"
-				name="category"
-				value={data.categoryId}
-				options={[
-					{ value: '', label: 'All categories' },
-					...data.categories.map((c) => ({ value: c.id, label: c.name }))
-				]}
-			/>
-		</div>
+		<FilterMenu
+			label="Category"
+			icon={Folder}
+			single
+			options={data.categories.map((c) => ({ value: c.id, label: c.name }))}
+			selected={one(data.categoryId)}
+			onchange={pickOne('category')}
+		/>
 		{#if data.canWrite}
-			<div class="w-40">
-				<label for="kb-status-filter" class="sr-only">Status</label>
-				<Select
-					id="kb-status-filter"
-					name="status"
-					value={data.status}
-					options={[
-						{ value: '', label: 'Any status' },
-						...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))
-					]}
-				/>
-			</div>
+			<FilterMenu
+				label="Status"
+				icon={CircleDot}
+				single
+				options={STATUS_OPTIONS}
+				selected={one(data.status)}
+				onchange={pickOne('status')}
+			/>
 		{/if}
-		<Button type="submit"><Search size={16} /> Search</Button>
-		<Button
-			href={data.q
-				? `${resolve('/(app)/knowledge/meaning')}?q=${encodeURIComponent(data.q)}`
-				: resolve('/(app)/knowledge/meaning')}
-			variant="ghost"
-			title="Find articles about the same thing, in other words"
-		>
-			<Sparkles size={16} /> By Meaning
-		</Button>
-	</form>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+		<div class="ml-auto">
+			<Button
+				href={query.trim()
+					? `${resolve('/(app)/knowledge/meaning')}?q=${encodeURIComponent(query.trim())}`
+					: resolve('/(app)/knowledge/meaning')}
+				size="sm"
+				variant="ghost"
+				title="Find articles about the same thing, in other words"
+			>
+				<Sparkles size={15} /> By Meaning
+			</Button>
+		</div>
+	</div>
 
 	<Card>
 		{#if data.articles.length === 0}
 			<EmptyState
-				title={data.q || data.categoryId || data.status ? 'No articles match' : 'No articles yet'}
-				description={data.canWrite
-					? 'Write the first one: a fix you keep explaining is a good start.'
-					: 'Nothing has been published here yet.'}
+				title={filtering ? 'No articles match' : 'No articles yet'}
+				description={filtering
+					? 'Try another search, or clear the filters.'
+					: data.canWrite
+						? 'Write the first one: a fix you keep explaining is a good start.'
+						: 'Nothing has been published here yet.'}
 			>
 				{#snippet icon()}<BookOpen size={20} />{/snippet}
 			</EmptyState>
@@ -144,7 +163,7 @@
 	</Card>
 
 	{#if data.pages > 1}
-		<div class="flex items-center justify-between text-sm text-fg-muted">
+		<div class="mt-3 flex items-center justify-between text-sm text-fg-muted">
 			<span>Page {data.page} of {data.pages} · {data.total} articles</span>
 			<div class="flex gap-2">
 				{#if data.page > 1}
