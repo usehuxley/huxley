@@ -5,6 +5,7 @@
 //! the API checks `asset:*` permissions and that the module is on.
 
 pub mod assets;
+pub mod labels;
 
 /// Dates as `YYYY-MM-DD` in JSON (and `Option<Date>` with
 /// `#[serde(default, with = "crate::date::option")]`).
@@ -15,6 +16,7 @@ pub(crate) mod date {
 pub mod mappings;
 pub mod portal;
 pub mod relationships;
+pub mod tags;
 pub mod tickets;
 pub mod types;
 pub mod warranties;
