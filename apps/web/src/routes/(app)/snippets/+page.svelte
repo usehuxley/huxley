@@ -74,6 +74,7 @@
 		archived: (s: Item) => s.archived,
 		consequence: 'Workflows can no longer use it.'
 	}}
+	deleting={{ can: canManage }}
 	emptyDescription={canManage
 		? 'Reusable text for workflows: JSON, HTML, Markdown and AI prompts. Every change is kept as a version.'
 		: 'None have been added yet.'}

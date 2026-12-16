@@ -665,6 +665,27 @@ pub async fn set_archived(
     get(conn, id).await
 }
 
+/// Deletes a form with its versions, links and submissions. The caller
+/// checks first that no workflow starts from it.
+pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> FormResult<()> {
+    let form = get(&mut *conn, id).await?;
+    sqlx::query("DELETE FROM forms WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("form.deleted")
+            .org(form.org_id)
+            .target("form", id)
+            .details(json!({ "key": form.key, "name": form.name })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 /// A form with its published version and its draft.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> FormResult<Form> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(

@@ -21,7 +21,12 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_snippets).post(create_snippet))
-        .route("/{id}", get(get_snippet).patch(update_snippet))
+        .route(
+            "/{id}",
+            get(get_snippet)
+                .patch(update_snippet)
+                .delete(delete_snippet),
+        )
         .route("/{id}/draft", put(save_snippet_draft))
         .route("/{id}/publish", post(publish_snippet))
         .route("/{id}/versions", get(list_snippet_versions))
@@ -311,6 +316,38 @@ pub async fn archive_snippet(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Snippet>> {
     set_archived(&state, &authed, id, true).await
+}
+
+/// Deletes a snippet with its versions. Refused (409, with `usedBy`) while
+/// an active workflow or snippet reads it, and for built-in snippets.
+#[utoipa::path(delete, path = "/api/v1/snippets/{id}", operation_id = "delete_snippet", tag = "snippets",
+    params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn delete_snippet(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let snippet = authorize(&state, &authed, permissions::SNIPPET_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let target = crate::item_delete::Target {
+        kind: huxley_workflows::dependencies::Kind::Snippets,
+        noun: "snippet",
+        id,
+        org_id: snippet.org_id,
+        key: &snippet.key,
+        system: snippet.system,
+    };
+    crate::item_delete::check(&mut tx, &target, Vec::new()).await?;
+    huxley_snippets::delete(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_err)?;
+    crate::item_delete::forget(&mut tx, &target).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(post, path = "/api/v1/snippets/{id}/restore", operation_id = "restore_snippet", tag = "snippets",

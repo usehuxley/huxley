@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CurrencySelect,
+		Dialog,
+		Field,
+		Input,
+		Select,
+		toast
+	} from '@usehuxley/ui';
 	import { money } from '#lib/expenses/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -123,7 +133,7 @@
 				/>
 			</Field>
 			<Field label="Currency" for="rate-currency">
-				<Input id="rate-currency" name="currency" value="USD" maxlength={3} class="w-20" />
+				<CurrencySelect id="rate-currency" name="currency" preferred={data.defaultCurrency} />
 			</Field>
 			<Field label="From" for="rate-from">
 				<Input id="rate-from" name="effectiveFrom" type="date" value={today()} required />

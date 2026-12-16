@@ -188,6 +188,7 @@
 			}}
 			people={data.people}
 			errors={convertErrors}
+			defaultCurrency={data.defaultCurrency}
 		/>
 		{#if form && 'convert' in form && form.convert?.message}
 			<p class="text-sm text-danger" role="alert">{form.convert.message}</p>

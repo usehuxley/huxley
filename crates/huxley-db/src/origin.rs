@@ -130,3 +130,28 @@ pub async fn workflow_changed_since_install(
     .flatten();
     Ok(changed.unwrap_or(false))
 }
+
+/// Forgets a deleted item in the records of the packs that installed it
+/// (`kind` as packs name it, e.g. `workflows`), so installing the pack again
+/// makes it anew and upgrading it doesn't look for it.
+pub async fn forget_installed(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    kind: &str,
+    key: &str,
+    id: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE pack_installs \
+            SET items = jsonb_set(items, ARRAY[$2], (items -> $2) - $3), \
+                item_tags = item_tags - ($2 || '/' || $3) \
+          WHERE org_id = $1 AND items -> $2 ->> $3 = $4::text",
+    )
+    .bind(org_id)
+    .bind(kind)
+    .bind(key)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
