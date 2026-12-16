@@ -1,7 +1,9 @@
-//! Vendor risk (ADR-106, the grc module).
+//! Vendor risk (ADR-106, the grc module): each organization's risk
+//! assessments of vendors in the vendors directory (ADR-132).
 //!
 //! - `grc:read` at an organization sees its vendors and their documents.
-//! - `risk:manage` there keeps them.
+//! - `risk:manage` there keeps them, picking vendors from the directory
+//!   (ones it can see) or adding one by name.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -9,7 +11,7 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
-use huxley_db::OrgScope;
+use huxley_db::{OrgScope, begin_scoped};
 use huxley_grc::MODULE;
 use huxley_grc::vendors::{
     self, DocumentKind, DocumentUpload, Vendor, VendorDocument, VendorFilter, VendorInput,
@@ -89,6 +91,11 @@ pub async fn list_grc_vendors(
     ))
 }
 
+/// Adds a vendor to an organization's register: its assessment of a
+/// directory vendor, given as `vendorId` (one you can see in the
+/// directory, or one the organization already uses) or by `name` (the
+/// provider's vendor by that name, added to the directory if there's
+/// none). A client's vendor is marked as used by it.
 #[utoipa::path(post, path = "/api/v1/grc/vendors", tag = "compliance",
     request_body = VendorInput, responses((status = 201, body = Vendor)))]
 pub async fn create_grc_vendor(
@@ -101,10 +108,53 @@ pub async fn create_grc_vendor(
         .require_at(&state, permissions::RISK_MANAGE, body.org_id)
         .await?;
     let ctx = authed.user.ctx.clone();
-    let v = scoped(&state, &OrgScope::System, async |tx| {
-        vendors::create(tx, &ctx, &body).await
-    })
-    .await?;
+    let not_seen =
+        || ApiError::validation().with_field_error("/vendorId", "not a vendor in your directory");
+    let vendor = match body.vendor_id {
+        Some(id) => {
+            let found: Option<(Uuid, bool)> = scoped(&state, &OrgScope::System, async |tx| {
+                Ok(sqlx::query_as(
+                    "SELECT v.org_id, EXISTS (SELECT 1 FROM vendor_clients c \
+                                               WHERE c.vendor_id = v.id AND c.org_id = $2) \
+                       FROM vendors v WHERE v.id = $1",
+                )
+                .bind(id)
+                .bind(body.org_id)
+                .fetch_optional(tx)
+                .await?)
+            })
+            .await?;
+            match found {
+                None => return Err(not_seen()),
+                Some((_, true)) => {}
+                Some((provider, false)) => authed
+                    .require_at(&state, permissions::VENDOR_READ, provider)
+                    .await
+                    .map_err(|_| not_seen())?,
+            }
+            Some(id)
+        }
+        None => None,
+    };
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let vendor = if let Some(id) = vendor {
+        id
+    } else {
+        let (name, website) = vendors::named(&body).map_err(crate::grc_routes::map)?;
+        let provider = huxley_inventory::vendors::provider_of(&mut tx, body.org_id)
+            .await
+            .map_err(crate::purchasing_routes::map)?
+            .ok_or_else(ApiError::not_found)?;
+        huxley_inventory::vendors::find_or_add(&mut tx, &ctx, provider, &name, website.as_deref())
+            .await
+            .map_err(crate::purchasing_routes::map)?
+    };
+    let v = vendors::create(&mut tx, &ctx, vendor, &body)
+        .await
+        .map_err(crate::grc_routes::map)?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 

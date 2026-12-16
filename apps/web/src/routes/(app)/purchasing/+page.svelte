@@ -38,7 +38,7 @@
 		</div>
 		{#if data.canWrite}
 			<div class="ml-auto flex flex-wrap gap-2">
-				<Button href={resolve('/(app)/purchasing/vendors')}>Vendors</Button>
+				<Button href={resolve('/(app)/vendors')}>Vendors</Button>
 				<form method="POST" action="?/reorder" use:enhance={done}>
 					<input type="hidden" name="orgId" value={data.providers[0]?.value ?? ''} />
 					<Button type="submit" title="Draft orders for what's running low">
@@ -127,7 +127,7 @@
 		{#if vendors.length === 0}
 			<p class="text-sm text-fg-muted">
 				Add a vendor first, under <a
-					href={resolve('/(app)/purchasing/vendors')}
+					href={resolve('/(app)/vendors')}
 					class="text-accent hover:underline"
 				>
 					Vendors
