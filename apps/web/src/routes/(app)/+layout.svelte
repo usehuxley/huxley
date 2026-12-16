@@ -6,6 +6,8 @@
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',
 		'/(app)/snippets/[id]',
+		'/(app)/reports/[id]',
+		'/(app)/report-blocks/[id]',
 		'/(app)/tickets/[id]',
 		'/(app)/engine/studio/[id]'
 	];
@@ -290,6 +292,8 @@
 					'/forms',
 					'/scripts',
 					'/snippets',
+					'/reports',
+					'/report-blocks',
 					'/integrations',
 					'/datasets',
 					'/variables',
@@ -308,6 +312,8 @@
 							...item(can('form:submit') || can('form:manage'), '/forms', 'Forms'),
 							...item(can('script:read'), '/scripts', 'Scripts'),
 							...item(can('snippet:read'), '/snippets', 'Snippets'),
+							...item(can('report:read'), '/reports', 'Reports'),
+							...item(can('report:read'), '/report-blocks', 'Report Blocks'),
 							...item(can('dataset:read'), '/datasets', 'Datasets'),
 							...item(can('workflow:read'), '/variables', 'Variables')
 						]

@@ -32,6 +32,8 @@ test.describe('engine menu', () => {
 			'Forms',
 			'Scripts',
 			'Snippets',
+			'Reports',
+			'Report Blocks',
 			'Datasets',
 			'Variables',
 			'Examine',

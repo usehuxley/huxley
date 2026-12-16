@@ -5,7 +5,8 @@ import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 
 /** The engine items that can be archived, restored and deleted from their list. */
-export type Archivable = 'workflows' | 'forms' | 'scripts' | 'snippets';
+export type Archivable =
+	'workflows' | 'forms' | 'scripts' | 'snippets' | 'reports' | 'report-blocks';
 
 /**
  * The `archive`, `restore` and `delete` form actions behind ItemList's row

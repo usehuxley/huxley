@@ -4,6 +4,7 @@
 	import {
 		CalendarPlus,
 		Clock,
+		Download,
 		Link2,
 		Lock,
 		Mail,
@@ -364,6 +365,13 @@
 						<Merge size={15} /> Merge
 					</Button>
 				{/if}
+				<Button
+					size="sm"
+					variant="secondary"
+					href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf"
+				>
+					<Download size={15} /> PDF
+				</Button>
 			{/if}
 			<button
 				type="button"
