@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { ArrowDown, ArrowUp, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
+	import PicklistEditor from '#lib/picklists/PicklistEditor.svelte';
 	import { RULE_KINDS, label } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -227,6 +228,15 @@
 			</Card>
 		{/each}
 	</div>
+
+	<PicklistEditor
+		list="sales-sources"
+		title="Lead and Opportunity Sources"
+		description="Where leads and deals come from, offered when you set one. Renaming a source renames it on the leads and opportunities that use it."
+		entries={data.sources}
+		maxlength={60}
+		placeholder="A new source"
+	/>
 </div>
 
 <Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New stage'}>

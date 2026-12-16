@@ -38,6 +38,20 @@ export const SETTINGS_SECTIONS = [
 		group: 'Security'
 	},
 	{
+		key: 'account-team-roles',
+		label: 'Account Team Roles',
+		permission: 'crm:configure',
+		module: 'crm',
+		group: 'Clients'
+	},
+	{
+		key: 'compliance',
+		label: 'Compliance',
+		permission: 'grc:manage',
+		module: 'grc',
+		group: 'Security'
+	},
+	{
 		key: 'queues',
 		label: 'Service Queues',
 		permission: 'servicedesk:configure',
@@ -164,6 +178,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const SETTINGS_GROUPS = [
 	'Organization',
 	'Security',
+	'Clients',
 	'Service desk',
 	'Development',
 	'Workforce',

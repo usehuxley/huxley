@@ -245,7 +245,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.company.get',
 		label: 'Get company details',
-		description: 'An organization’s company details and sites.',
+		description: 'An organization’s company details, sites and account team.',
 		group: 'Data',
 		module: 'crm',
 		template: {},

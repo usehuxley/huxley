@@ -1144,6 +1144,26 @@ async fn contact_steps_create_update_and_find() {
     };
     crm_on(&h).await;
     let client = users_dataset(&h).await;
+    // Someone on the run's organization's account team.
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let person = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Grace Hopper')")
+        .bind(person)
+        .bind(format!("{person}@example.com"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO crm_account_team (id, org_id, user_id, role_id) \
+         SELECT $1, $2, $3, id FROM crm_team_roles WHERE name = 'Account Manager'",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(h.org)
+    .bind(person)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let (_, status, outputs, error) = h
         .run_with(
             r#"  steps:
@@ -1180,6 +1200,8 @@ async fn contact_steps_create_update_and_find() {
     bob_org: "{{ steps.by_entra.output.contacts[0].orgId == inputs.client }}"
     status: "{{ steps.read.output.company.status }}"
     relationship: "{{ steps.read.output.company.relationship }}"
+    role: "{{ steps.read.output.team[0].roleName }}"
+    person: "{{ steps.read.output.team[0].userName }}"
 "#,
             json!({ "client": client }),
         )
@@ -1198,6 +1220,8 @@ async fn contact_steps_create_update_and_find() {
             "bob_org": true,
             "status": "onboarding",
             "relationship": "client",
+            "role": "Account Manager",
+            "person": "Grace Hopper",
         })
     );
 }

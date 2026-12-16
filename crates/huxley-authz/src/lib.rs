@@ -327,6 +327,9 @@ pub struct Assignment {
     /// Set for an assignment to a team.
     pub team_id: Option<Uuid>,
     pub team_name: Option<String>,
+    /// The user's name and email, for an assignment to a user.
+    pub user_name: Option<String>,
+    pub user_email: Option<String>,
     pub role_id: Uuid,
     pub role_key: String,
     pub role_name: String,
@@ -337,10 +340,11 @@ pub struct Assignment {
     pub created_at: OffsetDateTime,
 }
 
-pub(crate) const SELECT_ASSIGNMENTS: &str = "SELECT a.id, a.user_id, a.team_id, t.name AS team_name, a.role_id, \
+pub(crate) const SELECT_ASSIGNMENTS: &str = "SELECT a.id, a.user_id, a.team_id, t.name AS team_name, \
+    u.display_name AS user_name, u.email AS user_email, a.role_id, \
     r.key AS role_key, r.name AS role_name, a.org_id, o.name AS org_name, a.inherit, a.created_at \
     FROM role_assignments a JOIN roles r ON r.id = a.role_id JOIN organizations o ON o.id = a.org_id \
-    LEFT JOIN teams t ON t.id = a.team_id";
+    LEFT JOIN teams t ON t.id = a.team_id LEFT JOIN users u ON u.id = a.user_id";
 
 /// A user's assignments that are visible in the current RLS scope.
 pub async fn user_assignments(
@@ -351,6 +355,21 @@ pub async fn user_assignments(
         "{SELECT_ASSIGNMENTS} WHERE a.user_id = $1 ORDER BY o.path, r.name"
     )))
     .bind(user_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The assignments made at an organization itself (not inherited from
+/// above), visible in the current RLS scope: who works there, and as what.
+pub async fn org_assignments(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+) -> AuthzResult<Vec<Assignment>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_ASSIGNMENTS} WHERE a.org_id = $1 \
+         ORDER BY lower(coalesce(u.display_name, t.name)), r.name"
+    )))
+    .bind(org_id)
     .fetch_all(conn)
     .await?)
 }

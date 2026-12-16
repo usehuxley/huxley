@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Pencil, X } from '@lucide/svelte';
+	import { Pencil, Printer, Tag, X } from '@lucide/svelte';
 	import { Badge, Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { KINDS, relationLabel, statusLabel, statusTone } from '#lib/assets/form.ts';
 	import DependencyMap from '#lib/assets/DependencyMap.svelte';
+	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let a = $derived(data.asset);
+	let printing = $state(false);
 
 	const done: SubmitFunction =
 		() =>
@@ -80,23 +82,31 @@
 				</span>
 			</div>
 		</div>
-		{#if a.canWrite}
-			<div class="flex gap-2">
+		<div class="flex flex-wrap gap-2">
+			{#if a.canWrite && !a.assetTag}
+				<form method="POST" action="?/tag" use:enhance={done}>
+					<Button type="submit" variant="ghost"><Tag size={16} /> Generate Tag</Button>
+				</form>
+			{/if}
+			<Button variant="secondary" onclick={() => (printing = true)}>
+				<Printer size={16} /> Print Tag
+			</Button>
+			{#if a.canWrite}
 				<Button href={resolve('/(app)/assets/[id]/edit', { id: a.id })} variant="secondary">
 					<Pencil size={16} /> Edit
 				</Button>
 				<form method="POST" action="?/delete" use:enhance={done}>
 					<Button type="submit" variant="ghost">Delete</Button>
 				</form>
-			</div>
-		{/if}
+			{/if}
+		</div>
 	</header>
 
 	<div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
 		<div class="flex flex-col gap-6">
 			<Card title="Details">
 				<dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2" aria-label="Details">
-					{#each [['Serial number', a.serialNumber, 'serial_number'], ['Hostname', a.hostname, 'hostname'], ['Manufacturer', a.manufacturer, 'manufacturer'], ['Model', a.model, 'model'], ['Site', a.siteName ?? '', ''], ['Used by', a.contactName ?? '', ''], ['Purchased on', a.purchasedOn ?? '', ''], ['Warranty ends on', a.warrantyEndsOn ?? '', '']] as [label, value, key] (label)}
+					{#each [['Asset tag', a.assetTag, ''], ['Serial number', a.serialNumber, 'serial_number'], ['Hostname', a.hostname, 'hostname'], ['Manufacturer', a.manufacturer, 'manufacturer'], ['Model', a.model, 'model'], ['Site', a.siteName ?? '', ''], ['Used by', a.contactName ?? '', ''], ['Purchased on', a.purchasedOn ?? '', ''], ['Warranty ends on', a.warrantyEndsOn ?? '', '']] as [label, value, key] (label)}
 						{#if value}
 							<div>
 								<dt class="text-fg-muted">{label}{@render from(key)}</dt>
@@ -324,3 +334,11 @@
 		</div>
 	</div>
 </div>
+
+<PrintTagsDialog
+	bind:open={printing}
+	assetIds={[a.id]}
+	untagged={a.assetTag ? 0 : 1}
+	formats={data.labelFormats}
+	canWrite={a.canWrite}
+/>

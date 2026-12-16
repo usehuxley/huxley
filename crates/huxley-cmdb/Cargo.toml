@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
+flate2.workspace = true
+qrcode.workspace = true
 huxley-core.workspace = true
 huxley-entity.workspace = true
 huxley-modules.workspace = true

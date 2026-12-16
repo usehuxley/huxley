@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Dialog, Field, Input, Select } from '@usehuxley/ui';
+	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { RISK_STATUSES, TREATMENTS } from '#lib/compliance/risk.ts';
 	import type { PageProps } from './$types';
@@ -106,7 +107,12 @@
 					/>
 				</Field>
 				<Field label="Category" for="category">
-					<Input id="category" name="category" maxlength={100} value={r.category ?? ''} />
+					<Select
+						id="category"
+						name="category"
+						value={r.category ?? ''}
+						options={picklistOptions(data.categories, r.category)}
+					/>
 				</Field>
 				<Field label="Inherent likelihood" for="il">
 					<Select

@@ -9,16 +9,31 @@ Each asset belongs to a client (or to your MSP) and has:
 - A **type**, which brings its own fields. A server has an operating system, role, memory and whether it's virtual; a domain has its registrar and expiry date; a network device has its role, firmware and management IP.
 - A **status** through its life: planned, in stock, active, in maintenance, retired, disposed. Lists show assets in use (not retired or disposed) unless you pick a status.
 - **Who uses it** (a contact of the client) and **where it is** (a client site).
+- An **asset tag**: the number on its label, unique within its organization (see [Asset tags and labels](#asset-tags-and-labels)).
 - A serial number, hostname, manufacturer, model, purchase date and warranty end date, and notes.
 - **External ids**, such as the device's id in an RMM, for matching when assets are synced.
 
 Assets also take the custom fields, tags and attachments every record has (under **Settings → Fields**, for *Asset*).
 
-Find them under **Assets**, filtered by client, type and status, or on a client's **Assets** tab. Search covers names, serial numbers, hostnames, models and manufacturers.
+Find them under **Assets**, filtered by client, type and status, or on a client's **Assets** tab. Search covers names, asset tags, serial numbers, hostnames, models and manufacturers.
 
 ### Types
 
 The built-in types are Workstation, Server, Network device, Printer, Mobile device, SaaS tenant, License, Domain, Certificate, Application and Other. With `cmdb:configure` you can add types and change any type's fields under **Settings → Asset Types** (or through `/api/v1/asset-types`). Each field gets a stored key from its label when it's added; renaming the label later keeps the key, so existing values stay. Choices take one option a line, or `value | Label` to set the stored value. A field is text, long text, number, yes/no, date, a choice or several, a URL or an email, and may be required. Built-in types can be extended but not removed; your own types can be archived.
+
+## Asset tags and labels
+
+An asset's tag is typed in on its form, or generated: each organization (each client, and your MSP) counts its own, and a generated tag is the **Asset tag prefix** (under **Settings → Numbering**, `ASSET` by default; set it at the MSP, or per client) and the next number, such as `ACME-00042`. Generate one with **Generate Tag** on the asset, or let printing do it. A number is never handed out twice, even after a tag is cleared or its asset deleted, and numbers someone typed in by hand are skipped.
+
+**Print Tags** makes a PDF of labels, from **Assets** for the assets you tick, or from an asset's page. Choose:
+
+- **Labels**: a sheet for an office printer (Avery 5160, 5163, L7160, L7163, L7651), with the label to start at so a part-used sheet isn't wasted; or one label a page for a label printer (Dymo 30252 and 30334, Brother DK-1201 and DK-22205, Zebra 2 × 1 in and 2.25 × 1.25 in). Print at actual size (100%), not fit to page.
+- **Code**: a QR code that opens the asset's page in Huxley, a Code 128 barcode of its tag for a handheld scanner, or none.
+- **Logo**: yours or the client's (the Branding logo; PNG and JPEG print, other formats are left off), or none.
+- What goes **under the tag**: the asset's name, its client, its serial number.
+- Whether assets without a tag get the next number first (with `asset:write`). Without one, a label shows the name and QR code only.
+
+The choices are remembered in your browser for next time.
 
 ## Warranties
 
@@ -86,7 +101,7 @@ Technicians have `asset:read` and `asset:write`, and read-only users have `asset
 
 ## Events
 
-`asset.warranty_expiring` and `asset.warranty_expired` carry the asset's `name` and the warranty's `kind`, `provider`, `reference` and `endsOn`. `asset.sync_completed` follows each sync with its result. `asset.created`, `asset.updated` (with `change.source` and `change.fields` when a sync changed it), `asset.status_changed` (with `change.from` and `change.to`) and `asset.deleted` carry the asset's `name`, `type`, `status`, `serialNumber`, `hostname` and the `actorId`.
+`asset.warranty_expiring` and `asset.warranty_expired` carry the asset's `name` and the warranty's `kind`, `provider`, `reference` and `endsOn`. `asset.sync_completed` follows each sync with its result. `asset.created`, `asset.updated` (with `change.source` and `change.fields` when a sync changed it), `asset.status_changed` (with `change.from` and `change.to`) and `asset.deleted` carry the asset's `name`, `type`, `status`, `assetTag`, `serialNumber`, `hostname` and the `actorId`.
 
 ## API
 
@@ -99,6 +114,9 @@ Technicians have `asset:read` and `asset:write`, and read-only users have `asset
 | `GET /api/v1/assets/{id}/map?depth=…` | Its dependency map: `{ nodes, edges, truncated }` |
 | `GET /api/v1/assets/{id}/tickets` | The tickets it's linked to |
 | `GET`, `POST /api/v1/tickets/{id}/assets`, `DELETE …/assets/{assetId}` | A ticket's assets and the requester's; link (`assetId`), unlink |
+| `POST /api/v1/assets/{id}/tag` | Give it the next tag of its organization's sequence (unless it has one) |
+| `GET /api/v1/asset-labels/formats` | The label formats, with their sizes in points |
+| `POST /api/v1/asset-labels` | Labels as a PDF: `assetIds`, `format`, `code` (`qr`, `code128`, `none`), `logo` (`none`, `provider`, `client`), `fields` (`name`, `client`, `serial`), `start`, `generateTags` |
 | `GET`, `POST /api/v1/asset-types`, `PUT`, `DELETE /api/v1/asset-types/{id}` | Types and their fields |
 | `GET`, `POST /api/v1/asset-mappings`, `PUT`, `DELETE /api/v1/asset-mappings/{id}` | Dataset → asset mapping rules |
 | `GET`, `POST /api/v1/assets/{id}/warranties`, `PUT`, `DELETE /api/v1/asset-warranties/{id}` | An asset's warranties |
