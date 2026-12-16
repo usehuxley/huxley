@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
@@ -9,11 +10,12 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [found, orgs, people, activities] = await Promise.all([
+	const [found, orgs, people, activities, currency] = await Promise.all([
 		client.GET('/api/v1/leads/{id}', { params: { path: { id: event.params.id } } }),
 		client.GET('/api/v1/orgs'),
 		assignees(event),
-		client.GET('/api/v1/activities', { params: { query: { leadId: event.params.id } } })
+		client.GET('/api/v1/activities', { params: { query: { leadId: event.params.id } } }),
+		defaultCurrency(event)
 	]);
 	if (found.response.status === 404) error(404, 'Lead not found.');
 	if (!found.data) error(503, 'Could not load the lead.');
@@ -25,6 +27,7 @@ export const load: PageServerLoad = async (event) => {
 			.map((o) => ({ value: o.id, label: o.name })),
 		people: people.people,
 		activities: activities.data ?? [],
+		defaultCurrency: currency,
 		canWrite: user.grantedPermissions.includes('sales:write')
 	};
 };

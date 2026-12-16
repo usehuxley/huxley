@@ -2,7 +2,17 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		CurrencySelect,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast
+	} from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -137,11 +147,11 @@
 			/>
 		</Field>
 		<Field label="Currency" for="vendor-currency">
-			<Input
+			<CurrencySelect
 				id="vendor-currency"
 				name="currency"
-				maxlength={3}
-				value={editing?.currency ?? 'USD'}
+				value={editing?.currency ?? data.defaultCurrency}
+				preferred={data.defaultCurrency}
 			/>
 		</Field>
 		<Field label="Website" for="vendor-website">

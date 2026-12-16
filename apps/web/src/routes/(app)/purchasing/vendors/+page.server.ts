@@ -1,14 +1,16 @@
 import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [vendors, orgs] = await Promise.all([
+	const [vendors, orgs, currency] = await Promise.all([
 		client.GET('/api/v1/vendors', { params: { query: { all: true } } }),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		defaultCurrency(event)
 	]);
 	if (vendors.response.status === 404) error(404, 'Purchasing is turned off.');
 	if (!vendors.data) error(vendors.response.status === 403 ? 403 : 503, 'Could not load vendors.');
@@ -18,6 +20,7 @@ export const load: PageServerLoad = async (event) => {
 		providers: (orgs.data ?? [])
 			.filter((o) => o.kind === 'provider')
 			.map((o) => ({ value: o.id, label: o.name })),
+		defaultCurrency: currency,
 		canWrite: user.grantedPermissions.includes('procurement:write')
 	};
 };
