@@ -111,6 +111,7 @@ test.describe('knowledge base', () => {
 
 		// Found by a word in its text, with the match shown.
 		await page.goto('/knowledge');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Search articles').fill(stamp);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const found = page.getByRole('list', { name: 'Articles' }).getByRole('listitem');

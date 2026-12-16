@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { CircleDot, Building2, Handshake } from '@lucide/svelte';
 	import { Badge, EmptyState, FilterMenu, SearchBox, type FilterOption } from '@usehuxley/ui';
-	import { debounce, refilter } from '#lib/lists/query.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { RELATIONSHIPS, STATUSES, label, statusTone } from '#lib/crm/labels.ts';
 	import type { components } from '@usehuxley/api-client';
 
@@ -30,7 +30,6 @@
 
 	// svelte-ignore state_referenced_locally
 	let query = $state(search);
-	const searchSoon = debounce((q: string) => refilter({ q }));
 	let statusFilter: string[] = $state([]);
 	let relationshipFilter: string[] = $state([]);
 

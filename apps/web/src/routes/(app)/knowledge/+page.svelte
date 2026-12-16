@@ -5,7 +5,7 @@
 	import { BookOpen, CircleDot, FileText, Folder, Plus, Sparkles, Tags } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
 	import { STATUS_LABELS, statusTone } from '#lib/kb/form.ts';
-	import { debounce, refilter } from '#lib/lists/query.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -24,7 +24,6 @@
 	// Search and filters are in the address: the server searches and pages.
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.q);
-	const searchSoon = debounce((q: string) => refilter({ q }));
 	const one = (value: string) => (value ? [value] : []);
 	const pickOne = (key: string) => (selected: string[]) => refilter({ [key]: selected[0] });
 	const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }));

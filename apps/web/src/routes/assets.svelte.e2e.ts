@@ -350,13 +350,14 @@ test.describe('assets', () => {
 		// The list's search and filters, as on the engine's lists: typing
 		// searches, and a filter applies as it's picked.
 		await page.goto('/assets');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Search assets').fill(`Laptop ${stamp}`);
 		await expect(page).toHaveURL(/[?&]q=Laptop/);
 		await page.getByRole('button', { name: 'Warranty', exact: true }).click();
 		await page
 			.getByLabel('Filter by warranty')
 			.getByRole('checkbox', { name: 'Ending in 30 Days' })
-			.check();
+			.click();
 		await expect(page).toHaveURL(/[?&]warranty=30/);
 		await expect(page.getByRole('button', { name: 'Warranty: Ending in 30 Days' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Status: In Use' })).toBeVisible();

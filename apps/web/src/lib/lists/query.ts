@@ -1,6 +1,6 @@
 // Lists the server filters (assets, knowledge, clients and providers): their
-// search and filters live in the address, so changing one loads the page
-// again, as the engine's lists filter as you type.
+// search (`?q=`) and filters live in the address, so changing one loads the
+// page again, as the engine's lists filter as you type.
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
@@ -19,17 +19,25 @@ export function withQuery(
 	return `${url.pathname}${query ? `?${query}` : ''}`;
 }
 
-/** Loads this list again with the changed filters, leaving focus and scroll alone. */
+/** A search typed but not yet applied (applied once typing pauses). */
+let pending: { q: string; timer: ReturnType<typeof setTimeout> } | undefined;
+
+/**
+ * Loads this list again with the changed filters, leaving focus and scroll
+ * alone. A search still waiting goes with them, unless `changes` sets `q`.
+ */
 export function refilter(changes: Record<string, string | undefined>): void {
+	if (pending) {
+		clearTimeout(pending.timer);
+		changes = { q: pending.q, ...changes };
+		pending = undefined;
+	}
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page, with a new query
 	void goto(withQuery(page.url, changes), { replace: true, reset: false });
 }
 
-/** Calls `run` once typing pauses. */
-export function debounce<A extends unknown[]>(run: (...args: A) => void, ms = 300) {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	return (...args: A) => {
-		clearTimeout(timer);
-		timer = setTimeout(() => run(...args), ms);
-	};
+/** Searches for `q` once typing pauses. */
+export function searchSoon(q: string, ms = 300) {
+	if (pending) clearTimeout(pending.timer);
+	pending = { q, timer: setTimeout(() => refilter({}), ms) };
 }

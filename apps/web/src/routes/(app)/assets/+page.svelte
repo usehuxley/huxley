@@ -13,7 +13,7 @@
 	} from '@lucide/svelte';
 	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
 	import { STATUSES, statusLabel, statusTone } from '#lib/assets/form.ts';
-	import { debounce, refilter } from '#lib/lists/query.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
 	import type { PageProps } from './$types';
 
@@ -31,7 +31,6 @@
 	// Search and filters are in the address: the server filters and pages.
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.q);
-	const searchSoon = debounce((q: string) => refilter({ q }));
 	/** No status chosen lists the assets in use. */
 	const IN_USE = 'in-use';
 	const STATUS_OPTIONS = [{ value: IN_USE, label: 'In Use' }, ...STATUSES];
