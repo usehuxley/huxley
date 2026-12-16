@@ -7,13 +7,10 @@
 //! page's top left, in points; the writer turns them into the PDF's
 //! bottom-left ones.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use subsetter::GlyphRemapper;
-
-use crate::fonts::{self, Face, Font};
+use crate::fonts::{self, Font, Usage};
 
 /// A color, `0.0..=1.0` each.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -184,54 +181,15 @@ fn info_string(s: &str) -> String {
     }) + ">"
 }
 
-/// The glyphs a document uses from one face, renumbered for its subset
-/// (the new glyph numbers are the CIDs text is written in).
-#[derive(Debug, Default)]
-struct Used {
-    glyphs: GlyphRemapper,
-    /// Each CID's character, for the `ToUnicode` map.
-    unicode: BTreeMap<u16, char>,
-}
-
-impl Used {
-    fn add(&mut self, face: &Face, c: char) {
-        let glyph = face.glyph(c);
-        let cid = self.glyphs.remap(glyph);
-        if glyph == 0 {
-            // Characters the font lacks copy as the replacement character.
-            self.unicode.insert(cid, '\u{fffd}');
-        } else if c == ' ' || !self.unicode.contains_key(&cid) {
-            // Spaces of other widths may share the space's glyph.
-            self.unicode.insert(cid, c);
-        }
-    }
-}
-
-/// The glyphs each face's text uses, by [`Font::face_index`].
-type Usage = [Used; 4];
-
+/// The glyphs the document's text uses.
 fn usage(doc: &Document) -> Usage {
-    let mut used = Usage::default();
+    let mut used = Usage::new();
     for op in doc.pages.iter().flatten() {
         if let Op::Text { font, text, .. } = op {
-            let face = font.face();
-            let u = &mut used[font.face_index()];
-            for c in text.chars() {
-                u.add(face, c);
-            }
+            used.add(*font, text);
         }
     }
     used
-}
-
-/// `text` as a hex string of its CIDs.
-fn cids(font: Font, used: &Usage, text: &str) -> String {
-    let face = font.face();
-    let glyphs = &used[font.face_index()].glyphs;
-    text.chars().fold("<".to_owned(), |mut out, c| {
-        let _ = write!(out, "{:04X}", glyphs.get(face.glyph(c)).unwrap_or(0));
-        out
-    }) + ">"
 }
 
 fn content(page: &[Op], height: f64, used: &Usage) -> Vec<u8> {
@@ -259,11 +217,11 @@ fn content(page: &[Op], height: f64, used: &Usage) -> Vec<u8> {
                 };
                 let _ = writeln!(
                     out,
-                    "BT {} /F{} {} Tf {position} {} Tj ET",
+                    "BT {} /{} {} Tf {position} {} Tj ET",
                     color.ops("rg"),
-                    font.face_index() + 1,
+                    fonts::resource(*font),
                     num(*size),
-                    cids(*font, used, text)
+                    used.hex(*font, text)
                 );
             }
             Op::Rect {
@@ -372,13 +330,8 @@ pub fn write(doc: &Document) -> Vec<u8> {
     };
     // 1 catalog, 2 pages, 3 info; then fonts; then images; then pages.
     let used = usage(doc);
-    let embedded: Vec<Embedded> = used
-        .iter()
-        .enumerate()
-        .filter(|(_, u)| !u.unicode.is_empty())
-        .map(|(i, u)| Embedded::new(i, &fonts::faces()[i], u))
-        .collect();
-    let font_objects: usize = embedded.iter().map(Embedded::objects).sum();
+    let embedding = used.embed();
+    let font_objects = embedding.objects();
     let pages_at = 4 + font_objects + count_image_objects(doc);
     let kids = (0..doc.pages.len()).fold(String::new(), |mut acc, i| {
         let _ = write!(acc, "{} 0 R ", pages_at + i * 2);
@@ -401,69 +354,7 @@ pub fn write(doc: &Document) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    let mut fonts = String::new();
-    for font in &embedded {
-        let file = object(
-            &mut out,
-            &stream(
-                &format!("/Filter /FlateDecode /Length1 {}", font.file_length),
-                &font.file,
-            ),
-        );
-        let [x0, y0, x1, y1] = font.face.bbox();
-        let (ascent, descent) = font.face.ascent_descent();
-        let descriptor = object(
-            &mut out,
-            format!(
-                "<< /Type /FontDescriptor /FontName /{} /Flags {} /FontBBox [{} {} {} {}] \
-                 /ItalicAngle 0 /Ascent {} /Descent {} /CapHeight {} /StemV {} /FontFile2 {file} 0 R >>",
-                font.base_name,
-                // Nonsymbolic, and fixed-pitch for the mono face.
-                if font.face.is_monospaced() { 33 } else { 32 },
-                num(x0),
-                num(y0),
-                num(x1),
-                num(y1),
-                num(ascent),
-                num(descent),
-                num(font.face.cap_height()),
-                // Bold faces (odd indexes) have heavier stems.
-                if font.index % 2 == 1 { 140 } else { 80 },
-            )
-            .as_bytes(),
-        );
-        let to_unicode = object(
-            &mut out,
-            &stream("/Filter /FlateDecode", &deflate(&font.to_unicode)),
-        );
-        let cid_to_gid = match &font.cid_to_gid {
-            Some(map) => {
-                let n = object(&mut out, &stream("/Filter /FlateDecode", &deflate(map)));
-                format!("{n} 0 R")
-            }
-            None => "/Identity".to_owned(),
-        };
-        let cid_font = object(
-            &mut out,
-            format!(
-                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} \
-                 /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
-                 /FontDescriptor {descriptor} 0 R /DW 1000 /W [0 [{}]] /CIDToGIDMap {cid_to_gid} >>",
-                font.base_name, font.widths
-            )
-            .as_bytes(),
-        );
-        let n = object(
-            &mut out,
-            format!(
-                "<< /Type /Font /Subtype /Type0 /BaseFont /{} /Encoding /Identity-H \
-                 /DescendantFonts [{cid_font} 0 R] /ToUnicode {to_unicode} 0 R >>",
-                font.base_name
-            )
-            .as_bytes(),
-        );
-        let _ = write!(fonts, "/F{} {n} 0 R ", font.index + 1);
-    }
+    let fonts = embedding.write(|body| object(&mut out, body));
     let mut xobjects = String::new();
     for (i, image) in doc.images.iter().enumerate() {
         let (dict, smask) = match &image.data {
@@ -575,99 +466,6 @@ pub fn write(doc: &Document) -> Vec<u8> {
     out
 }
 
-/// A face ready to embed: its subset file, widths and `ToUnicode` map.
-struct Embedded {
-    index: usize,
-    face: &'static Face,
-    /// `ABCDEF+Name`: a subset's tag (from its glyphs) and the font's name.
-    base_name: String,
-    /// The font file, compressed, and its length before.
-    file: Vec<u8>,
-    file_length: usize,
-    /// When subsetting failed and the whole font is embedded: each CID's
-    /// glyph number, as 2-byte big-endian values.
-    cid_to_gid: Option<Vec<u8>>,
-    /// The `/W` array's widths, CID 0 onwards.
-    widths: String,
-    to_unicode: Vec<u8>,
-}
-
-impl Embedded {
-    fn new(index: usize, face: &'static Face, used: &Used) -> Self {
-        let glyphs: Vec<u16> = used.glyphs.remapped_gids().collect();
-        let (file, cid_to_gid) = match subsetter::subset(face.data, 0, &used.glyphs) {
-            Ok(file) => (file, None),
-            Err(_) => (
-                face.data.to_vec(),
-                Some(glyphs.iter().flat_map(|g| g.to_be_bytes()).collect()),
-            ),
-        };
-        let widths = glyphs
-            .iter()
-            .map(|g| num(face.advance(*g).round()))
-            .collect::<Vec<_>>()
-            .join(" ");
-        // The subset tag: six capitals from a hash of the glyphs.
-        let mut hash: u32 = 0x811c_9dc5;
-        for g in &glyphs {
-            for b in g.to_be_bytes() {
-                hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
-            }
-        }
-        let tag: String = (0..6)
-            .map(|i| char::from(b'A' + u8::try_from((hash >> (i * 5)) % 26).unwrap_or(0)))
-            .collect();
-        let base_name = if cid_to_gid.is_some() {
-            face.name.to_owned()
-        } else {
-            format!("{tag}+{}", face.name)
-        };
-        Self {
-            index,
-            face,
-            base_name,
-            file_length: file.len(),
-            file: deflate(&file),
-            cid_to_gid,
-            widths,
-            to_unicode: to_unicode(&used.unicode),
-        }
-    }
-
-    /// How many PDF objects it takes.
-    fn objects(&self) -> usize {
-        5 + usize::from(self.cid_to_gid.is_some())
-    }
-}
-
-/// A `ToUnicode` `CMap` from CIDs to their characters.
-fn to_unicode(map: &BTreeMap<u16, char>) -> Vec<u8> {
-    let mut out = String::from(
-        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
-         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
-         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
-         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
-    );
-    let entries: Vec<(&u16, &char)> = map.iter().collect();
-    // At most 100 entries a section.
-    for chunk in entries.chunks(100) {
-        let _ = writeln!(out, "{} beginbfchar", chunk.len());
-        for (cid, c) in chunk {
-            let utf16 = c
-                .encode_utf16(&mut [0; 2])
-                .iter()
-                .fold(String::new(), |mut s, u| {
-                    let _ = write!(s, "{u:04X}");
-                    s
-                });
-            let _ = writeln!(out, "<{cid:04X}> <{utf16}>");
-        }
-        out.push_str("endbfchar\n");
-    }
-    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-    out.into_bytes()
-}
-
 fn count_image_objects(doc: &Document) -> usize {
     doc.images
         .iter()
@@ -680,8 +478,7 @@ fn count_image_objects(doc: &Document) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-    use std::io::Read as _;
+    use huxley_pdf_fonts::testing::{embedded_subsets, extract};
 
     use super::*;
 
@@ -732,154 +529,6 @@ mod tests {
         assert_eq!(Rgb::parse("red"), None);
     }
 
-    /// A file's objects: number → (dictionary, decompressed stream).
-    type Objects = HashMap<usize, (String, Vec<u8>)>;
-
-    /// The file's objects, through its cross-reference table: number →
-    /// (dictionary, decompressed stream).
-    fn objects(pdf: &[u8]) -> Objects {
-        let tail = String::from_utf8_lossy(&pdf[pdf.len() - 40..]).into_owned();
-        let xref: usize = tail
-            .split("startxref\n")
-            .nth(1)
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
-        let table = String::from_utf8_lossy(&pdf[xref..]).into_owned();
-        let mut lines = table.lines().skip(1);
-        let count: usize = lines
-            .next()
-            .unwrap()
-            .split(' ')
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap();
-        lines.next(); // the free entry
-        let mut out = HashMap::new();
-        for n in 1..count {
-            let offset: usize = lines.next().unwrap()[..10].parse().unwrap();
-            let body = &pdf[offset..];
-            let body = &body[body.iter().position(|b| *b == b'\n').unwrap() + 1..];
-            let dict_end = body.iter().position(|b| *b == b'\n').unwrap();
-            let dict = String::from_utf8_lossy(&body[..dict_end]).into_owned();
-            let rest = &body[dict_end + 1..];
-            let data = if rest.starts_with(b"stream\n") {
-                let len: usize = dict
-                    .split("/Length ")
-                    .nth(1)
-                    .unwrap()
-                    .split(' ')
-                    .next()
-                    .unwrap()
-                    .parse()
-                    .unwrap();
-                let data = &rest[7..7 + len];
-                if dict.contains("/FlateDecode") && !dict.contains("/Subtype /Image") {
-                    let mut out = Vec::new();
-                    flate2::read::ZlibDecoder::new(data)
-                        .read_to_end(&mut out)
-                        .unwrap();
-                    out
-                } else {
-                    data.to_vec()
-                }
-            } else {
-                Vec::new()
-            };
-            out.insert(n, (dict, data));
-        }
-        out
-    }
-
-    fn reference(dict: &str, key: &str) -> usize {
-        dict.split(&format!("{key} "))
-            .nth(1)
-            .and_then(|r| r.split(' ').next())
-            .unwrap_or_else(|| panic!("no {key} in {dict}"))
-            .parse()
-            .unwrap()
-    }
-
-    fn hex_units(hex: &str) -> Vec<u16> {
-        (0..hex.len() / 4)
-            .map(|i| u16::from_str_radix(&hex[i * 4..i * 4 + 4], 16).unwrap())
-            .collect()
-    }
-
-    /// The `ToUnicode` `CMap`'s CID → text.
-    fn cmap(data: &[u8]) -> HashMap<u16, String> {
-        let text = String::from_utf8(data.to_vec()).unwrap();
-        let mut map = HashMap::new();
-        for section in text.split("beginbfchar").skip(1) {
-            let section = section.split("endbfchar").next().unwrap();
-            for line in section.lines().filter(|l| l.starts_with('<')) {
-                let mut parts = line.split(['<', '>', ' ']).filter(|p| !p.is_empty());
-                let cid = u16::from_str_radix(parts.next().unwrap(), 16).unwrap();
-                let units = hex_units(parts.next().unwrap());
-                map.insert(cid, String::from_utf16(&units).unwrap());
-            }
-        }
-        map
-    }
-
-    /// The text of every page, as a PDF reader extracts it: each shown
-    /// string's CIDs through its font's `ToUnicode` map, one line per
-    /// string.
-    fn extract(pdf: &[u8]) -> (Vec<String>, Objects) {
-        let objects = objects(pdf);
-        let pages = &objects[&2].0;
-        let kids: Vec<usize> = pages
-            .split("/Kids [")
-            .nth(1)
-            .unwrap()
-            .split(" 0 R")
-            .filter_map(|k| k.trim().parse().ok())
-            .collect();
-        let mut out = Vec::new();
-        for kid in kids {
-            let page = &objects[&kid].0;
-            let fonts = page
-                .split("/Font << ")
-                .nth(1)
-                .unwrap()
-                .split(">>")
-                .next()
-                .unwrap();
-            let mut maps = HashMap::new();
-            let mut words = fonts.split_whitespace();
-            while let Some(name) = words.next() {
-                let n: usize = words.next().unwrap().parse().unwrap();
-                words.next(); // 0
-                words.next(); // R
-                let type0 = &objects[&n].0;
-                assert!(type0.contains("/Encoding /Identity-H"), "{type0}");
-                maps.insert(
-                    name.to_owned(),
-                    cmap(&objects[&reference(type0, "/ToUnicode")].1),
-                );
-            }
-            let content =
-                String::from_utf8(objects[&reference(page, "/Contents")].1.clone()).unwrap();
-            for line in content.lines().filter(|l| l.starts_with("BT ")) {
-                let font = line
-                    .split(" Tf")
-                    .next()
-                    .unwrap()
-                    .rsplit(' ')
-                    .nth(1)
-                    .unwrap();
-                let hex = line.split('<').nth(1).unwrap().split('>').next().unwrap();
-                let map = &maps[font];
-                out.push(hex_units(hex).iter().map(|cid| map[cid].as_str()).collect());
-            }
-        }
-        (out, objects)
-    }
-
     #[test]
     fn non_latin_text_embeds_subsets_and_round_trips() {
         let polish = "Zażółć gęślą jaźń — Łódź, Kraków";
@@ -911,37 +560,14 @@ mod tests {
         assert!(all.contains('\u{fffd}'), "{all}");
 
         // Three faces (sans, sans bold, mono) — italic is the slanted sans.
-        let files: Vec<&(String, Vec<u8>)> = objects
-            .values()
-            .filter(|(d, _)| d.contains("/Length1 "))
-            .collect();
+        let (files, names) = embedded_subsets(&objects);
         assert_eq!(files.len(), 3);
-        for (_, file) in files {
+        assert_eq!(names.len(), 3);
+        for file in files {
             // Subsets: a few dozen glyphs of the bundled ~2,600.
             let glyphs = fonts::number_of_glyphs(file).unwrap();
             assert!(glyphs < 80, "{glyphs}");
             assert!(file.len() < 30_000, "{}", file.len());
-        }
-        let descriptors: Vec<&String> = objects
-            .values()
-            .map(|(d, _)| d)
-            .filter(|d| d.contains("/FontDescriptor") && d.contains("/FontName"))
-            .collect();
-        assert_eq!(descriptors.len(), 3);
-        for d in descriptors {
-            let name = d
-                .split("/FontName /")
-                .nth(1)
-                .unwrap()
-                .split(' ')
-                .next()
-                .unwrap();
-            let (tag, base) = name.split_once('+').unwrap();
-            assert!(
-                tag.len() == 6 && tag.chars().all(|c| c.is_ascii_uppercase()),
-                "{name}"
-            );
-            assert!(base.starts_with("NotoSans"), "{name}");
         }
         // Italic text is slanted with the text matrix.
         assert!(

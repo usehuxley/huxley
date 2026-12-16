@@ -1,8 +1,8 @@
-# Report fonts
+# PDF fonts
 
-The fonts reports print with (ADR-133), embedded in each PDF as a subset of
-the glyphs it uses. Licensed under the SIL Open Font License 1.1: see
-[OFL.txt](OFL.txt).
+The fonts Huxley's PDFs print with (reports, dashboard exports and asset
+labels; ADR-133), embedded in each PDF as a subset of the glyphs it uses.
+Licensed under the SIL Open Font License 1.1: see [OFL.txt](OFL.txt).
 
 | File | Source |
 | --- | --- |

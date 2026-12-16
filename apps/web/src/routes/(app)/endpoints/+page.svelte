@@ -86,17 +86,17 @@
 		);
 	});
 
-	const open = (d: Device) => goto(resolve('/(app)/agents/[id]', { id: d.id }));
+	const open = (d: Device) => goto(resolve('/(app)/endpoints/[id]', { id: d.id }));
 </script>
 
 <svelte:head>
-	<title>Agents · Huxley</title>
+	<title>Endpoints · Huxley</title>
 </svelte:head>
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
-			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Agents</h1>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Endpoints</h1>
 			<p class="mt-1 max-w-2xl text-[13.5px] text-fg-subtle">
 				Devices running the Huxley agent. Each one reports its inventory and runs only the scripts
 				its organization's signed policy and approvers allow.
@@ -226,7 +226,7 @@
 							>
 								<td class="h-14 px-2.5">
 									<a
-										href={resolve('/(app)/agents/[id]', { id: d.id })}
+										href={resolve('/(app)/endpoints/[id]', { id: d.id })}
 										class="font-bold text-fg hover:underline"
 										onclick={(e) => e.stopPropagation()}
 									>

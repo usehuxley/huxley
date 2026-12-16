@@ -392,7 +392,13 @@
 			? 'lg:grid-cols-[minmax(0,1fr)_24rem]'
 			: ''}"
 	>
-		<div class="flex min-w-0 flex-col gap-6 overflow-y-auto px-4 py-5 md:px-6">
+		<!-- Both panes scroll, and are `relative` so absolutely placed things in
+		     them (sr-only labels) are clipped by them: otherwise they're placed
+		     against the page, far down the thread, and the whole page scrolls. -->
+		<div
+			class="relative flex min-w-0 flex-col gap-6 overflow-y-auto px-4 py-5 md:px-6"
+			data-testid="ticket-conversation"
+		>
 			{#if viewers.length > 0}
 				<p
 					class="flex items-center gap-2 text-sm text-fg-muted"
@@ -627,7 +633,7 @@
 
 		<aside
 			id="ticket-panel"
-			class="flex min-h-0 flex-col overflow-y-auto border-t border-border bg-surface px-[18px] pt-4 pb-5 lg:border-t-0 lg:border-l {panelOpen
+			class="relative flex min-h-0 flex-col overflow-y-auto border-t border-border bg-surface px-[18px] pt-4 pb-5 lg:border-t-0 lg:border-l {panelOpen
 				? ''
 				: 'lg:hidden'}"
 			aria-label="Ticket properties"

@@ -17,6 +17,7 @@ huxley-entity.workspace = true
 huxley-modules.workspace = true
 huxley-datasets.workspace = true
 huxley-db.workspace = true
+huxley-pdf-fonts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -29,6 +30,7 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+huxley-pdf-fonts = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
 huxley-orgs.workspace = true
 huxley-servicedesk.workspace = true

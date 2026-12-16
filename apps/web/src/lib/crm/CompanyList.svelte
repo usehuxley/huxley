@@ -62,7 +62,9 @@
 					<tr>
 						<th scope="col" class="px-4 py-2.5 font-medium">Name</th>
 						<th scope="col" class="px-4 py-2.5 font-medium">Status</th>
-						<th scope="col" class="px-4 py-2.5 font-medium">Relationship</th>
+						{#if isClient}
+							<th scope="col" class="px-4 py-2.5 font-medium">Relationship</th>
+						{/if}
 						<th scope="col" class="px-4 py-2.5 text-right font-medium">Contacts</th>
 						<th scope="col" class="px-4 py-2.5 text-right font-medium">Sites</th>
 					</tr>
@@ -78,9 +80,11 @@
 							<td class="px-4 py-2.5">
 								<Badge tone={statusTone(company.status)}>{label(STATUSES, company.status)}</Badge>
 							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{label(RELATIONSHIPS, company.relationship)}
-							</td>
+							{#if isClient}
+								<td class="px-4 py-2.5 text-fg-muted">
+									{label(RELATIONSHIPS, company.relationship)}
+								</td>
+							{/if}
 							<td class="px-4 py-2.5 text-right text-fg-muted tabular-nums">{company.contacts}</td>
 							<td class="px-4 py-2.5 text-right text-fg-muted tabular-nums">{company.sites}</td>
 						</tr>

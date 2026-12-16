@@ -703,19 +703,20 @@ async fn asset_tags_are_generated_and_printed_as_labels() {
         .await;
     assert_eq!((status, kind.as_str()), (StatusCode::OK, "application/pdf"));
     assert!(pdf.starts_with(b"%PDF-"));
-    assert!(String::from_utf8_lossy(&pdf).contains("(MY-1) Tj"));
+    let (lines, _) = huxley_pdf_fonts::testing::extract(&pdf);
+    assert!(lines.iter().any(|l| l == "MY-1"), "{lines:?}");
     let (status, _, _) = s
         .bytes(&p.reader, "/api/v1/asset-labels", print(true))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _, pdf) = s.bytes(&p.tech, "/api/v1/asset-labels", print(true)).await;
     assert_eq!(status, StatusCode::OK);
-    let text = String::from_utf8_lossy(&pdf);
+    let (lines, _) = huxley_pdf_fonts::testing::extract(&pdf);
     assert!(
-        text.contains("(ACME-00001) Tj"),
-        "the generated tag is printed"
+        lines.iter().any(|l| l == "ACME-00001"),
+        "the generated tag is printed: {lines:?}"
     );
-    assert!(text.contains("(S/N SN-LBL) Tj"));
+    assert!(lines.iter().any(|l| l == "S/N SN-LBL"), "{lines:?}");
     let two = s
         .ok(&p.tech, "GET", &format!("/api/v1/assets/{b}"), None)
         .await;

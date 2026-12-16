@@ -13,7 +13,6 @@ pub mod builtin;
 pub mod chart;
 pub mod compile;
 pub mod doc;
-pub mod fonts;
 pub mod image;
 pub mod layout;
 pub mod markup;
@@ -26,6 +25,10 @@ pub mod store;
 pub mod svg;
 pub mod svgcode;
 pub mod template;
+
+/// The bundled fonts and their metrics (shared with dashboard exports and
+/// asset labels).
+pub use huxley_pdf_fonts as fonts;
 
 use std::collections::BTreeMap;
 

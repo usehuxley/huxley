@@ -42,7 +42,7 @@ test.describe('engine menu', () => {
 			'SQL Console',
 			'Connect',
 			'Integrations',
-			'Agents'
+			'Endpoints'
 		]);
 		// No Dashboard or Projects any more.
 		await expect(menu.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);

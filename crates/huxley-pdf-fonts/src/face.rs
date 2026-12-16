@@ -1,10 +1,5 @@
-//! The fonts reports print with: Noto Sans and Noto Sans Mono, regular and
-//! bold, bundled in `fonts/` (SIL Open Font License, see `fonts/OFL.txt`)
-//! and embedded in each PDF as a subset of the glyphs it uses. They cover
-//! Latin (with Latin Extended and Vietnamese), Greek and Cyrillic, plus
-//! common punctuation, currency signs, arrows and math operators. Italic is
-//! the upright face slanted, as Helvetica-Oblique was. Line breaking
-//! measures with each face's advance widths.
+//! The bundled faces and their metrics: the `cmap`, advance widths and the
+//! values a PDF font descriptor needs.
 
 use std::sync::LazyLock;
 
@@ -139,9 +134,8 @@ fn table(data: &[u8], tag: [u8; 4]) -> Option<&[u8]> {
     })
 }
 
-/// How many glyphs an `sfnt` file has.
-#[cfg(test)]
-pub(crate) fn number_of_glyphs(data: &[u8]) -> Option<u16> {
+/// How many glyphs an `sfnt` file has (e.g. an embedded subset).
+pub fn number_of_glyphs(data: &[u8]) -> Option<u16> {
     u16_at(table(data, *b"maxp")?, 4)
 }
 
@@ -309,6 +303,31 @@ pub fn width(font: Font, size: f64, text: &str) -> f64 {
     units * size / 1000.0
 }
 
+/// `text` cut to fit `max` points wide in `font` at `size`, ending in
+/// `...` when cut (empty when not even that fits).
+pub fn fit(font: Font, size: f64, max: f64, text: &str) -> String {
+    if width(font, size, text) <= max {
+        return text.to_owned();
+    }
+    let ellipsis = width(font, size, "...");
+    let mut used = 0.0;
+    let mut out = String::new();
+    for c in text.chars() {
+        let w = width(font, size, c.encode_utf8(&mut [0; 4]));
+        if used + w + ellipsis > max {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    let kept = out.trim_end();
+    if kept.is_empty() {
+        String::new()
+    } else {
+        format!("{kept}...")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,5 +382,18 @@ mod tests {
         // An ideographic space the font lacks measures as a space.
         let face = Font::SANS.face();
         assert_eq!(face.glyph('\u{3000}'), face.glyph(' '));
+    }
+
+    #[test]
+    fn fit_cuts_by_width() {
+        assert_eq!(fit(Font::SANS, 10.0, 100.0, "Łódź"), "Łódź");
+        let cut = fit(Font::SANS, 10.0, 40.0, "Zażółć gęślą jaźń");
+        assert!(cut.ends_with("...") && cut.len() > 3, "{cut}");
+        assert!(width(Font::SANS, 10.0, &cut) <= 40.0);
+        // Narrow letters fit more than wide ones.
+        let narrow = fit(Font::SANS, 10.0, 40.0, &"i".repeat(50));
+        let wide = fit(Font::SANS, 10.0, 40.0, &"W".repeat(50));
+        assert!(narrow.len() > wide.len());
+        assert_eq!(fit(Font::SANS, 10.0, 5.0, "Hello"), "");
     }
 }

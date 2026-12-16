@@ -300,7 +300,7 @@
 					'/datasets',
 					'/variables',
 					'/vault',
-					'/agents'
+					'/endpoints'
 				],
 				menu: [
 					{
@@ -332,7 +332,7 @@
 						label: 'Connect',
 						items: [
 							...item(can('integration:read'), '/integrations', 'Integrations'),
-							...item(can('agent:read'), '/agents', 'Agents')
+							...item(can('agent:read'), '/endpoints', 'Endpoints')
 						]
 					}
 				]

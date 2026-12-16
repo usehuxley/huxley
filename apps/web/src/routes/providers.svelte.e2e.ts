@@ -50,7 +50,13 @@ test.describe('providers', () => {
 		// Listed under Providers (with the root), not under Clients.
 		await page.goto('/providers');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Providers');
-		await expect(page.getByRole('table', { name: 'Providers' })).toContainText('E2E MSP');
+		const providers = page.getByRole('table', { name: 'Providers' });
+		await expect(providers).toContainText('E2E MSP');
+		// A provider has no client relationship: no Relationship column, no
+		// "Client" against every row.
+		await expect(providers.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+		await expect(providers.getByRole('columnheader', { name: 'Relationship' })).toHaveCount(0);
+		await expect(providers.getByRole('cell', { name: 'Client', exact: true })).toHaveCount(0);
 		await page.getByLabel('Search providers').fill(name);
 		await page.getByLabel('Search providers').press('Enter');
 		await page.getByRole('link', { name }).click();
@@ -63,7 +69,8 @@ test.describe('providers', () => {
 		await expect(tabs.getByRole('tab', { name: /^Agreements/ })).toHaveCount(0);
 		await expect(tabs.getByRole('tab', { name: /^Portal/ })).toHaveCount(0);
 
-		// Its details and sites work as a client's do.
+		// Its details and sites work as a client's do (bar the relationship).
+		await expect(page.getByLabel('Relationship')).toHaveCount(0);
 		await page.getByLabel('Website').fill('https://northwind.example');
 		await page.getByRole('button', { name: 'Save Details' }).click();
 		await expect(page.getByText('Details saved.')).toBeVisible();

@@ -48,7 +48,7 @@
 		<h2 class="text-xl font-semibold text-fg">Huxley agent</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			Devices with the agent connect to the agent gateway with their own certificate. New devices
-			wait for approval under Engine → Agents, unless their token approves them.
+			wait for approval under Engine → Endpoints, unless their token approves them.
 		</p>
 		{#if data.enabled && (data.user.grantedPermissions.includes('agent:run') || data.user.grantedPermissions.includes('agent:approve'))}
 			<p class="mt-2 text-sm">
@@ -82,8 +82,8 @@
 					>
 						{needsAction.length} waiting for a decision
 					</strong>{/if}.
-				<a class="font-semibold text-accent hover:underline" href={resolve('/(app)/agents')}>
-					See them under Engine → Agents
+				<a class="font-semibold text-accent hover:underline" href={resolve('/(app)/endpoints')}>
+					See them under Engine → Endpoints
 				</a>
 			</p>
 		</Card>

@@ -62,17 +62,17 @@ test.describe('Huxley agent settings', () => {
 		await expect(page.getByText('No ad-hoc runs yet')).toBeVisible();
 	});
 
-	test('Engine → Agents lists the devices, and a refresh keeps it', async ({ page }) => {
+	test('Engine → Endpoints lists the devices, and a refresh keeps it', async ({ page }) => {
 		await signInPage(page, email, password);
 		await page.goto('/workflows');
-		await page.getByRole('link', { name: 'Agents', exact: true }).click();
-		await expect(page).toHaveURL(/\/agents$/);
-		await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
+		await page.getByRole('link', { name: 'Endpoints', exact: true }).click();
+		await expect(page).toHaveURL(/\/endpoints$/);
+		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		// No gateway runs here, so no device has enrolled.
 		await expect(page.getByText('No devices yet')).toBeVisible();
 		// Server-rendered on its own, not only after client navigation.
 		await page.reload();
-		await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		await page.getByRole('link', { name: 'Enrolment and Approvers' }).click();
 		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
 		await expect(page.getByText('0 devices enrolled.')).toBeVisible();
@@ -80,7 +80,7 @@ test.describe('Huxley agent settings', () => {
 
 	test("a device that isn't there is a 404", async ({ page }) => {
 		await signInPage(page, email, password);
-		const response = await page.goto('/agents/00000000-0000-4000-8000-000000000000');
+		const response = await page.goto('/endpoints/00000000-0000-4000-8000-000000000000');
 		expect(response?.status()).toBe(404);
 	});
 });
