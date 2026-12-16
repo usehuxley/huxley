@@ -36,10 +36,14 @@ pub fn routes() -> Router<AppState> {
         .route("/preferences/{kind}", put(set_preference))
 }
 
-fn map_notify(e: NotifyError) -> ApiError {
+pub(crate) fn map_notify(e: NotifyError) -> ApiError {
     match e {
         NotifyError::NotFound | NotifyError::UnknownKind(_) => ApiError::not_found(),
         NotifyError::Mandatory(_) => ApiError::conflict("Security notices can't be turned off."),
+        NotifyError::Invalid { field, message } => {
+            ApiError::validation().with_field_error(format!("/{field}"), message)
+        }
+        NotifyError::OrgNotAllowed(_) => ApiError::forbidden(),
         NotifyError::Db(e) => ApiError::internal(&e),
     }
 }

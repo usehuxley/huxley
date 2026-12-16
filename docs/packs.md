@@ -125,6 +125,8 @@ To sign it, use your key:
 huxley pack sign onboarding-1.0.0.hxpack --key contoso-packs.key
 ```
 
+A dashboard you choose brings the library widgets it places and the datasets they read, when they're your organization's: install it elsewhere and it shows the same numbers. Widgets found from an organization above stay out; the installing organization needs its own.
+
 The API is `POST /api/v1/packs/export`.
 
 ## The format

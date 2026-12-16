@@ -95,6 +95,8 @@ A **page layout** is the same grid as a dashboard's, set for a place at an organ
 
 Widgets travel as `widgets/<key>.yaml` (`kind: Widget`) in packs, Git sync and `huxley sync`, like report blocks; a widget names the dataset its query reads as a dependency. Dashboards travel as `dashboards/<key>.yaml` (`kind: Dashboard`), shared ones only and without their audience; a dashboard's library widgets are its dependencies, installed first. *(The last pull request.)*
 
+**Exporting a dashboard brings what it needs (sc-164).** Choosing a dashboard for a pack (Settings → Packs, the API, or a project's Pack tab) adds the library widgets its cells place and the datasets those widgets and its one-off widgets read, when they belong to the exporting organization. Ones found from an organization above stay references, which the installing organization resolves itself, as for any item found from above. Upgrades (a new version of each dashboard), the upgrade review's changes and choices, and rolling back from the pack history work for dashboards as for other versioned items.
+
 ### Built-in dashboards (sc-165)
 
 The prebuilt dashboards were defined in code, read-only, and only copied to change them. The product owner asked for them to open in the dashboard designer.

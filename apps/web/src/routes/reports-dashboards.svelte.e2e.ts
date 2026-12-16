@@ -76,7 +76,9 @@ test.describe('reports and dashboards', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Reports & Dashboards');
 		await expect(page).toHaveTitle('Reports & Dashboards · Huxley');
 		const list = page.getByRole('table', { name: 'Reports & Dashboards' });
-		await expect(list.getByRole('row', { name: /Service desk overview/ })).toContainText(
+		// The built-in itself, not a copy other tests may have made of it.
+		const builtIn = page.getByRole('link', { name: 'Service desk overview', exact: true });
+		await expect(list.getByRole('row').filter({ has: builtIn })).toContainText(
 			'Built-In Dashboard'
 		);
 		const report = list.getByRole('row', { name: new RegExp(`Monthly ${stamp}`) });
@@ -104,7 +106,7 @@ test.describe('reports and dashboards', () => {
 
 		// A dashboard opens, with Home still lit, and leads back here.
 		await page.getByRole('button', { name: 'Clear Filters' }).click();
-		await list.getByRole('link', { name: 'Service desk overview' }).click();
+		await list.getByRole('link', { name: 'Service desk overview', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Service desk overview');
 		await expect(
 			page
@@ -120,9 +122,7 @@ test.describe('reports and dashboards', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards');
 		await expect(page.getByRole('button', { name: 'New Dashboard' })).toBeVisible();
 		await expect(
-			page
-				.getByRole('table', { name: 'Dashboards' })
-				.getByRole('row', { name: /Service desk overview/ })
+			page.getByRole('table', { name: 'Dashboards' }).getByRole('row').filter({ has: builtIn })
 		).toContainText('Built-In');
 	});
 });

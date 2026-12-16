@@ -850,6 +850,76 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/notifications': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Announcements sent to the signed-in contact, newest first (the latest
+		 *     50).
+		 */
+		get: operations['portal_notifications'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/notifications/read-all': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Marks them all read. */
+		post: operations['portal_read_all_notifications'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/notifications/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_notification'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/notifications/{id}/read': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Marks one read, which also dismisses its banner. */
+		post: operations['portal_read_notification'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/nps/{token}': {
 		parameters: {
 			query?: never;
@@ -2930,6 +3000,97 @@ export interface paths {
 		get: operations['list_analytics_sources'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/announcements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Sent announcements, newest first, with how many they reached and how
+		 *     many have read them.
+		 */
+		get: operations['list_announcements'];
+		put?: never;
+		/** Sends an announcement to staff, client contacts in the portal, or both. */
+		post: operations['send_announcement'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/announcements/audience': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** How many people an audience reaches now, without sending anything. */
+		post: operations['count_announcement_audience'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/announcements/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['announcement_options'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/announcements/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * One announcement: for those who could send it (with who it went to), or
+		 *     for a staff recipient (reading it marks their notification read).
+		 */
+		get: operations['get_announcement'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/announcements/{id}/expire': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Ends an announcement's portal banner now. */
+		post: operations['expire_announcement'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -17054,6 +17215,66 @@ export interface components {
 			/** @description The time field most queries bucket by. */
 			timeField: string;
 		};
+		/** @description A sent announcement. */
+		Announcement: {
+			audience: components['schemas']['Audience'];
+			body: string;
+			/** Format: int32 */
+			clientReads: number;
+			/** Format: int32 */
+			clientRecipients: number;
+			/** Format: date-time */
+			createdAt: string;
+			email: boolean;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			link?: string | null;
+			/** Format: uuid */
+			sentBy?: string | null;
+			sentByName?: string | null;
+			severity: components['schemas']['AnnouncementSeverity'];
+			/** Format: int32 */
+			staffReads: number;
+			/** Format: int32 */
+			staffRecipients: number;
+			title: string;
+		};
+		/** @description A sent announcement with its text as HTML. */
+		AnnouncementDetail: components['schemas']['Announcement'] & {
+			/** @description The body rendered from markdown, safe to show. */
+			bodyHtml: string;
+			/**
+			 * @description Whether the caller may see who it went to and end it (they could
+			 *     send it), rather than only being a recipient.
+			 */
+			canManage: boolean;
+		};
+		AnnouncementOption: {
+			/** @description An email address (people) or the parent's name (organizations). */
+			detail?: string | null;
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/**
+		 * @description What the composer offers: staff choices only to those who may send to
+		 *     staff, and the client organizations the caller may send to.
+		 */
+		AnnouncementOptions: {
+			clients: components['schemas']['AnnouncementOption'][];
+			roles: components['schemas']['AnnouncementOption'][];
+			staff: boolean;
+			teams: components['schemas']['AnnouncementOption'][];
+			users: components['schemas']['AnnouncementOption'][];
+		};
+		AnnouncementPage: {
+			items: components['schemas']['Announcement'][];
+			nextCursor?: string | null;
+		};
+		/** @enum {string} */
+		AnnouncementSeverity: 'info' | 'warning' | 'critical';
 		AnswerInput: {
 			acceptSuggestion?: boolean;
 			/** @description The answer; `null` with `acceptSuggestion` takes the suggestion. */
@@ -17790,6 +18011,14 @@ export interface components {
 			contactId?: string | null;
 			/** Format: uuid */
 			userId?: string | null;
+		};
+		Audience: {
+			clients?: components['schemas']['ClientAudience'] | null;
+			staff?: components['schemas']['StaffAudience'] | null;
+		};
+		AudienceCount: {
+			clients: number;
+			staff: number;
 		};
 		/** @description A team or role to publish to. */
 		AudienceOption: {
@@ -18824,6 +19053,15 @@ export interface components {
 		ClientAlignment: {
 			score: components['schemas']['AlignmentScore'];
 			standards: components['schemas']['Alignment'][];
+		};
+		/** @description Client contacts to reach, through the portal. */
+		ClientAudience: {
+			/** @description Only their client admins. */
+			adminsOnly?: boolean;
+			/** @description Every client the sender may reach. */
+			all?: boolean;
+			/** @description These client organizations (and their sub-organizations). */
+			orgs?: string[];
 		};
 		/** @description A client's controls (the defaults when it set none). */
 		ClientControls: {
@@ -24060,6 +24298,26 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		/** @description What to send. */
+		NewAnnouncement: {
+			audience: components['schemas']['Audience'];
+			/** @description Markdown. */
+			body?: string;
+			/** @description Also email it. */
+			email?: boolean;
+			/**
+			 * Format: date-time
+			 * @description When the portal banner stops showing.
+			 */
+			expiresAt?: string | null;
+			/**
+			 * @description A path in the app (the staff app for staff, the portal for clients)
+			 *     or an `https://` address.
+			 */
+			link?: string | null;
+			severity?: components['schemas']['AnnouncementSeverity'];
+			title: string;
+		};
 		/** @description A new link, with its token (shown only now). */
 		NewAuditLink: components['schemas']['AuditLink'] & {
 			token: string;
@@ -25529,6 +25787,34 @@ export interface components {
 			id: string;
 			/** @description The resolution. */
 			resolution: boolean;
+		};
+		/** @description An announcement as a portal account sees it. */
+		PortalNotice: {
+			/** @description Markdown. */
+			body: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			link?: string | null;
+			/** Format: date-time */
+			readAt?: string | null;
+			severity: components['schemas']['AnnouncementSeverity'];
+			title: string;
+		};
+		/** @description An announcement in the portal, with its text as HTML. */
+		PortalNotification: components['schemas']['PortalNotice'] & {
+			/** @description Shown as a banner: unread and not expired. */
+			banner: boolean;
+			/** @description The body rendered from markdown, safe to show. */
+			bodyHtml: string;
+		};
+		PortalNotifications: {
+			items: components['schemas']['PortalNotification'][];
+			/** Format: int64 */
+			unreadCount: number;
 		};
 		/** @description A passkey, without its key material. */
 		PortalPasskey: {
@@ -29569,6 +29855,17 @@ export interface components {
 			code: string;
 			state: string;
 		};
+		/** @description Staff to reach. Anyone matching any of these. */
+		StaffAudience: {
+			/** @description Every active person. */
+			everyone?: boolean;
+			/** @description People holding these roles (directly or through a team), anywhere. */
+			roles?: string[];
+			/** @description Members of these teams. */
+			teams?: string[];
+			/** @description These people. */
+			users?: string[];
+		};
 		StageChange: {
 			actorName?: string | null;
 			/** Format: date-time */
@@ -32861,6 +33158,98 @@ export interface operations {
 				content?: never;
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_notifications: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalNotifications'];
+				};
+			};
+		};
+	};
+	portal_read_all_notifications: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	portal_notification: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalNotification'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_read_notification: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -36796,6 +37185,193 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AnalyticsCatalog'];
+				};
+			};
+		};
+	};
+	list_announcements: {
+		parameters: {
+			query?: {
+				/** @description Page size, 1 to 200 (default 50). */
+				limit?: number | null;
+				/** @description Opaque cursor from the previous page's `nextCursor`. */
+				cursor?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AnnouncementPage'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	send_announcement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAnnouncement'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AnnouncementDetail'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	count_announcement_audience: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Audience'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AudienceCount'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	announcement_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AnnouncementOptions'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_announcement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AnnouncementDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	expire_announcement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AnnouncementDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

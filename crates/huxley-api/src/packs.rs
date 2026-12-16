@@ -1619,16 +1619,79 @@ fn item_bytes(kind: ItemKind, key: &str, flat: &Json) -> Result<Vec<u8>, Install
         .map_err(|e| InstallError::Content(format!("{key}: {e}")))
 }
 
+/// `request` with what its dashboards need from its organization added
+/// (ADR-134): the library widgets their cells place, and the datasets
+/// those widgets and their one-off widgets read. Widgets and datasets of
+/// organizations above stay out, as references the installing
+/// organization resolves itself, like any item found from above.
+async fn with_dashboard_needs(
+    conn: &mut PgConnection,
+    request: &ExportRequest,
+) -> Result<ExportRequest, InstallError> {
+    use huxley_workflows::dependencies::{self, Kind};
+    let mut out = request.clone();
+    if request.dashboards.is_empty() {
+        return Ok(out);
+    }
+    let specs: Vec<Json> = sqlx::query_scalar(
+        "SELECT v.spec FROM dashboards d \
+           JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version \
+          WHERE d.id = ANY($1) AND d.org_id = $2",
+    )
+    .bind(&request.dashboards)
+    .bind(request.org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let refs = dependencies::dashboard_refs(&specs.iter().collect::<Vec<_>>());
+    let wanted = |kind: Kind, refs: &dependencies::Refs| -> Vec<String> {
+        refs.items
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, key)| key.clone())
+            .collect()
+    };
+    let widgets: Vec<(Uuid, Json)> = sqlx::query_as(
+        "SELECT w.id, v.spec FROM widgets w \
+           JOIN widget_versions v ON v.widget_id = w.id AND v.version = w.current_version \
+          WHERE w.org_id = $1 AND w.key = ANY($2) AND NOT w.archived",
+    )
+    .bind(request.org_id)
+    .bind(wanted(Kind::Widgets, &refs))
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut datasets = wanted(Kind::Datasets, &refs);
+    for (id, spec) in &widgets {
+        if !out.widgets.contains(id) {
+            out.widgets.push(*id);
+        }
+        datasets.extend(wanted(Kind::Datasets, &dependencies::widget_refs(&[spec])));
+    }
+    let datasets: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM datasets WHERE org_id = $1 AND key = ANY($2)")
+            .bind(request.org_id)
+            .bind(&datasets)
+            .fetch_all(&mut *conn)
+            .await?;
+    for id in datasets {
+        if !out.datasets.contains(&id) {
+            out.datasets.push(id);
+        }
+    }
+    Ok(out)
+}
+
 /// Builds an unsigned pack of `request`'s items, which must all belong to
 /// its organization (as the system: the caller checks access). Workflows
 /// are exported as their current drafts; connections and secrets never
-/// are.
+/// are. A dashboard brings the widgets and datasets it needs from the
+/// organization ([`with_dashboard_needs`]).
 #[allow(clippy::too_many_lines)] // one pass per kind of content
 pub async fn export(
     conn: &mut PgConnection,
     expr: &huxley_expr::Engine,
     request: &ExportRequest,
 ) -> Result<Vec<u8>, InstallError> {
+    let request = &with_dashboard_needs(&mut *conn, request).await?;
     let elsewhere =
         |what: &str| InstallError::Content(format!("that {what} isn't in this organization"));
     let mut files = BTreeMap::new();

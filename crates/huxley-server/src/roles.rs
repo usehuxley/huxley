@@ -469,8 +469,12 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                 // claimed with SKIP LOCKED.
                 let (mail_db, mail_stop) = (db.clone(), shutdown.clone());
                 let (mail, public_url) = (mailer.clone(), config.auth.public_url.clone());
+                let portal_url = config.http.api.portal_public_url.clone();
                 tasks.spawn(async move {
-                    huxley_notify::run_email_dispatcher(mail_db, mail, public_url, mail_stop).await;
+                    huxley_notify::run_email_dispatcher(
+                        mail_db, mail, public_url, portal_url, mail_stop,
+                    )
+                    .await;
                     Ok(())
                 });
                 // Workflow runs: any number of worker processes share the queue.

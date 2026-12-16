@@ -93,7 +93,7 @@
 		['reports', 'Reports'],
 		['reportBlocks', 'Report blocks'],
 		['widgets', 'Widgets'],
-		['dashboards', 'Dashboards (shared ones)'],
+		['dashboards', 'Dashboards (shared ones, with the widgets they place)'],
 		['kbTemplates', 'Knowledge templates'],
 		['datasets', 'Datasets (their columns, not their rows)']
 	] as const;

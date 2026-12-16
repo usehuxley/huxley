@@ -148,6 +148,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/modules", module_routes::routes())
         .nest("/teams", team_routes::routes())
         .nest("/notifications", notification_routes::routes())
+        .merge(crate::announcement_routes::routes())
         .nest("/workflows", workflow_routes::workflow_routes())
         .merge(organizing_routes())
         .nest("/runs", workflow_routes::run_routes())
@@ -242,6 +243,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::portal_compliance_routes::routes())
         .merge(crate::portal_advisory_routes::routes())
         .merge(crate::csat_routes::portal_routes())
+        .merge(crate::announcement_routes::portal_routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))
 }
