@@ -4,6 +4,10 @@ The **Clients and contacts** module (`crm`) adds company details, sites and cont
 
 Turn it on under **Settings → Modules**. A provider organization can turn it off for itself and its clients. With it off, nothing here exists for them, and the rest of Huxley is unchanged.
 
+## Clients and providers
+
+**Clients** lists the client organizations you can see, and **Providers** the provider organizations (yours, the root, among them). Each has the same page: company details, contacts and sites, and the other modules' records (assets, documentation, passwords, compliance). A client's page adds its agreements, portal and health; a provider's adds its **Users**, the people and teams that hold a role there (managed under **Settings → Users**). A link to a client's page that turns out to be a provider opens the provider's page.
+
 ## Company details
 
 Each organization has a few company details:
@@ -67,6 +71,7 @@ Technicians have both, and the Read-only role has `crm:read`.
 
 | | |
 |---|---|
+| `GET /api/v1/companies` | Companies you can see (`search`; `kind=client` or `kind=provider`, the root among providers; or `providers=true` for both) |
 | `GET`/`PUT /api/v1/orgs/{id}/company` | Company details. `PUT` takes the `version` you read (0 the first time). |
 | `GET`/`POST /api/v1/orgs/{id}/sites` | An organization's sites |
 | `GET`/`PUT`/`DELETE /api/v1/sites/{id}` | A site (`DELETE` archives it) |

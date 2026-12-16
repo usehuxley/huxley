@@ -103,6 +103,7 @@ use crate::workforce_routes;
         user_routes::update_user,
         user_routes::reset_mfa,
         user_routes::list_assignments,
+        user_routes::list_org_assignments,
         user_routes::create_assignment,
         user_routes::delete_assignment,
         user_routes::list_roles,

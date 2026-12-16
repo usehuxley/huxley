@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
-use huxley_crm::companies::{self, Company, CompanyInput, CompanySummary};
+use huxley_crm::companies::{self, Company, CompanyInput, CompanySummary, Listing};
 use huxley_crm::contacts::{self, Contact, ContactCompany, ContactInput, ContactPage};
 use huxley_crm::sites::{self, Site, SiteInput};
 use huxley_crm::{CrmError, MODULE};
@@ -106,6 +106,9 @@ pub struct CompanyListParams {
     /// Include provider organizations too (default: clients only).
     #[serde(default)]
     pub providers: bool,
+    /// `client` or `provider`: only organizations of this kind. Providers
+    /// include the root organization. Overrides `providers`.
+    pub kind: Option<String>,
 }
 
 /// Companies you can see with `crm:read`, by name (at most 500), with
@@ -119,11 +122,21 @@ pub async fn list_companies(
     Query(params): Query<CompanyListParams>,
 ) -> ApiResult<Json<Vec<CompanySummary>>> {
     crate::module_routes::require_module(&state, MODULE).await?;
+    let listing = match (params.kind.as_deref(), params.providers) {
+        (Some("client"), _) | (None, false) => Listing::Clients,
+        (Some("provider"), _) => Listing::Providers,
+        (None, true) => Listing::ClientsAndProviders,
+        (Some(_), _) => {
+            return Err(
+                ApiError::validation().with_field_error("/kind", "Use `client` or `provider`.")
+            );
+        }
+    };
     let scope = authed
         .module_scope(&state, permissions::CRM_READ, MODULE)
         .await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let companies = companies::list(&mut tx, params.search.as_deref(), params.providers)
+    let companies = companies::list(&mut tx, params.search.as_deref(), listing)
         .await
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
