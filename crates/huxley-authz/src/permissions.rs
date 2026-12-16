@@ -52,6 +52,7 @@ permissions! {
     CUSTOM_FIELD_MANAGE = "custom_field:manage", Instance, "Define custom fields";
     TAG_MANAGE = "tag:manage", Instance, "Create, rename, and delete tags";
     TEAM_MANAGE = "team:manage", Instance, "Create teams and manage their members";
+    NOTIFICATION_SEND = "notification:send", Org, "Send announcements: to staff, held at the top; to client contacts in the portal, held at their organizations";
     SERVICE_ACCOUNT_MANAGE = "service_account:manage", Instance, "Create service accounts and manage their API tokens";
     SECURITY_POLICY_MANAGE = "security:policy:manage", Instance, "Set sign-in security policy, such as requiring two-factor authentication";
     WORKFLOW_READ = "workflow:read", Org, "View workflows and their runs";

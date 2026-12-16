@@ -15,6 +15,8 @@
 //! Later phases add Teams/Slack and web push channels, and notification rules
 //! as system workflows.
 
+pub mod announcements;
+
 use std::time::Duration as StdDuration;
 
 use huxley_email::{Mailer, action_email};
@@ -67,6 +69,7 @@ pub mod kinds {
     pub const SALES_TASK: &str = "sales.task";
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
+    pub const ANNOUNCEMENT: &str = "announcement.message";
 
     pub const ALL: &[Kind] = &[
         Kind {
@@ -120,6 +123,14 @@ pub mod kinds {
         Kind {
             key: UPDATE_AVAILABLE,
             description: "A new version of Huxley is available (owners only)",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: None,
+        },
+        Kind {
+            key: ANNOUNCEMENT,
+            description: "Announcements sent to you by hand (critical ones always arrive, and are emailed when the sender asks)",
             in_app: true,
             email: true,
             mandatory: false,
@@ -242,6 +253,14 @@ pub enum NotifyError {
     NotFound,
     #[error("`{0}` is mandatory and can't be turned off")]
     Mandatory(&'static str),
+    #[error("{field}: {message}")]
+    Invalid {
+        field: &'static str,
+        message: String,
+    },
+    /// An organization the sender can't send to.
+    #[error("can't send to organization {0}")]
+    OrgNotAllowed(Uuid),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -501,6 +520,7 @@ pub async fn run_email_dispatcher(
     db: PgPool,
     mailer: Mailer,
     public_url: Option<String>,
+    portal_url: Option<String>,
     shutdown: CancellationToken,
 ) {
     if !mailer.enabled() {
@@ -512,6 +532,11 @@ pub async fn run_email_dispatcher(
                 Ok(sent) if sent > 0 => tracing::debug!(sent, "sent notification emails"),
                 Ok(_) => {}
                 Err(error) => tracing::error!(%error, "notification email dispatch failed"),
+            }
+            match announcements::send_portal_batch(&db, &mailer, portal_url.as_deref()).await {
+                Ok(sent) if sent > 0 => tracing::debug!(sent, "sent portal announcement emails"),
+                Ok(_) => {}
+                Err(error) => tracing::error!(%error, "portal announcement email dispatch failed"),
             }
         }
         tokio::select! {

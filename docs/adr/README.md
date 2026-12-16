@@ -138,3 +138,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [132](0132-vendors-directory.md) | One vendors directory for purchasing and vendor risk | Accepted |
 | [133](0133-report-designer.md) | Reports: designed PDFs from datasets and records | Accepted |
 | [134](0134-widgets-and-dashboard-designer.md) | Widgets as library items, a dashboard designer, and widgets on other pages | Accepted |
+| [135](0135-announcements.md) | Announcements: notifications staff send to staff and to clients | Accepted |
