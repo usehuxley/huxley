@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Select } from '@usehuxley/ui';
-	import { Widget, type Answer } from '@usehuxley/widgets';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -52,15 +52,5 @@
 			/>
 		</div>
 	</div>
-	<div class="grid grid-cols-1 gap-4 md:grid-cols-12">
-		{#each d.widgets as w (w.id)}
-			<Widget
-				title={w.title}
-				viz={w.viz}
-				width={w.width}
-				answer={(data.view.results[w.id]?.answer as Answer | null | undefined) ?? null}
-				problem={data.view.results[w.id]?.problem ?? null}
-			/>
-		{/each}
-	</div>
+	<WidgetGrid cells={data.view.cells} label="Widgets" />
 </div>

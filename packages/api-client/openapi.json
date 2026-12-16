@@ -1145,7 +1145,7 @@
 								"schema": {
 									"type": "array",
 									"items": {
-										"$ref": "#/components/schemas/Dashboard"
+										"$ref": "#/components/schemas/PortalDashboard"
 									}
 								}
 							}
@@ -12464,6 +12464,7 @@
 			},
 			"post": {
 				"tags": ["analytics"],
+				"summary": "Adds a dashboard, published as version 1 (an empty grid unless a spec\nis given).",
 				"operationId": "create_dashboard",
 				"requestBody": {
 					"content": {
@@ -12497,10 +12498,47 @@
 				}
 			}
 		},
+		"/api/v1/dashboards/preview": {
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Renders a grid as it would show (the designer's canvas, a submission's\nreview), each widget run with your own access. A spec that's wrong is a\n422 pointing at the cell.",
+				"operationId": "preview_dashboard",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PreviewDashboardRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DashboardPreview"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dashboards/{id}": {
 			"get": {
 				"tags": ["analytics"],
-				"summary": "One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`).",
+				"summary": "One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),\nwith the library widgets it places, and its draft for those who may\nchange it.",
 				"operationId": "get_dashboard",
 				"parameters": [
 					{
@@ -12524,51 +12562,6 @@
 					}
 				}
 			},
-			"put": {
-				"tags": ["analytics"],
-				"operationId": "update_dashboard",
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/DashboardInput"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/Dashboard"
-								}
-							}
-						}
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ApiError"
-								}
-							}
-						}
-					}
-				}
-			},
 			"delete": {
 				"tags": ["analytics"],
 				"operationId": "delete_dashboard",
@@ -12586,12 +12579,58 @@
 				"responses": {
 					"204": {}
 				}
+			},
+			"patch": {
+				"tags": ["analytics"],
+				"summary": "Renames or describes it, shows it in the client portal or not, or\nshares a personal dashboard (`shared`, with `dashboard:manage`).",
+				"operationId": "update_dashboard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DashboardDetails"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Dashboard"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/v1/dashboards/{id}/copy": {
 			"post": {
 				"tags": ["analytics"],
-				"summary": "Copies a dashboard you can see (prebuilt, shared or yours) into a new\npersonal one.",
+				"summary": "Copies a dashboard you can see (prebuilt, shared or yours), as\npublished, into a new personal one. Its library widgets stay placed by\nkey: they're found from the copy's organization up.",
 				"operationId": "copy_dashboard",
 				"parameters": [
 					{
@@ -12619,6 +12658,63 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Dashboard"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dashboards/{id}/draft": {
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile\n(another `revision`) is a 409.",
+				"operationId": "save_dashboard_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DashboardDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Dashboard"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -12681,6 +12777,54 @@
 										"format": "int32",
 										"minimum": 0
 									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dashboards/{id}/publish": {
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Publishes the draft as the next version: what people see from then on.",
+				"operationId": "publish_dashboard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Dashboard"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -12761,6 +12905,123 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dashboards/{id}/versions": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "A stored dashboard's published versions, newest first.",
+				"operationId": "list_dashboard_versions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DashboardVersion"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dashboards/{id}/versions/{version}": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "One published version's spec.",
+				"operationId": "get_dashboard_version",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DashboardVersionSpec"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/dashboards/{id}/view": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "A dashboard's published grid, each widget run for the range (and\norganization) with your own access.",
+				"operationId": "view_dashboard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range (default: the dashboard's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Only this organization and those below.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DashboardView"
 								}
 							}
 						}
@@ -40247,6 +40508,39 @@
 				}
 			}
 		},
+		"/api/v1/widgets/available": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "The library widgets a dashboard or page at an organization can place:\nthe published version of each, the nearest at it or above.",
+				"operationId": "list_available_widgets",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a dashboard or page is at.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/LibraryWidget"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/widgets/run": {
 			"post": {
 				"tags": ["analytics"],
@@ -52610,13 +52904,14 @@
 				"required": [
 					"id",
 					"name",
-					"range",
-					"widgets",
+					"spec",
+					"revision",
+					"draftChanged",
+					"library",
 					"builtin",
 					"portal",
 					"audienceTeams",
-					"audienceRoles",
-					"version"
+					"audienceRoles"
 				],
 				"properties": {
 					"audienceRoles": {
@@ -52642,12 +52937,45 @@
 						"type": ["string", "null"],
 						"format": "uuid"
 					},
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"draft": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardSpec",
+								"description": "The draft, for those who may change it."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"draftChanged": {
+						"type": "boolean",
+						"description": "The draft differs from the published version."
 					},
 					"id": {
 						"type": "string",
 						"description": "A uuid, or a prebuilt dashboard's key."
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "How packs and Git sync name it (stored dashboards)."
+					},
+					"library": {
+						"type": "object",
+						"description": "The library widgets the published spec and the draft place, by key\n(those not found are left out: their cells show as unavailable).",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/LibraryWidget"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"name": {
 						"type": "string"
@@ -52664,27 +52992,85 @@
 						"type": "boolean",
 						"description": "Shown in the client portal (shared dashboards only)."
 					},
-					"range": {
-						"type": "string"
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The draft's revision (send it back when saving the draft)."
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec",
+						"description": "What people see: the published version."
 					},
 					"updatedAt": {
 						"type": ["string", "null"],
 						"format": "date-time"
-					},
-					"version": {
-						"type": "integer",
-						"format": "int32"
-					},
-					"widgets": {
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/Widget"
-						}
 					}
 				}
 			},
-			"DashboardInput": {
+			"DashboardCell": {
 				"type": "object",
+				"description": "A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns\nwide and `h` rows high, holding exactly one of a library widget (by\nkey), a one-off widget, or text.",
+				"required": ["id", "x", "y", "w", "h"],
+				"properties": {
+					"h": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"id": {
+						"type": "string",
+						"description": "Unique in the layout."
+					},
+					"inline": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/WidgetSpec",
+								"description": "A one-off widget, saved with the dashboard."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"text": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/TextCell"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "The widget's title here (a one-off widget's, or a library widget's\ninstead of its name)."
+					},
+					"w": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"widget": {
+						"type": ["string", "null"],
+						"description": "A library widget's key, found from the dashboard's organization up."
+					},
+					"x": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"y": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				},
+				"additionalProperties": false
+			},
+			"DashboardDetails": {
+				"type": "object",
+				"description": "A dashboard's name, description and where it shows (not versioned).",
 				"required": ["name"],
 				"properties": {
 					"description": {
@@ -52694,33 +53080,36 @@
 						"type": "string"
 					},
 					"portal": {
-						"type": "boolean",
+						"type": ["boolean", "null"],
 						"description": "Show it in the client portal (a shared dashboard only)."
-					},
-					"range": {
-						"type": ["string", "null"]
 					},
 					"shared": {
 						"type": ["boolean", "null"],
 						"description": "Share a personal dashboard with its organization (changing it then\nneeds `dashboard:manage`)."
-					},
-					"version": {
-						"type": ["integer", "null"],
-						"format": "int32"
-					},
-					"widgets": {
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/Widget"
-						}
 					}
 				},
 				"additionalProperties": false
 			},
-			"DashboardSnapshot": {
+			"DashboardDraft": {
 				"type": "object",
-				"description": "What was submitted.",
-				"required": ["name", "range", "widgets"],
+				"description": "A draft to save.",
+				"required": ["revision", "spec"],
+				"properties": {
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DashboardInput": {
+				"type": "object",
+				"description": "A new dashboard: its name and description, and maybe a spec (else an\nempty grid). It's published as version 1 at once.",
+				"required": ["name"],
 				"properties": {
 					"description": {
 						"type": ["string", "null"]
@@ -52728,16 +53117,77 @@
 					"name": {
 						"type": "string"
 					},
-					"range": {
-						"type": "string"
-					},
-					"widgets": {
+					"spec": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardSpec"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"DashboardPreview": {
+				"type": "object",
+				"description": "A grid that isn't published (a draft, a submission), rendered.",
+				"required": ["range", "cells", "library"],
+				"properties": {
+					"cells": {
 						"type": "array",
 						"items": {
-							"$ref": "#/components/schemas/Widget"
+							"$ref": "#/components/schemas/RenderedCell"
 						}
+					},
+					"library": {
+						"type": "object",
+						"description": "The library widgets it places, by key.",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/LibraryWidget"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"range": {
+						"type": "string"
 					}
 				}
+			},
+			"DashboardSnapshot": {
+				"type": "object",
+				"description": "What was submitted.",
+				"required": ["name", "spec"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec",
+						"description": "Its draft when it was submitted (ADR-134)."
+					}
+				}
+			},
+			"DashboardSpec": {
+				"type": "object",
+				"description": "A dashboard's spec: the range it opens with and its grid.",
+				"properties": {
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DashboardCell"
+						}
+					},
+					"range": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
 			},
 			"DashboardSubmission": {
 				"type": "object",
@@ -52820,6 +53270,70 @@
 							"type": "string",
 							"format": "uuid"
 						}
+					}
+				}
+			},
+			"DashboardVersion": {
+				"type": "object",
+				"required": ["version", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"pack": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PackOrigin"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DashboardVersionSpec": {
+				"type": "object",
+				"required": ["version", "spec"],
+				"properties": {
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DashboardView": {
+				"type": "object",
+				"description": "A dashboard as people see it: its published grid with each widget's\nresult, run with the viewer's own access.",
+				"required": ["dashboard", "range", "cells"],
+				"properties": {
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RenderedCell"
+						},
+						"description": "In reading order."
+					},
+					"dashboard": {
+						"$ref": "#/components/schemas/Dashboard"
+					},
+					"range": {
+						"type": "string"
 					}
 				}
 			},
@@ -60769,6 +61283,30 @@
 				"type": "string",
 				"enum": ["new", "working", "disqualified", "converted"]
 			},
+			"LibraryWidget": {
+				"type": "object",
+				"description": "A library widget a layout places: its published version.",
+				"required": ["id", "key", "name", "version", "spec"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"spec": {
+						"$ref": "#/components/schemas/WidgetSpec"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
 			"LifecycleItem": {
 				"type": "object",
 				"description": "An asset coming due for replacement.",
@@ -64850,25 +65388,38 @@
 				},
 				"additionalProperties": false
 			},
+			"PortalDashboard": {
+				"type": "object",
+				"description": "A dashboard in the portal: what it's called.",
+				"required": ["id", "name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"PortalDashboardView": {
 				"type": "object",
-				"required": ["dashboard", "range", "results"],
+				"required": ["dashboard", "range", "cells"],
 				"properties": {
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RenderedCell"
+						},
+						"description": "Its grid, in reading order, each widget with your company's numbers."
+					},
 					"dashboard": {
-						"$ref": "#/components/schemas/Dashboard"
+						"$ref": "#/components/schemas/PortalDashboard"
 					},
 					"range": {
 						"type": "string"
-					},
-					"results": {
-						"type": "object",
-						"description": "By widget id.",
-						"additionalProperties": {
-							"$ref": "#/components/schemas/PortalWidgetResult"
-						},
-						"propertyNames": {
-							"type": "string"
-						}
 					}
 				}
 			},
@@ -66304,24 +66855,6 @@
 					}
 				}
 			},
-			"PortalWidgetResult": {
-				"type": "object",
-				"properties": {
-					"answer": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AnalyticsResult"
-							},
-							{
-								"type": "null"
-							}
-						]
-					},
-					"problem": {
-						"type": ["string", "null"]
-					}
-				}
-			},
 			"Posture": {
 				"type": "object",
 				"description": "How a framework stands in a program.",
@@ -66417,6 +66950,30 @@
 						"type": ["object", "null"]
 					}
 				}
+			},
+			"PreviewDashboardRequest": {
+				"type": "object",
+				"required": ["orgId", "spec"],
+				"properties": {
+					"numbersFor": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Only this organization and those below."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where its library widgets are found from (and that organization's\n`dashboard:read` is needed)."
+					},
+					"range": {
+						"type": ["string", "null"],
+						"description": "A named range (default: the spec's)."
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec"
+					}
+				},
+				"additionalProperties": false
 			},
 			"PreviewFormat": {
 				"type": "string",
@@ -69313,6 +69870,71 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RenderedCell": {
+				"type": "object",
+				"description": "A layout's cell as a page shows it: where it is, what it holds, and its\nwidget's result.",
+				"required": ["id", "x", "y", "w", "h"],
+				"properties": {
+					"h": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"id": {
+						"type": "string"
+					},
+					"result": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/WidgetResult"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"text": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/TextCell"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "The widget's title (none for text)."
+					},
+					"visual": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/WidgetVisual",
+								"description": "How the widget looks (a code visual's template left out)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"w": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"x": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"y": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				}
 			},
 			"ReopenTimesheet": {
 				"type": "object",
@@ -76781,6 +77403,20 @@
 				},
 				"additionalProperties": false
 			},
+			"TextCell": {
+				"type": "object",
+				"description": "Text on a dashboard: a heading and plain paragraphs.",
+				"properties": {
+					"body": {
+						"type": ["string", "null"],
+						"description": "Paragraphs, separated by blank lines."
+					},
+					"heading": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
 			"Threshold": {
 				"type": "object",
 				"description": "A value from `from` up shows in `color` (the highest threshold reached\nwins).",
@@ -79359,11 +79995,6 @@
 					}
 				}
 			},
-			"Viz": {
-				"type": "string",
-				"description": "How a widget shows its numbers.",
-				"enum": ["number", "table", "bar", "line", "area", "pie"]
-			},
 			"Warning": {
 				"type": "object",
 				"description": "Something the importer skipped or guessed, and where.",
@@ -79455,36 +80086,6 @@
 					"startsOn": {
 						"type": ["string", "null"],
 						"format": "date"
-					}
-				},
-				"additionalProperties": false
-			},
-			"Widget": {
-				"type": "object",
-				"required": ["id", "title", "viz", "spec"],
-				"properties": {
-					"fixedRange": {
-						"type": "boolean",
-						"description": "Ignore the dashboard's range (e.g. \"open now\")."
-					},
-					"id": {
-						"type": "string",
-						"description": "Unique within the dashboard."
-					},
-					"spec": {
-						"$ref": "#/components/schemas/QuerySpec"
-					},
-					"title": {
-						"type": "string"
-					},
-					"viz": {
-						"$ref": "#/components/schemas/Viz"
-					},
-					"width": {
-						"type": "integer",
-						"format": "int32",
-						"description": "Grid columns, 1 to 12.",
-						"minimum": 0
 					}
 				},
 				"additionalProperties": false

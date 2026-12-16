@@ -674,13 +674,13 @@ async fn the_expenses_dashboard_answers_every_widget() {
             StatusCode::OK,
         )
         .await;
-    for w in dash["widgets"].as_array().unwrap() {
+    for w in dash["spec"]["cells"].as_array().unwrap() {
         let (status, answer) = s
             .call(
                 &s.owner,
                 "POST",
                 "/api/v1/analytics/query",
-                Some(w["spec"].clone()),
+                Some(w["inline"]["query"].clone()),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{}: {answer}", w["id"]);

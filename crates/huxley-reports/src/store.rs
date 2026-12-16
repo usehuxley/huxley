@@ -753,7 +753,7 @@ pub async fn uses(
             found.extend(workflow_uses(&mut *conn, org_id, key).await?);
         }
         // Dashboards and pages that place it (ADR-134).
-        Kind::Widget => {}
+        Kind::Widget => found.extend(widget_uses(&mut *conn, org_id, key).await?),
         Kind::Block => {
             for k in [Kind::Report, Kind::Block] {
                 #[derive(sqlx::FromRow)]
@@ -810,6 +810,29 @@ pub async fn uses(
         }
     }
     Ok(found)
+}
+
+/// The dashboards and pages at `org_id` or below that place the widget
+/// `key` (ADR-134).
+async fn widget_uses(conn: &mut PgConnection, org_id: Uuid, key: &str) -> StoreResult<Vec<Use>> {
+    let uses = huxley_analytics::dashboards::widget_uses(conn, org_id, key)
+        .await
+        .map_err(|e| match e {
+            huxley_analytics::AnalyticsError::Db(e) => StoreError::Db(e),
+            other => StoreError::Db(sqlx::Error::Protocol(other.to_string())),
+        })?;
+    Ok(uses
+        .into_iter()
+        .map(|(kind, id, key, name, org_name, published)| Use {
+            kind,
+            id,
+            key,
+            name,
+            org_name,
+            how: "places it".into(),
+            draft: !published,
+        })
+        .collect())
 }
 
 /// Whether a workflow document sends the report `key` (a

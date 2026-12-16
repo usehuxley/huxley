@@ -23,7 +23,7 @@ export const actions: Actions = {
 		const orgId = await homeOrg(event);
 		if (!orgId) return fail(400, { message: 'You need access to an organization.' });
 		const { data, response } = await api(event).POST('/api/v1/dashboards', {
-			body: { orgId, shared: false, dashboard: { name, widgets: [] } }
+			body: { orgId, shared: false, dashboard: { name } }
 		});
 		if (!data) return fail(response.status, { message: 'Could not create it.' });
 		redirect(303, `/dashboards/${data.id}/edit`);

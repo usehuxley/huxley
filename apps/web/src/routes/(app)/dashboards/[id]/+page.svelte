@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { CalendarClock, Copy, Download, Pencil, RefreshCw, Send } from '@lucide/svelte';
 	import { Badge, Button, Select } from '@usehuxley/ui';
-	import { Widget } from '@usehuxley/widgets';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import { RANGES } from '#lib/dashboards/spec.ts';
 	import PublishDialog from '#lib/dashboards/PublishDialog.svelte';
 	import ScheduleDialog from '#lib/dashboards/ScheduleDialog.svelte';
@@ -109,7 +109,7 @@
 				</Button>
 			{/if}
 			{#if data.canSubmit && !pending}
-				<Button onclick={() => (publishing = true)}><Send size={16} /> Publish</Button>
+				<Button onclick={() => (publishing = true)}><Send size={16} /> Submit for Sharing</Button>
 			{/if}
 			{#if data.canEdit}
 				<Button href={resolve('/(app)/dashboards/[id]/edit', { id: data.dashboard.id })}>
@@ -144,20 +144,25 @@
 			<strong>Sent back</strong> by {latest.decidedByName ?? 'a reviewer'}: {latest.comment}
 		</div>
 	{/if}
-	{#if data.dashboard.widgets.length === 0}
-		<p class="text-fg-muted">No widgets yet.</p>
+	{#if data.version}
+		<div
+			class="flex flex-wrap items-center gap-3 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg"
+			role="status"
+		>
+			<span class="font-semibold">Version {data.version} (an earlier version)</span>
+			<a
+				href={resolve('/(app)/dashboards/[id]', { id: data.dashboard.id })}
+				class="font-semibold text-accent hover:underline"
+			>
+				Back to the Published Version
+			</a>
+		</div>
 	{/if}
-	<div class="grid grid-cols-1 gap-4 md:grid-cols-12">
-		{#each data.dashboard.widgets as w (w.id)}
-			<Widget
-				title={w.title}
-				viz={w.viz}
-				width={w.width}
-				answer={data.results[w.id]?.answer}
-				problem={data.results[w.id]?.problem}
-			/>
-		{/each}
-	</div>
+	<WidgetGrid cells={data.cells} label="Widgets">
+		{#snippet empty()}
+			<p class="text-fg-muted">No widgets yet.</p>
+		{/snippet}
+	</WidgetGrid>
 </div>
 
 <PublishDialog

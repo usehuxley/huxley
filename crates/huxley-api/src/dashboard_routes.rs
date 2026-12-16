@@ -1,22 +1,28 @@
-//! Dashboards (design doc §8.12): prebuilt ones, shared ones at an
+//! Dashboards (design doc §8.12, ADR-134): prebuilt ones, shared ones at an
 //! organization (`dashboard:manage` there to change them), and personal ones
-//! (`dashboard:read` is enough). Widgets' numbers come from
-//! `/api/v1/analytics/query`, each with the viewer's own access.
+//! (`dashboard:read` is enough). A dashboard's draft and published versions
+//! are grids of library widgets, one-off widgets and text; its view runs
+//! each widget with the viewer's own access.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use huxley_analytics::dashboards::{self, Dashboard, DashboardInput, Viewer};
+use huxley_analytics::dashboards::{
+    self, Dashboard, DashboardDetails, DashboardDraft, DashboardInput, DashboardSpec,
+    DashboardVersion, Viewer,
+};
 use huxley_analytics::publishing::{self, Submission, SubmitInput};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
-use serde::Deserialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::analytics_routes::map;
 use crate::authz::Authed;
+use crate::widget_routes::{RenderedCell, RunAs, render_cells};
+use crate::workflow_routes::PublishRequest;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
@@ -25,8 +31,17 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/dashboards/{id}",
             get(get_dashboard)
-                .put(update_dashboard)
+                .patch(update_dashboard)
                 .delete(delete_dashboard),
+        )
+        .route("/dashboards/preview", post(preview_dashboard))
+        .route("/dashboards/{id}/view", get(view_dashboard))
+        .route("/dashboards/{id}/draft", put(save_dashboard_draft))
+        .route("/dashboards/{id}/publish", post(publish_dashboard))
+        .route("/dashboards/{id}/versions", get(list_dashboard_versions))
+        .route(
+            "/dashboards/{id}/versions/{version}",
+            get(get_dashboard_version),
         )
         .route("/dashboards/{id}/copy", post(copy_dashboard))
         .route("/dashboards/{id}/export", get(export_dashboard))
@@ -85,6 +100,40 @@ async fn read_scope(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
     Ok(scope)
 }
 
+/// Whether the caller may change a stored dashboard: their own, or shared
+/// where they hold `dashboard:manage`.
+async fn can_change(state: &AppState, authed: &Authed, d: &Dashboard) -> bool {
+    if d.builtin {
+        return false;
+    }
+    if d.owner_user_id.is_some() {
+        return d.owner_user_id == Some(authed.user.auth.user.id);
+    }
+    match d.org_id {
+        Some(org) => authed
+            .require_at(state, permissions::DASHBOARD_MANAGE, org)
+            .await
+            .is_ok(),
+        None => false,
+    }
+}
+
+/// Finds its library widgets, and leaves out the draft for those who can't
+/// change it.
+async fn finish(state: &AppState, authed: &Authed, mut d: Dashboard) -> ApiResult<Dashboard> {
+    if !can_change(state, authed, &d).await {
+        d.draft = None;
+    }
+    if !d.builtin {
+        let mut tx = begin_scoped(&state.db, &OrgScope::System)
+            .await
+            .map_err(db_err)?;
+        dashboards::resolve(&mut tx, &mut d).await.map_err(map)?;
+        tx.commit().await.map_err(db_err)?;
+    }
+    Ok(d)
+}
+
 /// Prebuilt dashboards, then shared ones and your own.
 #[utoipa::path(get, path = "/api/v1/dashboards", operation_id = "list_dashboards", tag = "analytics",
     responses((status = 200, body = Vec<Dashboard>)))]
@@ -110,11 +159,33 @@ pub async fn list_dashboards(
             all.push(d);
         }
     }
-    all.extend(stored);
+    // The list doesn't carry drafts.
+    all.extend(stored.into_iter().map(|mut d| {
+        d.draft = None;
+        d
+    }));
     Ok(Json(all))
 }
 
-/// One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`).
+/// A dashboard the caller can see: a prebuilt one's key, or a uuid.
+async fn visible(state: &AppState, authed: &Authed, id: &str) -> ApiResult<Dashboard> {
+    let scope = read_scope(state, authed).await?;
+    let Ok(uuid) = id.parse::<Uuid>() else {
+        return dashboards::builtin()
+            .into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(ApiError::not_found);
+    };
+    let viewer = viewer(state, authed).await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    finish(state, authed, found.ok_or_else(ApiError::not_found)?).await
+}
+
+/// One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),
+/// with the library widgets it places, and its draft for those who may
+/// change it.
 #[utoipa::path(get, path = "/api/v1/dashboards/{id}", operation_id = "get_dashboard", tag = "analytics",
     params(("id" = String, Path)), responses((status = 200, body = Dashboard)))]
 pub async fn get_dashboard(
@@ -122,19 +193,124 @@ pub async fn get_dashboard(
     authed: Authed,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Dashboard>> {
-    let scope = read_scope(&state, &authed).await?;
-    let Ok(uuid) = id.parse::<Uuid>() else {
-        return dashboards::builtin()
-            .into_iter()
-            .find(|d| d.id == id)
-            .map(Json)
-            .ok_or_else(ApiError::not_found);
-    };
-    let viewer = viewer(&state, &authed).await?;
-    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
+    Ok(Json(visible(&state, &authed, &id).await?))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardViewParams {
+    /// A named range (default: the dashboard's).
+    pub range: Option<String>,
+    /// Only this organization and those below.
+    pub org_id: Option<Uuid>,
+}
+
+/// A dashboard as people see it: its published grid with each widget's
+/// result, run with the viewer's own access.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardView {
+    pub dashboard: Dashboard,
+    pub range: String,
+    /// In reading order.
+    pub cells: Vec<RenderedCell>,
+}
+
+/// A dashboard's published grid, each widget run for the range (and
+/// organization) with your own access.
+#[utoipa::path(get, path = "/api/v1/dashboards/{id}/view", operation_id = "view_dashboard", tag = "analytics",
+    params(("id" = String, Path), DashboardViewParams), responses((status = 200, body = DashboardView)))]
+pub async fn view_dashboard(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<String>,
+    Query(params): Query<DashboardViewParams>,
+) -> ApiResult<Json<DashboardView>> {
+    let dashboard = visible(&state, &authed, &id).await?;
+    let range = params
+        .range
+        .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
+        .unwrap_or_else(|| dashboard.range().to_owned());
+    let cells = render_cells(
+        &state,
+        &dashboard.spec.cells,
+        &dashboard.library,
+        &range,
+        RunAs::Staff(&authed, params.org_id),
+    )
+    .await;
+    Ok(Json(DashboardView {
+        dashboard,
+        range,
+        cells,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewDashboardRequest {
+    /// Where its library widgets are found from (and that organization's
+    /// `dashboard:read` is needed).
+    pub org_id: Uuid,
+    pub spec: DashboardSpec,
+    /// A named range (default: the spec's).
+    #[serde(default)]
+    pub range: Option<String>,
+    /// Only this organization and those below.
+    #[serde(default)]
+    pub numbers_for: Option<Uuid>,
+}
+
+/// A grid that isn't published (a draft, a submission), rendered.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardPreview {
+    pub range: String,
+    pub cells: Vec<RenderedCell>,
+    /// The library widgets it places, by key.
+    pub library: std::collections::BTreeMap<String, dashboards::LibraryWidget>,
+}
+
+/// Renders a grid as it would show (the designer's canvas, a submission's
+/// review), each widget run with your own access. A spec that's wrong is a
+/// 422 pointing at the cell.
+#[utoipa::path(post, path = "/api/v1/dashboards/preview", operation_id = "preview_dashboard", tag = "analytics",
+    request_body = PreviewDashboardRequest,
+    responses((status = 200, body = DashboardPreview), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn preview_dashboard(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<PreviewDashboardRequest>,
+) -> ApiResult<Json<DashboardPreview>> {
+    authed
+        .require_at(&state, permissions::DASHBOARD_READ, body.org_id)
+        .await?;
+    dashboards::check(&body.spec).map_err(map)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let library = dashboards::library(&mut tx, Some(body.org_id), &body.spec.widget_keys())
+        .await
+        .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
-    found.map(Json).ok_or_else(ApiError::not_found)
+    let range = body
+        .range
+        .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
+        .unwrap_or_else(|| body.spec.range.clone());
+    let cells = render_cells(
+        &state,
+        &body.spec.cells,
+        &library,
+        &range,
+        RunAs::Staff(&authed, body.numbers_for),
+    )
+    .await;
+    Ok(Json(DashboardPreview {
+        range,
+        cells,
+        library,
+    }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -148,6 +324,8 @@ pub struct CreateDashboard {
     pub dashboard: DashboardInput,
 }
 
+/// Adds a dashboard, published as version 1 (an empty grid unless a spec
+/// is given).
 #[utoipa::path(post, path = "/api/v1/dashboards", operation_id = "create_dashboard", tag = "analytics",
     request_body = CreateDashboard,
     responses((status = 201, body = Dashboard), (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -171,12 +349,16 @@ pub async fn create_dashboard(
         &authed.user.ctx,
         body.org_id,
         owner,
+        None,
         &body.dashboard,
     )
     .await
     .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
-    Ok((StatusCode::CREATED, Json(created)))
+    Ok((
+        StatusCode::CREATED,
+        Json(finish(&state, &authed, created).await?),
+    ))
 }
 
 /// A stored dashboard the caller may change: their own, or shared where
@@ -195,18 +377,44 @@ async fn changeable(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<Da
         authed
             .require_at(state, permissions::DASHBOARD_MANAGE, org)
             .await?;
+    } else if found.owner_user_id != Some(authed.user.auth.user.id) {
+        return Err(ApiError::not_found());
     }
     Ok(found)
 }
 
-#[utoipa::path(put, path = "/api/v1/dashboards/{id}", operation_id = "update_dashboard", tag = "analytics",
-    params(("id" = Uuid, Path)), request_body = DashboardInput,
-    responses((status = 200, body = Dashboard), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+/// Runs `f` in a transaction at the dashboard's organization; `Ok(None)`
+/// from it is a 409 (the draft changed meanwhile).
+async fn in_org<F>(state: &AppState, authed: &Authed, org: Uuid, f: F) -> ApiResult<Dashboard>
+where
+    F: AsyncFnOnce(&mut sqlx::PgConnection) -> huxley_analytics::AnalyticsResult<Option<Dashboard>>,
+{
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let done = f(&mut tx).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    let done = done.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "revision-conflict",
+            "The draft changed",
+        )
+        .with_detail("It was changed by someone else since you loaded it. Reload and try again.")
+    })?;
+    finish(state, authed, done).await
+}
+
+/// Renames or describes it, shows it in the client portal or not, or
+/// shares a personal dashboard (`shared`, with `dashboard:manage`).
+#[utoipa::path(patch, path = "/api/v1/dashboards/{id}", operation_id = "update_dashboard", tag = "analytics",
+    params(("id" = Uuid, Path)), request_body = DashboardDetails,
+    responses((status = 200, body = Dashboard), (status = 422, body = ApiError, content_type = "application/problem+json")))]
 pub async fn update_dashboard(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-    Json(body): Json<DashboardInput>,
+    Json(body): Json<DashboardDetails>,
 ) -> ApiResult<Json<Dashboard>> {
     let current = changeable(&state, &authed, id).await?;
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
@@ -216,23 +424,107 @@ pub async fn update_dashboard(
             .require_at(&state, permissions::DASHBOARD_MANAGE, org)
             .await?;
     }
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        in_org(&state, &authed, org, async |tx| {
+            if sharing {
+                dashboards::share(&mut *tx, &ctx, id).await?;
+            }
+            dashboards::update_details(tx, &ctx, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Saves the draft (nothing is published). A draft saved meanwhile
+/// (another `revision`) is a 409.
+#[utoipa::path(put, path = "/api/v1/dashboards/{id}/draft", operation_id = "save_dashboard_draft", tag = "analytics",
+    params(("id" = Uuid, Path)), request_body = DashboardDraft,
+    responses((status = 200, body = Dashboard), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn save_dashboard_draft(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DashboardDraft>,
+) -> ApiResult<Json<Dashboard>> {
+    let current = changeable(&state, &authed, id).await?;
+    let org = current.org_id.ok_or_else(ApiError::not_found)?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        in_org(&state, &authed, org, async |tx| {
+            dashboards::save_draft(tx, &ctx, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Publishes the draft as the next version: what people see from then on.
+#[utoipa::path(post, path = "/api/v1/dashboards/{id}/publish", operation_id = "publish_dashboard", tag = "analytics",
+    params(("id" = Uuid, Path)), request_body = PublishRequest,
+    responses((status = 200, body = Dashboard), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn publish_dashboard(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PublishRequest>,
+) -> ApiResult<Json<Dashboard>> {
+    let current = changeable(&state, &authed, id).await?;
+    let org = current.org_id.ok_or_else(ApiError::not_found)?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        in_org(&state, &authed, org, async |tx| {
+            dashboards::publish(tx, &ctx, id, body.notes.as_deref()).await
+        })
+        .await?,
+    ))
+}
+
+/// A stored dashboard's published versions, newest first.
+#[utoipa::path(get, path = "/api/v1/dashboards/{id}/versions", operation_id = "list_dashboard_versions", tag = "analytics",
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<DashboardVersion>)))]
+pub async fn list_dashboard_versions(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<DashboardVersion>>> {
+    let d = visible(&state, &authed, &id.to_string()).await?;
+    let org = d.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
         .map_err(db_err)?;
-    if sharing {
-        dashboards::share(&mut tx, &authed.user.ctx, id)
-            .await
-            .map_err(map)?;
-    }
-    let updated = dashboards::update(&mut tx, &authed.user.ctx, id, &body)
+    let all = dashboards::versions(&mut tx, id).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(all))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardVersionSpec {
+    pub version: i32,
+    pub spec: DashboardSpec,
+}
+
+/// One published version's spec.
+#[utoipa::path(get, path = "/api/v1/dashboards/{id}/versions/{version}", operation_id = "get_dashboard_version", tag = "analytics",
+    params(("id" = Uuid, Path), ("version" = i32, Path)), responses((status = 200, body = DashboardVersionSpec)))]
+pub async fn get_dashboard_version(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> ApiResult<Json<DashboardVersionSpec>> {
+    let d = visible(&state, &authed, &id.to_string()).await?;
+    let org = d.org_id.ok_or_else(ApiError::not_found)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let spec = dashboards::version_spec(&mut tx, id, version)
         .await
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
-    updated.map(Json).ok_or_else(|| {
-        ApiError::conflict(
-            "It was changed by someone else since you loaded it. Reload and try again.",
-        )
-    })
+    Ok(Json(DashboardVersionSpec {
+        version,
+        spec: spec.ok_or_else(ApiError::not_found)?,
+    }))
 }
 
 #[utoipa::path(delete, path = "/api/v1/dashboards/{id}", operation_id = "delete_dashboard", tag = "analytics",
@@ -254,22 +546,6 @@ pub async fn delete_dashboard(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A dashboard the caller can see: a prebuilt one's key, or a uuid.
-async fn visible(state: &AppState, authed: &Authed, id: &str) -> ApiResult<Dashboard> {
-    let scope = read_scope(state, authed).await?;
-    let Ok(uuid) = id.parse::<Uuid>() else {
-        return dashboards::builtin()
-            .into_iter()
-            .find(|d| d.id == id)
-            .ok_or_else(ApiError::not_found);
-    };
-    let viewer = viewer(state, authed).await?;
-    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
-    tx.commit().await.map_err(db_err)?;
-    found.ok_or_else(ApiError::not_found)
-}
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CopyDashboard {
@@ -280,8 +556,9 @@ pub struct CopyDashboard {
     pub name: Option<String>,
 }
 
-/// Copies a dashboard you can see (prebuilt, shared or yours) into a new
-/// personal one.
+/// Copies a dashboard you can see (prebuilt, shared or yours), as
+/// published, into a new personal one. Its library widgets stay placed by
+/// key: they're found from the copy's organization up.
 #[utoipa::path(post, path = "/api/v1/dashboards/{id}/copy", operation_id = "copy_dashboard", tag = "analytics",
     params(("id" = String, Path)), request_body = CopyDashboard,
     responses((status = 201, body = Dashboard)))]
@@ -308,11 +585,7 @@ pub async fn copy_dashboard(
     let input = DashboardInput {
         name,
         description: source.description,
-        range: Some(source.range),
-        widgets: source.widgets,
-        portal: false,
-        shared: None,
-        version: None,
+        spec: Some(source.spec),
     };
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![body.org_id]))
         .await
@@ -322,12 +595,16 @@ pub async fn copy_dashboard(
         &authed.user.ctx,
         body.org_id,
         Some(authed.user.auth.user.id),
+        None,
         &input,
     )
     .await
     .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
-    Ok((StatusCode::CREATED, Json(created)))
+    Ok((
+        StatusCode::CREATED,
+        Json(finish(&state, &authed, created).await?),
+    ))
 }
 
 /// Submits your personal dashboard for publishing to an audience (teams,
@@ -565,7 +842,7 @@ pub async fn export_dashboard(
     let range = params
         .range
         .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
-        .unwrap_or_else(|| dashboard.range.clone());
+        .unwrap_or_else(|| dashboard.range().to_owned());
     let only: Option<Vec<Uuid>> = match params.org_id {
         Some(org) => {
             let mut tx = begin_scoped(&state.db, &OrgScope::System)

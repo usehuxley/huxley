@@ -70,15 +70,22 @@ test.describe('dashboard publishing', () => {
 				orgId: root,
 				dashboard: {
 					name: `Ops board ${stamp}`,
-					widgets: [
-						{
-							id: 'open',
-							title: 'Tickets raised',
-							viz: 'number',
-							width: 4,
-							spec: { source: 'runs', measures: [{ fn: 'count' }] }
-						}
-					]
+					spec: {
+						cells: [
+							{
+								id: 'open',
+								x: 0,
+								y: 0,
+								w: 4,
+								h: 2,
+								title: 'Tickets raised',
+								inline: {
+									query: { source: 'runs', measures: [{ fn: 'count' }] },
+									visual: { type: 'number' }
+								}
+							}
+						]
+					}
 				}
 			}
 		});
@@ -88,7 +95,7 @@ test.describe('dashboard publishing', () => {
 
 		const authorPage = await signIn(browser, author.email, PASSWORD);
 		await authorPage.goto(`/dashboards/${id}`);
-		await authorPage.getByRole('button', { name: 'Publish' }).click();
+		await authorPage.getByRole('button', { name: 'Submit for Sharing' }).click();
 		const dialog = authorPage.getByRole('dialog', { name: 'Submit for publishing' });
 		await dialog.getByLabel(`Ops ${stamp}`).check();
 		await dialog.getByLabel('Note for the reviewer').fill('For the ops stand-up');

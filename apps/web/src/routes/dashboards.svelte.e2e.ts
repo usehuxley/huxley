@@ -1,5 +1,6 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
+import { publishVersion } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets). Set
@@ -67,21 +68,32 @@ test.describe('dashboards', () => {
 		await expect(byPriority.getByRole('table').getByText('p1')).toBeVisible();
 		if (shots) await page.screenshot({ path: `${shots}/service-desk.png`, fullPage: true });
 
-		// A copy can be changed: add a donut of open tickets by priority.
+		// A copy can be changed in the designer: add a donut of open tickets by priority.
 		await page.getByRole('button', { name: 'Copy to Change It' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit dashboard');
-		await page.getByLabel('Name', { exact: true }).fill(`My desk ${stamp}`);
-		await page.getByRole('button', { name: 'Add a Widget' }).click();
-		const dialog = page.getByRole('dialog');
-		await dialog.getByLabel('Title').fill('Priority mix');
-		await dialog.getByLabel('Show as').selectOption('pie');
-		await dialog.getByLabel('Grouped by').selectOption('priority');
-		await dialog.getByRole('button', { name: 'Done' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'Service desk overview (copy)'
+		);
+		await page.getByRole('button', { name: 'Add a One-Off Widget' }).click();
+		await page.getByLabel('Title', { exact: true }).fill('Priority mix');
+		await page.getByRole('button', { name: 'Add a Grouping' }).click();
+		await page.getByLabel('Grouping 1', { exact: true }).selectOption('priority');
+		await page.getByRole('tab', { name: 'Visual' }).click();
+		await page
+			.getByRole('radiogroup', { name: 'Chart' })
+			.getByRole('radio', { name: 'Donut' })
+			.click();
 		await expect(
-			page.getByRole('list', { name: 'Widgets' }).getByText('Priority mix')
+			page
+				.getByRole('list', { name: 'Dashboard grid' })
+				.getByRole('region', { name: 'Priority mix' })
 		).toBeVisible();
-		await page.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`My desk ${stamp}`);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await publishVersion(page, 2);
+		await page.getByRole('link', { name: 'View' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'Service desk overview (copy)'
+		);
 		await page.getByLabel('Show numbers for').selectOption({ label: `Dash ${stamp}` });
 		await expect(
 			page.getByRole('region', { name: 'Priority mix' }).getByRole('list', { name: 'Legend' })

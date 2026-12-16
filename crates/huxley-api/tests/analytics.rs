@@ -198,6 +198,7 @@ async fn numbers_cover_only_what_you_can_read() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // prebuilt, then personal and shared
 async fn dashboards_are_prebuilt_shared_or_personal() {
     let Some(db) = isolated("dashboards_api").await else {
         return;
@@ -208,8 +209,9 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     let acme = org(&pools, root, huxley_orgs::OrgKind::Client, "Acme").await;
     let owner = login(&app, &user(&pools, None).await.1).await;
     let reader = login(&app, &user(&pools, Some(("read_only", acme))).await.1).await;
-    let widget = json!({ "id": "n", "title": "Runs", "viz": "number", "width": 3,
-                         "spec": { "source": "runs", "measures": [{ "fn": "count" }] } });
+    let widget = json!({ "id": "n", "x": 0, "y": 0, "w": 3, "h": 2, "title": "Runs",
+                         "inline": { "query": { "source": "runs", "measures": [{ "fn": "count" }] },
+                                     "visual": { "type": "number" } } });
 
     let (_, all) = call(&app, &reader, "GET", "/api/v1/dashboards", Value::Null).await;
     let builtin: Vec<&str> = all
@@ -232,10 +234,11 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(sd["widgets"][0]["id"], "open");
+    assert_eq!(sd["spec"]["cells"][0]["id"], "open");
+    assert!(sd["draft"].is_null(), "prebuilt: nothing to edit");
 
     // The owner's personal dashboard is theirs alone; a shared one at Acme is Acme's people's.
-    let create = |org: Uuid, shared: bool, name: &str| json!({ "orgId": org, "shared": shared, "dashboard": { "name": name, "widgets": [widget] } });
+    let create = |org: Uuid, shared: bool, name: &str| json!({ "orgId": org, "shared": shared, "dashboard": { "name": name, "spec": { "cells": [widget] } } });
     let (status, mine) = call(
         &app,
         &owner,
@@ -274,12 +277,16 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     let (status, _) = call(
         &app,
         &reader,
-        "PUT",
+        "PATCH",
         &shared_uri,
-        json!({ "name": "Renamed", "widgets": [] }),
+        json!({ "name": "Renamed" }),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, seen) = call(&app, &reader, "GET", &shared_uri, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(seen["draft"].is_null(), "readers don't get the draft");
+    assert_eq!(seen["currentVersion"], 1);
     let (status, _) = call(
         &app,
         &reader,
@@ -302,46 +309,104 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     edits_and_refusals(&app, &owner, &shared_uri, &widget).await;
 }
 
-/// The owner changes a shared dashboard (with the version); stale versions
-/// and bad widgets are refused; it's deleted.
+/// The owner saves a shared dashboard's draft (with its revision) and
+/// publishes it; stale revisions, overlapping cells and bad widgets are
+/// refused; it's deleted.
 async fn edits_and_refusals(app: &axum::Router, owner: &str, shared_uri: &str, widget: &Value) {
-    // The owner changes the shared one (with the version), and bad widgets are refused.
-    let (status, renamed) = call(
+    let draft_uri = format!("{shared_uri}/draft");
+    let text = json!({ "id": "t", "x": 3, "y": 0, "w": 9, "h": 1, "text": { "heading": "Runs" } });
+    let (status, saved) = call(
         app,
         owner,
         "PUT",
-        shared_uri,
-        json!({ "name": "Acme overview", "widgets": [widget], "version": 1 }),
+        &draft_uri,
+        json!({ "revision": 1, "spec": { "range": "last_7_days", "cells": [widget, text] } }),
     )
     .await;
     assert_eq!(
-        (status, &renamed["version"]),
+        (status, &saved["revision"]),
         (StatusCode::OK, &json!(2)),
-        "{renamed}"
+        "{saved}"
+    );
+    assert_eq!(saved["draftChanged"], true);
+    assert_eq!(
+        saved["spec"]["cells"].as_array().unwrap().len(),
+        1,
+        "still published v1"
     );
     let (status, _) = call(
         app,
         owner,
         "PUT",
-        shared_uri,
-        json!({ "name": "Stale", "widgets": [], "version": 1 }),
+        &draft_uri,
+        json!({ "revision": 1, "spec": { "cells": [] } }),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let pie = json!({ "id": "p", "title": "Pie", "viz": "pie", "spec": { "source": "runs", "measures": [{ "fn": "count" }] } });
+    let pie = json!({ "id": "p", "x": 0, "y": 4, "w": 6, "h": 4, "title": "Pie",
+                      "inline": { "query": { "source": "runs", "measures": [{ "fn": "count" }] },
+                                  "visual": { "type": "pie" } } });
     let (status, problem) = call(
         app,
         owner,
         "PUT",
-        shared_uri,
-        json!({ "name": "Bad", "widgets": [pie] }),
+        &draft_uri,
+        json!({ "revision": 2, "spec": { "cells": [widget, pie] } }),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
-        problem["errors"][0]["pointer"], "/widgets/0/viz",
+        problem["errors"][0]["pointer"], "/cells/1/inline/visual/type",
         "{problem}"
     );
+    let over = json!({ "id": "o", "x": 2, "y": 1, "w": 4, "h": 2, "text": { "body": "x" } });
+    let (status, problem) = call(
+        app,
+        owner,
+        "PUT",
+        &draft_uri,
+        json!({ "revision": 2, "spec": { "cells": [widget, over] } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(problem["errors"][0]["pointer"], "/cells/1/x", "{problem}");
+    let (status, published) = call(
+        app,
+        owner,
+        "POST",
+        &format!("{shared_uri}/publish"),
+        json!({ "notes": "A heading" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["currentVersion"], 2);
+    assert_eq!(published["spec"]["range"], "last_7_days");
+    let (_, versions) = call(
+        app,
+        owner,
+        "GET",
+        &format!("{shared_uri}/versions"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(versions[0]["notes"], "A heading", "{versions}");
+    // Its view runs each widget and passes the text through.
+    let (status, view) = call(
+        app,
+        owner,
+        "GET",
+        &format!("{shared_uri}/view"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["range"], "last_7_days");
+    assert_eq!(
+        view["cells"][0]["result"]["answer"]["rows"],
+        json!([[0]]),
+        "{view}"
+    );
+    assert_eq!(view["cells"][1]["text"]["heading"], "Runs");
     assert_eq!(
         call(app, owner, "DELETE", shared_uri, Value::Null).await.0,
         StatusCode::NO_CONTENT
@@ -489,14 +554,15 @@ async fn dashboards_are_submitted_approved_and_published_to_an_audience() {
     let pools = db.pools.clone();
     let app = app_for(&pools);
     let (acme, team, [approver, author, mate, outsider]) = publishing_people(&app, &pools).await;
-    let widget = json!({ "id": "open", "title": "Tickets", "viz": "number", "width": 3,
-                         "spec": { "source": "tickets", "measures": [{ "fn": "count" }] } });
+    let widget = json!({ "id": "open", "x": 0, "y": 0, "w": 3, "h": 2, "title": "Tickets",
+                         "inline": { "query": { "source": "tickets", "measures": [{ "fn": "count" }] },
+                                     "visual": { "type": "number" } } });
     let (status, board) = call(
         &app,
         &author,
         "POST",
         "/api/v1/dashboards",
-        json!({ "orgId": acme, "dashboard": { "name": "Ops board", "widgets": [widget] } }),
+        json!({ "orgId": acme, "dashboard": { "name": "Ops board", "spec": { "cells": [widget] } } }),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{board}");

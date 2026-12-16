@@ -9,6 +9,7 @@
 		'/(app)/reports/[id]',
 		'/(app)/report-blocks/[id]',
 		'/(app)/widgets/[id]',
+		'/(app)/dashboards/[id]/edit',
 		'/(app)/tickets/[id]',
 		'/(app)/engine/studio/[id]'
 	];

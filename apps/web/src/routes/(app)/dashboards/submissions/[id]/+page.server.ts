@@ -1,5 +1,4 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { answersFor } from '#lib/dashboards/server.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
@@ -10,14 +9,16 @@ export const load: PageServerLoad = async (event) => {
 		params: { path: { id: event.params.id } }
 	});
 	if (!submission) error(404, 'There’s no such submission.');
-	const [{ results }, audiences] = await Promise.all([
-		answersFor(event, submission.snapshot, submission.snapshot.range, null),
+	const [shown, audiences] = await Promise.all([
+		api(event).POST('/api/v1/dashboards/preview', {
+			body: { orgId: submission.orgId, spec: submission.snapshot.spec }
+		}),
 		api(event).GET('/api/v1/dashboard-audiences')
 	]);
 	const { user } = await event.parent();
 	return {
 		submission,
-		results,
+		cells: shown.data?.cells ?? [],
 		audiences: audiences.data ?? { teams: [], roles: [] },
 		canDecide: submission.status === 'pending' && submission.submittedBy !== user.id
 	};

@@ -908,6 +908,7 @@ async fn contacts_see_their_devices_and_raise_tickets_about_them() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // what may go to the portal, then what it shows
 async fn client_admins_see_published_dashboards_with_their_numbers() {
     let Some(db) = isolated("portal_dashboards").await else {
         return;
@@ -927,36 +928,86 @@ async fn client_admins_see_published_dashboards_with_their_numbers() {
         }
     }
     let count = json!([{ "fn": "count" }]);
-    let board = |portal: bool, name: &str| {
-        json!({ "orgId": s.root, "shared": true, "dashboard": {
-        "name": name, "portal": portal, "widgets": [
-            { "id": "open", "title": "Tickets", "viz": "number", "width": 6, "spec": { "source": "tickets", "measures": count } },
-            { "id": "runs", "title": "Runs", "viz": "number", "width": 6, "spec": { "source": "runs", "measures": count } },
-        ] } })
+    let cell = |id: &str, x: u8, source: &str| {
+        json!({ "id": id, "x": x, "y": 0, "w": 6, "h": 2, "title": id,
+                "inline": { "query": { "source": source, "measures": count }, "visual": { "type": "number" } } })
     };
+    let board = |shared: bool, name: &str, cells: Value| json!({ "orgId": s.root, "shared": shared, "dashboard": { "name": name, "spec": { "cells": cells } } });
     let (status, published, _) = s
         .call(
             &s.staff,
             "POST",
             "/api/v1/dashboards",
-            board(true, "Your service"),
+            board(true, "Your service", json!([cell("open", 0, "tickets")])),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{published}");
-    s.call(
-        &s.staff,
-        "POST",
-        "/api/v1/dashboards",
-        board(false, "Internal"),
-    )
-    .await;
-    // Only shared dashboards go to the portal.
-    let mut personal = board(true, "Mine");
-    personal["shared"] = json!(false);
+    let uri = format!("/api/v1/dashboards/{}", published["id"].as_str().unwrap());
+    let (status, shown, _) = s
+        .call(
+            &s.staff,
+            "PATCH",
+            &uri,
+            json!({ "name": "Your service", "portal": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    // What the portal can't show is refused: a dashboard over runs, and
+    // publishing runs onto one that's in the portal.
+    let (_, internal, _) = s
+        .call(
+            &s.staff,
+            "POST",
+            "/api/v1/dashboards",
+            board(true, "Internal", json!([cell("runs", 0, "runs")])),
+        )
+        .await;
+    let internal_uri = format!("/api/v1/dashboards/{}", internal["id"].as_str().unwrap());
+    let (status, problem, _) = s
+        .call(
+            &s.staff,
+            "PATCH",
+            &internal_uri,
+            json!({ "name": "Internal", "portal": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let (status, _, _) = s
+        .call(
+            &s.staff,
+            "PUT",
+            &format!("{uri}/draft"),
+            json!({ "revision": shown["revision"],
+                    "spec": { "cells": [cell("open", 0, "tickets"), cell("runs", 6, "runs")] } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, problem, _) = s
+        .call(&s.staff, "POST", &format!("{uri}/publish"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert_eq!(
-        s.call(&s.staff, "POST", "/api/v1/dashboards", personal)
-            .await
-            .0,
+        problem["errors"][0]["pointer"],
+        "/cells/1/inline/query/source"
+    );
+    // Only shared dashboards go to the portal.
+    let (_, mine, _) = s
+        .call(
+            &s.staff,
+            "POST",
+            "/api/v1/dashboards",
+            board(false, "Mine", json!([cell("open", 0, "tickets")])),
+        )
+        .await;
+    assert_eq!(
+        s.call(
+            &s.staff,
+            "PATCH",
+            &format!("/api/v1/dashboards/{}", mine["id"].as_str().unwrap()),
+            json!({ "name": "Mine", "portal": true })
+        )
+        .await
+        .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
@@ -983,11 +1034,14 @@ async fn client_admins_see_published_dashboards_with_their_numbers() {
     assert_eq!(status, StatusCode::OK, "{view}");
     assert_eq!(view["range"], "this_year");
     assert_eq!(
-        view["results"]["open"]["answer"]["rows"],
+        view["cells"][0]["result"]["answer"]["rows"],
         json!([[2]]),
         "Acme's two, not Globex's: {view}"
     );
-    assert_eq!(view["results"]["runs"]["problem"], "Not available here.");
+    assert!(
+        view["dashboard"].get("spec").is_none(),
+        "no queries: {view}"
+    );
 
     // Client users don't see dashboards.
     let (ada, _) = s.portal_user(s.acme, "Ada", "client_user").await;

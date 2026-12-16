@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::dashboards::{self, DashboardInput, Widget};
+use crate::dashboards::{self, DashboardSpec};
 use crate::{AnalyticsError, AnalyticsResult};
 
 fn bad(at: &str, message: impl Into<String>) -> AnalyticsError {
@@ -32,8 +32,8 @@ fn audit_err(e: impl std::fmt::Display) -> AnalyticsError {
 pub struct Snapshot {
     pub name: String,
     pub description: Option<String>,
-    pub range: String,
-    pub widgets: Vec<Widget>,
+    /// Its draft when it was submitted (ADR-134).
+    pub spec: DashboardSpec,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
@@ -113,7 +113,7 @@ pub async fn submit(
     dashboard_id: Uuid,
     input: &SubmitInput,
 ) -> AnalyticsResult<Option<Submission>> {
-    let Some(d) = dashboards::get_any(&mut *conn, dashboard_id).await? else {
+    let Some(mut d) = dashboards::get_any(&mut *conn, dashboard_id).await? else {
         return Ok(None);
     };
     if d.owner_user_id != Some(user) {
@@ -125,26 +125,18 @@ pub async fn submit(
     let org_id = d
         .org_id
         .ok_or_else(|| bad("dashboard", "not a stored dashboard"))?;
+    dashboards::resolve(&mut *conn, &mut d).await?;
     let snapshot = Snapshot {
         name: d.name.clone(),
         description: d.description.clone(),
-        range: d.range.clone(),
-        widgets: d.widgets,
+        spec: d.draft.clone().unwrap_or_else(|| d.spec.clone()),
     };
-    dashboards::check(&DashboardInput {
-        name: snapshot.name.clone(),
-        description: snapshot.description.clone(),
-        range: Some(snapshot.range.clone()),
-        widgets: snapshot.widgets.clone(),
-        portal: false,
-        shared: None,
-        version: None,
-    })?;
-    if snapshot.widgets.is_empty() {
-        return Err(bad("widgets", "add a widget before submitting it"));
+    dashboards::check(&snapshot.spec)?;
+    if snapshot.spec.cells.is_empty() {
+        return Err(bad("cells", "add a widget before submitting it"));
     }
     if input.portal {
-        dashboards::check_portal(&snapshot.widgets)?;
+        dashboards::check_portal(&snapshot.spec.cells, &d.library)?;
     }
     check_audience(&mut *conn, input).await?;
     let note = input
@@ -257,20 +249,34 @@ pub async fn decide(
         .bind(s.dashboard_id)
         .fetch_one(&mut *conn)
         .await?;
+        // The portal shows only what's published for it, as it is now.
+        if s.portal
+            && let Some(mut d) = dashboards::get_any(&mut *conn, s.dashboard_id).await?
+        {
+            d.draft = Some(s.snapshot.spec.clone());
+            dashboards::resolve(&mut *conn, &mut d).await?;
+            dashboards::check_portal(&s.snapshot.spec.cells, &d.library)?;
+        }
         sqlx::query(
-            "UPDATE dashboards SET owner_user_id = NULL, name = $2, description = $3, range = $4, widgets = $5, \
-                    portal = $6, audience_teams = $7, audience_roles = $8, version = version + 1, updated_at = now() \
+            "UPDATE dashboards SET owner_user_id = NULL, name = $2, description = $3, \
+                    portal = $4, audience_teams = $5, audience_roles = $6, updated_at = now() \
               WHERE id = $1",
         )
         .bind(s.dashboard_id)
         .bind(&s.snapshot.name)
         .bind(&s.snapshot.description)
-        .bind(&s.snapshot.range)
-        .bind(sqlx::types::Json(&s.snapshot.widgets))
         .bind(s.portal)
         .bind(&s.teams)
         .bind(&s.roles)
         .execute(&mut *conn)
+        .await?;
+        dashboards::publish_spec(
+            &mut *conn,
+            ctx,
+            s.dashboard_id,
+            &s.snapshot.spec,
+            Some(&format!("Publication {n}")),
+        )
         .await?;
         Some(n)
     } else {

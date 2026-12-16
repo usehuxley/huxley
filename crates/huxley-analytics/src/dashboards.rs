@@ -1,23 +1,33 @@
-//! Dashboards (design doc §8.12): a grid of widgets, each a query spec and
-//! how to show it. Shared dashboards belong to an organization (for it and
-//! those below); personal ones to their owner. Prebuilt dashboards are
-//! defined here, in code, and can be copied to change them.
+//! Dashboards (design doc §8.12, ADR-134): a grid of cells (library widgets
+//! by key, one-off widgets and text) with the range it opens with, kept as
+//! a draft and published versions. Shared dashboards belong to an
+//! organization (for it and those below); personal ones to their owner.
+//! Prebuilt dashboards are defined here, in code, and can be copied to
+//! change them.
+
+use std::collections::BTreeMap;
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::query::{QuerySpec, Scope, compile, ranges};
+use crate::query::{QuerySpec, ranges};
+use crate::widgets::{self, Chart, Visual, WidgetSpec};
 use crate::{AnalyticsError, AnalyticsResult};
 
-pub const MAX_WIDGETS: usize = 30;
+/// Most cells a dashboard (or a page layout) may have.
+pub const MAX_CELLS: usize = 40;
+/// Grid columns.
+pub const COLUMNS: u8 = 12;
+/// The lowest row a cell may start at.
+pub const MAX_ROW: u16 = 400;
 
-/// How a widget shows its numbers.
+/// How a widget shows its numbers (a placed widget's chart, for exports).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Viz {
@@ -28,26 +38,129 @@ pub enum Viz {
     Line,
     Area,
     Pie,
+    Code,
 }
 
-fn half() -> u8 {
-    6
+impl From<Chart> for Viz {
+    fn from(c: Chart) -> Self {
+        match c {
+            Chart::Number => Self::Number,
+            Chart::Table => Self::Table,
+            Chart::Bar => Self::Bar,
+            Chart::Line => Self::Line,
+            Chart::Area => Self::Area,
+            Chart::Pie => Self::Pie,
+            Chart::Code => Self::Code,
+        }
+    }
 }
 
+/// A placed widget, resolved: what exports, emails and the portal run, in
+/// reading order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Widget {
-    /// Unique within the dashboard.
+    /// The cell's id.
     pub id: String,
     pub title: String,
     pub viz: Viz,
     pub spec: QuerySpec,
     /// Grid columns, 1 to 12.
-    #[serde(default = "half")]
     pub width: u8,
-    /// Ignore the dashboard's range (e.g. "open now").
-    #[serde(default)]
+    /// Ignore the page's range (e.g. "open now").
     pub fixed_range: bool,
+    /// The whole widget (visual and all).
+    #[serde(skip)]
+    pub widget: Option<WidgetSpec>,
+}
+
+/// Text on a dashboard: a heading and plain paragraphs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextCell {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    /// Paragraphs, separated by blank lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+/// A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
+/// wide and `h` rows high, holding exactly one of a library widget (by
+/// key), a one-off widget, or text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = DashboardCell)]
+pub struct Cell {
+    /// Unique in the layout.
+    pub id: String,
+    pub x: u8,
+    pub y: u16,
+    pub w: u8,
+    pub h: u8,
+    /// The widget's title here (a one-off widget's, or a library widget's
+    /// instead of its name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// A library widget's key, found from the dashboard's organization up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget: Option<String>,
+    /// A one-off widget, saved with the dashboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inline: Option<WidgetSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextCell>,
+}
+
+fn default_range() -> String {
+    "last_30_days".into()
+}
+
+/// A dashboard's spec: the range it opens with and its grid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DashboardSpec {
+    #[serde(default = "default_range")]
+    pub range: String,
+    #[serde(default)]
+    pub cells: Vec<Cell>,
+}
+
+impl Default for DashboardSpec {
+    fn default() -> Self {
+        Self {
+            range: default_range(),
+            cells: Vec::new(),
+        }
+    }
+}
+
+impl DashboardSpec {
+    /// The library widgets its cells place.
+    pub fn widget_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.cells.iter().filter_map(|c| c.widget.clone()).collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// Its cells in reading order (row, then column).
+    pub fn reading_order(&self) -> Vec<&Cell> {
+        let mut cells: Vec<&Cell> = self.cells.iter().collect();
+        cells.sort_by_key(|c| (c.y, c.x));
+        cells
+    }
+}
+
+/// A library widget a layout places: its published version.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryWidget {
+    pub id: Uuid,
+    pub key: String,
+    pub name: String,
+    pub version: i32,
+    pub spec: WidgetSpec,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -55,12 +168,24 @@ pub struct Widget {
 pub struct Dashboard {
     /// A uuid, or a prebuilt dashboard's key.
     pub id: String,
+    /// How packs and Git sync name it (stored dashboards).
+    pub key: Option<String>,
     pub org_id: Option<Uuid>,
     pub owner_user_id: Option<Uuid>,
     pub name: String,
     pub description: Option<String>,
-    pub range: String,
-    pub widgets: Vec<Widget>,
+    /// What people see: the published version.
+    pub spec: DashboardSpec,
+    /// The draft, for those who may change it.
+    pub draft: Option<DashboardSpec>,
+    pub current_version: Option<i32>,
+    /// The draft's revision (send it back when saving the draft).
+    pub revision: i32,
+    /// The draft differs from the published version.
+    pub draft_changed: bool,
+    /// The library widgets the published spec and the draft place, by key
+    /// (those not found are left out: their cells show as unavailable).
+    pub library: BTreeMap<String, LibraryWidget>,
     /// Defined in code; copy it to change it.
     pub builtin: bool,
     /// Shown in the client portal (shared dashboards only).
@@ -70,14 +195,26 @@ pub struct Dashboard {
     pub audience_teams: Vec<Uuid>,
     pub audience_roles: Vec<Uuid>,
     pub created_by: Option<Uuid>,
-    pub version: i32,
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated_at: Option<OffsetDateTime>,
+    /// The published spec's widgets, resolved ([`resolve`]), in reading
+    /// order: what exports and emails run.
+    #[serde(skip)]
+    pub widgets: Vec<Widget>,
     /// A prebuilt dashboard's module: it's listed only while that's on.
     #[serde(skip)]
     pub module: Option<&'static str>,
 }
 
+impl Dashboard {
+    /// The range it opens with.
+    pub fn range(&self) -> &str {
+        &self.spec.range
+    }
+}
+
+/// A new dashboard: its name and description, and maybe a spec (else an
+/// empty grid). It's published as version 1 at once.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DashboardInput {
@@ -85,130 +222,415 @@ pub struct DashboardInput {
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
-    pub range: Option<String>,
+    pub spec: Option<DashboardSpec>,
+}
+
+/// A dashboard's name, description and where it shows (not versioned).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DashboardDetails {
+    pub name: String,
     #[serde(default)]
-    pub widgets: Vec<Widget>,
+    pub description: Option<String>,
     /// Show it in the client portal (a shared dashboard only).
     #[serde(default)]
-    pub portal: bool,
+    pub portal: Option<bool>,
     /// Share a personal dashboard with its organization (changing it then
     /// needs `dashboard:manage`).
     #[serde(default)]
     pub shared: Option<bool>,
-    #[serde(default)]
-    pub version: Option<i32>,
+}
+
+/// A draft to save.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DashboardDraft {
+    /// The revision the edit started from: if the draft has been saved
+    /// since, nothing is saved (409).
+    pub revision: i32,
+    pub spec: DashboardSpec,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardVersion {
+    pub version: i32,
+    pub notes: Option<String>,
+    pub created_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[sqlx(json(nullable))]
+    pub pack: Option<huxley_db::origin::PackOrigin>,
 }
 
 fn bad(at: impl Into<String>, message: impl Into<String>) -> AnalyticsError {
     AnalyticsError::Invalid(at.into(), message.into())
 }
 
-/// Checks a dashboard: its range, and each widget's spec and shape.
-pub fn check(input: &DashboardInput) -> AnalyticsResult<String> {
-    let name = input.name.trim();
+fn audit_err(e: impl std::fmt::Display) -> AnalyticsError {
+    AnalyticsError::Db(sqlx::Error::Protocol(e.to_string()))
+}
+
+/// Whether `key` is a library key: lowercase letters, digits and hyphens,
+/// starting with a letter.
+pub fn valid_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key.starts_with(|c: char| c.is_ascii_lowercase())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn check_name(name: &str, description: Option<&str>) -> AnalyticsResult<()> {
+    let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(bad("name", "1 to 100 characters"));
     }
-    let range = input.range.clone().unwrap_or_else(|| "last_30_days".into());
-    if !ranges().any(|r| r == range) {
-        return Err(bad(
-            "range",
-            format!("one of {}", ranges().collect::<Vec<_>>().join(", ")),
-        ));
+    if description.is_some_and(|d| d.chars().count() > 500) {
+        return Err(bad("description", "at most 500 characters"));
     }
-    if input.widgets.len() > MAX_WIDGETS {
-        return Err(bad("widgets", format!("at most {MAX_WIDGETS}")));
+    Ok(())
+}
+
+/// Checks a grid's cells: ids, places (inside the 12 columns, not
+/// overlapping), and what each holds. Paths start `cells/<i>`.
+///
+/// # Errors
+/// The first problem, at its path.
+pub fn check_cells(cells: &[Cell]) -> AnalyticsResult<()> {
+    if cells.len() > MAX_CELLS {
+        return Err(bad("cells", format!("at most {MAX_CELLS} cells")));
     }
     let mut ids: Vec<&str> = Vec::new();
-    for (i, w) in input.widgets.iter().enumerate() {
-        let at = format!("widgets/{i}");
-        if w.id.is_empty() || w.id.len() > 40 || ids.contains(&w.id.as_str()) {
+    for (i, c) in cells.iter().enumerate() {
+        let at = format!("cells/{i}");
+        if c.id.is_empty() || c.id.len() > 40 || ids.contains(&c.id.as_str()) {
             return Err(bad(
                 format!("{at}/id"),
                 "a unique id of up to 40 characters",
             ));
         }
-        ids.push(&w.id);
-        if w.title.trim().is_empty() || w.title.chars().count() > 100 {
-            return Err(bad(format!("{at}/title"), "1 to 100 characters"));
-        }
-        if !(1..=12).contains(&w.width) {
-            return Err(bad(format!("{at}/width"), "1 to 12 columns"));
-        }
-        // Datasets' specs are checked when they run (their columns live in the database).
-        let checked = if crate::catalog::Source::is_dataset(&w.spec.source) {
-            Ok(())
-        } else {
-            compile(&w.spec, &Scope::All).map(|_| ())
-        };
-        checked.map_err(|e| match e {
-            AnalyticsError::Invalid(field, message) => bad(format!("{at}/spec/{field}"), message),
-            other => other,
-        })?;
-        let (dims, measures) = (w.spec.dimensions.len(), w.spec.measures.len());
-        let ok = match w.viz {
-            Viz::Number => dims == 0 && measures == 1,
-            Viz::Pie => dims == 1 && measures == 1,
-            Viz::Bar | Viz::Line | Viz::Area => (1..=2).contains(&dims) && measures >= 1,
-            Viz::Table => true,
-        };
-        if !ok {
+        ids.push(&c.id);
+        if !(1..=COLUMNS).contains(&c.w) || c.x >= COLUMNS || c.x + c.w > COLUMNS {
             return Err(bad(
-                format!("{at}/viz"),
-                match w.viz {
-                    Viz::Number => "a number shows one measure, not grouped",
-                    Viz::Pie => "a pie shows one measure by one grouping",
-                    _ => "a chart needs one or two groupings and a measure",
-                },
+                format!("{at}/w"),
+                "inside the grid's 12 columns (x from 0, x + w at most 12)",
             ));
         }
+        if !(1..=12).contains(&c.h) || c.y > MAX_ROW {
+            return Err(bad(
+                format!("{at}/h"),
+                "1 to 12 rows high, starting by row 400",
+            ));
+        }
+        if let Some(o) = cells[..i].iter().position(|o| {
+            c.x < o.x + o.w
+                && o.x < c.x + c.w
+                && c.y < o.y + u16::from(o.h)
+                && o.y < c.y + u16::from(c.h)
+        }) {
+            return Err(bad(
+                format!("{at}/x"),
+                format!("it overlaps cell {o} ({})", cells[o].id),
+            ));
+        }
+        let held = [c.widget.is_some(), c.inline.is_some(), c.text.is_some()]
+            .into_iter()
+            .filter(|b| *b)
+            .count();
+        if held != 1 {
+            return Err(bad(
+                at,
+                "a cell holds one of: a library widget, a one-off widget or text",
+            ));
+        }
+        if let Some(t) = &c.title
+            && (t.trim().is_empty() || t.chars().count() > 100)
+        {
+            return Err(bad(format!("{at}/title"), "1 to 100 characters"));
+        }
+        if let Some(key) = &c.widget
+            && !valid_key(key)
+        {
+            return Err(bad(format!("{at}/widget"), "a widget's key"));
+        }
+        if let Some(spec) = &c.inline {
+            if c.title.is_none() {
+                return Err(bad(format!("{at}/title"), "a one-off widget needs a title"));
+            }
+            widgets::check(spec).map_err(|e| match e {
+                AnalyticsError::Invalid(field, message) => {
+                    bad(format!("{at}/inline/{field}"), message)
+                }
+                other => other,
+            })?;
+        }
+        if let Some(t) = &c.text {
+            if t.heading.as_ref().is_some_and(|h| h.chars().count() > 200) {
+                return Err(bad(format!("{at}/text/heading"), "at most 200 characters"));
+            }
+            if t.body.as_ref().is_some_and(|b| b.chars().count() > 4000) {
+                return Err(bad(format!("{at}/text/body"), "at most 4,000 characters"));
+            }
+        }
     }
-    Ok(range)
+    Ok(())
+}
+
+/// Checks a dashboard's spec: its range and its cells.
+///
+/// # Errors
+/// The first problem, at its path.
+pub fn check(spec: &DashboardSpec) -> AnalyticsResult<()> {
+    if !ranges().any(|r| r == spec.range) {
+        return Err(bad(
+            "range",
+            format!("one of {}", ranges().collect::<Vec<_>>().join(", ")),
+        ));
+    }
+    check_cells(&spec.cells)
+}
+
+/// Checks the cells can show in the client portal: library widgets
+/// published for it (`library`: what they resolve to), and one-off widgets
+/// over the portal's sources.
+///
+/// # Errors
+/// The first cell that can't, at its path.
+pub fn check_portal(
+    cells: &[Cell],
+    library: &BTreeMap<String, LibraryWidget>,
+) -> AnalyticsResult<()> {
+    for (i, c) in cells.iter().enumerate() {
+        if let Some(key) = &c.widget {
+            match library.get(key) {
+                Some(w) if w.spec.portal && widgets::check_portal(&w.spec.query.source).is_ok() => {
+                }
+                Some(_) => {
+                    return Err(bad(
+                        format!("cells/{i}/widget"),
+                        format!("the widget {key} isn't published for the client portal"),
+                    ));
+                }
+                None => {
+                    return Err(bad(
+                        format!("cells/{i}/widget"),
+                        format!("there's no published widget {key} here"),
+                    ));
+                }
+            }
+        }
+        if let Some(spec) = &c.inline {
+            widgets::check_portal(&spec.query.source)
+                .map_err(|m| bad(format!("cells/{i}/inline/query/source"), m))?;
+        }
+    }
+    Ok(())
+}
+
+/// Widens the transaction's scope to every organization, returning the
+/// scope it had: a library at an organization is placed by those below it,
+/// which may not see it (the published versions are read, nothing else).
+async fn widen(conn: &mut PgConnection) -> AnalyticsResult<Option<String>> {
+    let prev: Option<String> =
+        sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
+            .fetch_one(&mut *conn)
+            .await?;
+    sqlx::query("SELECT set_config('huxley.org_scope', '*', true)")
+        .execute(conn)
+        .await?;
+    Ok(prev)
+}
+
+/// Puts back the scope [`widen`] returned.
+async fn restore(conn: &mut PgConnection, prev: Option<String>) -> AnalyticsResult<()> {
+    sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
+        .bind(prev.unwrap_or_default())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// The library widgets `keys` refer to from `org_id`: each the published
+/// version of the nearest at the organization or above it (not archived).
+pub async fn library(
+    conn: &mut PgConnection,
+    org_id: Option<Uuid>,
+    keys: &[String],
+) -> AnalyticsResult<BTreeMap<String, LibraryWidget>> {
+    let mut out = BTreeMap::new();
+    let Some(org_id) = org_id else {
+        return Ok(out);
+    };
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    let prev = widen(&mut *conn).await?;
+    let rows: Vec<(String, Uuid, String, i32, Json)> = sqlx::query_as(
+        "SELECT DISTINCT ON (w.key) w.key, w.id, w.name, w.current_version, v.spec \
+           FROM widgets w JOIN organizations o ON o.id = w.org_id \
+           JOIN widget_versions v ON v.widget_id = w.id AND v.version = w.current_version \
+          WHERE w.key = ANY($1) AND NOT w.archived \
+            AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
+          ORDER BY w.key, nlevel(o.path) DESC",
+    )
+    .bind(keys)
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    restore(conn, prev).await?;
+    for (key, id, name, version, spec) in rows {
+        if let Ok(spec) = serde_json::from_value::<WidgetSpec>(spec) {
+            out.insert(
+                key.clone(),
+                LibraryWidget {
+                    id,
+                    key,
+                    name,
+                    version,
+                    spec,
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// Every library widget `org_id` can place: the published version of the
+/// nearest of each key at the organization or above it, by name.
+pub async fn available(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+) -> AnalyticsResult<Vec<LibraryWidget>> {
+    let prev = widen(&mut *conn).await?;
+    let rows: Vec<(String, Uuid, String, i32, Json)> = sqlx::query_as(
+        "SELECT DISTINCT ON (w.key) w.key, w.id, w.name, w.current_version, v.spec \
+           FROM widgets w JOIN organizations o ON o.id = w.org_id \
+           JOIN widget_versions v ON v.widget_id = w.id AND v.version = w.current_version \
+          WHERE NOT w.archived AND o.path @> (SELECT path FROM organizations WHERE id = $1) \
+          ORDER BY w.key, nlevel(o.path) DESC",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    restore(conn, prev).await?;
+    let mut out: Vec<LibraryWidget> = rows
+        .into_iter()
+        .filter_map(|(key, id, name, version, spec)| {
+            Some(LibraryWidget {
+                id,
+                key,
+                name,
+                version,
+                spec: serde_json::from_value(spec).ok()?,
+            })
+        })
+        .collect();
+    out.sort_by_key(|w| w.name.to_lowercase());
+    Ok(out)
+}
+
+/// A layout's widgets, resolved against `library`, in reading order (text
+/// and widgets not found are left out).
+pub fn placed(cells: &[Cell], library: &BTreeMap<String, LibraryWidget>) -> Vec<Widget> {
+    let mut sorted: Vec<&Cell> = cells.iter().collect();
+    sorted.sort_by_key(|c| (c.y, c.x));
+    sorted
+        .into_iter()
+        .filter_map(|c| {
+            let (title, spec) = match (&c.widget, &c.inline) {
+                (Some(key), _) => {
+                    let w = library.get(key)?;
+                    (
+                        c.title.clone().unwrap_or_else(|| w.name.clone()),
+                        w.spec.clone(),
+                    )
+                }
+                (None, Some(spec)) => (c.title.clone().unwrap_or_default(), spec.clone()),
+                _ => return None,
+            };
+            Some(Widget {
+                id: c.id.clone(),
+                title,
+                viz: spec.visual.chart.into(),
+                spec: spec.query.clone(),
+                width: c.w,
+                fixed_range: spec.fixed_range,
+                widget: Some(spec),
+            })
+        })
+        .collect()
+}
+
+/// Finds the library widgets a dashboard's published spec and draft place,
+/// and resolves its widgets for exports.
+pub async fn resolve(conn: &mut PgConnection, d: &mut Dashboard) -> AnalyticsResult<()> {
+    let mut keys = d.spec.widget_keys();
+    if let Some(draft) = &d.draft {
+        keys.extend(draft.widget_keys());
+        keys.sort();
+        keys.dedup();
+    }
+    d.library = library(conn, d.org_id, &keys).await?;
+    d.widgets = placed(&d.spec.cells, &d.library);
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
+    key: String,
     org_id: Uuid,
     owner_user_id: Option<Uuid>,
     name: String,
     description: Option<String>,
-    range: String,
-    widgets: sqlx::types::Json<Vec<Widget>>,
+    published: Option<sqlx::types::Json<DashboardSpec>>,
+    draft: sqlx::types::Json<DashboardSpec>,
+    current_version: Option<i32>,
+    revision: i32,
+    draft_changed: bool,
     portal: bool,
     audience_teams: Vec<Uuid>,
     audience_roles: Vec<Uuid>,
     created_by: Option<Uuid>,
-    version: i32,
     updated_at: OffsetDateTime,
 }
 
 impl From<Row> for Dashboard {
     fn from(r: Row) -> Self {
+        let draft = r.draft.0;
         Self {
             id: r.id.to_string(),
+            key: Some(r.key),
             org_id: Some(r.org_id),
             owner_user_id: r.owner_user_id,
             name: r.name,
             description: r.description,
-            range: r.range,
-            widgets: r.widgets.0,
+            spec: r.published.map_or_else(|| draft.clone(), |p| p.0),
+            draft: Some(draft),
+            current_version: r.current_version,
+            revision: r.revision,
+            draft_changed: r.draft_changed,
+            library: BTreeMap::new(),
             builtin: false,
             portal: r.portal,
             audience_teams: r.audience_teams,
             audience_roles: r.audience_roles,
             created_by: r.created_by,
-            version: r.version,
             updated_at: Some(r.updated_at),
+            widgets: Vec::new(),
             module: None,
         }
     }
 }
 
-const COLUMNS: &str = "id, org_id, owner_user_id, name, description, range, widgets, portal, audience_teams, \
-     audience_roles, created_by, version, updated_at";
-const SELECT: &str = "SELECT id, org_id, owner_user_id, name, description, range, widgets, portal, audience_teams, \
-     audience_roles, created_by, version, updated_at FROM dashboards";
+const SELECT: &str = "SELECT d.id, d.key, d.org_id, d.owner_user_id, d.name, d.description, \
+       v.spec AS published, d.draft, d.current_version, d.revision, \
+       (d.current_version IS NULL OR d.draft IS DISTINCT FROM v.spec) AS draft_changed, \
+       d.portal, d.audience_teams, d.audience_roles, d.created_by, d.updated_at \
+  FROM dashboards d \
+  LEFT JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version";
 
 /// Who is looking: to show them shared dashboards meant for them.
 #[derive(Debug, Clone, Default)]
@@ -243,15 +665,15 @@ impl Viewer {
 
 /// Your own, and shared ones meant for you (`$1` user, `$2` manager, `$3`
 /// teams, `$4` roles).
-const VISIBLE: &str = "(owner_user_id = $1 OR (owner_user_id IS NULL AND ($2 OR created_by = $1 \
-     OR (cardinality(audience_teams) = 0 AND cardinality(audience_roles) = 0) \
-     OR audience_teams && $3 OR audience_roles && $4)))";
+const VISIBLE: &str = "(d.owner_user_id = $1 OR (d.owner_user_id IS NULL AND ($2 OR d.created_by = $1 \
+     OR (cardinality(d.audience_teams) = 0 AND cardinality(d.audience_roles) = 0) \
+     OR d.audience_teams && $3 OR d.audience_roles && $4)))";
 
 /// Shared dashboards in the transaction's scope meant for `viewer`, and
-/// their own, by name.
+/// their own, by name (not resolved).
 pub async fn list(conn: &mut PgConnection, viewer: &Viewer) -> AnalyticsResult<Vec<Dashboard>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE {VISIBLE} ORDER BY lower(name), id"
+        "{SELECT} WHERE {VISIBLE} ORDER BY lower(d.name), d.id"
     )))
     .bind(viewer.user)
     .bind(viewer.manager)
@@ -262,14 +684,14 @@ pub async fn list(conn: &mut PgConnection, viewer: &Viewer) -> AnalyticsResult<V
     Ok(rows.into_iter().map(Dashboard::from).collect())
 }
 
-/// One stored dashboard, if `viewer` may see it.
+/// One stored dashboard, if `viewer` may see it (not resolved).
 pub async fn get(
     conn: &mut PgConnection,
     viewer: &Viewer,
     id: Uuid,
 ) -> AnalyticsResult<Option<Dashboard>> {
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE id = $5 AND {VISIBLE}"
+        "{SELECT} WHERE d.id = $5 AND {VISIBLE}"
     )))
     .bind(viewer.user)
     .bind(viewer.manager)
@@ -281,47 +703,116 @@ pub async fn get(
     Ok(row.map(Dashboard::from))
 }
 
-/// One stored dashboard, whoever it's for.
-pub(crate) async fn get_any(
-    conn: &mut PgConnection,
-    id: Uuid,
-) -> AnalyticsResult<Option<Dashboard>> {
-    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE id = $1")))
+/// One stored dashboard, whoever it's for (not resolved).
+pub async fn get_any(conn: &mut PgConnection, id: Uuid) -> AnalyticsResult<Option<Dashboard>> {
+    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE d.id = $1")))
         .bind(id)
         .fetch_optional(conn)
         .await?;
     Ok(row.map(Dashboard::from))
 }
 
-/// Adds a dashboard at `org_id`: personal to `owner`, or shared.
+/// A shared dashboard of `org_id` by key (not resolved).
+pub async fn by_key(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    key: &str,
+) -> AnalyticsResult<Option<Dashboard>> {
+    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT} WHERE d.org_id = $1 AND d.key = $2"
+    )))
+    .bind(org_id)
+    .bind(key)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(Dashboard::from))
+}
+
+/// A key for `name` that `org_id` hasn't used.
+async fn free_key(conn: &mut PgConnection, org_id: Uuid, name: &str) -> AnalyticsResult<String> {
+    let mut slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if !slug.starts_with(|c: char| c.is_ascii_lowercase()) {
+        format!("d-{slug}")
+            .trim_end_matches('-')
+            .clone_into(&mut slug);
+    }
+    slug.truncate(48);
+    let slug = slug.trim_end_matches('-').to_owned();
+    let taken: Vec<String> =
+        sqlx::query_scalar("SELECT key FROM dashboards WHERE org_id = $1 AND key LIKE $2 || '%'")
+            .bind(org_id)
+            .bind(&slug)
+            .fetch_all(conn)
+            .await?;
+    if !taken.contains(&slug) {
+        return Ok(slug);
+    }
+    // One of these is free: there are fewer taken keys than candidates.
+    Ok((2..=taken.len() + 2)
+        .map(|n| format!("{slug}-{n}"))
+        .find(|k| !taken.contains(k))
+        .unwrap_or(slug))
+}
+
+fn clean(description: Option<&str>) -> Option<&str> {
+    description.map(str::trim).filter(|d| !d.is_empty())
+}
+
+/// Adds a dashboard at `org_id` (personal to `owner`, or shared) and
+/// publishes it as version 1. `key` is given by packs (else made from the
+/// name).
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     org_id: Uuid,
     owner: Option<Uuid>,
+    key: Option<&str>,
     input: &DashboardInput,
 ) -> AnalyticsResult<Dashboard> {
-    let range = check(input)?;
-    if input.portal && owner.is_some() {
-        return Err(bad(
-            "portal",
-            "only a shared dashboard can be shown in the client portal",
-        ));
-    }
+    check_name(&input.name, input.description.as_deref())?;
+    let spec = input.spec.clone().unwrap_or_default();
+    check(&spec)?;
+    let key = match key {
+        Some(k) if valid_key(k) => k.to_owned(),
+        Some(_) => return Err(bad("key", "lowercase letters, digits and hyphens")),
+        None => free_key(&mut *conn, org_id, &input.name).await?,
+    };
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO dashboards (id, org_id, owner_user_id, name, description, range, widgets, created_by, portal) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO dashboards (id, org_id, owner_user_id, key, name, description, draft, current_version, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)",
     )
     .bind(id)
     .bind(org_id)
     .bind(owner)
+    .bind(&key)
     .bind(input.name.trim())
-    .bind(input.description.as_deref().map(str::trim).filter(|d| !d.is_empty()))
-    .bind(&range)
-    .bind(sqlx::types::Json(&input.widgets))
+    .bind(clean(input.description.as_deref()))
+    .bind(sqlx::types::Json(&spec))
     .bind(ctx.actor.id())
-    .bind(input.portal)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.constraint() == Some("dashboards_org_key") => {
+            bad("key", format!("another dashboard here has the key {key}"))
+        }
+        _ => AnalyticsError::Db(e),
+    })?;
+    sqlx::query(
+        "INSERT INTO dashboard_versions (dashboard_id, version, org_id, spec, created_by) VALUES ($1, 1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(org_id)
+    .bind(sqlx::types::Json(&spec))
+    .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -333,55 +824,210 @@ pub async fn create(
             .details(json!({ "name": input.name.trim(), "personal": owner.is_some() })),
     )
     .await
-    .map_err(|e| AnalyticsError::Db(sqlx::Error::Protocol(e.to_string())))?;
-    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE id = $1")))
-        .bind(id)
-        .fetch_one(conn)
-        .await?;
-    Ok(row.into())
+    .map_err(audit_err)?;
+    get_any(conn, id)
+        .await?
+        .ok_or_else(|| AnalyticsError::Db(sqlx::Error::RowNotFound))
 }
 
-/// Replaces a dashboard (send the version you read). `Ok(None)`: no such
-/// dashboard, or someone changed it meanwhile.
-pub async fn update(
+/// Saves the draft, if it's still at `revision`. `Ok(None)`: someone saved
+/// it meanwhile (or there's no such dashboard).
+pub async fn save_draft(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
-    input: &DashboardInput,
+    input: &DashboardDraft,
 ) -> AnalyticsResult<Option<Dashboard>> {
-    let range = check(input)?;
-    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE dashboards SET name = $2, description = $3, range = $4, widgets = $5, portal = $7, \
-                version = version + 1, updated_at = now() WHERE id = $1 AND ($6::integer IS NULL OR version = $6) \
-         RETURNING {COLUMNS}",
-    )))
+    check(&input.spec)?;
+    let org: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE dashboards SET draft = $3, revision = revision + 1, updated_at = now() \
+          WHERE id = $1 AND revision = $2 RETURNING org_id",
+    )
+    .bind(id)
+    .bind(input.revision)
+    .bind(sqlx::types::Json(&input.spec))
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(org) = org else { return Ok(None) };
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("dashboard.draft_saved")
+            .org(org)
+            .target("dashboard", id)
+            .details(json!({ "revision": input.revision + 1 })),
+    )
+    .await
+    .map_err(audit_err)?;
+    get_any(conn, id).await
+}
+
+/// Publishes the draft as the next version (refused when it's the
+/// published version already). A dashboard in the client portal can only
+/// publish what the portal may show.
+pub async fn publish(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    notes: Option<&str>,
+) -> AnalyticsResult<Option<Dashboard>> {
+    let Some(mut d) = get_any(&mut *conn, id).await? else {
+        return Ok(None);
+    };
+    let draft = d.draft.clone().unwrap_or_default();
+    check(&draft)?;
+    if !d.draft_changed {
+        return Err(bad(
+            "draft",
+            format!(
+                "nothing to publish: the draft is version {}",
+                d.current_version.unwrap_or(0)
+            ),
+        ));
+    }
+    if d.portal {
+        resolve(&mut *conn, &mut d).await?;
+        check_portal(&draft.cells, &d.library)?;
+    }
+    let org_id = d
+        .org_id
+        .ok_or_else(|| bad("dashboard", "not a stored dashboard"))?;
+    let version = d.current_version.unwrap_or(0) + 1;
+    sqlx::query(
+        "INSERT INTO dashboard_versions (dashboard_id, version, org_id, spec, notes, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(version)
+    .bind(org_id)
+    .bind(sqlx::types::Json(&draft))
+    .bind(clean(notes))
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE dashboards SET current_version = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(version)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("dashboard.version_published")
+            .org(org_id)
+            .target("dashboard", id)
+            .details(json!({ "version": version })),
+    )
+    .await
+    .map_err(audit_err)?;
+    get_any(conn, id).await
+}
+
+/// Makes `spec` the draft and publishes it, unless it's the published
+/// version already (packs and approvals carry whole specs).
+pub async fn publish_spec(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    spec: &DashboardSpec,
+    notes: Option<&str>,
+) -> AnalyticsResult<Option<Dashboard>> {
+    let Some(d) = get_any(&mut *conn, id).await? else {
+        return Ok(None);
+    };
+    if d.current_version.is_some() && d.spec == *spec && !d.draft_changed {
+        return Ok(Some(d));
+    }
+    let draft = DashboardDraft {
+        revision: d.revision,
+        spec: spec.clone(),
+    };
+    if save_draft(&mut *conn, ctx, id, &draft).await?.is_none() {
+        return Ok(None);
+    }
+    let now = get_any(&mut *conn, id).await?;
+    if now.as_ref().is_some_and(|d| !d.draft_changed) {
+        return Ok(now);
+    }
+    publish(conn, ctx, id, notes).await
+}
+
+/// Renames it, describes it, and shows it in the client portal or not.
+/// Turning the portal on checks the published version can show there.
+pub async fn update_details(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &DashboardDetails,
+) -> AnalyticsResult<Option<Dashboard>> {
+    check_name(&input.name, input.description.as_deref())?;
+    let Some(mut d) = get_any(&mut *conn, id).await? else {
+        return Ok(None);
+    };
+    let portal = input.portal.unwrap_or(d.portal);
+    if portal && !d.portal {
+        if d.owner_user_id.is_some() && input.shared != Some(true) {
+            return Err(bad(
+                "portal",
+                "only a shared dashboard can be shown in the client portal",
+            ));
+        }
+        resolve(&mut *conn, &mut d).await?;
+        check_portal(&d.spec.cells, &d.library)?;
+    }
+    sqlx::query(
+        "UPDATE dashboards SET name = $2, description = $3, portal = $4, updated_at = now() WHERE id = $1",
+    )
     .bind(id)
     .bind(input.name.trim())
-    .bind(input.description.as_deref().map(str::trim).filter(|d| !d.is_empty()))
-    .bind(&range)
-    .bind(sqlx::types::Json(&input.widgets))
-    .bind(input.version)
-    .bind(input.portal)
-    .fetch_optional(&mut *conn)
+    .bind(clean(input.description.as_deref()))
+    .bind(portal)
+    .execute(&mut *conn)
     .await
     .map_err(|e| match &e {
-        sqlx::Error::Database(d) if d.constraint() == Some("dashboards_portal_shared") => {
-            bad("portal", "only a shared dashboard can be shown in the client portal")
-        }
+        sqlx::Error::Database(d) if d.constraint() == Some("dashboards_portal_shared") => bad(
+            "portal",
+            "only a shared dashboard can be shown in the client portal",
+        ),
         _ => AnalyticsError::Db(e),
     })?;
-    if let Some(r) = &row {
-        audit::record(
-            &mut *conn,
-            ctx,
-            AuditRecord::new("dashboard.updated")
-                .org(r.org_id)
-                .target("dashboard", id),
-        )
-        .await
-        .map_err(|e| AnalyticsError::Db(sqlx::Error::Protocol(e.to_string())))?;
-    }
-    Ok(row.map(Dashboard::from))
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("dashboard.updated")
+            .org(d.org_id.unwrap_or_default())
+            .target("dashboard", id),
+    )
+    .await
+    .map_err(audit_err)?;
+    get_any(conn, id).await
+}
+
+/// Every published version of a dashboard, newest first.
+pub async fn versions(conn: &mut PgConnection, id: Uuid) -> AnalyticsResult<Vec<DashboardVersion>> {
+    Ok(sqlx::query_as(
+        "SELECT version, notes, created_by, created_at, pack FROM dashboard_versions \
+          WHERE dashboard_id = $1 ORDER BY version DESC",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One version's spec.
+pub async fn version_spec(
+    conn: &mut PgConnection,
+    id: Uuid,
+    version: i32,
+) -> AnalyticsResult<Option<DashboardSpec>> {
+    let spec: Option<sqlx::types::Json<DashboardSpec>> = sqlx::query_scalar(
+        "SELECT spec FROM dashboard_versions WHERE dashboard_id = $1 AND version = $2",
+    )
+    .bind(id)
+    .bind(version)
+    .fetch_optional(conn)
+    .await?;
+    Ok(spec.map(|s| s.0))
 }
 
 /// Makes a personal dashboard shared at its organization.
@@ -402,7 +1048,7 @@ pub async fn share(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> A
                 .target("dashboard", id),
         )
         .await
-        .map_err(|e| AnalyticsError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        .map_err(audit_err)?;
     }
     Ok(())
 }
@@ -426,9 +1072,89 @@ pub async fn delete(
                 .target("dashboard", id),
         )
         .await
-        .map_err(|e| AnalyticsError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        .map_err(audit_err)?;
     }
     Ok(org.is_some())
+}
+
+/// The dashboards and page layouts at `org_id` or below whose draft or
+/// published spec places the widget `key`: (kind, id, key, name, org name,
+/// published).
+pub async fn widget_uses(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    key: &str,
+) -> AnalyticsResult<Vec<(String, Uuid, String, String, String, bool)>> {
+    #[derive(sqlx::FromRow)]
+    struct Use {
+        id: Uuid,
+        key: String,
+        name: String,
+        org_name: String,
+        draft: sqlx::types::Json<DashboardSpec>,
+        published: Option<sqlx::types::Json<DashboardSpec>>,
+    }
+    let rows: Vec<Use> = sqlx::query_as(
+        "SELECT d.id, d.key, d.name, o.name AS org_name, d.draft, v.spec AS published \
+           FROM dashboards d JOIN organizations o ON o.id = d.org_id \
+           LEFT JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version \
+          CROSS JOIN (SELECT path FROM organizations WHERE id = $1) p \
+          WHERE o.path <@ p.path AND (strpos(d.draft::text, $2) > 0 OR strpos(v.spec::text, $2) > 0) \
+          ORDER BY lower(d.name), d.id",
+    )
+    .bind(org_id)
+    .bind(key)
+    .fetch_all(conn)
+    .await?;
+    let places = |s: &DashboardSpec| s.cells.iter().any(|c| c.widget.as_deref() == Some(key));
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| {
+            let published = r.published.as_ref().is_some_and(|p| places(&p.0));
+            (published || places(&r.draft.0)).then(|| {
+                (
+                    "dashboard".to_owned(),
+                    r.id,
+                    r.key,
+                    r.name,
+                    r.org_name,
+                    published,
+                )
+            })
+        })
+        .collect())
+}
+
+/// Cells laid out in rows by width, as the converted dashboards were:
+/// numbers 2 rows high, the rest 4.
+fn flow(widgets: &[Widget]) -> Vec<Cell> {
+    let (mut x, mut y, mut row_h) = (0u8, 0u16, 0u8);
+    widgets
+        .iter()
+        .map(|w| {
+            let spec = w.widget.clone().expect("a prebuilt widget");
+            let h = if w.viz == Viz::Number { 2 } else { 4 };
+            if x + w.width > COLUMNS {
+                y += u16::from(row_h);
+                x = 0;
+                row_h = 0;
+            }
+            let cell = Cell {
+                id: w.id.clone(),
+                x,
+                y,
+                w: w.width,
+                h,
+                title: Some(w.title.clone()),
+                widget: None,
+                inline: Some(spec),
+                text: None,
+            };
+            x += w.width;
+            row_h = row_h.max(h);
+            cell
+        })
+        .collect()
 }
 
 fn widget(
@@ -439,32 +1165,59 @@ fn widget(
     fixed_range: bool,
     spec: serde_json::Value,
 ) -> Widget {
+    let query: QuerySpec = serde_json::from_value(spec).expect("a valid prebuilt widget");
+    let chart = match viz {
+        Viz::Number => Chart::Number,
+        Viz::Table => Chart::Table,
+        Viz::Bar => Chart::Bar,
+        Viz::Line => Chart::Line,
+        Viz::Area => Chart::Area,
+        Viz::Pie => Chart::Pie,
+        Viz::Code => Chart::Code,
+    };
+    let full = WidgetSpec {
+        query: query.clone(),
+        fixed_range,
+        visual: Visual::of(chart),
+        size: None,
+        portal: false,
+    };
     Widget {
         id: id.into(),
         title: title.into(),
         viz,
-        spec: serde_json::from_value(spec).expect("a valid prebuilt widget"),
+        spec: query,
         width,
         fixed_range,
+        widget: Some(full),
     }
 }
 
 fn prebuilt(key: &str, name: &str, description: &str, widgets: Vec<Widget>) -> Dashboard {
+    let spec = DashboardSpec {
+        range: default_range(),
+        cells: flow(&widgets),
+    };
     Dashboard {
         id: key.into(),
+        key: Some(key.into()),
         org_id: None,
         owner_user_id: None,
         name: name.into(),
         description: Some(description.into()),
-        range: "last_30_days".into(),
-        widgets,
+        spec,
+        draft: None,
+        current_version: Some(1),
+        revision: 1,
+        draft_changed: false,
+        library: BTreeMap::new(),
         builtin: true,
         portal: false,
         audience_teams: Vec::new(),
         audience_roles: Vec::new(),
         created_by: None,
-        version: 1,
         updated_at: None,
+        widgets,
         module: None,
     }
 }
@@ -1132,28 +1885,15 @@ fn sales_widgets() -> Dashboard {
 }
 
 /// Sources a dashboard can show in the client portal.
-pub const PORTAL_SOURCES: &[&str] = &["tickets", "time_entries", "assets"];
+pub const PORTAL_SOURCES: &[&str] = widgets::PORTAL_SOURCES;
 
-/// Checks a dashboard can be shown in the client portal: every widget's
-/// source is one the portal shows.
-pub fn check_portal(widgets: &[Widget]) -> AnalyticsResult<()> {
-    for (i, w) in widgets.iter().enumerate() {
-        if !PORTAL_SOURCES.contains(&w.spec.source.as_str()) {
-            return Err(bad(
-                format!("widgets/{i}/spec/source"),
-                format!("the client portal shows only {}", PORTAL_SOURCES.join(", ")),
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The dashboards shown in a company's portal: published at it or above.
+/// The dashboards shown in a company's portal: published at it or above
+/// (not resolved).
 pub async fn for_portal(conn: &mut PgConnection, org_id: Uuid) -> AnalyticsResult<Vec<Dashboard>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE portal AND owner_user_id IS NULL \
-           AND (SELECT path FROM organizations WHERE id = $1) <@ (SELECT path FROM organizations o WHERE o.id = dashboards.org_id) \
-         ORDER BY lower(name), id"
+        "{SELECT} WHERE d.portal AND d.owner_user_id IS NULL \
+           AND (SELECT path FROM organizations WHERE id = $1) <@ (SELECT path FROM organizations o WHERE o.id = d.org_id) \
+         ORDER BY lower(d.name), d.id"
     )))
     .bind(org_id)
     .fetch_all(conn)
@@ -1161,8 +1901,8 @@ pub async fn for_portal(conn: &mut PgConnection, org_id: Uuid) -> AnalyticsResul
     Ok(rows.into_iter().map(Dashboard::from).collect())
 }
 
-/// The spec a widget runs for `range`: the range on its source's time
-/// field, unless it fixes its own or already filters that field.
+/// The spec a placed widget runs for `range`: the range on its source's
+/// time field, unless it fixes its own or already filters that field.
 pub fn with_range(widget: &Widget, range: &str) -> QuerySpec {
     let mut spec = widget.spec.clone();
     if let Some(source) = crate::catalog::source(&spec.source)
@@ -1185,16 +1925,103 @@ mod tests {
     #[test]
     fn prebuilt_dashboards_are_valid() {
         for d in builtin() {
-            let input = DashboardInput {
-                name: d.name.clone(),
-                description: d.description.clone(),
-                range: Some(d.range.clone()),
-                widgets: d.widgets.clone(),
-                portal: false,
-                shared: None,
-                version: None,
-            };
-            check(&input).unwrap_or_else(|e| panic!("{}: {e}", d.id));
+            check(&d.spec).unwrap_or_else(|e| panic!("{}: {e}", d.id));
+            assert_eq!(d.widgets.len(), d.spec.cells.len(), "{}", d.id);
         }
+    }
+
+    fn cell(id: &str, x: u8, y: u16, w: u8, h: u8) -> Cell {
+        Cell {
+            id: id.into(),
+            x,
+            y,
+            w,
+            h,
+            title: None,
+            widget: None,
+            inline: None,
+            text: Some(TextCell {
+                heading: Some("Hi".into()),
+                body: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn cells_stay_in_the_grid_and_apart() {
+        check_cells(&[
+            cell("a", 0, 0, 6, 2),
+            cell("b", 6, 0, 6, 2),
+            cell("c", 0, 2, 12, 1),
+        ])
+        .unwrap();
+        let at = |cells: &[Cell]| match check_cells(cells) {
+            Err(AnalyticsError::Invalid(at, _)) => at,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            at(&[cell("a", 0, 0, 6, 2), cell("b", 5, 1, 2, 2)]),
+            "cells/1/x"
+        );
+        assert_eq!(at(&[cell("a", 8, 0, 6, 2)]), "cells/0/w");
+        assert_eq!(
+            at(&[cell("a", 0, 0, 6, 2), cell("a", 6, 0, 6, 2)]),
+            "cells/1/id"
+        );
+        let mut both = cell("a", 0, 0, 6, 2);
+        both.widget = Some("open-tickets".into());
+        assert_eq!(at(&[both]), "cells/0");
+        let mut nameless = cell("a", 0, 0, 6, 2);
+        nameless.text = None;
+        nameless.inline = Some(
+            serde_json::from_value(
+                json!({ "query": { "source": "tickets", "measures": [{ "fn": "count" }] },
+                                           "visual": { "type": "number" } }),
+            )
+            .unwrap(),
+        );
+        assert_eq!(at(&[nameless]), "cells/0/title");
+    }
+
+    #[test]
+    fn widgets_flow_in_rows_by_width() {
+        let ws = vec![
+            widget(
+                "a",
+                "A",
+                Viz::Number,
+                4,
+                false,
+                json!({ "source": "tickets", "measures": [{ "fn": "count" }] }),
+            ),
+            widget(
+                "b",
+                "B",
+                Viz::Number,
+                4,
+                false,
+                json!({ "source": "tickets", "measures": [{ "fn": "count" }] }),
+            ),
+            widget(
+                "c",
+                "C",
+                Viz::Table,
+                6,
+                false,
+                json!({ "source": "tickets", "measures": [{ "fn": "count" }] }),
+            ),
+            widget(
+                "d",
+                "D",
+                Viz::Table,
+                6,
+                false,
+                json!({ "source": "tickets", "measures": [{ "fn": "count" }] }),
+            ),
+        ];
+        let cells = flow(&ws);
+        let at: Vec<(u8, u16, u8)> = cells.iter().map(|c| (c.x, c.y, c.h)).collect();
+        assert_eq!(at, [(0, 0, 2), (4, 0, 2), (0, 2, 4), (6, 2, 4)]);
+        check_cells(&cells).unwrap();
     }
 }

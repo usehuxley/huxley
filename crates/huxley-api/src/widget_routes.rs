@@ -166,3 +166,172 @@ pub async fn run_widget(
     };
     Ok(Json(result))
 }
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailableParams {
+    /// The organization a dashboard or page is at.
+    pub org_id: Uuid,
+}
+
+/// The library widgets a dashboard or page at an organization can place:
+/// the published version of each, the nearest at it or above.
+#[utoipa::path(get, path = "/api/v1/widgets/available", operation_id = "list_available_widgets", tag = "analytics",
+    params(AvailableParams), responses((status = 200, body = Vec<huxley_analytics::dashboards::LibraryWidget>)))]
+pub async fn available_widgets(
+    State(state): State<AppState>,
+    authed: Authed,
+    axum::extract::Query(params): axum::extract::Query<AvailableParams>,
+) -> ApiResult<Json<Vec<huxley_analytics::dashboards::LibraryWidget>>> {
+    authed
+        .require_at(&state, permissions::DASHBOARD_READ, params.org_id)
+        .await?;
+    let mut tx = huxley_db::begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let all = huxley_analytics::dashboards::available(&mut tx, params.org_id)
+        .await
+        .map_err(crate::analytics_routes::map)?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(all))
+}
+
+/// A layout's cell as a page shows it: where it is, what it holds, and its
+/// widget's result.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderedCell {
+    pub id: String,
+    pub x: u8,
+    pub y: u16,
+    pub w: u8,
+    pub h: u8,
+    /// The widget's title (none for text).
+    pub title: Option<String>,
+    /// How the widget looks (a code visual's template left out).
+    pub visual: Option<huxley_analytics::widgets::Visual>,
+    pub text: Option<huxley_analytics::dashboards::TextCell>,
+    pub result: Option<WidgetResult>,
+}
+
+/// Who a layout's widgets run for.
+#[derive(Clone, Copy)]
+pub(crate) enum RunAs<'a> {
+    /// Staff, with their own access, narrowed to an organization and
+    /// those below it when given.
+    Staff(&'a Authed, Option<Uuid>),
+    /// A portal account's company: only its own rows, only the portal's
+    /// sources, only widgets published for the portal.
+    Portal(Uuid),
+}
+
+/// Renders a layout's cells for `range`, in reading order: each widget
+/// cell run as `run_as` says (concurrently), text as it is.
+pub(crate) async fn render_cells(
+    state: &AppState,
+    cells: &[huxley_analytics::dashboards::Cell],
+    library: &std::collections::BTreeMap<String, huxley_analytics::dashboards::LibraryWidget>,
+    range: &str,
+    run_as: RunAs<'_>,
+) -> Vec<RenderedCell> {
+    let mut sorted: Vec<&huxley_analytics::dashboards::Cell> = cells.iter().collect();
+    sorted.sort_by_key(|c| (c.y, c.x));
+    let jobs = sorted.into_iter().map(|c| async move {
+        let mut out = RenderedCell {
+            id: c.id.clone(),
+            x: c.x,
+            y: c.y,
+            w: c.w,
+            h: c.h,
+            title: c.title.clone(),
+            visual: None,
+            text: c.text.clone(),
+            result: None,
+        };
+        let (spec, library_widget) = match (&c.widget, &c.inline) {
+            (Some(key), _) => {
+                if let Some(w) = library.get(key) {
+                    out.title = Some(c.title.clone().unwrap_or_else(|| w.name.clone()));
+                    (w.spec.clone(), true)
+                } else {
+                    out.title = Some(c.title.clone().unwrap_or_else(|| key.clone()));
+                    out.result = Some(WidgetResult::problem("This widget isn't available here."));
+                    return out;
+                }
+            }
+            (None, Some(spec)) => (spec.clone(), false),
+            _ => return out,
+        };
+        let mut visual = spec.visual.clone();
+        visual.template = None;
+        out.visual = Some(visual);
+        let title = out.title.clone().unwrap_or_default();
+        out.result = Some(match run_as {
+            RunAs::Staff(authed, org) => {
+                let mut spec = spec;
+                if org.is_some() {
+                    spec.query.org_id = org;
+                }
+                match staff_source(state, authed, &spec.query.source).await {
+                    Err(why) => WidgetResult::problem(why),
+                    Ok((source, scope)) => {
+                        answer(state, &spec, &title, range, &source, &scope).await
+                    }
+                }
+            }
+            RunAs::Portal(company) => {
+                portal_answer(state, spec, library_widget, &title, range, company).await
+            }
+        });
+        out
+    });
+    futures_util::future::join_all(jobs).await
+}
+
+/// A widget for a portal account's company. Only a catalog source the
+/// portal shows, with its module on at the company; a library widget only
+/// when it's published for the portal. Any organization the query names is
+/// ignored: the rows are the company's own.
+async fn portal_answer(
+    state: &AppState,
+    mut spec: WidgetSpec,
+    library_widget: bool,
+    title: &str,
+    range: &str,
+    company: Uuid,
+) -> WidgetResult {
+    let unavailable = || WidgetResult::problem("Not available here.");
+    if (library_widget && !spec.portal) || widgets::check_portal(&spec.query.source).is_err() {
+        return unavailable();
+    }
+    let Some(source) = huxley_analytics::catalog::source(&spec.query.source) else {
+        return unavailable();
+    };
+    let on = match source.module {
+        None => true,
+        Some(module) => {
+            let Ok(mut tx) = huxley_db::begin_scoped(&state.db, &OrgScope::System).await else {
+                return WidgetResult::problem("Couldn't load this.");
+            };
+            let on = huxley_modules::is_active_at(&mut tx, module, company)
+                .await
+                .unwrap_or(false);
+            let _ = tx.commit().await;
+            on
+        }
+    };
+    if !on {
+        return unavailable();
+    }
+    spec.query.org_id = None;
+    answer(
+        state,
+        &spec,
+        title,
+        range,
+        source,
+        &Scope::Orgs(vec![company]),
+    )
+    .await
+}
