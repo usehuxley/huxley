@@ -910,6 +910,9 @@ pub struct NewTask {
 pub struct TaskChanges {
     #[serde(default)]
     pub phase_id: Option<Uuid>,
+    /// Take the task out of its phase.
+    #[serde(default)]
+    pub clear_phase: bool,
     #[serde(default)]
     pub estimate_hours: Option<f64>,
     #[serde(default)]
@@ -985,7 +988,11 @@ pub async fn update_task(
                 client_visible = $7 WHERE ticket_id = $1",
     )
     .bind(ticket)
-    .bind(c.phase_id.or(task.phase_id))
+    .bind(if c.clear_phase {
+        None
+    } else {
+        c.phase_id.or(task.phase_id)
+    })
     .bind(c.estimate_hours.or(task.estimate_hours))
     .bind(start)
     .bind(due)
@@ -1041,6 +1048,213 @@ pub async fn add_task(
         .bind(&input.depends_on)
         .execute(&mut *conn)
         .await?;
+    get(conn, id).await
+}
+
+/// A phase to add to a project (at the end).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewPhase {
+    pub name: String,
+    #[serde(default)]
+    pub budget_hours: Option<f64>,
+}
+
+/// Changes to a phase (send what changes).
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhaseChanges {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub budget_hours: Option<f64>,
+    /// Remove the phase's budget.
+    #[serde(default)]
+    pub clear_budget: bool,
+}
+
+fn phase_name(name: &str) -> DeskResult<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 200 {
+        return Err(DeskError::invalid("name", "1 to 200 characters"));
+    }
+    Ok(name.to_owned())
+}
+
+fn phase_budget(hours: Option<f64>) -> DeskResult<Option<f64>> {
+    if hours.is_some_and(|h| !h.is_finite() || !(0.0..=100_000.0).contains(&h)) {
+        return Err(DeskError::invalid("budgetHours", "0 to 100,000"));
+    }
+    Ok(hours)
+}
+
+async fn phase_audit(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    action: &'static str,
+    project: &Project,
+    details: Json,
+) -> DeskResult<()> {
+    audit::record(
+        conn,
+        ctx,
+        AuditRecord::new(action)
+            .org(project.org_id)
+            .target("project", project.id)
+            .details(details),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds a phase at the end of a project.
+pub async fn add_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &NewPhase,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let name = phase_name(&input.name)?;
+    let budget = phase_budget(input.budget_hours)?;
+    if project.phases.len() >= 100 {
+        return Err(DeskError::invalid("name", "up to 100 phases"));
+    }
+    let phase = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO prj_phases (id, project_id, org_id, name, position, budget_hours) \
+         VALUES ($1, $2, $3, $4, (SELECT coalesce(max(position), -1) + 1 FROM prj_phases WHERE project_id = $2), $5)",
+    )
+    .bind(phase)
+    .bind(id)
+    .bind(project.org_id)
+    .bind(&name)
+    .bind(budget)
+    .execute(&mut *conn)
+    .await?;
+    phase_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_added",
+        &project,
+        json!({ "phaseId": phase, "name": name }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Renames a phase or changes its budget.
+pub async fn update_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    phase: Uuid,
+    c: &PhaseChanges,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = project
+        .phases
+        .iter()
+        .find(|p| p.id == phase)
+        .ok_or(DeskError::NotFound)?;
+    let name = phase_name(c.name.as_deref().unwrap_or(&current.name))?;
+    let budget = if c.clear_budget {
+        None
+    } else {
+        phase_budget(c.budget_hours.or(current.budget_hours))?
+    };
+    sqlx::query("UPDATE prj_phases SET name = $2, budget_hours = $3 WHERE id = $1")
+        .bind(phase)
+        .bind(&name)
+        .bind(budget)
+        .execute(&mut *conn)
+        .await?;
+    phase_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_updated",
+        &project,
+        json!({ "phaseId": phase, "from": current.name, "name": name, "budgetHours": budget }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Removes a phase; its tasks (and expenses) stay in the project with no
+/// phase.
+pub async fn delete_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    phase: Uuid,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = project
+        .phases
+        .iter()
+        .find(|p| p.id == phase)
+        .ok_or(DeskError::NotFound)?;
+    sqlx::query("DELETE FROM prj_phases WHERE id = $1")
+        .bind(phase)
+        .execute(&mut *conn)
+        .await?;
+    let order: Vec<Uuid> = project
+        .phases
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| *p != phase)
+        .collect();
+    renumber(&mut *conn, &order).await?;
+    phase_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_deleted",
+        &project,
+        json!({ "phaseId": phase, "name": current.name }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+async fn renumber(conn: &mut PgConnection, order: &[Uuid]) -> DeskResult<()> {
+    sqlx::query(
+        "UPDATE prj_phases ph SET position = o.n - 1 \
+           FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n) WHERE ph.id = o.id",
+    )
+    .bind(order)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Puts a project's phases in this order (every phase, once).
+pub async fn reorder_phases(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    order: &[Uuid],
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let mut want: Vec<Uuid> = order.to_vec();
+    want.sort_unstable();
+    want.dedup();
+    let mut have: Vec<Uuid> = project.phases.iter().map(|p| p.id).collect();
+    have.sort_unstable();
+    if want != have || order.len() != have.len() {
+        return Err(DeskError::invalid(
+            "phaseIds",
+            "every phase of this project, once",
+        ));
+    }
+    renumber(&mut *conn, order).await?;
+    phase_audit(
+        &mut *conn,
+        ctx,
+        "project.phases_reordered",
+        &project,
+        json!({ "phaseIds": order }),
+    )
+    .await?;
     get(conn, id).await
 }
 

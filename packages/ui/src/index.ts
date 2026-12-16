@@ -13,6 +13,16 @@ export { default as ErrorPage, errorCopy, errorDetail } from './components/Error
 export { default as Field } from './components/Field.svelte';
 export { default as FilterMenu, type FilterOption } from './components/FilterMenu.svelte';
 export { default as Input } from './components/Input.svelte';
+export { default as CurrencySelect } from './components/CurrencySelect.svelte';
+export { default as MoneyInput } from './components/MoneyInput.svelte';
+export {
+	CURRENCIES,
+	currencyDigits,
+	currencySymbol,
+	isCurrency,
+	parseMoney,
+	type Currency
+} from './currency';
 export { default as Select, type SelectOption } from './components/Select.svelte';
 export { default as Tabs, type TabItem } from './components/Tabs.svelte';
 export { default as ThemeToggle, type ThemePreference } from './components/ThemeToggle.svelte';

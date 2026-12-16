@@ -125,6 +125,8 @@ flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 base64 = "0.23"
+# Asset tag labels (huxley-cmdb): QR codes, drawn into the PDF as squares.
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # Workflow documents (HWF): YAML with parse budgets, and the published JSON Schema.
 serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize", "serialize"] }
 schemars = "1.2"

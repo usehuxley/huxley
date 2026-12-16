@@ -187,6 +187,7 @@ export const actions: Actions = {
 				params: { path: { id: event.params.id, ticket: formString(form, 'ticket') } },
 				body: {
 					phaseId: formString(form, 'phaseId') || null,
+					clearPhase: !formString(form, 'phaseId'),
 					estimateHours: num(form, 'estimateHours'),
 					startOn: formString(form, 'startOn'),
 					dueOn: formString(form, 'dueOn'),
@@ -199,6 +200,68 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not change the task.')
 			});
 		return { saved: true };
+	},
+	addPhase: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST('/api/v1/projects/{id}/phases', {
+			params: { path: { id: event.params.id } },
+			body: { name: formString(form, 'name'), budgetHours: num(form, 'budgetHours') }
+		});
+		if (response.status !== 201)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not add the phase.')
+			});
+		return { saved: 'phase' };
+	},
+	editPhase: async (event) => {
+		const form = await event.request.formData();
+		const budget = num(form, 'budgetHours');
+		const { error: problem, response } = await api(event).PATCH(
+			'/api/v1/projects/{id}/phases/{phase}',
+			{
+				params: { path: { id: event.params.id, phase: formString(form, 'phase') } },
+				body: { name: formString(form, 'name'), budgetHours: budget, clearBudget: budget === null }
+			}
+		);
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the phase.')
+			});
+		return { saved: 'phase' };
+	},
+	movePhase: async (event) => {
+		const form = await event.request.formData();
+		const client = api(event);
+		const current = await client.GET('/api/v1/projects/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!current.data) return fail(404, { message: 'There’s no such project.' });
+		const order = current.data.phases.map((p) => p.id);
+		const at = order.indexOf(formString(form, 'phase'));
+		const to = at + (formString(form, 'direction') === 'up' ? -1 : 1);
+		if (at < 0 || to < 0 || to >= order.length) return { saved: 'phase' };
+		[order[at], order[to]] = [order[to], order[at]];
+		const { error: problem, response } = await client.PUT('/api/v1/projects/{id}/phases/order', {
+			params: { path: { id: event.params.id } },
+			body: { phaseIds: order }
+		});
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not move the phase.')
+			});
+		return { saved: 'phase' };
+	},
+	deletePhase: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/projects/{id}/phases/{phase}',
+			{ params: { path: { id: event.params.id, phase: formString(form, 'phase') } } }
+		);
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not remove the phase.')
+			});
+		return { saved: 'phase' };
 	},
 	assign: async (event) => {
 		const form = await event.request.formData();

@@ -2987,6 +2987,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/asset-labels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asset tag labels as a PDF: a sheet for an office printer, or a page a
+		 *     label for a label printer. Needs `asset:read` where each asset is, and
+		 *     `asset:write` there to generate missing tags.
+		 */
+		post: operations['asset_labels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/asset-labels/formats': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The built-in label formats: sheets for an office printer, and single
+		 *     labels for label printers.
+		 */
+		get: operations['list_asset_label_formats'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/asset-mappings': {
 		parameters: {
 			query?: never;
@@ -3214,6 +3255,26 @@ export interface paths {
 		 *     `asset:read` where the other is). Relating them again is fine.
 		 */
 		post: operations['relate_asset'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assets/{id}/tag': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Gives the asset the next tag of its organization's sequence (e.g.
+		 *     `ACME-00042`), unless it already has one (`asset:write`).
+		 */
+		post: operations['assign_asset_tag'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10398,6 +10459,58 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/projects/{id}/phases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Adds a phase at the end of a project. */
+		post: operations['add_project_phase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Puts a project's phases in a new order. */
+		put: operations['reorder_project_phases'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/{phase}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a phase; its tasks stay in the project, in no phase. */
+		delete: operations['delete_project_phase'];
+		options?: never;
+		head?: never;
+		/** Renames a phase or changes its budget. */
+		patch: operations['update_project_phase'];
+		trace?: never;
+	};
 	'/api/v1/projects/{id}/scope-changes': {
 		parameters: {
 			query?: never;
@@ -16239,6 +16352,11 @@ export interface components {
 		/** @enum {string} */
 		AssessmentStatus: 'in_progress' | 'completed';
 		Asset: {
+			/**
+			 * @description The number on its label (empty: none yet), unique in its
+			 *     organization.
+			 */
+			assetTag: string;
 			/** @description The type's fields. */
 			attributes: {
 				[key: string]: unknown;
@@ -16312,6 +16430,11 @@ export interface components {
 		};
 		/** @description An asset's fields, for creating it or changing it (all of them). */
 		AssetInput: {
+			/**
+			 * @description The number on its label, unique in its organization. Left out:
+			 *     unchanged (empty clears it).
+			 */
+			assetTag?: string | null;
 			/** @description Values for the type's fields. */
 			attributes?: {
 				[key: string]: unknown;
@@ -16356,6 +16479,83 @@ export interface components {
 			version?: number | null;
 			/** Format: date */
 			warrantyEndsOn?: string | null;
+		};
+		/**
+		 * @description Which code a label carries.
+		 * @enum {string}
+		 */
+		AssetLabelCode: 'qr' | 'code128' | 'none';
+		/**
+		 * @description A line on the label under the tag.
+		 * @enum {string}
+		 */
+		AssetLabelField: 'name' | 'client' | 'serial';
+		/** @description A sheet of labels, or one label a page for a label printer. */
+		AssetLabelFormat: {
+			/** Format: int32 */
+			columns: number;
+			key: string;
+			/** @description `sheet` (an office printer) or `roll` (a label printer). */
+			kind: string;
+			/** Format: double */
+			labelHeight: number;
+			/**
+			 * Format: double
+			 * @description A label, in points.
+			 */
+			labelWidth: number;
+			/**
+			 * Format: double
+			 * @description From the page's left and top edges to the first label.
+			 */
+			left: number;
+			name: string;
+			/** Format: double */
+			pageHeight: number;
+			/**
+			 * Format: double
+			 * @description The page, in points.
+			 */
+			pageWidth: number;
+			/**
+			 * Format: double
+			 * @description From one label's left (top) edge to the next one's.
+			 */
+			pitchX: number;
+			/** Format: double */
+			pitchY: number;
+			/** Format: int32 */
+			rows: number;
+			/** Format: double */
+			top: number;
+		};
+		/**
+		 * @description Whose logo goes on the labels.
+		 * @enum {string}
+		 */
+		AssetLabelLogo: 'none' | 'provider' | 'client';
+		/** @description What to print. */
+		AssetLabelsRequest: {
+			/** @description The assets, one label each, in this order (at most 1,000). */
+			assetIds: string[];
+			/** @description `qr` (the asset's page; the default), `code128` (its tag) or `none`. */
+			code?: components['schemas']['AssetLabelCode'];
+			/** @description The lines under the tag, in order. */
+			fields?: components['schemas']['AssetLabelField'][];
+			/** @description A format's key, from `/api/v1/asset-labels/formats`. */
+			format: string;
+			/**
+			 * @description Give assets without a tag the next one of their organization's
+			 *     sequence first (`asset:write` there).
+			 */
+			generateTags?: boolean;
+			logo?: components['schemas']['AssetLabelLogo'];
+			/**
+			 * Format: int32
+			 * @description On a sheet, the position to start at (1, the top left, by default),
+			 *     to use up a part-used sheet.
+			 */
+			start?: number | null;
 		};
 		AssetMapping: {
 			/** @description `manual_wins` or `source_wins`. */
@@ -22646,6 +22846,12 @@ export interface components {
 			/** @description `public` (the requester can see it), `internal` or `resolution`. */
 			kind: string;
 		};
+		/** @description A phase to add to a project (at the end). */
+		NewPhase: {
+			/** Format: double */
+			budgetHours?: number | null;
+			name: string;
+		};
 		NewProject: {
 			/**
 			 * Format: uuid
@@ -23325,6 +23531,18 @@ export interface components {
 			 * @description Remaining estimates of their project tasks falling that week.
 			 */
 			projectHours: number;
+		};
+		/** @description Changes to a phase (send what changes). */
+		PhaseChanges: {
+			/** Format: double */
+			budgetHours?: number | null;
+			/** @description Remove the phase's budget. */
+			clearBudget?: boolean;
+			name?: string | null;
+		};
+		PhaseOrder: {
+			/** @description Every phase of the project, in the new order. */
+			phaseIds: string[];
 		};
 		/** @description Items needed of a kind the caller can't view: only how many. */
 		PlanHidden: {
@@ -28109,6 +28327,8 @@ export interface components {
 		 *     date clears it).
 		 */
 		TaskChanges: {
+			/** @description Take the task out of its phase. */
+			clearPhase?: boolean;
 			clientVisible?: boolean | null;
 			dependsOn?: string[] | null;
 			dueOn?: string | null;
@@ -34891,6 +35111,57 @@ export interface operations {
 			};
 		};
 	};
+	asset_labels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AssetLabelsRequest'];
+			};
+		};
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_asset_label_formats: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssetLabelFormat'][];
+				};
+			};
+		};
+	};
 	list_asset_mappings: {
 		parameters: {
 			query?: never;
@@ -35444,6 +35715,35 @@ export interface operations {
 				content?: never;
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	assign_asset_tag: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssetView'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -50090,6 +50390,128 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	add_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPhase'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_project_phases: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	update_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

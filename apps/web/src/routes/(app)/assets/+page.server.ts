@@ -13,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
 	const warranty = params.get('warranty') ?? '';
 	const page = Math.max(1, Number(params.get('page')) || 1);
 	const client = api(event);
-	const [assets, types, orgs] = await Promise.all([
+	const [assets, types, orgs, formats] = await Promise.all([
 		client.GET('/api/v1/assets', {
 			params: {
 				query: {
@@ -29,7 +29,8 @@ export const load: PageServerLoad = async (event) => {
 			}
 		}),
 		client.GET('/api/v1/asset-types'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/asset-labels/formats')
 	]);
 	if (assets.response.status === 404) error(404, 'Assets are turned off.');
 	if (!assets.data) error(503, 'Could not load the assets.');
@@ -45,6 +46,7 @@ export const load: PageServerLoad = async (event) => {
 		total: assets.data.total,
 		assets: assets.data.items,
 		types: types.data ?? [],
+		labelFormats: formats.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
 		canWrite: user.grantedPermissions.includes('asset:write')
 	};

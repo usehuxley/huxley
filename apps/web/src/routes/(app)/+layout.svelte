@@ -6,6 +6,7 @@
 		'/(app)/forms/[id]/edit',
 		'/(app)/scripts/[id]',
 		'/(app)/snippets/[id]',
+		'/(app)/tickets/[id]',
 		'/(app)/engine/studio/[id]'
 	];
 	import { goto } from '$app/navigation';

@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
@@ -8,10 +9,11 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [orgs, stages, people] = await Promise.all([
+	const [orgs, stages, people, currency] = await Promise.all([
 		client.GET('/api/v1/orgs'),
 		client.GET('/api/v1/sales/stages'),
-		assignees(event)
+		assignees(event),
+		defaultCurrency(event)
 	]);
 	return {
 		clients: (orgs.data ?? [])
@@ -21,6 +23,7 @@ export const load: PageServerLoad = async (event) => {
 			.filter((s) => s.kind === 'open')
 			.map((s) => ({ value: s.id, label: `${s.name} (${s.probability}%)` })),
 		people: people.people,
+		defaultCurrency: currency,
 		orgId: event.url.searchParams.get('org') ?? ''
 	};
 };

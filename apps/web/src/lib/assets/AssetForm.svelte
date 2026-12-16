@@ -60,6 +60,14 @@
 				value={asset?.status ?? 'active'}
 			/>
 		</Field>
+		<Field
+			label="Asset tag"
+			for="asset-tag"
+			error={errors.assetTag}
+			hint="The number on its label. Leave empty to generate one when printing tags."
+		>
+			<Input id="asset-tag" name="assetTag" maxlength={64} value={asset?.assetTag ?? ''} />
+		</Field>
 		<Field label="Serial number" for="asset-serial" error={errors.serialNumber}>
 			<Input
 				id="asset-serial"
