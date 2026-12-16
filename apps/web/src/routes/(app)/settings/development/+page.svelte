@@ -32,12 +32,12 @@
 </script>
 
 <svelte:head>
-	<title>Development Settings · Huxley</title>
+	<title>Development · Settings · Huxley</title>
 </svelte:head>
 
 <div class="flex max-w-3xl flex-col gap-6">
 	<header>
-		<h1 class="text-2xl font-semibold text-fg">Development Settings</h1>
+		<h2 class="text-lg font-semibold text-fg">Development</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			The board's states, the labels stories can have, and where Git work comes from.
 		</p>

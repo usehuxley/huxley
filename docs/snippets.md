@@ -59,6 +59,8 @@ The API is `PUT /api/v1/snippets/{id}/draft` (with the `revision` you loaded) an
 
 **Archiving** a snippet keeps it and its history, but workflows can no longer read it (until it's restored).
 
+**Deleting** one (**Delete…** in its **⋯** menu or its row's ⋮ menu) removes it with its versions. It's refused while an active workflow or another snippet reads it with `snippet('<key>')`, in its published version or its draft: the confirmation lists which.
+
 ## Folders
 
 Snippets have their own [folder tree](folders.md), like workflows, forms, scripts and datasets. Snippets from built-in packs go into **System / _pack name_**; another pack's go into a folder named after it.
@@ -107,3 +109,4 @@ Workflows read snippets as the run, whoever started it.
 | `GET /api/v1/snippets/{id}/versions` | Every version, newest first |
 | `GET /api/v1/snippets/{id}/versions/{version}` | One version's content |
 | `POST /api/v1/snippets/{id}/archive`, `/restore` | Archive or restore |
+| `DELETE /api/v1/snippets/{id}` | Delete it (409 with `usedBy` while something reads it) |

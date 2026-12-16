@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { deleteAction } from '#lib/server/archive.ts';
 import { loadFolders } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
@@ -74,6 +75,7 @@ function inputsFrom(form: FormData): { inputs: Record<string, unknown> } | { mes
 }
 
 export const actions: Actions = {
+	delete: deleteAction('workflows', '/workflows'),
 	tag: itemTagAction('workflow'),
 	revokeStanding: async (event) => {
 		const id = formString(await event.request.formData(), 'id');

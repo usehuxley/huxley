@@ -13,7 +13,7 @@ MSPs that build software (their own tools, or custom work for clients) track it 
 
 ## Decision
 
-**A module, `development`**, requiring `crm` (stories for clients belong to client organizations). Its pages are a **Development** group in the Desk space: Stories, Board, Epics, Iterations, and Development Settings. Permissions: **`dev:read`** (see stories, epics and iterations), **`dev:write`** (create and change them, comment, log time), **`dev:configure`** (workflow states, labels, Git sources). Technicians get read and write; Read-only gets read.
+**A module, `development`**, requiring `crm` (stories for clients belong to client organizations). Its pages are a **Development** group in the Desk space: Stories, Board, Epics and Iterations; its settings are **Settings → Development** (moved from the Desk space in sc-119). Permissions: **`dev:read`** (see stories, epics and iterations), **`dev:write`** (create and change them, comment, log time), **`dev:configure`** (workflow states, labels, Git sources). Technicians get read and write; Read-only gets read.
 
 **Stories** (`dev_stories`) belong to an organization: the provider's own for internal work, a client's for work done for them. A story has a type (feature, bug, chore), a title, a Markdown description (rendered on the server like knowledge articles), a workflow state, owners, a requester, an estimate in points, labels, an epic, an iteration, a deadline, a checklist of tasks, custom fields and attachments (through the entity registry), and a board position. Numbers come from one global sequence (like tickets) and show as **`DEV-<n>`**. That's also the key Git linking looks for.
 

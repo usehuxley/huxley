@@ -13,8 +13,10 @@
 		Pencil,
 		Play,
 		TriangleAlert,
+		Trash2,
 		UserRound
 	} from '@lucide/svelte';
+	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import { Popover } from 'bits-ui';
 	import {
 		Badge,
@@ -151,6 +153,7 @@
 	let archiveOpen = $state(false);
 	let detailsOpen = $state(false);
 	let moreOpen = $state(false);
+	let deleteOpen = $state(false);
 
 	const notify: SubmitFunction = ({ action }) => {
 		return async ({ result, update }) => {
@@ -392,6 +395,18 @@
 									}}
 								>
 									<Archive size={15} /> Archive…
+								</button>
+							{/if}
+							{#if !workflow.system}
+								<button
+									type="button"
+									class="flex items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-danger hover:bg-surface-sunken"
+									onclick={() => {
+										moreOpen = false;
+										deleteOpen = true;
+									}}
+								>
+									<Trash2 size={15} /> Delete…
 								</button>
 							{/if}
 						{/if}
@@ -991,3 +1006,11 @@
 		<Button type="submit" form="archive-form" variant="danger">Archive</Button>
 	{/snippet}
 </Dialog>
+
+<DeleteItemDialog
+	bind:open={deleteOpen}
+	noun="workflow"
+	id={workflow.id}
+	name={workflow.name}
+	consequence="Its past runs stay in Runs."
+/>

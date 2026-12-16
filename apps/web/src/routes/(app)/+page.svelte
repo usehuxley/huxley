@@ -87,11 +87,6 @@
 					: today}
 			</p>
 		</div>
-		{#if data.work}
-			<div class="ml-auto flex gap-2">
-				<Button href={resolve('/(app)/tickets')} variant="primary">Open the Desk</Button>
-			</div>
-		{/if}
 	</div>
 
 	{#if data.work}

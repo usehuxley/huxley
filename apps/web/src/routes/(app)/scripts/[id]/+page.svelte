@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Archive, ArchiveRestore, History, TriangleAlert } from '@lucide/svelte';
+	import { Archive, ArchiveRestore, History, Trash2, TriangleAlert } from '@lucide/svelte';
+	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import { Badge, Button, CodeEditor, FormRenderer, tray } from '@usehuxley/ui';
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
@@ -80,6 +81,7 @@
 	let tab = $state<'source' | 'parameters'>('source');
 	let versionsOpen = $state(false);
 	let renameOpen = $state(false);
+	let deleteOpen = $state(false);
 	let saveForm = $state<HTMLFormElement>();
 	let draftHref = $derived(resolve('/(app)/scripts/[id]', { id: script.id }));
 
@@ -199,6 +201,18 @@
 						{/if}
 					</button>
 				</form>
+				{#if !script.system}
+					<button
+						type="button"
+						class="{menuItem} text-danger"
+						onclick={() => {
+							close();
+							deleteOpen = true;
+						}}
+					>
+						<Trash2 size={15} /> Delete…
+					</button>
+				{/if}
 			{:else}
 				<p class="px-2 py-1.5 text-[13px] text-fg-muted">Nothing more here.</p>
 			{/if}
@@ -381,3 +395,5 @@
 />
 
 <RenameDialog bind:open={renameOpen} name={script.name} description={script.description} />
+
+<DeleteItemDialog bind:open={deleteOpen} noun="script" id={script.id} name={script.name} />
