@@ -63,6 +63,7 @@ pub(crate) fn read_permission(kind: FolderKind) -> &'static str {
         FolderKind::Script => permissions::SCRIPT_READ,
         FolderKind::Dataset => permissions::DATASET_READ,
         FolderKind::Snippet => permissions::SNIPPET_READ,
+        FolderKind::Report | FolderKind::ReportBlock => permissions::REPORT_READ,
     }
 }
 
@@ -73,6 +74,7 @@ pub(crate) fn write_permission(kind: FolderKind) -> &'static str {
         FolderKind::Script => permissions::SCRIPT_MANAGE,
         FolderKind::Dataset => permissions::DATASET_MANAGE,
         FolderKind::Snippet => permissions::SNIPPET_MANAGE,
+        FolderKind::Report | FolderKind::ReportBlock => permissions::REPORT_MANAGE,
     }
 }
 

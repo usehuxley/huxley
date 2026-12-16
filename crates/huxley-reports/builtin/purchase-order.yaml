@@ -1,0 +1,49 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: purchase-order
+  name: Purchase order
+  description: The built-in purchase order, to send to the vendor. Duplicate it to make your own.
+spec:
+  record: purchase_order
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "Purchase order PO-{{ record.number }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ record.vendorName }}{% if record.shipToName %} · deliver to {{ record.shipToName }}{% endif %}{% if record.expectedOn %} · expected {{ record.expectedOn }}{% endif %}"
+    - type: heading
+      level: 2
+      text: Order
+    - type: table
+      source: record.lines
+      columns:
+        - { label: Item, value: "{{ row.name }}{% if row.sku %} ({{ row.sku }}){% endif %}", width: 3 }
+        - { label: Quantity, value: "{{ row.quantity | number }}", align: right }
+        - { label: Unit cost, value: "{{ row.unitCost | money(record.currency) }}", align: right }
+        - { label: Total, value: "{{ row.total | money(record.currency) }}", align: right }
+    - type: heading
+      level: 2
+      text: Total
+    - type: table
+      source: "[record]"
+      header: false
+      columns:
+        - { label: "", value: Total, width: 3 }
+        - { label: "", value: "{{ row.total | money(record.currency) }}", align: right }
+    - type: section
+      if: record.notes
+      blocks:
+        - { type: text, text: "{{ record.notes }}" }

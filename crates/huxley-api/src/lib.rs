@@ -104,6 +104,8 @@ pub mod purchasing_routes;
 pub mod quote_routes;
 pub mod rate_limit;
 pub mod recommend_routes;
+mod report_render;
+mod report_routes;
 pub mod retention_routes;
 mod router;
 mod run_insight_routes;

@@ -29548,6 +29548,1062 @@
 				}
 			}
 		},
+		"/api/v1/report-blocks": {
+			"get": {
+				"tags": ["reports"],
+				"operationId": "list_report_blocks",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemSummary"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["reports"],
+				"operationId": "create_report_block",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateReportItemRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}": {
+			"get": {
+				"tags": ["reports"],
+				"operationId": "get_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["reports"],
+				"summary": "Deletes it with its versions. Refused (409, with `usedBy`) while\nsomething uses it, and for built-in ones.",
+				"operationId": "delete_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["reports"],
+				"summary": "Renames it or changes its description (not a new version).",
+				"operationId": "update_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDetails"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/archive": {
+			"post": {
+				"tags": ["reports"],
+				"operationId": "archive_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/draft": {
+			"put": {
+				"tags": ["reports"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile\n(another `revision`) is a 409.",
+				"operationId": "save_report_block_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/publish": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Publishes the draft as the next version.",
+				"operationId": "publish_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/restore": {
+			"post": {
+				"tags": ["reports"],
+				"operationId": "restore_report_block",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/versions": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "Every version, newest first.",
+				"operationId": "list_report_block_versions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemVersion"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/report-blocks/{id}/versions/{version}": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "One version's spec.",
+				"operationId": "get_report_block_version",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReportVersionSpec"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports": {
+			"get": {
+				"tags": ["reports"],
+				"operationId": "list_reports",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemSummary"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["reports"],
+				"operationId": "create_report",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateReportItemRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/builtins": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "The built-in reports: one per record kind, used for its PDFs until\nanother report is chosen. Duplicate one to start a custom report.",
+				"operationId": "list_builtin_reports",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BuiltinReport"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/defaults": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "Which report each record kind's PDFs use at an organization.",
+				"operationId": "list_report_defaults",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RecordReport"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/defaults/{record}": {
+			"put": {
+				"tags": ["reports"],
+				"summary": "Chooses the report a record kind's PDFs use at an organization (and the\norganizations below it that choose none).",
+				"operationId": "set_report_default",
+				"parameters": [
+					{
+						"name": "record",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetReportDefaultRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["reports"],
+				"summary": "Goes back to the report above (or the built-in one) for a record kind.",
+				"operationId": "clear_report_default",
+				"parameters": [
+					{
+						"name": "record",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/reports/preview": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Renders a spec that isn't saved: the designer's preview, as SVG pages\n(with the template the blocks compile to) or a PDF. Problems come back\nas a 422 saying where.",
+				"operationId": "preview_report",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PreviewReportRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReportPreview"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}": {
+			"get": {
+				"tags": ["reports"],
+				"operationId": "get_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["reports"],
+				"summary": "Deletes it with its versions. Refused (409, with `usedBy`) while\nsomething uses it, and for built-in ones.",
+				"operationId": "delete_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"tags": ["reports"],
+				"summary": "Renames it or changes its description (not a new version).",
+				"operationId": "update_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDetails"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/archive": {
+			"post": {
+				"tags": ["reports"],
+				"operationId": "archive_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/draft": {
+			"put": {
+				"tags": ["reports"],
+				"summary": "Saves the draft (nothing is published). A draft saved meanwhile\n(another `revision`) is a 409.",
+				"operationId": "save_report_draft",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ItemDraft"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/publish": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Publishes the draft as the next version.",
+				"operationId": "publish_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PublishRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/render": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Renders a report as a PDF: its published version (or draft), with\nparameters, or a record. Its queries run with your own permissions.",
+				"operationId": "render_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RenderReportRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "The PDF",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"format": "int32",
+										"minimum": 0
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/restore": {
+			"post": {
+				"tags": ["reports"],
+				"operationId": "restore_report",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/versions": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "Every version, newest first.",
+				"operationId": "list_report_versions",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ItemVersion"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/reports/{id}/versions/{version}": {
+			"get": {
+				"tags": ["reports"],
+				"summary": "One version's spec.",
+				"operationId": "get_report_version",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "version",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"format": "int32"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReportVersionSpec"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/role-assignments": {
 			"post": {
 				"tags": ["users"],
@@ -35697,6 +36753,41 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/pdf": {
+			"get": {
+				"tags": ["servicedesk"],
+				"summary": "The ticket as a PDF (ADR-133): its details, description and public\nupdates, with the report chosen for tickets (or the built-in one).",
+				"operationId": "ticket_pdf",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"format": "int32",
+										"minimum": 0
+									}
 								}
 							}
 						}
@@ -45527,6 +46618,28 @@
 					}
 				}
 			},
+			"BuiltinReport": {
+				"type": "object",
+				"description": "A built-in report.",
+				"required": ["record", "key", "name", "description", "spec"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"record": {
+						"$ref": "#/components/schemas/RecordKind"
+					},
+					"spec": {
+						"$ref": "#/components/schemas/ReportSpec"
+					}
+				}
+			},
 			"BulkFields": {
 				"type": "object",
 				"description": "The same changes for many tickets (bulk edit): each field left out is\nunchanged, `null` clears.",
@@ -47001,6 +48114,10 @@
 						"type": "boolean"
 					}
 				}
+			},
+			"ChartKind": {
+				"type": "string",
+				"enum": ["bar", "line", "pie"]
 			},
 			"ChecksStarted": {
 				"type": "object",
@@ -49233,6 +50350,40 @@
 				},
 				"additionalProperties": false
 			},
+			"CreateReportItemRequest": {
+				"type": "object",
+				"required": ["orgId", "key", "name", "spec"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": "string",
+						"description": "Lowercase letters, digits and hyphens: how reports include a block,\nand how packs and Git sync name it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once."
+					},
+					"publish": {
+						"type": "boolean",
+						"description": "Publish it as version 1 at once (default: it starts as a draft)."
+					},
+					"spec": {
+						"type": "object",
+						"description": "The spec: a report's (`page`, `parameters`, `data`, `blocks` or\n`template`, `record`), or a block's (`blocks` or `template`)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"CreateSalesOrderRequest": {
 				"type": "object",
 				"required": ["quoteId"],
@@ -51369,6 +52520,18 @@
 							"$ref": "#/components/schemas/ProjectItem"
 						}
 					},
+					"reportBlocks": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
+					"reports": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						}
+					},
 					"scripts": {
 						"type": ["array", "null"],
 						"items": {
@@ -53466,7 +54629,7 @@
 			"FolderKind": {
 				"type": "string",
 				"description": "What a folder holds.",
-				"enum": ["workflow", "form", "script", "dataset", "snippet"]
+				"enum": ["workflow", "form", "script", "dataset", "snippet", "report", "report_block"]
 			},
 			"ForecastCategory": {
 				"type": "string",
@@ -56639,16 +57802,53 @@
 					}
 				}
 			},
+			"Item": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/ItemSummary"
+					},
+					{
+						"type": "object",
+						"required": ["draft"],
+						"properties": {
+							"draft": {
+								"type": "object"
+							},
+							"spec": {
+								"type": ["object", "null"],
+								"description": "The published version's spec (none: never published)."
+							}
+						}
+					}
+				],
+				"description": "A report or report block with its published spec and its draft."
+			},
 			"ItemCounts": {
 				"type": "object",
 				"description": "How many items of each kind a project holds.",
-				"required": ["workflows", "forms", "scripts", "snippets", "datasets"],
+				"required": [
+					"workflows",
+					"forms",
+					"scripts",
+					"snippets",
+					"datasets",
+					"reports",
+					"reportBlocks"
+				],
 				"properties": {
 					"datasets": {
 						"type": "integer",
 						"format": "int64"
 					},
 					"forms": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"reportBlocks": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"reports": {
 						"type": "integer",
 						"format": "int64"
 					},
@@ -56679,6 +57879,110 @@
 						"items": {
 							"$ref": "#/components/schemas/InventoryStockLevel"
 						}
+					}
+				}
+			},
+			"ItemDetails": {
+				"type": "object",
+				"description": "A name and description (not versioned).",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ItemDraft": {
+				"type": "object",
+				"description": "A draft to save.",
+				"required": ["revision", "spec"],
+				"properties": {
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
+					},
+					"spec": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ItemSummary": {
+				"type": "object",
+				"description": "A report or report block, without its spec.",
+				"required": [
+					"id",
+					"orgId",
+					"key",
+					"name",
+					"revision",
+					"draftChanged",
+					"archived",
+					"system",
+					"updatedAt"
+				],
+				"properties": {
+					"archived": {
+						"type": "boolean"
+					},
+					"currentVersion": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"draftChanged": {
+						"type": "boolean"
+					},
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"record": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RecordKind",
+								"description": "The record kind a report is the PDF of (none: a data report, or a\nreport block)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"system": {
+						"type": "boolean"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
 					}
 				}
 			},
@@ -56726,6 +58030,37 @@
 					},
 					"orgName": {
 						"type": "string"
+					}
+				}
+			},
+			"ItemVersion": {
+				"type": "object",
+				"required": ["version", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"pack": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PackOrigin"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
 					}
 				}
 			},
@@ -59791,6 +61126,10 @@
 					}
 				}
 			},
+			"Orientation": {
+				"type": "string",
+				"enum": ["portrait", "landscape"]
+			},
 			"Overlay": {
 				"type": "object",
 				"description": "An integration's overlay: edits by action key.",
@@ -60026,6 +61365,10 @@
 					}
 				}
 			},
+			"PaperSize": {
+				"type": "string",
+				"enum": ["a4", "letter", "legal"]
+			},
 			"ParamLocation": {
 				"type": "string",
 				"enum": ["path", "query", "header", "cookie"]
@@ -60047,6 +61390,11 @@
 						"type": "boolean"
 					}
 				}
+			},
+			"ParameterType": {
+				"type": "string",
+				"description": "What a parameter takes.",
+				"enum": ["text", "number", "boolean", "date", "range", "org"]
 			},
 			"PasskeyAnswer": {
 				"type": "object",
@@ -62975,6 +64323,40 @@
 					}
 				}
 			},
+			"PreviewFormat": {
+				"type": "string",
+				"enum": ["svg", "pdf"]
+			},
+			"PreviewReportRequest": {
+				"type": "object",
+				"required": ["orgId", "spec"],
+				"properties": {
+					"block": {
+						"type": "boolean",
+						"description": "`true`: `spec` is a report block's."
+					},
+					"format": {
+						"$ref": "#/components/schemas/PreviewFormat"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization the report (or block) belongs to: report blocks are\nfound from there."
+					},
+					"params": {
+						"type": "object"
+					},
+					"recordId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "For a record report: a record to show (default: an empty one)."
+					},
+					"spec": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
 			"PreviewRequest": {
 				"type": "object",
 				"required": ["spec"],
@@ -65512,6 +66894,39 @@
 				"type": "string",
 				"enum": ["draft", "proposed", "approved", "deferred", "declined", "done"]
 			},
+			"RecordKind": {
+				"type": "string",
+				"description": "The kinds of record a report can be the PDF of.",
+				"enum": ["invoice", "quote", "purchase_order", "business_review", "ticket"]
+			},
+			"RecordReport": {
+				"type": "object",
+				"description": "The report a record kind renders with at an organization.",
+				"required": ["record", "label", "here"],
+				"properties": {
+					"chosen": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ReportDefault",
+								"description": "The chosen report (none: the built-in one)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"here": {
+						"type": "boolean",
+						"description": "Chosen at this organization (not inherited from above)."
+					},
+					"label": {
+						"type": "string"
+					},
+					"record": {
+						"$ref": "#/components/schemas/RecordKind"
+					}
+				}
+			},
 			"RecoveryCodesView": {
 				"type": "object",
 				"required": ["recoveryCodes"],
@@ -65693,6 +67108,30 @@
 					}
 				}
 			},
+			"RenderReportRequest": {
+				"type": "object",
+				"properties": {
+					"draft": {
+						"type": "boolean",
+						"description": "Render the draft instead of the published version."
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The organization it's for: its queries cover it and those below it\n(default: everything you can see)."
+					},
+					"params": {
+						"type": "object",
+						"description": "Values for the report's parameters (defaults for the rest)."
+					},
+					"recordId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "For a record report: the record to render."
+					}
+				},
+				"additionalProperties": false
+			},
 			"ReopenTimesheet": {
 				"type": "object",
 				"properties": {
@@ -65797,12 +67236,516 @@
 					}
 				}
 			},
+			"ReportBlockNode": {
+				"oneOf": [
+					{
+						"type": "object",
+						"required": ["text", "type"],
+						"properties": {
+							"level": {
+								"type": ["integer", "null"],
+								"format": "int32",
+								"description": "1 to 3 (default 1).",
+								"minimum": 0
+							},
+							"style": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/ReportTextStyle"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"text": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["heading"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A paragraph. `**bold**` works; new lines are kept.",
+						"required": ["text", "type"],
+						"properties": {
+							"style": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/ReportTextStyle"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"text": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["text"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A row per item of `source` (e.g. `record.lines`, `data.tickets`),\neach item as `row`.",
+						"required": ["source", "columns", "type"],
+						"properties": {
+							"border": {
+								"type": ["string", "null"],
+								"description": "`rows` (default), `grid` or `none`."
+							},
+							"columns": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ReportTableColumn"
+								}
+							},
+							"empty": {
+								"type": ["string", "null"],
+								"description": "Shown when `source` is empty."
+							},
+							"header": {
+								"type": ["boolean", "null"],
+								"description": "The heading row (default: shown)."
+							},
+							"source": {
+								"type": "string"
+							},
+							"stripe": {
+								"type": ["string", "null"],
+								"description": "A `#rrggbb` background for every other row."
+							},
+							"style": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/ReportTextStyle"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"type": {
+								"type": "string",
+								"enum": ["table"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A chart with a point per item of `source` (as `row`).",
+						"required": ["source", "label", "value", "type"],
+						"properties": {
+							"chart": {
+								"$ref": "#/components/schemas/ChartKind"
+							},
+							"height": {
+								"type": ["number", "null"],
+								"format": "double"
+							},
+							"label": {
+								"type": "string"
+							},
+							"source": {
+								"type": "string"
+							},
+							"title": {
+								"type": ["string", "null"]
+							},
+							"type": {
+								"type": "string",
+								"enum": ["chart"]
+							},
+							"value": {
+								"type": "string"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A PNG or JPEG: a `data:` URL, or e.g. `{{ brand.logo }}`.",
+						"required": ["src", "type"],
+						"properties": {
+							"align": {
+								"type": ["string", "null"]
+							},
+							"height": {
+								"type": ["number", "null"],
+								"format": "double"
+							},
+							"optional": {
+								"type": "boolean",
+								"description": "Left out, rather than an error, when the image can't be used\n(e.g. no logo, or an SVG one)."
+							},
+							"src": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["image"]
+							},
+							"width": {
+								"type": ["number", "null"],
+								"format": "double"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["columns", "type"],
+						"properties": {
+							"columns": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ReportColumn"
+								}
+							},
+							"gap": {
+								"type": ["number", "null"],
+								"format": "double"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["columns"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A group of blocks: shown only `if` its condition holds, repeated\nfor each item of `repeat` (as `as`, default `item`), in a box.",
+						"required": ["type"],
+						"properties": {
+							"as": {
+								"type": ["string", "null"]
+							},
+							"background": {
+								"type": ["string", "null"]
+							},
+							"blocks": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ReportBlockNode"
+								}
+							},
+							"border": {
+								"type": ["string", "null"]
+							},
+							"if": {
+								"type": ["string", "null"]
+							},
+							"keep_together": {
+								"type": "boolean",
+								"description": "Kept on one page if it fits."
+							},
+							"padding": {
+								"type": ["number", "null"],
+								"format": "double"
+							},
+							"repeat": {
+								"type": ["string", "null"]
+							},
+							"type": {
+								"type": "string",
+								"enum": ["section"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["type"],
+						"properties": {
+							"height": {
+								"type": ["number", "null"],
+								"format": "double"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["spacer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["type"],
+						"properties": {
+							"color": {
+								"type": ["string", "null"]
+							},
+							"type": {
+								"type": "string",
+								"enum": ["divider"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["page_break"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "\"Page 2 of 5\": `{page}` and `{pages}` in `format`.",
+						"required": ["type"],
+						"properties": {
+							"format": {
+								"type": ["string", "null"]
+							},
+							"style": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/ReportTextStyle"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"type": {
+								"type": "string",
+								"enum": ["page_number"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "On every page (top level only).",
+						"required": ["type"],
+						"properties": {
+							"blocks": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ReportBlockNode"
+								}
+							},
+							"type": {
+								"type": "string",
+								"enum": ["header"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"required": ["type"],
+						"properties": {
+							"blocks": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ReportBlockNode"
+								}
+							},
+							"type": {
+								"type": "string",
+								"enum": ["footer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A report block, by key.",
+						"required": ["key", "type"],
+						"properties": {
+							"key": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["block"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "Report markup (a template), as is.",
+						"required": ["content", "type"],
+						"properties": {
+							"content": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["markup"]
+							}
+						}
+					}
+				],
+				"description": "A designer block. Text fields are minijinja: `{{ … }}` for values."
+			},
+			"ReportBlockSpec": {
+				"type": "object",
+				"description": "A report block's spec: blocks or a template.",
+				"properties": {
+					"blocks": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ReportBlockNode"
+						}
+					},
+					"template": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportColumn": {
+				"type": "object",
+				"description": "One of a `columns` block's columns.",
+				"properties": {
+					"blocks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReportBlockNode"
+						}
+					},
+					"width": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Relative width (default 1)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportDefault": {
+				"type": "object",
+				"description": "A record kind's report at an organization.",
+				"required": ["record", "orgId", "reportId", "reportKey", "reportName"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where it's set (this organization or one above it)."
+					},
+					"record": {
+						"$ref": "#/components/schemas/RecordKind"
+					},
+					"reportId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reportKey": {
+						"type": "string"
+					},
+					"reportName": {
+						"type": "string"
+					}
+				}
+			},
+			"ReportPage": {
+				"type": "object",
+				"description": "The paper.",
+				"properties": {
+					"margin": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Points on each side (default 40, about 14 mm)."
+					},
+					"orientation": {
+						"$ref": "#/components/schemas/Orientation"
+					},
+					"size": {
+						"$ref": "#/components/schemas/PaperSize"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportParameter": {
+				"type": "object",
+				"description": "A value given when the report is rendered.",
+				"required": ["key", "type"],
+				"properties": {
+					"default": {
+						"$ref": "#/components/schemas/Value"
+					},
+					"key": {
+						"type": "string"
+					},
+					"label": {
+						"type": ["string", "null"]
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"type": {
+						"$ref": "#/components/schemas/ParameterType"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportPreview": {
+				"type": "object",
+				"required": ["template", "pages"],
+				"properties": {
+					"pages": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Each page as SVG."
+					},
+					"template": {
+						"type": "string",
+						"description": "The template the blocks compile to (the code view)."
+					}
+				}
+			},
 			"ReportSharing": {
 				"type": "object",
 				"required": ["clientVisible"],
 				"properties": {
 					"clientVisible": {
 						"type": "boolean"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportSpec": {
+				"type": "object",
+				"description": "A report's spec.",
+				"properties": {
+					"blocks": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ReportBlockNode"
+						},
+						"description": "The designer's blocks…"
+					},
+					"data": {
+						"type": "object",
+						"description": "Analytics queries by name (as a dashboard widget's), whose strings\nmay use `{{ params.… }}`."
+					},
+					"page": {
+						"$ref": "#/components/schemas/ReportPage"
+					},
+					"parameters": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReportParameter"
+						}
+					},
+					"record": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RecordKind",
+								"description": "The record kind this is the PDF of (none: a data report)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"template": {
+						"type": ["string", "null"],
+						"description": "…or a template (code mode)."
 					}
 				},
 				"additionalProperties": false
@@ -65841,6 +67784,71 @@
 					},
 					"syncTarget": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"ReportTableColumn": {
+				"type": "object",
+				"description": "A table column: its heading and the text of each cell.",
+				"required": ["value"],
+				"properties": {
+					"align": {
+						"type": ["string", "null"]
+					},
+					"label": {
+						"type": "string"
+					},
+					"value": {
+						"type": "string",
+						"description": "The cell, e.g. `{{ row.amount | money(record.currency) }}`."
+					},
+					"width": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Relative width (default 1)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportTextStyle": {
+				"type": "object",
+				"description": "How text looks (each unset: as around it).",
+				"properties": {
+					"align": {
+						"type": ["string", "null"],
+						"description": "`left`, `center` or `right`."
+					},
+					"bold": {
+						"type": ["boolean", "null"]
+					},
+					"color": {
+						"type": ["string", "null"],
+						"description": "`#rrggbb`."
+					},
+					"font": {
+						"type": ["string", "null"],
+						"description": "`sans` or `mono`."
+					},
+					"italic": {
+						"type": ["boolean", "null"]
+					},
+					"size": {
+						"type": ["number", "null"],
+						"format": "double"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ReportVersionSpec": {
+				"type": "object",
+				"required": ["version", "spec"],
+				"properties": {
+					"spec": {
+						"type": "object"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
 					}
 				}
 			},
@@ -70063,6 +72071,22 @@
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "The project (of the items' organization) to put them in, or none to\ntake them out of theirs."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetReportDefaultRequest": {
+				"type": "object",
+				"required": ["orgId", "reportId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reportId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A published report for this record kind, of the organization or one\nabove it."
 					}
 				},
 				"additionalProperties": false
@@ -75738,6 +77762,10 @@
 		{
 			"name": "scripts",
 			"description": "The script library"
+		},
+		{
+			"name": "reports",
+			"description": "Reports: PDFs designed in Huxley from analytics queries and records, the report blocks they include, and which report each record kind's PDF uses"
 		},
 		{
 			"name": "snippets",

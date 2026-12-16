@@ -3,7 +3,7 @@
 //! items (`advisory:read` to read, `advisory:advise` to run them).
 
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -378,25 +378,42 @@ pub async fn business_review_pdf(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
-    review_at(&state, &authed, id, permissions::ADVISORY_READ).await?;
-    let d = detail(&state, id).await?;
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"business-review-{id}.pdf\""),
-            ),
-        ],
-        render_pdf(&d.review, &d.snapshot, &d.action_items),
-    ))
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(&state, huxley_reports::RecordKind::BusinessReview, data)
+        .await
 }
 
-/// The review's sections as PDF tables.
+/// A business review for a report (ADR-133), after checking `advisory:read`.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    review_at(state, authed, id, permissions::ADVISORY_READ).await?;
+    let d = detail(state, id).await?;
+    Ok(review_data(&d))
+}
+
+/// What a report sees of a review: the review, its snapshot and action
+/// items, and `sections`, each section as a table (`title`, `columns`,
+/// `rows` of two cells), as the built-in report shows them.
+pub(crate) fn review_data(d: &BusinessReviewDetail) -> crate::report_render::RecordData {
+    let mut record = serde_json::to_value(&d.review).unwrap_or_default();
+    record["snapshot"] = d.snapshot.clone();
+    record["actionItems"] = serde_json::to_value(&d.action_items).unwrap_or_default();
+    record["sections"] = review_sections(&d.review, &d.snapshot, &d.action_items);
+    crate::report_render::RecordData {
+        org_id: d.review.org_id,
+        record,
+        file_name: format!("business-review-{}.pdf", d.review.id),
+        title: format!("{}: {}", d.review.org_name, d.review.title),
+    }
+}
+
+/// The review's sections as tables.
 #[allow(clippy::too_many_lines)] // one arm per kind of section
-pub(crate) fn render_pdf(r: &BusinessReview, snapshot: &Value, items: &[ActionItem]) -> Vec<u8> {
-    use huxley_analytics::export::{Cell, Table, pdf};
+fn review_sections(r: &BusinessReview, snapshot: &Value, items: &[ActionItem]) -> Value {
+    use huxley_analytics::export::{Cell, Table};
     let s = |v: &Value| match v {
         Value::Null => "—".to_owned(),
         Value::String(x) => x.clone(),
@@ -560,10 +577,21 @@ pub(crate) fn render_pdf(r: &BusinessReview, snapshot: &Value, items: &[ActionIt
             note: None,
         });
     }
-    pdf(
-        &format!("{}: {}", r.org_name, r.title),
-        &format!("{} to {}", r.period_start, r.period_end),
-        &tables,
+    let text = |c: &Cell| match c {
+        Cell::Text(s) | Cell::Number(s) => s.clone(),
+        Cell::Empty => String::new(),
+    };
+    Value::Array(
+        tables
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "title": t.title,
+                    "columns": t.columns,
+                    "rows": t.rows.iter().map(|r| r.iter().map(text).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
     )
 }
 

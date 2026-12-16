@@ -1,0 +1,44 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: ticket
+  name: Ticket
+  description: The built-in ticket summary. Duplicate it to make your own.
+spec:
+  record: ticket
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "{{ record.reference }}: {{ record.title }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ record.orgName }} · {{ record.typeName }} · {{ record.statusName }} · priority {{ record.priority }}"
+    - type: table
+      source: "[['Requester', record.requesterName], ['Queue', record.queueName], ['Assigned to', record.assigneeUserName or record.assigneeTeamName], ['Opened', record.createdAt | date(format='long')], ['Resolved', record.resolvedAt | date(format='long') if record.resolvedAt else '']]"
+      header: false
+      columns:
+        - { label: "", value: "{{ row[0] }}", width: 1 }
+        - { label: "", value: "{{ row[1] or '' }}", width: 3 }
+    - { type: heading, level: 2, text: Description }
+    - { type: text, text: "{{ record.description }}" }
+    - type: section
+      if: record.comments
+      blocks:
+        - { type: heading, level: 2, text: Updates }
+        - type: section
+          repeat: record.comments
+          as: comment
+          blocks:
+            - { type: text, text: "**{{ comment.authorName or 'Someone' }}**, {{ comment.createdAt | date(format='long') }}", style: { color: "#555555" } }
+            - { type: text, text: "{{ comment.body }}" }

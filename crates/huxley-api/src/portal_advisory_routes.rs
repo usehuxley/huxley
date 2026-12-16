@@ -3,7 +3,6 @@
 //! (`portal.plan:read`) when the advisory module is on.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -177,15 +176,10 @@ pub async fn portal_review_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let d = shared_review(&state, &authed, id).await?;
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"business-review-{id}.pdf\""),
-            ),
-        ],
-        crate::advisory_review_routes::render_pdf(&d.review, &d.snapshot, &d.action_items),
-    ))
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::BusinessReview,
+        crate::advisory_review_routes::review_data(&d),
+    )
+    .await
 }

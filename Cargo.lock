@@ -2666,6 +2666,7 @@ dependencies = [
  "huxley-orgs",
  "huxley-packs",
  "huxley-portal",
+ "huxley-reports",
  "huxley-runners",
  "huxley-sales",
  "huxley-scan",
@@ -3368,6 +3369,28 @@ dependencies = [
  "utoipa",
  "uuid",
  "webauthn-rs",
+]
+
+[[package]]
+name = "huxley-reports"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "flate2",
+ "huxley-core",
+ "huxley-db",
+ "minijinja",
+ "minijinja-contrib",
+ "quick-xml",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

@@ -8,8 +8,7 @@
 //!   settings.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::IntoResponse;
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
@@ -702,72 +701,35 @@ pub async fn invoice_pdf(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<impl IntoResponse> {
-    let scope = at_invoice(&state, &authed, id, permissions::BILLING_READ).await?;
-    let i = scoped(&state, &scope, async |tx| invoices::get(tx, id).await).await?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"INV-{}.pdf\"", i.number),
-            ),
-        ],
-        render_pdf(&i),
-    ))
+) -> ApiResult<axum::response::Response> {
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(&state, huxley_reports::RecordKind::Invoice, data).await
 }
 
-pub(crate) fn render_pdf(i: &Invoice) -> Vec<u8> {
-    use huxley_analytics::export::{Cell, Table, pdf};
-    let money = |d: Decimal| format!("{} {}", i.currency, d.round_dp(2));
-    let rows = i
-        .lines
-        .iter()
-        .map(|l| {
-            vec![
-                Cell::Text(l.description.clone()),
-                Cell::Number(format!("{} {}", l.quantity.normalize(), l.unit)),
-                Cell::Number(money(l.unit_price)),
-                Cell::Number(money(l.amount)),
-            ]
-        })
-        .collect();
+/// An invoice for a report (ADR-133), after checking `billing:read`.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    let scope = at_invoice(state, authed, id, permissions::BILLING_READ).await?;
+    let i = scoped(state, &scope, async |tx| invoices::get(tx, id).await).await?;
+    Ok(invoice_data(&i))
+}
+
+/// What a report sees of an invoice: the invoice as the API returns it.
+pub(crate) fn invoice_data(i: &Invoice) -> crate::report_render::RecordData {
     let what = if i.kind == "credit_memo" {
         "Credit memo"
     } else {
         "Invoice"
     };
-    let tables = vec![
-        Table {
-            title: what.into(),
-            columns: ["Description", "Quantity", "Price", "Amount"]
-                .map(String::from)
-                .to_vec(),
-            rows,
-            note: None,
-        },
-        Table {
-            title: "Total".into(),
-            columns: vec![String::new(), String::new()],
-            rows: vec![vec![
-                Cell::Text("Total".into()),
-                Cell::Number(money(i.total)),
-            ]],
-            note: i.notes.clone(),
-        },
-    ];
-    let mut sub = vec![i.org_name.clone()];
-    if let (Some(a), Some(b)) = (i.period_start, i.period_end) {
-        sub.push(format!("{a} to {b}"));
+    crate::report_render::RecordData {
+        org_id: i.org_id,
+        record: serde_json::to_value(i).unwrap_or_default(),
+        file_name: format!("INV-{}.pdf", i.number),
+        title: format!("{what} INV-{}", i.number),
     }
-    if let Some(d) = i.due_on {
-        sub.push(format!("due {d}"));
-    }
-    pdf(
-        &format!("{what} INV-{}", i.number),
-        &sub.join(" · "),
-        &tables,
-    )
 }
 
 // ---- accounting sync (ADR-077) ----

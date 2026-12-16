@@ -135,3 +135,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [129](0129-integration-events.md) | Integration events: vendor callbacks on a connection's URL | Accepted |
 | [130](0130-item-documents.md) | Forms, scripts and snippets as documents like workflows | Accepted |
 | [131](0131-development-module.md) | Development: stories, epics and iterations for software teams | Accepted |
+| [133](0133-report-designer.md) | Reports: designed PDFs from datasets and records | Accepted |

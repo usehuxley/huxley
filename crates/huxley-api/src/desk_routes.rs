@@ -110,6 +110,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tickets", get(list_tickets).post(create_ticket))
         .route("/tickets/bulk", post(bulk_update))
         .route("/tickets/{id}", get(get_ticket).patch(update_ticket))
+        .route("/tickets/{id}/pdf", get(ticket_pdf))
         .route("/tickets/{id}/status", post(change_status))
         .route("/tickets/{id}/notes", get(list_notes).post(add_note))
         .route("/tickets/{id}/activity", get(list_activity))
@@ -430,6 +431,57 @@ pub async fn get_ticket(
     Ok(Json(
         scoped(&state, &scope, async |tx| tickets::get(tx, id).await).await?,
     ))
+}
+
+/// The ticket as a PDF (ADR-133): its details, description and public
+/// updates, with the report chosen for tickets (or the built-in one).
+#[utoipa::path(get, path = "/api/v1/tickets/{id}/pdf", operation_id = "ticket_pdf", tag = "servicedesk",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, description = "The PDF", content_type = "application/pdf", body = Vec<u8>)))]
+pub async fn ticket_pdf(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<axum::response::Response> {
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(&state, huxley_reports::RecordKind::Ticket, data).await
+}
+
+/// A ticket for a report, after checking `ticket:read`: the ticket with
+/// its public updates as `comments` (`authorName`, `createdAt`, `body`).
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    let scope = ticket_access(state, authed, id, permissions::TICKET_READ).await?;
+    let (t, notes) = scoped(state, &scope, async |tx| {
+        Ok((tickets::get(tx, id).await?, tickets::notes(tx, id).await?))
+    })
+    .await?;
+    let mut record = serde_json::to_value(&t).unwrap_or_default();
+    record["comments"] = serde_json::Value::Array(
+        notes
+            .iter()
+            .filter(|n| n.kind != "internal")
+            .map(|n| {
+                serde_json::json!({
+                    "kind": n.kind,
+                    "authorName": n.author_name.clone().or_else(|| n.author_contact_name.clone()),
+                    "createdAt": n.created_at
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default(),
+                    "body": n.body,
+                })
+            })
+            .collect(),
+    );
+    Ok(crate::report_render::RecordData {
+        org_id: t.org_id,
+        file_name: format!("{}.pdf", t.reference),
+        title: format!("{}: {}", t.reference, t.title),
+        record,
+    })
 }
 
 /// Changes a ticket's fields; send back the `version` you read. `null`

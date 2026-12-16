@@ -1,0 +1,49 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: invoice
+  name: Invoice
+  description: The built-in invoice and credit memo. Duplicate it to make your own.
+spec:
+  record: invoice
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "{{ 'Credit memo' if record.kind == 'credit_memo' else 'Invoice' }} INV-{{ record.number }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ record.orgName }}{% if record.periodStart and record.periodEnd %} · {{ record.periodStart }} to {{ record.periodEnd }}{% endif %}{% if record.dueOn %} · due {{ record.dueOn }}{% endif %}"
+    - type: heading
+      level: 2
+      text: "{{ 'Credit memo' if record.kind == 'credit_memo' else 'Invoice' }}"
+    - type: table
+      source: record.lines
+      columns:
+        - { label: Description, value: "{{ row.description }}", width: 3 }
+        - { label: Quantity, value: "{{ row.quantity | number }} {{ row.unit }}", align: right }
+        - { label: Price, value: "{{ row.unitPrice | money(record.currency) }}", align: right }
+        - { label: Amount, value: "{{ row.amount | money(record.currency) }}", align: right }
+    - type: heading
+      level: 2
+      text: Total
+    - type: table
+      source: "[record]"
+      header: false
+      columns:
+        - { label: "", value: Total, width: 3 }
+        - { label: "", value: "{{ row.total | money(record.currency) }}", align: right }
+    - type: section
+      if: record.notes
+      blocks:
+        - { type: text, text: "{{ record.notes }}" }

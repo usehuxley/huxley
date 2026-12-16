@@ -1,0 +1,37 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: business-review
+  name: Business review
+  description: The built-in business review, a table per section. Duplicate it to make your own.
+spec:
+  record: business_review
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "{{ record.orgName }}: {{ record.title }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ record.periodStart }} to {{ record.periodEnd }}"
+    - type: section
+      repeat: record.sections
+      as: section
+      blocks:
+        - { type: heading, level: 2, text: "{{ section.title }}" }
+        - type: table
+          source: section.rows
+          header: true
+          columns:
+            - { label: "{{ section.columns[0] }}", value: "{{ row[0] }}" }
+            - { label: "{{ section.columns[1] }}", value: "{{ row[1] }}" }

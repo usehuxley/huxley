@@ -3,7 +3,6 @@
 //! system) and the link to pay; their PDFs. For approvers and admins.
 
 use axum::extract::{Path, State};
-use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -82,14 +81,10 @@ pub async fn pdf(
         .await
         .map_err(|_| ApiError::not_found())?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"INV-{}.pdf\"", i.number),
-            ),
-        ],
-        crate::billing_routes::render_pdf(&i),
-    ))
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::Invoice,
+        crate::billing_routes::invoice_data(&i),
+    )
+    .await
 }

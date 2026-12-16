@@ -1,0 +1,121 @@
+# ADR-133: Reports: designed PDFs from datasets and records
+
+- **Status:** Accepted
+- **Date:** 2026-12-15
+
+## Context
+
+Huxley makes PDFs in five places: invoices (and credit memos), quotes, purchase orders, business reviews and dashboard exports. Each is hard-coded Rust that lays out a heading and some tables with a small PDF writer in `huxley-analytics::export` (Helvetica, A4, tables only). Nobody can change how an invoice looks, add a logo, or make a monthly service report for a client.
+
+The product owner asked for a PDF report builder with a visual designer (sc-130) and decided:
+
+1. Reports are fed by **datasets and analytics queries** (what dashboards use) and by **record pages**: a ticket, quote, invoice and so on as a PDF.
+2. The designer is a **visual canvas like the form designer** with blocks for text, table, chart, image, page break, header and footer, plus a **minijinja code view** of the template.
+3. **Reusable blocks** (a cover page, a company header) are their own library items, like snippets, and travel in packs and Git sync.
+4. Delivery: **download, scheduled email, and a workflow step** ("render report, attach to email").
+5. Reports **replace** today's invoice, quote and purchase order PDFs. There's no compatibility to keep (pre-1.0), but built-in reports reproduce today's PDFs so nothing regresses.
+
+## Options for rendering
+
+| Option | For | Against |
+|---|---|---|
+| Headless Chrome (HTML → PDF) | Full CSS | A browser in every deployment, its sandbox and patching; nothing like it is in the stack today. |
+| Typst | Excellent typesetting, pure Rust, Apache-2.0 | Hundreds of crates; bundled fonts are OFL (not in `deny.toml`); its own language, not minijinja or HTML. |
+| `printpdf` / `genpdf` | Small, MIT/Apache | Need TTF fonts embedded; `genpdf` is unmaintained; `printpdf`'s HTML layout is experimental. |
+| wkhtmltopdf | HTML | LGPL, abandoned, a separate binary. |
+| **Our own layout over a small markup** | No new dependencies (`minijinja`, `quick-xml`, `flate2` are already in the tree); deterministic; we control limits | We write line breaking, tables and charts; the PDF's standard fonts cover Latin-1 only. |
+
+**Decision: our own.** A report renders in three steps, all in the new crate `huxley-reports`:
+
+1. **Template → markup.** The report's template is minijinja (the engine workflows and snippets already use), rendered with HTML auto-escaping, fuel and an output limit. The result is **report markup**, a small XML vocabulary that reads like HTML.
+2. **Markup → layout.** `quick-xml` parses it; a box layout engine breaks text into lines (Helvetica and Courier metrics), sizes tables and columns, draws charts as vector paths and flows everything onto pages, repeating the page header and footer and table header rows.
+3. **Layout → PDF.** The writer (grown from today's) emits text, lines, rectangles, colors, JPEG images as is and PNG images through `FlateDecode` (with an alpha mask when they have transparency).
+
+The markup:
+
+| Element | What |
+|---|---|
+| `<header>`, `<footer>` | On every page. `<page-number/>` and `<page-count/>` inside them. |
+| `<h1>`…`<h3>`, `<p>` | Headings and paragraphs; inline `<b>`, `<i>`, `<br/>`, `<span>`. |
+| `<table widths="3,1,1">`, `<tr header="true">`, `<th>`, `<td colspan>` | Tables; header rows repeat on each page. |
+| `<chart type="bar\|line\|pie">` with `<point label value/>` or `<series name>` | Charts. |
+| `<img src="data:image/png;base64,…">` | PNG or JPEG images (`data:` URLs only: no fetching). |
+| `<columns>` / `<column width>` | Side by side, e.g. addresses on an invoice. |
+| `<div>` | A box: `background`, `border`, `padding`, `keep-together`. |
+| `<hr/>`, `<spacer height>`, `<page-break/>` | |
+
+Common attributes: `align`, `size`, `color` (`#rrggbb`), `bold`, `italic`, `font` (`sans`, `mono`). Unknown elements are an error with their line, so mistakes show in the preview.
+
+Text outside Latin-1 prints as `?`, as today. Embedding a TrueType font (for other scripts) can come later inside the writer without changing reports.
+
+## Decision
+
+**Two engine item kinds**, built like snippets (ADR-122 drafts and published versions, folders, engine projects, tags, archive, delete with usage checks from #460):
+
+- **Report** (`reports`, `report_versions`): a document to render.
+- **Report block** (`report_blocks`, `report_block_versions`): a reusable piece (a company header, a cover page) that reports include by key. A library at an organization is shared with the organizations below it, like snippets.
+
+**The document** is the item's spec, YAML in files (ADR-130: `kind: Report` / `kind: ReportBlock`) and JSON in the database and API:
+
+```yaml
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: monthly-service
+  name: Monthly service report
+spec:
+  record: null            # or invoice, quote, purchase_order, business_review, ticket
+  page: { size: a4, orientation: portrait, margin: 40 }
+  parameters:
+    - { key: range, label: Period, type: range, default: last_month }
+  data:
+    tickets:              # an analytics query (ADR-041), like a dashboard widget's
+      source: tickets
+      measures: [{ fn: count }]
+      dimensions: [{ field: queue }]
+      filters: [{ field: created_at, op: within, value: "{{ params.range }}" }]
+  blocks:                 # the designer's tree…
+    - { type: header, blocks: [{ type: block, key: company-header }] }
+    - { type: heading, text: "Service report: {{ org.name }}" }
+    - { type: chart, chart: bar, source: data.tickets, label: "{{ row.queue }}", value: "{{ row.count }}" }
+  # template: "…"         # …or a hand-written template (code mode)
+```
+
+A report has either `blocks` (the designer) or `template` (code mode). Blocks compile to a template, and the designer's **code view shows that template**; "Edit as code" switches the report to code mode for good (a template can't always be turned back into blocks). Block types: `heading`, `text`, `table`, `chart`, `image`, `columns`, `section` (a box with optional `if` and `repeat`), `spacer`, `divider`, `page_break`, `header`, `footer`, `block` (include a report block) and `markup` (raw markup, the escape hatch). Text is minijinja: `{{ … }}` for values, with filters `money`, `number`, `date` and `percent`.
+
+**What a template sees:**
+
+- `params`: the report's parameters, given when it's rendered (defaults otherwise), checked against their types.
+- `data.<name>`: each query's rows, each a map by column key (`columns.<name>` has the columns). Queries run **as the person rendering**, through the same source and scope checks as dashboards: a source they can't read is an error, not an empty table. A record's PDF runs its report's queries over the record's organization and those below it, whoever downloads it: who may see the record decides, as for the record itself.
+- `record`: for a record report, the record as the API returns it (camelCase), plus what it needs (an invoice's lines, a quote's options and Scope of Work, a review's snapshot and action items).
+- `org` (the organization it's for), `brand` (name, accent color and logo from the branding settings) and `now`.
+
+Report blocks are included with `{% include "block:<key>" %}` (the `block` block type writes this), resolved from the report's organization upwards, published versions only, at most 8 deep.
+
+**Records.** A record kind's PDF (`GET /api/v1/invoices/{id}/pdf` and friends, the portal's, and a new `GET /api/v1/tickets/{id}/pdf`) renders **the report chosen for that kind at the record's organization**, looking up the organization tree (`report_defaults`), else the **built-in report** for the kind. Built-in reports live in `huxley-reports` (`builtin/*.yaml`) and reproduce today's invoice, credit memo, quote, purchase order and business review PDFs. They can be opened read-only and duplicated to start a custom one. Record kinds: `invoice`, `quote`, `purchase_order`, `business_review` and `ticket`. The record's own read permission still decides who may download it (`billing:read`, `sales:read`, …); the chosen report only decides how it looks.
+
+**Permissions:** `report:read` (see reports and render them) and `report:manage` (add, change, publish, delete reports and report blocks, choose the defaults), at an organization like snippets. Technicians and Read-only get `report:read`. Rendering a data report also needs each source's own permission, as on a dashboard.
+
+**The API:** `/api/v1/reports` and `/api/v1/report-blocks` like snippets (list, create, get, details, draft, publish, versions, archive, restore, delete), plus:
+
+- `POST /api/v1/reports/{id}/render` renders the published version (or `"draft": true`) with parameters, or a record (`recordId`), as a PDF;
+- `POST /api/v1/reports/preview` renders a spec that isn't saved (the designer's preview) and returns problems with their place;
+- `GET /api/v1/reports/builtins` (each with its document, to duplicate); `GET`/`PUT`/`DELETE /api/v1/reports/defaults/{kind}` at an organization.
+
+**Limits:** templates 256 KB; rendered markup 4 MB; images 2 MB each (in a `data:` URL); 500 pages; minijinja fuel; a query's rows as dashboards (1,000).
+
+**Delivery** (the third pull request):
+
+- **Workflow step:** `core.report.send`, which emails a dashboard today, also takes a `report` (by key, found from the run's organization up) with `params` or a `record_id`, and renders it as the PDF attachment. In a workflow, a report's queries cover the run's organization and those below it, as the step does for dashboards.
+- **Schedules** work like a dashboard's **Email this regularly**: the report page makes a workflow with a schedule trigger and that step, so schedules show in runs, can be changed like any workflow, and need nothing new in the scheduler.
+- **Packs and Git sync:** `reports/<key>.yaml` and `report-blocks/<key>.yaml`, like snippets; a report's included blocks are its dependencies.
+
+**Delete and usage:** a report block can't be deleted while a published report or block includes it; a report can't be deleted while it's an organization's default or an active workflow sends it.
+
+## Consequences
+
+- Invoices, quotes, purchase orders and business reviews look the same as before until someone picks another report; then every download, the portal and email attachments use it.
+- No new dependencies and no browser: rendering is fast and runs in the API process, bounded by the limits above.
+- Typography is simpler than a browser's (Helvetica and Courier, Latin-1, no hyphenation). Fonts are the obvious next step if people ask.
+- Dashboards' "Export as PDF" keeps its own small writer for now; a dashboard could later be exported through a built-in report.
+- `huxley-analytics::export::pdf` is no longer used for records.

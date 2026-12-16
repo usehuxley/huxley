@@ -53,6 +53,10 @@ pub const SCRIPT: &str = "script";
 pub const SNIPPET: &str = "snippet";
 /// A dataset (tags only).
 pub const DATASET: &str = "dataset";
+/// A report (tags only).
+pub const REPORT: &str = "report";
+/// A report block (tags only).
+pub const REPORT_BLOCK: &str = "report_block";
 /// An engine project, grouping engine items (tags only).
 pub const ENGINE_PROJECT: &str = "engine_project";
 
@@ -116,6 +120,16 @@ pub const TAG_ONLY: &[EntityType] = &[
         key: DATASET,
         label: "Dataset",
         table: "datasets",
+    },
+    EntityType {
+        key: REPORT,
+        label: "Report",
+        table: "reports",
+    },
+    EntityType {
+        key: REPORT_BLOCK,
+        label: "Report block",
+        table: "report_blocks",
     },
     EntityType {
         key: ENGINE_PROJECT,
@@ -198,7 +212,7 @@ pub async fn owning_org(
                 .await?
         }
         CONTACT | SITE | TICKET | ASSET | DEV_STORY | WORKFLOW | FORM | SCRIPT | SNIPPET
-        | DATASET | ENGINE_PROJECT => {
+        | DATASET | REPORT | REPORT_BLOCK | ENGINE_PROJECT => {
             let table = ty.table;
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT o.id, o.path::text FROM {table} r JOIN organizations o ON o.id = r.org_id \

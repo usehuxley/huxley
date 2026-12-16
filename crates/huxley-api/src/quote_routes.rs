@@ -255,138 +255,67 @@ pub async fn quote_pdf(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
-    let scope = quote_access(&state, &authed, id, permissions::SALES_READ).await?;
-    let q = scoped(&state, &scope, async |tx| quotes::get(tx, id).await).await?;
-    let bytes = render_pdf(&q);
-    Response::builder()
-        .header(axum::http::header::CONTENT_TYPE, "application/pdf")
-        .header(
-            axum::http::header::CONTENT_DISPOSITION,
-            format!(
-                "attachment; filename=\"Q-{}-r{}.pdf\"",
-                q.number, q.revision
-            ),
-        )
-        .body(axum::body::Body::from(bytes))
-        .map_err(|e| ApiError::internal(&e))
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(&state, huxley_reports::RecordKind::Quote, data).await
 }
 
-/// The Scope of Work a quote carries, as a table for its PDF.
-fn scope_table(q: &Quote) -> Option<huxley_analytics::export::Table> {
-    use huxley_analytics::export::{Cell, Table};
-    let sow = q.scope.as_ref()?;
-    Some(Table {
-        title: format!("Scope of work (version {})", sow.number),
-        columns: vec![String::new(), String::new()],
-        rows: sow
-            .sections
-            .iter()
-            .map(|x| vec![Cell::Text(x.title.clone()), Cell::Text(x.body.clone())])
-            .collect(),
-        note: None,
-    })
+/// A quote for a report (ADR-133), after checking `sales:read`.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    let scope = quote_access(state, authed, id, permissions::SALES_READ).await?;
+    let q = scoped(state, &scope, async |tx| quotes::get(tx, id).await).await?;
+    Ok(quote_data(&q))
 }
 
-fn render_pdf(q: &Quote) -> Vec<u8> {
-    use huxley_analytics::export::{Cell, Table, pdf};
-    use huxley_sales::quotes::{Billing, LineKind};
-    let money = |d: rust_decimal::Decimal| format!("{} {}", q.currency, d.round_dp(2));
-    let billing = |b: Billing| match b {
-        Billing::OneTime => "one-time",
-        Billing::Monthly => "monthly",
-        Billing::Quarterly => "quarterly",
-        Billing::Annual => "annual",
+/// What a report sees of a quote: the quote without its costs and margin
+/// (a quote's PDF goes to the client), with its lines grouped under their
+/// headings (`sections`: `title`, `lines`) and its optional lines
+/// (`options`).
+pub(crate) fn quote_data(q: &Quote) -> crate::report_render::RecordData {
+    use huxley_sales::quotes::LineKind;
+    let mut record = serde_json::to_value(q).unwrap_or_default();
+    let strip = |line: &mut serde_json::Value| {
+        if let Some(m) = line.as_object_mut() {
+            m.remove("unitCost");
+        }
     };
-    let row = |l: &huxley_sales::quotes::Line| {
-        vec![
-            Cell::Text(match &l.sku {
-                Some(sku) => format!("{} ({sku})", l.name),
-                None => l.name.clone(),
-            }),
-            Cell::Number(format!("{} {}", l.quantity.normalize(), l.unit)),
-            Cell::Number(money(l.unit_price)),
-            Cell::Number(if l.discount_pct.is_zero() {
-                String::new()
-            } else {
-                format!("{}%", l.discount_pct.normalize())
-            }),
-            Cell::Text(billing(l.billing).into()),
-            Cell::Number(money(l.total)),
-        ]
-    };
-    let columns: Vec<String> = [
-        "Item",
-        "Quantity",
-        "Unit price",
-        "Discount",
-        "Billing",
-        "Total",
-    ]
-    .map(String::from)
-    .to_vec();
-    let mut tables = Vec::new();
-    let mut current = Table {
-        title: "Quote".into(),
-        columns: columns.clone(),
-        rows: Vec::new(),
-        note: None,
-    };
+    if let Some(lines) = record.get_mut("lines").and_then(|l| l.as_array_mut()) {
+        lines.iter_mut().for_each(strip);
+    }
+    if let Some(t) = record.get_mut("totals").and_then(|t| t.as_object_mut()) {
+        t.remove("firstYearCost");
+        t.remove("marginPct");
+    }
+    let lines = record["lines"].as_array().cloned().unwrap_or_default();
+    let mut sections: Vec<serde_json::Value> = Vec::new();
+    let mut current = serde_json::json!({ "title": "Quote", "lines": [] });
     let mut options = Vec::new();
-    for l in &q.lines {
+    for (l, json) in q.lines.iter().zip(lines) {
         if l.kind == LineKind::Heading {
-            if !current.rows.is_empty() {
-                tables.push(current);
+            if current["lines"].as_array().is_some_and(|a| !a.is_empty()) {
+                sections.push(current);
             }
-            current = Table {
-                title: l.name.clone(),
-                columns: columns.clone(),
-                rows: Vec::new(),
-                note: None,
-            };
+            current = serde_json::json!({ "title": l.name, "lines": [] });
         } else if l.optional {
-            options.push(row(l));
-        } else {
-            current.rows.push(row(l));
+            options.push(json);
+        } else if let Some(a) = current["lines"].as_array_mut() {
+            a.push(json);
         }
     }
-    if !current.rows.is_empty() {
-        tables.push(current);
+    if current["lines"].as_array().is_some_and(|a| !a.is_empty()) {
+        sections.push(current);
     }
-    if !options.is_empty() {
-        tables.push(Table {
-            title: "Options".into(),
-            columns,
-            rows: options,
-            note: Some("Not in the totals unless taken.".into()),
-        });
+    record["sections"] = serde_json::Value::Array(sections);
+    record["options"] = serde_json::Value::Array(options);
+    crate::report_render::RecordData {
+        org_id: q.org_id,
+        record,
+        file_name: format!("Q-{}-r{}.pdf", q.number, q.revision),
+        title: format!("Quote Q-{}: {}", q.number, q.title),
     }
-    tables.extend(scope_table(q));
-    let t = &q.totals;
-    tables.push(Table {
-        title: "Totals".into(),
-        columns: vec![String::new(), String::new()],
-        rows: vec![
-            vec![
-                Cell::Text("One-time".into()),
-                Cell::Number(money(t.one_time)),
-            ],
-            vec![Cell::Text("Monthly".into()), Cell::Number(money(t.monthly))],
-            vec![
-                Cell::Text("First year".into()),
-                Cell::Number(money(t.first_year)),
-            ],
-        ],
-        note: (!q.terms.is_empty()).then(|| q.terms.clone()),
-    });
-    let sub = format!(
-        "{} · revision {}{}",
-        q.org_name,
-        q.revision,
-        q.valid_until
-            .map(|d| format!(" · valid until {d}"))
-            .unwrap_or_default()
-    );
-    pdf(&format!("Quote Q-{}: {}", q.number, q.title), &sub, &tables)
 }
 
 /// How the client answered in the portal: who, what (the revision's

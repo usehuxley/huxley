@@ -9,8 +9,7 @@
 //!   threshold, and set it.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::IntoResponse;
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
@@ -411,73 +410,30 @@ pub async fn order_pdf(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<impl IntoResponse> {
-    let (_, scope) = access(&state, &authed, permissions::PROCUREMENT_READ, async |tx| {
+) -> ApiResult<axum::response::Response> {
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(&state, huxley_reports::RecordKind::PurchaseOrder, data)
+        .await
+}
+
+/// A purchase order for a report (ADR-133), after checking
+/// `procurement:read`.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    let (_, scope) = access(state, authed, permissions::PROCUREMENT_READ, async |tx| {
         orders::org_of(tx, id).await
     })
     .await?;
-    let o = scoped(&state, &scope, async |tx| orders::get(tx, id).await).await?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"PO-{}.pdf\"", o.number),
-            ),
-        ],
-        render_pdf(&o),
-    ))
-}
-
-fn render_pdf(o: &Order) -> Vec<u8> {
-    use huxley_analytics::export::{Cell, Table, pdf};
-    let money = |d: Decimal| format!("{} {}", o.currency, d.round_dp(2));
-    let rows = o
-        .lines
-        .iter()
-        .map(|l| {
-            vec![
-                Cell::Text(match &l.sku {
-                    Some(sku) => format!("{} ({sku})", l.name),
-                    None => l.name.clone(),
-                }),
-                Cell::Number(l.quantity.normalize().to_string()),
-                Cell::Number(money(l.unit_cost)),
-                Cell::Number(money(l.total)),
-            ]
-        })
-        .collect();
-    let tables = vec![
-        Table {
-            title: "Order".into(),
-            columns: ["Item", "Quantity", "Unit cost", "Total"]
-                .map(String::from)
-                .to_vec(),
-            rows,
-            note: None,
-        },
-        Table {
-            title: "Total".into(),
-            columns: vec![String::new(), String::new()],
-            rows: vec![vec![
-                Cell::Text("Total".into()),
-                Cell::Number(money(o.total)),
-            ]],
-            note: o.notes.clone(),
-        },
-    ];
-    let mut sub = vec![o.vendor_name.clone()];
-    if let Some(at) = &o.ship_to_name {
-        sub.push(format!("deliver to {at}"));
-    }
-    if let Some(d) = o.expected_on {
-        sub.push(format!("expected {d}"));
-    }
-    pdf(
-        &format!("Purchase order PO-{}", o.number),
-        &sub.join(" · "),
-        &tables,
-    )
+    let o = scoped(state, &scope, async |tx| orders::get(tx, id).await).await?;
+    Ok(crate::report_render::RecordData {
+        org_id: o.org_id,
+        record: serde_json::to_value(&o).unwrap_or_default(),
+        file_name: format!("PO-{}.pdf", o.number),
+        title: format!("Purchase order PO-{}", o.number),
+    })
 }
 
 // ---- reordering and settings ----
