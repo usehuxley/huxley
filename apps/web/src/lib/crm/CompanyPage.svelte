@@ -124,7 +124,9 @@
 			</span>
 			<h1 class="text-[26px] font-extrabold tracking-tight text-fg">{data.org.name}</h1>
 			<Badge tone={statusTone(company.status)}>{label(STATUSES, company.status)}</Badge>
-			<Badge>{label(RELATIONSHIPS, company.relationship)}</Badge>
+			{#if isClient}
+				<Badge>{label(RELATIONSHIPS, company.relationship)}</Badge>
+			{/if}
 			{#if isClient && data.user.grantedPermissions.includes('ai:use')}
 				<Button href="{resolve('/(app)/assistant')}?client={data.org.id}" variant="ghost">
 					<Sparkles size={16} /> Ask the Assistant
@@ -190,15 +192,21 @@
 								disabled={!canManage}
 							/>
 						</Field>
-						<Field label="Relationship" for="relationship">
-							<Select
-								id="relationship"
-								name="relationship"
-								bind:value={relationship}
-								options={RELATIONSHIPS}
-								disabled={!canManage}
-							/>
-						</Field>
+						{#if isClient}
+							<Field label="Relationship" for="relationship">
+								<Select
+									id="relationship"
+									name="relationship"
+									bind:value={relationship}
+									options={RELATIONSHIPS}
+									disabled={!canManage}
+								/>
+							</Field>
+						{:else}
+							<!-- A provider isn't a client, prospect, vendor or partner of
+							     anyone: keep whatever is stored so the save doesn't fail. -->
+							<input type="hidden" name="relationship" value={relationship} />
+						{/if}
 						<Field label="Website" for="website" error={companyErrors.website}>
 							<Input
 								id="website"

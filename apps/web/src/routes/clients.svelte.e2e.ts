@@ -55,15 +55,20 @@ test.describe('clients and contacts', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients');
 		await page.getByLabel('Search clients').fill(name);
 		await page.getByLabel('Search clients').press('Enter');
+		// A client's relationship (client, prospect, vendor, partner) is listed.
+		const clients = page.getByRole('table', { name: 'Clients' });
+		await expect(clients.getByRole('columnheader', { name: 'Relationship' })).toBeVisible();
 		await page.getByRole('link', { name }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
 		// Company details.
 		await page.getByLabel('Status').selectOption('onboarding');
+		await page.getByLabel('Relationship').selectOption('prospect');
 		await page.getByLabel('Website').fill('https://acme.example');
 		await page.getByRole('button', { name: 'Save Details' }).click();
 		await expect(page.getByText('Details saved.')).toBeVisible();
 		await expect(page.getByText('Onboarding', { exact: true }).first()).toBeVisible();
+		await expect(page.getByText('Prospect', { exact: true }).first()).toBeVisible();
 
 		// A site, with its hours.
 		await page.getByRole('tab', { name: /Sites/ }).click();
