@@ -16,7 +16,7 @@ Phase 8's report builder needs scheduled reports and CSV/XLSX/PDF export. Two qu
 
 - **CSV:** a block per widget. Values are quoted, and text that looks like a formula is defused.
 - **XLSX:** a minimal Office Open XML workbook, a sheet per widget, with numbers as numbers. It's built with the `zip` crate the workspace already has.
-- **PDF:** a minimal PDF 1.4 writer using the built-in Helvetica fonts, so there are no font files. Tables are laid out on A4 pages, and text outside Latin-1 becomes `?`.
+- **PDF:** a minimal PDF 1.4 writer using the built-in Helvetica fonts, so there are no font files. Tables are laid out on A4 pages, and text outside Latin-1 becomes `?`. (Since sc-150 it embeds a subset of the bundled Noto Sans from `huxley-pdf-fonts`, as reports do (ADR-133), so Polish, Greek and Cyrillic print as written.)
 
 **Charts export as their tables.** The numbers are the point, and every chart already has a table view.
 

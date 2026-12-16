@@ -102,6 +102,7 @@ huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-packs.workspace = true
 zip.workspace = true
 huxley-db = { workspace = true, features = ["testing"] }
+huxley-pdf-fonts = { workspace = true, features = ["testing"] }
 huxley-auth.workspace = true
 huxley-testkit.workspace = true
 http-body-util = "0.1"
