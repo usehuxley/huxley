@@ -32,6 +32,7 @@ export const load: PageServerLoad = async (event) => {
 		reports,
 		reportBlocks,
 		widgets,
+		dashboards,
 		kbTemplates,
 		datasets,
 		history
@@ -46,6 +47,7 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/reports'),
 		client.GET('/api/v1/report-blocks'),
 		client.GET('/api/v1/widgets'),
+		client.GET('/api/v1/dashboards'),
 		client.GET('/api/v1/kb/templates'),
 		client.GET('/api/v1/datasets'),
 		client.GET('/api/v1/packs/history', { params: { query: { orgId } } })
@@ -71,6 +73,12 @@ export const load: PageServerLoad = async (event) => {
 			reports: here(reports.data),
 			reportBlocks: here(reportBlocks.data),
 			widgets: here(widgets.data),
+			// Shared dashboards only: personal ones stay out of packs.
+			dashboards: here(
+				(dashboards.data ?? [])
+					.filter((d) => !d.builtin && !d.ownerUserId && d.orgId && d.key)
+					.map((d) => ({ id: d.id, key: d.key!, name: d.name, orgId: d.orgId! }))
+			),
 			kbTemplates: here(kbTemplates.data),
 			datasets: here(datasets.data)
 		}

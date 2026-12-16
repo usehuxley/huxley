@@ -106,6 +106,7 @@ const KIND_DIRS: &[(&str, &str)] = &[
     ("reports", "report"),
     ("report-blocks", "report_block"),
     ("widgets", "widget"),
+    ("dashboards", "dashboard"),
     ("integrations", "integration"),
     ("kb-templates", "kb_template"),
 ];
@@ -395,6 +396,7 @@ fn flat(text: &str, key: Option<&str>) -> anyhow::Result<Json> {
             "Report" => Some(ItemKind::Report),
             "ReportBlock" => Some(ItemKind::ReportBlock),
             "Widget" => Some(ItemKind::Widget),
+            "Dashboard" => Some(ItemKind::Dashboard),
             _ => None,
         });
     match item {
@@ -510,6 +512,7 @@ async fn push(
                 "report" => "/api/v1/reports",
                 "report_block" => "/api/v1/report-blocks",
                 "widget" => "/api/v1/widgets",
+                "dashboard" => "/api/v1/dashboards",
                 "integration" => "/api/v1/integrations",
                 _ => "/api/v1/kb/templates",
             };
@@ -533,6 +536,7 @@ async fn push(
                 push_report(client, &item, existing.as_ref(), ItemKind::ReportBlock).await
             }
             "widget" => push_report(client, &item, existing.as_ref(), ItemKind::Widget).await,
+            "dashboard" => push_dashboard(client, &item, existing.as_ref()).await,
             "integration" => push_integration(client, &item, existing.as_ref()).await,
             _ => push_template(client, &item, existing.as_ref()).await,
         };
@@ -1032,6 +1036,53 @@ async fn push_snippet(
         println!("published snippet {} as a new version", item.key);
     }
     Ok(snippet.clone())
+}
+
+/// A shared dashboard (ADR-134): made (published, with the file's key), or
+/// its name and description saved and a changed grid published as a new
+/// version.
+async fn push_dashboard(
+    client: &Client,
+    item: &Pushing<'_>,
+    existing: Option<&Json>,
+) -> anyhow::Result<Json> {
+    let v = load(&item.main()?.file)?;
+    let spec = json!({ "range": v.get("range").cloned().unwrap_or(json!("last_30_days")),
+                       "cells": v.get("cells").cloned().unwrap_or(json!([])) });
+    let Some(dashboard) = existing else {
+        let body = json!({ "orgId": client.org_id, "shared": true, "key": item.key,
+                           "dashboard": { "name": v["name"], "description": v["description"], "spec": spec } });
+        let saved = client.post("/api/v1/dashboards", &body).await?;
+        println!("created dashboard {}", item.key);
+        return Ok(saved);
+    };
+    let id = dashboard["id"].as_str().unwrap_or_default();
+    let base = format!("/api/v1/dashboards/{id}");
+    if dashboard["name"] != v["name"] || dashboard["description"] != v["description"] {
+        client
+            .send(
+                reqwest::Method::PATCH,
+                &base,
+                Some(&json!({ "name": v["name"], "description": v["description"] })),
+            )
+            .await?;
+    }
+    let now = client.get(&base).await?;
+    if now["spec"] == spec {
+        return Ok(now);
+    }
+    client
+        .send(
+            reqwest::Method::PUT,
+            &format!("{base}/draft"),
+            Some(&json!({ "revision": now["revision"], "spec": spec })),
+        )
+        .await?;
+    let saved = client
+        .post(&format!("{base}/publish"), &json!({ "notes": item.notes }))
+        .await?;
+    println!("published dashboard {} as a new version", item.key);
+    Ok(saved)
 }
 
 /// A report or report block (ADR-133), or a widget (ADR-134): made and

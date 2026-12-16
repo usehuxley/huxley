@@ -51,6 +51,7 @@
 		{ kind: 'reports', title: 'Reports', one: 'report' },
 		{ kind: 'reportBlocks', title: 'Report blocks', one: 'report block' },
 		{ kind: 'widgets', title: 'Widgets', one: 'widget' },
+		{ kind: 'dashboards', title: 'Dashboards', one: 'dashboard' },
 		{ kind: 'datasets', title: 'Datasets', one: 'dataset' },
 		{ kind: 'integrations', title: 'Integrations', one: 'integration' },
 		{ kind: 'kbTemplates', title: 'Knowledge templates', one: 'knowledge template' }

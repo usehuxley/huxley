@@ -239,6 +239,7 @@ impl Setup {
                 reports: Vec::new(),
                 report_blocks: Vec::new(),
                 widgets: Vec::new(),
+                dashboards: Vec::new(),
             },
             project: None,
             files: BTreeMap::new(),

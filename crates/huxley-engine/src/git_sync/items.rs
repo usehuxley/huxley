@@ -2,7 +2,8 @@
 //! the files it becomes in the repository, and how to tell it changed.
 //!
 //! The layout follows packs' (`workflows/`, `forms/`, `scripts/`,
-//! `snippets/`, `reports/`, `report-blocks/`, `widgets/`, `integrations/`,
+//! `snippets/`, `reports/`, `report-blocks/`, `widgets/`, `dashboards/`,
+//! `integrations/`,
 //! `kb-templates/`), with folders in Huxley
 //! as directories for the kinds that have them. Workflows are written
 //! exactly as `huxley workflows pull` writes them.
@@ -167,6 +168,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
     scripts(conn, c, &folders, &mut out).await?;
     snippets(conn, c, &folders, &mut out).await?;
     reports(conn, c, &folders, &mut out).await?;
+    dashboards(conn, c, &mut out).await?;
     integrations(conn, c, &folders, &mut out).await?;
     kb_templates(conn, c, &folders, &mut out).await?;
     engine_projects(conn, c, &mut out).await?;
@@ -419,6 +421,27 @@ async fn reports(
     Ok(())
 }
 
+/// Shared dashboards (ADR-134): their published versions (personal ones
+/// stay out of the repository).
+async fn dashboards(
+    conn: &mut PgConnection,
+    c: &Scope<'_>,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    let rows: Vec<(Uuid, String, i32)> = sqlx::query_as(
+        "SELECT id, key, current_version FROM dashboards \
+          WHERE org_id = $1 AND owner_user_id IS NULL AND current_version IS NOT NULL ORDER BY key",
+    )
+    .bind(c.org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (id, key, version) in rows {
+        let path = format!("dashboards/{key}.yaml");
+        out.push(versioned(c, "dashboard", id, key, &path, version));
+    }
+    Ok(())
+}
+
 async fn integrations(
     conn: &mut PgConnection,
     c: &Scope<'_>,
@@ -526,6 +549,7 @@ pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult
         "script" => render_script(conn, item).await,
         "snippet" => render_snippet(conn, item).await,
         "report" | "report_block" | "widget" => render_report(conn, item).await,
+        "dashboard" => render_dashboard(conn, item).await,
         "integration" => render_integration(conn, item).await,
         "kb_template" => render_kb_template(conn, item).await,
         "engine_project" => render_engine_project(conn, item).await,
@@ -641,6 +665,31 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
                        "project": project_field(item), "format": format, "content": content });
     Ok(File {
         contents: vec![document(item, ItemKind::Snippet, &file)?],
+        notes,
+        by,
+    })
+}
+
+async fn render_dashboard(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (name, description, spec, notes, by): (
+        String,
+        Option<String>,
+        Value,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT d.name, d.description, v.spec, v.notes, u.display_name \
+           FROM dashboards d JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = $2 \
+           LEFT JOIN users u ON u.id = v.created_by WHERE d.id = $1",
+    )
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let file = json!({ "name": name, "description": description,
+                       "range": spec["range"], "cells": spec["cells"] });
+    Ok(File {
+        contents: vec![document(item, ItemKind::Dashboard, &file)?],
         notes,
         by,
     })
