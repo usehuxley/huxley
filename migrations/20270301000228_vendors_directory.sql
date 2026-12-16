@@ -130,6 +130,26 @@ CREATE POLICY vendor_clients_all ON vendor_clients FOR ALL TO huxley_app
     USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
     WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
+-- A client can only be linked to a vendor of its own provider, whatever
+-- the caller's scope: a link is what makes the vendor readable from the
+-- client (vendors_read), so a session scoped to one client mustn't be able
+-- to link it to another provider's vendor. The check reads the vendor
+-- outside row-level security (the caller may not see it yet).
+CREATE FUNCTION huxley_vendor_clients_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM vendors v
+                    WHERE v.id = NEW.vendor_id
+                      AND v.org_id = huxley_provider_of(NEW.org_id)
+                      AND v.org_id <> NEW.org_id) THEN
+        RAISE EXCEPTION 'vendor % is not a vendor of the provider above organization %', NEW.vendor_id, NEW.org_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER vendor_clients_check BEFORE INSERT OR UPDATE ON vendor_clients
+    FOR EACH ROW EXECUTE FUNCTION huxley_vendor_clients_check();
+
 -- Whoever could see or keep vendors in purchasing or vendor risk keeps
 -- that in the directory.
 UPDATE roles SET permissions = permissions || '{vendor:read}'

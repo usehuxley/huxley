@@ -19,6 +19,8 @@ const PASSWORD: &str = "vendors api passphrase";
 
 struct Setup {
     app: axum::Router,
+    pools: TestPools,
+    root: Uuid,
     provider: Uuid,
     client: Uuid,
     other: Uuid,
@@ -68,6 +70,8 @@ async fn setup() -> Option<Setup> {
     let tech = login(&app, &user(&pools, Some(("technician", client))).await).await;
     Some(Setup {
         app,
+        pools,
+        root,
         provider,
         client,
         other,
@@ -464,4 +468,68 @@ async fn clients_see_the_vendors_they_use_and_pick_them_for_vendor_risk() {
         StatusCode::NO_CONTENT,
     )
     .await;
+}
+
+/// Linking a client to a vendor is what lets the client read it, so the
+/// database refuses links to another provider's vendor, even from a
+/// session scoped to the client (or to everything).
+#[tokio::test]
+async fn clients_cannot_be_linked_to_another_providers_vendors() {
+    let Some(s) = setup().await else { return };
+    let elsewhere = org(
+        &s.pools,
+        s.root,
+        huxley_orgs::OrgKind::Provider,
+        "Other MSP",
+    )
+    .await;
+    let theirs = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/vendors",
+            Some(json!({ "orgId": elsewhere, "vendor": { "name": unique("Their Supplier") } })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let theirs = Uuid::parse_str(theirs["id"].as_str().unwrap()).unwrap();
+    let ours = Uuid::parse_str(&s.vendor(&unique("Our Supplier")).await).unwrap();
+
+    let link = async |scope: OrgScope, vendor: Uuid| {
+        let mut tx = begin_scoped(&s.pools.app, &scope).await.unwrap();
+        let done = sqlx::query("INSERT INTO vendor_clients (vendor_id, org_id) VALUES ($1, $2)")
+            .bind(vendor)
+            .bind(s.client)
+            .execute(&mut *tx)
+            .await;
+        if done.is_ok() {
+            tx.commit().await.unwrap();
+        }
+        done
+    };
+    let refused = link(OrgScope::Orgs(vec![s.client]), theirs).await;
+    let err = refused.expect_err("a cross-provider link from client scope");
+    assert_eq!(
+        err.as_database_error()
+            .and_then(sqlx::error::DatabaseError::code)
+            .as_deref(),
+        Some("23514"),
+        "{err}"
+    );
+    assert!(link(OrgScope::System, theirs).await.is_err());
+    // The client still can't read the other provider's vendor.
+    let tech_sees = s.names(&s.tech, "/api/v1/vendors").await;
+    assert!(tech_sees.iter().all(|n| !n.starts_with("Their Supplier")));
+    // Its own provider's vendor links fine from the same scope.
+    link(OrgScope::Orgs(vec![s.client]), ours).await.unwrap();
+    // A client-scoped API call can't do it either.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/vendors/{theirs}/clients"),
+            Some(json!({ "orgId": s.client })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
