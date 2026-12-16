@@ -46,9 +46,9 @@
 								{c.name}
 							</a>
 							<p class="text-xs text-fg-subtle">
-								{c.tierName ?? 'No tier'}{#if c.vcioName}
-									· vCIO {c.vcioName}{/if}{#if c.vcisoName}
-									· vCISO {c.vcisoName}{/if}
+								{c.tierName ?? 'No tier'}{#if c.vcioNames.length > 0}
+									· vCIO {c.vcioNames.join(', ')}{/if}{#if c.vcisoNames.length > 0}
+									· vCISO {c.vcisoNames.join(', ')}{/if}
 							</p>
 						</div>
 						{#if c.openReviews}<Badge tone="info">Review open</Badge>{/if}

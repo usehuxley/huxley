@@ -305,7 +305,8 @@ pub async fn update_standard(
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct ClientsQuery {
-    /// Only the clients you advise (as vCIO, vCISO or account manager).
+    /// Only the clients you advise (as vCIO, vCISO or account manager on
+    /// their account team).
     #[serde(default)]
     pub mine: bool,
 }

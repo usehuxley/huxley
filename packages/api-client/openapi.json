@@ -4020,7 +4020,7 @@
 					{
 						"name": "mine",
 						"in": "query",
-						"description": "Only the clients you advise (as vCIO, vCISO or account manager).",
+						"description": "Only the clients you advise (as vCIO, vCISO or account manager on\ntheir account team).",
 						"required": false,
 						"schema": {
 							"type": "boolean"
@@ -42044,7 +42044,15 @@
 			"AdvisedClient": {
 				"type": "object",
 				"description": "A client in the advisory list.",
-				"required": ["orgId", "name", "misaligned", "due", "openReviews"],
+				"required": [
+					"orgId",
+					"name",
+					"vcioNames",
+					"vcisoNames",
+					"misaligned",
+					"due",
+					"openReviews"
+				],
 				"properties": {
 					"alignment": {
 						"type": ["number", "null"],
@@ -42074,25 +42082,48 @@
 					"tierName": {
 						"type": ["string", "null"]
 					},
-					"vcioName": {
-						"type": ["string", "null"]
+					"vcioNames": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Its vCIOs and vCISOs from the account team, first added first."
 					},
-					"vcisoName": {
-						"type": ["string", "null"]
+					"vcisoNames": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"AdvisoryAdvisor": {
+				"type": "object",
+				"description": "Someone advising a client, from its account team.",
+				"required": ["userId", "name", "email"],
+				"properties": {
+					"email": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
 					}
 				}
 			},
 			"AdvisoryProfile": {
 				"type": "object",
 				"description": "A client's profile. Every client has one; unsaved, it's empty.",
-				"required": ["orgId", "orgName", "stakeholders"],
+				"required": ["orgId", "orgName", "vcios", "vcisos", "accountManagers", "stakeholders"],
 				"properties": {
-					"accountManagerId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
-					"accountManagerName": {
-						"type": ["string", "null"]
+					"accountManagers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AdvisoryAdvisor"
+						}
 					},
 					"goals": {
 						"type": ["string", "null"]
@@ -42127,29 +42158,24 @@
 						"type": ["string", "null"],
 						"format": "date-time"
 					},
-					"vcioId": {
-						"type": ["string", "null"],
-						"format": "uuid"
+					"vcios": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AdvisoryAdvisor"
+						},
+						"description": "The client's vCIOs, vCISOs and account managers: from its account\nteam, first added first (the first is the primary one)."
 					},
-					"vcioName": {
-						"type": ["string", "null"]
-					},
-					"vcisoId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
-					"vcisoName": {
-						"type": ["string", "null"]
+					"vcisos": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AdvisoryAdvisor"
+						}
 					}
 				}
 			},
 			"AdvisoryProfileInput": {
 				"type": "object",
 				"properties": {
-					"accountManagerId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
 					"goals": {
 						"type": ["string", "null"]
 					},
@@ -42160,14 +42186,6 @@
 						"type": ["string", "null"]
 					},
 					"tierId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
-					"vcioId": {
-						"type": ["string", "null"],
-						"format": "uuid"
-					},
-					"vcisoId": {
 						"type": ["string", "null"],
 						"format": "uuid"
 					}

@@ -8,7 +8,7 @@ use huxley_api::{ApiConfig, AppState, router};
 use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
-use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::testing::{TestPools, ensure_root, isolated, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -142,6 +142,31 @@ impl Setup {
         assert_eq!(status, want, "{method} {uri}: {v}");
         v
     }
+
+    /// Puts `user` on the client's account team in the role named `role`.
+    async fn on_team(&self, user: &Value, role: &str) {
+        let roles = self
+            .ok("GET", "/api/v1/account-team-roles", None, StatusCode::OK)
+            .await;
+        let role = find(&roles, "name", role)["id"].clone();
+        self.ok(
+            "POST",
+            &format!("/api/v1/orgs/{}/account-team", self.client),
+            Some(json!({ "userId": user, "roleId": role })),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+}
+
+/// A user's id, by email.
+async fn user_id(pools: &TestPools, email: &str) -> Value {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    json!(id)
 }
 
 fn find<'a>(list: &'a Value, key: &str, value: &str) -> &'a Value {
@@ -251,13 +276,54 @@ async fn clients_are_profiled_reviewed_and_scored() {
         .ok(
             "PUT",
             &format!("/api/v1/advisory/clients/{client}/profile"),
-            Some(
-                json!({ "tierId": gold["id"], "vcioId": me["id"], "goals": "Open a second shop" }),
-            ),
+            Some(json!({ "tierId": gold["id"], "goals": "Open a second shop" })),
             StatusCode::OK,
         )
         .await;
     assert_eq!(profile["tierName"], format!("Gold {stamp}"));
+    assert_eq!(profile["vcios"], json!([]));
+
+    // Its advisors come from the account team: everyone in a role, first
+    // added first. The profile no longer sets them.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/advisory/clients/{client}/profile"),
+            Some(json!({ "vcioId": me["id"] })),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status}");
+    let second = user_id(
+        &s.pools,
+        &user(&s.pools, Some(("technician", s.client))).await,
+    )
+    .await;
+    s.on_team(&me["id"], "vCIO").await;
+    s.on_team(&second, "vCIO").await;
+    s.on_team(&second, "vCISO").await;
+    s.on_team(&me["id"], "Account Manager").await;
+    s.on_team(&me["id"], "Primary Technician").await;
+    let profile = s
+        .ok(
+            "GET",
+            &format!("/api/v1/advisory/clients/{client}/profile"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let ids = |k: &str| -> Vec<Value> {
+        profile[k]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["userId"].clone())
+            .collect()
+    };
+    assert_eq!(ids("vcios"), [me["id"].clone(), second.clone()]);
+    assert_eq!(ids("vcisos"), std::slice::from_ref(&second));
+    assert_eq!(ids("accountManagers"), [me["id"].clone()]);
+    assert_eq!(profile["goals"], "Open a second shop", "kept");
     let profile = s
         .ok(
             "POST",
@@ -443,6 +509,8 @@ async fn clients_are_profiled_reviewed_and_scored() {
         .await;
     let row = find(&mine, "orgId", &client);
     assert_eq!(row["misaligned"], 2);
+    assert_eq!(row["vcioNames"], json!(["Adv User", "Adv User"]));
+    assert_eq!(row["vcisoNames"], json!(["Adv User"]));
     assert_eq!(row["tierName"], format!("Gold {stamp}"));
 
     // Read-only users see but don't change.
@@ -1071,10 +1139,11 @@ async fn business_reviews_are_assembled_delivered_and_shared() {
     s.ok(
         "PUT",
         &format!("/api/v1/advisory/clients/{client}/profile"),
-        Some(json!({ "tierId": tier["id"], "vcioId": me["id"] })),
+        Some(json!({ "tierId": tier["id"] })),
         StatusCode::OK,
     )
     .await;
+    s.on_team(&me["id"], "vCIO").await;
     let ctx = RequestContext::system(Via::Workflow);
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
     let found = huxley_advisory::reviews::reminders(&mut tx, &ctx)
@@ -1329,13 +1398,7 @@ async fn dashboards_report_sources_and_review_helpers() {
     let Some(s) = setup().await else { return };
     let client = s.client.to_string();
     let me = s.ok("GET", "/api/v1/auth/me", None, StatusCode::OK).await;
-    s.ok(
-        "PUT",
-        &format!("/api/v1/advisory/clients/{client}/profile"),
-        Some(json!({ "vcioId": me["id"] })),
-        StatusCode::OK,
-    )
-    .await;
+    s.on_team(&me["id"], "vCISO").await;
 
     // A stale proposal and an overdue action item show on the workload.
     let rec = s
@@ -1473,4 +1536,118 @@ async fn s_name(s: &Setup) -> String {
         .fetch_one(&s.pools.owner)
         .await
         .unwrap()
+}
+
+/// Migration 240 moves the profile's vCIO, vCISO and account manager onto
+/// the account team: matching roles by name whatever their case, adding a
+/// missing one, and skipping anyone already holding the role.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the old state, the migration, the new state
+async fn profile_advisors_move_onto_the_account_team() {
+    let Some(db) = isolated("adv_team").await else {
+        return;
+    };
+    let pools = &db.pools;
+    let root = ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Client,
+        "Migrated Bakery",
+    )
+    .await
+    .unwrap()
+    .id;
+    let mut people = Vec::new();
+    for name in ["am", "vcio", "vciso"] {
+        let u = huxley_auth::create_user(
+            &mut tx,
+            &ctx,
+            &format!("{name}@migrated.example"),
+            name,
+            PASSWORD,
+        )
+        .await
+        .unwrap();
+        people.push(u.id);
+    }
+    tx.commit().await.unwrap();
+    let (am, advisor, security) = (people[0], people[1], people[2]);
+
+    // As before the migration: the slots, a vCIO role kept as "VCIO"
+    // already held by the same person, and no vCISO role in use.
+    let owner = &pools.owner;
+    sqlx::raw_sql(
+        "ALTER TABLE adv_profiles ADD COLUMN vcio_id uuid, ADD COLUMN vciso_id uuid, \
+            ADD COLUMN account_manager_id uuid; \
+         CREATE INDEX adv_profiles_advisors ON adv_profiles (vcio_id, vciso_id, account_manager_id); \
+         UPDATE crm_team_roles SET name = 'VCIO' WHERE name = 'vCIO'; \
+         UPDATE crm_team_roles SET archived_at = now() WHERE name = 'vCISO';",
+    )
+    .execute(owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO adv_profiles (org_id, vcio_id, vciso_id, account_manager_id) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(client)
+    .bind(advisor)
+    .bind(security)
+    .bind(am)
+    .execute(owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO crm_account_team (id, org_id, user_id, role_id) \
+         SELECT $1, $2, $3, id FROM crm_team_roles WHERE name = 'VCIO'",
+    )
+    .bind(Uuid::now_v7())
+    .bind(client)
+    .bind(advisor)
+    .execute(owner)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20270301000240_advisory_account_team.sql"
+    ))
+    .execute(owner)
+    .await
+    .unwrap();
+
+    let mut team: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT r.name, m.user_id FROM crm_account_team m JOIN crm_team_roles r ON r.id = m.role_id \
+         WHERE m.org_id = $1 AND r.archived_at IS NULL",
+    )
+    .bind(client)
+    .fetch_all(owner)
+    .await
+    .unwrap();
+    team.sort();
+    assert_eq!(
+        team,
+        [
+            ("Account Manager".to_owned(), am),
+            ("VCIO".to_owned(), advisor),
+            ("vCISO".to_owned(), security),
+        ]
+    );
+    let vcio_roles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM crm_team_roles WHERE lower(name) = 'vcio' AND archived_at IS NULL",
+    )
+    .fetch_one(owner)
+    .await
+    .unwrap();
+    assert_eq!(vcio_roles, 1, "matched, not duplicated");
+    let slots: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns \
+         WHERE table_name = 'adv_profiles' AND column_name IN ('vcio_id', 'vciso_id', 'account_manager_id')",
+    )
+    .fetch_one(owner)
+    .await
+    .unwrap();
+    assert_eq!(slots, 0);
 }

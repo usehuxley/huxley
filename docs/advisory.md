@@ -19,9 +19,10 @@ The advisory module (`advisory`) covers the vCIO and vCISO side of managed servi
 
 **Advisory → Advised Clients** lists your clients with their tier, vCIO and vCISO, and their alignment score. It also shows how many standards are misaligned or due for review, and any open review. **Only clients I advise** narrows it to clients where you're the vCIO, vCISO or account manager.
 
+A client's **advisors** are its vCIOs, vCISOs and account managers: whoever holds a role named **vCIO**, **vCISO** or **Account Manager** (in any capitalisation) on the client's [account team](crm.md#account-teams), kept in the **Account Team** card on the client's Overview. The advisory page shows them, with a **Manage Account Team** link there. A role may have several people; they're listed first added first, and where advisory needs just one (the vCIO a new business review is assigned to and who's told about it), it takes the first.
+
 A client's page holds its **profile**:
 - the tier
-- the vCIO, vCISO and account manager
 - business goals and priorities, and notes
 - **stakeholders**: the client's contacts, each in a role (decision maker, finance, technical contact, champion or other)
 
@@ -149,7 +150,7 @@ A review is assembled with what the person assembling it may read: the service s
 Templates can be added and changed through the API (`advisory:manage`).
 
 **Advisory → Standards → Business review cadence** sets how often each service tier gets each kind of review. The **Business review cadence** pack runs every weekday morning (the **Find business reviews due** step, `core.advisory.reviews_due`). For each client that's due within the lead time (three weeks), with no review already being prepared, it:
-- creates the next review, assigned to the client's vCIO
+- creates the next review, assigned to the client's vCIO (the first on its account team)
 - assembles it from that period's advisory data (the vCIO assembles it again for the rest)
 - raises `review.due` and tells the vCIO
 

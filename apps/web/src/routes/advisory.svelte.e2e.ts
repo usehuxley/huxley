@@ -1,4 +1,11 @@
-import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
+import {
+	expect,
+	request,
+	test,
+	type APIRequestContext,
+	type APIResponse,
+	type Page
+} from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
@@ -23,6 +30,13 @@ async function ok<T>(response: Promise<APIResponse>, status?: number) {
 	expect(r.ok(), text).toBeTruthy();
 	if (status) expect(r.status(), text).toBe(status);
 	return (text ? JSON.parse(text) : null) as T;
+}
+
+/** Puts a user on a client's account team, in the role named `role`. */
+async function onTeam(api: APIRequestContext, orgId: string, userId: string, role: string) {
+	const roles = await ok<{ id: string; name: string }[]>(api.get('/api/v1/account-team-roles'));
+	const roleId = roles.find((r) => r.name === role)!.id;
+	await ok(api.post(`/api/v1/orgs/${orgId}/account-team`, { data: { userId, roleId } }), 201);
 }
 
 test.describe('advisory', () => {
@@ -54,12 +68,15 @@ test.describe('advisory', () => {
 				data: { orgId: root, version: review.version }
 			})
 		);
-		await ok(
+		const bakery = await ok<{ id: string }>(
 			api.post('/api/v1/orgs', {
 				data: { parentId: root, kind: 'client', name: `Bakery ${stamp}` }
 			})
 		);
 		await ok(api.post('/api/v1/advisory/tiers', { data: { name: `Gold ${stamp}` } }));
+		// Its vCIO comes from the account team.
+		const me = await ok<{ id: string; displayName: string }>(api.get('/api/v1/auth/me'));
+		await onTeam(api, bakery.id, me.id, 'vCIO');
 		await api.dispose();
 
 		await signIn(page);
@@ -72,7 +89,14 @@ test.describe('advisory', () => {
 		await page.getByRole('link', { name: `Bakery ${stamp}` }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Bakery ${stamp}`);
 
-		// The profile: a tier and a vCIO.
+		// Its advisors, from the account team, kept on the client's page.
+		await expect(page.getByLabel('Advisors')).toContainText(me.displayName);
+		await expect(page.getByRole('link', { name: 'Manage Account Team' })).toHaveAttribute(
+			'href',
+			`/clients/${bakery.id}`
+		);
+
+		// The profile: a tier and goals.
 		await page.locator('#pf-tier').selectOption({ label: `Gold ${stamp}` });
 		await page.locator('#pf-goals').fill('Open a second shop next year');
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -315,7 +339,7 @@ test.describe('advisory', () => {
 				data: { parentId: root, kind: 'client', name: `Clinic ${stamp}` }
 			})
 		);
-		await ok(api.put(`/api/v1/advisory/clients/${client.id}/profile`, { data: { vcioId: me.id } }));
+		await onTeam(api, client.id, me.id, 'vCIO');
 		await ok(
 			api.post('/api/v1/advisory/action-items', {
 				data: { orgId: client.id, title: `Overdue ${stamp}`, side: 'msp', dueOn: '2020-01-01' }

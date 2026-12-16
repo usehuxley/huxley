@@ -18,7 +18,7 @@ Each organization has a few company details:
 
 ## Account teams
 
-A client's **account team** says who at your end looks after it, and as what: Account Manager, Primary Technician, Backup Technician, vCIO, or a role of your own. One person can hold several roles at a client, and a role can have several people. Set it in the **Account Team** card on the client's Overview (with `crm:manage`); keep the list of roles under **Settings → Account Team Roles** (with `crm:configure`). Archiving a role stops it being offered; the people holding it keep it until they're taken off.
+A client's **account team** says who at your end looks after it, and as what: Account Manager, Primary Technician, Backup Technician, vCIO, vCISO, or a role of your own. One person can hold several roles at a client, and a role can have several people. Set it in the **Account Team** card on the client's Overview (with `crm:manage`); keep the list of roles under **Settings → Account Team Roles** (with `crm:configure`). Archiving a role stops it being offered; the people holding it keep it until they're taken off. The advisory module reads a client's vCIOs, vCISOs and account managers from here, by those role names (see [Advisory](advisory.md#client-profiles)); renaming one of those roles takes its people out of advisory.
 
 An account team grants nothing: what people can see and do still comes from their role assignments, and tickets still go to queues and their members. It's for knowing who to ask, and for workflows: `core.company.get` returns the team, and changes emit `account_team.added` and `account_team.removed`.
 

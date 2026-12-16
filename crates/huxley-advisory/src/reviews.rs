@@ -1339,15 +1339,17 @@ pub async fn reminders(
     ctx: &RequestContext,
 ) -> AdvisoryResult<Vec<Reminder>> {
     let today = OffsetDateTime::now_utc().date();
-    let due: Vec<DueRow> = sqlx::query_as(
+    // The review goes to the client's primary (first-added) vCIO.
+    let due: Vec<DueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT o.id AS org_id, o.name AS org_name, c.template_id, t.name AS template_name, c.every_months, c.lead_days, \
             (SELECT max(b.period_end) FROM adv_business_reviews b WHERE b.org_id = o.id AND b.template_id = c.template_id \
-               AND b.status <> 'cancelled') AS last_end, p.vcio_id \
+               AND b.status <> 'cancelled') AS last_end, ({vcio} LIMIT 1) AS vcio_id \
          FROM adv_profiles p JOIN organizations o ON o.id = p.org_id AND o.status = 'active' \
            JOIN adv_tier_cadences c ON c.tier_id = p.tier_id JOIN adv_review_templates t ON t.id = c.template_id AND t.active \
          WHERE NOT EXISTS (SELECT 1 FROM adv_business_reviews b WHERE b.org_id = o.id AND b.template_id = c.template_id \
              AND b.status IN ('preparing', 'ready'))",
-    )
+        vcio = crate::profiles::holders_sql("m.user_id", "o.id", "vcio"),
+    )))
     .fetch_all(&mut *conn)
     .await?;
     let mut out = Vec::new();
@@ -1394,12 +1396,13 @@ pub async fn reminders(
             recipient: d.vcio_id.map(|u| format!("user:{u}")),
         });
     }
-    let overdue: Vec<Overdue> = sqlx::query_as(
+    let overdue: Vec<Overdue> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE adv_action_items i SET overdue_notified = true FROM organizations o \
          WHERE o.id = i.org_id AND i.status = 'open' AND i.due_on < current_date AND NOT i.overdue_notified \
          RETURNING i.id, i.org_id, o.name, i.title, i.due_on, i.owner_user_id, \
-            (SELECT p.vcio_id FROM adv_profiles p WHERE p.org_id = i.org_id)",
-    )
+            ({vcio} LIMIT 1)",
+        vcio = crate::profiles::holders_sql("m.user_id", "i.org_id", "vcio"),
+    )))
     .fetch_all(&mut *conn)
     .await?;
     for (id, org, org_name, title, due_on, owner, vcio) in overdue {

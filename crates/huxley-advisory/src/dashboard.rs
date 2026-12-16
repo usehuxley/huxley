@@ -41,16 +41,18 @@ pub struct Workload {
 }
 
 /// The workload of clients advised by `advisor` (as vCIO, vCISO or account
-/// manager), or every client the scope sees.
+/// manager on their account team), or every client the scope sees.
 pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> AdvisoryResult<Workload> {
     // Clients in view: advised by them, when asked.
-    const MINE: &str = "($1::uuid IS NULL OR EXISTS (SELECT 1 FROM adv_profiles p WHERE p.org_id = o.id \
-        AND $1 IN (p.vcio_id, p.vciso_id, p.account_manager_id)))";
+    let mine = format!(
+        "($1::uuid IS NULL OR {})",
+        crate::profiles::advises_sql("o.id", "$1")
+    );
     let upcoming_reviews = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT o.id AS org_id, o.name AS org_name, b.title, coalesce(b.meeting_at::date, b.due_on) AS \"on\", \
             '/advisory/business-reviews/' || b.id AS link \
          FROM adv_business_reviews b JOIN organizations o ON o.id = b.org_id \
-         WHERE b.status IN ('preparing', 'ready') AND {MINE} \
+         WHERE b.status IN ('preparing', 'ready') AND {mine} \
          ORDER BY coalesce(b.meeting_at::date, b.due_on) NULLS LAST LIMIT 50"
     )))
     .bind(advisor)
@@ -60,7 +62,7 @@ pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> Advisor
         "SELECT o.id AS org_id, o.name AS org_name, b.title, coalesce(b.meeting_at::date, b.due_on) AS \"on\", \
             '/advisory/business-reviews/' || b.id AS link \
          FROM adv_business_reviews b JOIN organizations o ON o.id = b.org_id \
-         WHERE b.status = 'preparing' AND (b.due_on < current_date OR b.meeting_at < now() + interval '2 days') AND {MINE} \
+         WHERE b.status = 'preparing' AND (b.due_on < current_date OR b.meeting_at < now() + interval '2 days') AND {mine} \
          ORDER BY coalesce(b.meeting_at::date, b.due_on) LIMIT 50"
     )))
     .bind(advisor)
@@ -76,7 +78,7 @@ pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> Advisor
                WHERE b.org_id = o.id AND b.template_id = c.template_id AND b.status = 'delivered') last \
          WHERE (last.end_on IS NULL OR last.end_on + make_interval(months => c.every_months) < current_date) \
            AND NOT EXISTS (SELECT 1 FROM adv_business_reviews b WHERE b.org_id = o.id AND b.template_id = c.template_id \
-               AND b.status IN ('preparing', 'ready')) AND {MINE} \
+               AND b.status IN ('preparing', 'ready')) AND {mine} \
          ORDER BY \"on\" NULLS FIRST LIMIT 50"
     )))
     .bind(advisor)
@@ -95,7 +97,7 @@ pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> Advisor
                WHERE r.org_id = o.id AND r.status = 'completed') last \
          WHERE o.kind = 'client' AND o.status = 'active' AND p.org_id IS NOT NULL AND due.n > 0 \
            AND (last.done_on IS NULL OR last.done_on < current_date - 365) \
-           AND NOT EXISTS (SELECT 1 FROM adv_alignment_reviews r WHERE r.org_id = o.id AND r.status = 'open') AND {MINE} \
+           AND NOT EXISTS (SELECT 1 FROM adv_alignment_reviews r WHERE r.org_id = o.id AND r.status = 'open') AND {mine} \
          ORDER BY last.done_on NULLS FIRST, o.name LIMIT 50"
     )))
     .bind(advisor)
@@ -105,7 +107,7 @@ pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> Advisor
         "SELECT o.id AS org_id, o.name AS org_name, r.title, r.updated_at::date AS \"on\", \
             '/advisory/clients/' || o.id || '/plan' AS link \
          FROM adv_recommendations r JOIN organizations o ON o.id = r.org_id \
-         WHERE r.status = 'proposed' AND r.updated_at < now() - interval '14 days' AND {MINE} \
+         WHERE r.status = 'proposed' AND r.updated_at < now() - interval '14 days' AND {mine} \
          ORDER BY r.updated_at LIMIT 50"
     )))
     .bind(advisor)
@@ -115,7 +117,7 @@ pub async fn workload(conn: &mut PgConnection, advisor: Option<Uuid>) -> Advisor
         "SELECT o.id AS org_id, o.name AS org_name, i.title, i.due_on AS \"on\", \
             coalesce('/advisory/business-reviews/' || i.review_id, '/advisory/clients/' || o.id) AS link \
          FROM adv_action_items i JOIN organizations o ON o.id = i.org_id \
-         WHERE i.status = 'open' AND i.due_on < current_date AND {MINE} \
+         WHERE i.status = 'open' AND i.due_on < current_date AND {mine} \
          ORDER BY i.due_on LIMIT 50"
     )))
     .bind(advisor)

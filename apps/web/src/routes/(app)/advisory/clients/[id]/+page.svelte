@@ -38,6 +38,13 @@
 	const box =
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg';
 	const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)}%`);
+	const names = (list: { name: string }[]) => list.map((a) => a.name).join(', ');
+	// The advisory roles on the client's account team, first added first.
+	let advisors = $derived([
+		{ role: 'vCIO', people: p.vcios },
+		{ role: 'vCISO', people: p.vcisos },
+		{ role: 'Account Manager', people: p.accountManagers }
+	]);
 </script>
 
 <svelte:head>
@@ -53,8 +60,8 @@
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">{p.orgName}</h1>
 			<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-subtle">
 				<span>
-					{p.tierName ?? 'No tier'}{#if p.vcioName}
-						· vCIO {p.vcioName}{/if}
+					{p.tierName ?? 'No tier'}{#if p.vcios.length > 0}
+						· vCIO {names(p.vcios)}{/if}
 				</span>
 				<Badge tone={scoreTone(score.score)}>
 					{score.score == null ? 'Not scored yet' : `${pct(score.score)} aligned`}
@@ -308,7 +315,35 @@
 		</div>
 	</div>
 
-	<Card title="Profile" description="Their goals and priorities, and who advises them.">
+	<Card
+		title="Advisors"
+		description="From the client's account team. Where a role has several people, the first added is the primary one: new business reviews are assigned to the first vCIO."
+	>
+		<dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]" aria-label="Advisors">
+			{#each advisors as a (a.role)}
+				<dt class="font-medium text-fg-muted">{a.role}</dt>
+				<dd class="text-fg">
+					{#if a.people.length === 0}
+						<span class="text-fg-subtle">Nobody</span>
+					{:else}
+						{names(a.people)}
+					{/if}
+				</dd>
+			{/each}
+		</dl>
+		{#if data.canSeeTeam}
+			<div class="mt-4 border-t border-border pt-4">
+				<a
+					href={resolve('/(app)/clients/[id]', { id: p.orgId })}
+					class="inline-flex items-center rounded-control border border-border-strong px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface-sunken"
+				>
+					Manage Account Team
+				</a>
+			</div>
+		{/if}
+	</Card>
+
+	<Card title="Profile" description="Their service tier, goals and priorities.">
 		<form
 			method="POST"
 			action="?/profile"
@@ -322,20 +357,6 @@
 						name="tierId"
 						value={p.tierId ?? ''}
 						options={[{ value: '', label: 'None' }, ...data.tiers]}
-					/>
-				</Field>
-				<Field label="vCIO" for="pf-vcio">
-					<Select id="pf-vcio" name="vcioId" value={p.vcioId ?? ''} options={people} />
-				</Field>
-				<Field label="vCISO" for="pf-vciso">
-					<Select id="pf-vciso" name="vcisoId" value={p.vcisoId ?? ''} options={people} />
-				</Field>
-				<Field label="Account manager" for="pf-am">
-					<Select
-						id="pf-am"
-						name="accountManagerId"
-						value={p.accountManagerId ?? ''}
-						options={people}
 					/>
 				</Field>
 				<Field label="Business goals" for="pf-goals" class="sm:col-span-2">
