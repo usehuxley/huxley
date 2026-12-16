@@ -23,7 +23,7 @@ Things to know about installing:
   - Each page is listed with **Adds**, **Updates**, **No changes** or **Stays**, and **View** opens it as the pack has it (with **What changes** when it differs from the page here).
 - **Packs never overwrite** what they didn't install. A conflict blocks the install until you rename or remove the other item.
 - **Upgrading** (uploading a newer version) updates what the pack installed, in place:
-  - forms, scripts and snippets get a new published version, unless they're unchanged
+  - forms, scripts, snippets, reports and report blocks get a new published version, unless they're unchanged
   - workflows get a new published version: triggers that are on in the live version stay on, and new ones arrive off
   - integration specs are updated. When the pack's overlay differs from yours, the review shows both (under **View**) and you choose: tick **Replace this integration's overlay with the pack's**, or leave it unticked to keep yours. The API takes them as `replaceOverlays` (integration keys) when installing.
   - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
@@ -115,7 +115,7 @@ With the registry configured ([From a registry](#from-a-registry)), they're list
 
 ## Exporting a pack
 
-**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets, knowledge templates (without their category) and datasets (their columns and primary key, never their rows) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets, reports and report blocks (their published versions), knowledge templates (without their category) and datasets (their columns and primary key, never their rows) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
 
 An [engine project's](engine-projects.md#making-a-pack-of-a-project) **Pack** tab exports the same way, with the project's items and everything they need found and ticked for you. With **Include project and knowledge pages** ticked (it is to start with), the pack also carries the project and its knowledge pages (`projectId` in the API).
 
@@ -139,6 +139,8 @@ workflows/<key>.yaml       an HWF workflow
 forms/<key>.yaml           a form document (kind: Form; spec: schema, ui, action_for, portal, portal_category)
 scripts/<key>.yaml         a script document (kind: Script; spec: language, parameters), with scripts/<key>.ps1, .py or .js
 snippets/<key>.yaml        a snippet document (kind: Snippet; spec: format, content) (see Snippets)
+reports/<key>.yaml         a report document (kind: Report; spec: record, page, parameters, data, blocks or template) (see Reports)
+report-blocks/<key>.yaml   a report block document (kind: ReportBlock; spec: blocks or template)
 kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
 templates/<key>.yaml       a template, in the built-in templates' format
 datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }

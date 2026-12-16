@@ -32,6 +32,8 @@ pub const FOLDERS: &[&str] = &[
     "forms/",
     "scripts/",
     "snippets/",
+    "reports/",
+    "report-blocks/",
     "kb-templates/",
     "templates/",
     "datasets/",
@@ -88,6 +90,14 @@ pub struct Contents {
     /// of the pack's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snippets: Vec<String>,
+    /// Reports (`reports/<key>.yaml`, ADR-133: a `kind: Report` document).
+    /// Installing adds them, or publishes a new version of the pack's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<String>,
+    /// Report blocks (`report-blocks/<key>.yaml`: a `kind: ReportBlock`
+    /// document), which the pack's reports include.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub report_blocks: Vec<String>,
     /// Knowledge templates (`kb-templates/<key>.yaml`: `name`,
     /// `description`, `title`, `body`, `visibility` and `tags`). Installing
     /// adds them, or updates the pack's own.
@@ -339,6 +349,18 @@ impl Manifest {
                 .snippets
                 .iter()
                 .map(|k| format!("snippets/{k}.yaml")),
+        );
+        out.extend(
+            self.contents
+                .reports
+                .iter()
+                .map(|k| format!("reports/{k}.yaml")),
+        );
+        out.extend(
+            self.contents
+                .report_blocks
+                .iter()
+                .map(|k| format!("report-blocks/{k}.yaml")),
         );
         out.extend(
             self.contents

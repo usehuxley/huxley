@@ -1,6 +1,6 @@
 # Git sync
 
-Git sync commits what an organization publishes (workflows, forms, scripts, snippets, integrations and knowledge templates), and its [engine projects](engine-projects.md) with their knowledge pages, to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
+Git sync commits what an organization publishes (workflows, forms, scripts, snippets, reports, report blocks, integrations and knowledge templates), and its [engine projects](engine-projects.md) with their knowledge pages, to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
 
 It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync takes what's published in Huxley to the repository, and `huxley sync push`, run by hand or by CI, takes changes made in the repository back to Huxley. Use either one, or both.
 
@@ -43,6 +43,8 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 | Forms | `forms/<folder>/<key>.yaml`: a `kind: Form` document (schema and field hints in `spec`) | A version is published, or its tags change |
 | Scripts | `scripts/<folder>/<key>.yaml`, a `kind: Script` document (language, parameters), and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
 | Snippets | `snippets/<folder>/<key>.yaml`: a `kind: Snippet` document (format and text) | A version is saved, or its tags change |
+| Reports | `reports/<folder>/<key>.yaml`: a `kind: Report` document ([Reports](reports.md)) | A version is published, or its tags change |
+| Report blocks | `report-blocks/<folder>/<key>.yaml`: a `kind: ReportBlock` document | A version is published, or its tags change |
 | Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
 | Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
 | Engine projects | `engine-projects/<key>/project.yaml` (name, description, tags, archived) and `engine-projects/<key>/knowledge/<NN>-<slug>.md` for each knowledge page | The project or a page changes, or the pages are reordered |

@@ -24,10 +24,12 @@ pub enum Kind {
     Datasets,
     Integrations,
     KbTemplates,
+    Reports,
+    ReportBlocks,
 }
 
 impl Kind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Workflows,
         Self::Forms,
         Self::Scripts,
@@ -35,6 +37,8 @@ impl Kind {
         Self::Datasets,
         Self::Integrations,
         Self::KbTemplates,
+        Self::Reports,
+        Self::ReportBlocks,
     ];
 
     /// As a pack's contents name it (`kb_templates`).
@@ -47,6 +51,8 @@ impl Kind {
             Self::Datasets => "datasets",
             Self::Integrations => "integrations",
             Self::KbTemplates => "kb_templates",
+            Self::Reports => "reports",
+            Self::ReportBlocks => "report_blocks",
         }
     }
 }
@@ -200,6 +206,12 @@ fn step(kind: &str, step: &Json, refs: &mut Refs) {
         "wait_for_callback" => refs.add_integration(&step["send"]["action"]),
         "dataset.query" | "dataset.upsert" => refs.add(Kind::Datasets, &with["dataset"]),
         "core.kb.template" | "core.kb.draft" => refs.add(Kind::KbTemplates, &with["template"]),
+        // A record kind's name (`invoice`) renders that kind's PDF: no report needed.
+        "core.report.send"
+            if !literal(&with["report"]).is_some_and(|k| RECORD_KINDS.contains(&k)) =>
+        {
+            refs.add(Kind::Reports, &with["report"]);
+        }
         _ => {}
     }
 }
@@ -223,6 +235,49 @@ pub fn form_refs(parts: &[&Json]) -> Refs {
     let mut refs = Refs::default();
     for part in parts {
         walk(part, &mut refs);
+    }
+    refs
+}
+
+/// Record kinds `core.report.send` takes in place of a report's key.
+const RECORD_KINDS: &[&str] = &[
+    "invoice",
+    "quote",
+    "purchase_order",
+    "business_review",
+    "ticket",
+];
+
+/// What a report's or report block's specs (draft and published) name:
+/// the report blocks they include (a `block` block, or
+/// `include "block:<key>"` in a template or markup).
+pub fn report_refs(specs: &[&Json]) -> Refs {
+    fn walk(value: &Json, refs: &mut Refs) {
+        match value {
+            Json::Array(items) => items.iter().for_each(|v| walk(v, refs)),
+            Json::Object(map) => {
+                if map.get("type").and_then(Json::as_str) == Some("block") {
+                    refs.add(Kind::ReportBlocks, &map["key"]);
+                }
+                map.values().for_each(|v| walk(v, refs));
+            }
+            Json::String(text) => {
+                for part in text.split("block:").skip(1) {
+                    let key: String = part
+                        .chars()
+                        .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+                        .collect();
+                    if !key.is_empty() {
+                        refs.items.insert((Kind::ReportBlocks, key));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut refs = Refs::default();
+    for spec in specs {
+        walk(spec, &mut refs);
     }
     refs
 }
@@ -490,5 +545,36 @@ mod tests {
             form_starters([(&one, &listens), (&two, &other)], "intake"),
             ["listens"]
         );
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn reports_and_the_blocks_they_include_are_dependencies() {
+        let workflow = json!({ "spec": { "steps": [
+            { "id": "a", "type": "core.report.send", "with": { "report": "monthly", "to": "x@example.com" } },
+            { "id": "b", "type": "core.report.send", "with": { "report": "invoice", "record_id": "{{ trigger.subject_id }}" } }
+        ] } });
+        let refs = workflow_refs(&workflow);
+        assert!(refs.items.contains(&(Kind::Reports, "monthly".into())));
+        assert!(
+            !refs
+                .items
+                .iter()
+                .any(|(k, key)| *k == Kind::Reports && key == "invoice")
+        );
+        let spec = json!({ "blocks": [{ "type": "block", "key": "letterhead" },
+                                      { "type": "markup", "content": "{% include \"block:cover\" %}" }] });
+        let refs = report_refs(&[&spec]);
+        assert!(
+            refs.items
+                .contains(&(Kind::ReportBlocks, "letterhead".into()))
+        );
+        assert!(refs.items.contains(&(Kind::ReportBlocks, "cover".into())));
     }
 }

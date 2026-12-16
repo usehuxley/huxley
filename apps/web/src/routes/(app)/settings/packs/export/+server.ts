@@ -10,6 +10,8 @@ const KINDS = [
 	'forms',
 	'scripts',
 	'snippets',
+	'reports',
+	'reportBlocks',
 	'kbTemplates',
 	'datasets'
 ] as const;

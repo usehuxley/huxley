@@ -26,7 +26,7 @@ pub enum PackCommand {
     },
     /// Build a pack from a folder: `pack.yaml` (the manifest, without
     /// `files`) and its content folders (integrations/, workflows/, forms/,
-    /// scripts/, snippets/, kb-templates/, templates/, datasets/, frameworks/, standards/
+    /// scripts/, snippets/, reports/, report-blocks/, kb-templates/, templates/, datasets/, frameworks/, standards/
     /// and docs/).
     Build {
         dir: PathBuf,
@@ -247,6 +247,8 @@ fn inspect(file: &Path, trust: &[String]) -> anyhow::Result<()> {
         ("Forms", &c.forms),
         ("Scripts", &c.scripts),
         ("Snippets", &c.snippets),
+        ("Reports", &c.reports),
+        ("Report blocks", &c.report_blocks),
         ("Knowledge templates", &c.kb_templates),
         ("Templates", &c.templates),
         ("Datasets", &c.datasets),

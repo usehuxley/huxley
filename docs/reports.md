@@ -115,6 +115,22 @@ To change how invoices look: start a report from the built-in invoice (`GET /api
 
 In a workflow, a report's queries cover the run's organization and those below it, and a record must be there too. A record kind's name renders the report chosen for that kind (or the built-in one), unless a report has that key. While an active workflow sends a report, the report can't be deleted.
 
+## Packs and Git sync
+
+Reports and report blocks travel like snippets: a pack carries their published versions as `reports/<key>.yaml` and `report-blocks/<key>.yaml` (`kind: Report` and `kind: ReportBlock` documents), installing publishes them (report blocks first), and Git sync commits each published version under `reports/` and `report-blocks/`; `huxley sync push` publishes changed files. A project's **Pack** tab brings the report blocks its reports include, and the reports its workflows send with `core.report.send`.
+
+```yaml
+apiVersion: usehuxley.io/v1
+kind: ReportBlock
+metadata:
+  key: letterhead
+  name: Letterhead
+spec:
+  blocks:
+    - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+    - { type: text, text: "**{{ brand.name }}**", style: { align: right } }
+```
+
 ## Code mode and markup
 
 The designer's code view shows the template the blocks compile to. A report can instead have a hand-written `template`: minijinja that renders **report markup**, a small XML vocabulary like HTML:

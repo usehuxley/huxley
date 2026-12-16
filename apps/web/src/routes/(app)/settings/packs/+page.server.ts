@@ -29,6 +29,8 @@ export const load: PageServerLoad = async (event) => {
 		forms,
 		scripts,
 		snippets,
+		reports,
+		reportBlocks,
 		kbTemplates,
 		datasets,
 		history
@@ -40,6 +42,8 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/forms'),
 		client.GET('/api/v1/scripts'),
 		client.GET('/api/v1/snippets'),
+		client.GET('/api/v1/reports'),
+		client.GET('/api/v1/report-blocks'),
 		client.GET('/api/v1/kb/templates'),
 		client.GET('/api/v1/datasets'),
 		client.GET('/api/v1/packs/history', { params: { query: { orgId } } })
@@ -62,6 +66,8 @@ export const load: PageServerLoad = async (event) => {
 			forms: here(forms.data),
 			scripts: here(scripts.data),
 			snippets: here(snippets.data),
+			reports: here(reports.data),
+			reportBlocks: here(reportBlocks.data),
 			kbTemplates: here(kbTemplates.data),
 			datasets: here(datasets.data)
 		}

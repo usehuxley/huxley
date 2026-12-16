@@ -306,6 +306,7 @@ pub(crate) const fn read_permission(kind: Kind) -> &'static str {
         Kind::Integrations => permissions::INTEGRATION_READ,
         // Writers read templates to start articles.
         Kind::KbTemplates => permissions::KB_WRITE,
+        Kind::Reports | Kind::ReportBlocks => permissions::REPORT_READ,
     }
 }
 
@@ -353,6 +354,22 @@ fn query(kind: Kind) -> &'static str {
                LEFT JOIN snippet_versions v ON v.snippet_id = x.id AND v.version = x.current_version \
               WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
         }
+        Kind::Reports => {
+            "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
+                    nlevel(o.path) AS depth, \
+                    CASE WHEN x.org_id = $1 THEN jsonb_build_array(x.draft, v.spec) END AS content \
+               FROM reports x JOIN organizations o ON o.id = x.org_id \
+               LEFT JOIN report_versions v ON v.report_id = x.id AND v.version = x.current_version \
+              WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
+        }
+        Kind::ReportBlocks => {
+            "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
+                    nlevel(o.path) AS depth, \
+                    CASE WHEN x.org_id = $1 THEN jsonb_build_array(x.draft, v.spec) END AS content \
+               FROM report_blocks x JOIN organizations o ON o.id = x.org_id \
+               LEFT JOIN report_block_versions v ON v.block_id = x.id AND v.version = x.current_version \
+              WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
+        }
         Kind::Scripts => {
             "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
                     nlevel(o.path) AS depth, NULL::jsonb AS content \
@@ -396,6 +413,10 @@ fn refs_of(kind: Kind, content: &JsonValue) -> Option<Refs> {
                 .filter_map(JsonValue::as_str)
                 .collect();
             Some(dependencies::snippet_refs(&texts))
+        }
+        Kind::Reports | Kind::ReportBlocks => {
+            let specs: Vec<&JsonValue> = content.as_array()?.iter().collect();
+            Some(dependencies::report_refs(&specs))
         }
         _ => None,
     }

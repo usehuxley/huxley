@@ -18457,6 +18457,16 @@ export interface components {
 			 *     adds them, or updates the pack's own.
 			 */
 			kb_templates?: string[];
+			/**
+			 * @description Report blocks (`report-blocks/<key>.yaml`: a `kind: ReportBlock`
+			 *     document), which the pack's reports include.
+			 */
+			report_blocks?: string[];
+			/**
+			 * @description Reports (`reports/<key>.yaml`, ADR-133: a `kind: Report` document).
+			 *     Installing adds them, or publishes a new version of the pack's own.
+			 */
+			reports?: string[];
 			scripts?: string[];
 			/**
 			 * @description Snippets (`snippets/<key>.yaml`: `name`, `description`, `tags`,
@@ -19203,7 +19213,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		DependencyKind:
-			'workflows' | 'forms' | 'scripts' | 'snippets' | 'datasets' | 'integrations' | 'kbTemplates';
+			| 'workflows'
+			| 'forms'
+			| 'scripts'
+			| 'snippets'
+			| 'datasets'
+			| 'integrations'
+			| 'kbTemplates'
+			| 'reports'
+			| 'reportBlocks';
 		/** @description The neighborhood of an asset, for its dependency map. */
 		DependencyMap: {
 			edges: components['schemas']['MapEdge'][];
@@ -20288,6 +20306,9 @@ export interface components {
 			 */
 			projectId?: string | null;
 			publisher?: string;
+			reportBlocks?: string[];
+			/** @description Reports and report blocks (ADR-133): their published versions. */
+			reports?: string[];
 			scripts?: string[];
 			snippets?: string[];
 			/** @description Semver, e.g. `1.0.0`. */
@@ -20931,7 +20952,8 @@ export interface components {
 			content: string;
 			key: string;
 			/**
-			 * @description workflow, form, script, snippet, integration, `kb_template` or
+			 * @description workflow, form, script, snippet, report, `report_block`,
+			 *     integration, `kb_template` or
 			 *     `engine_project`.
 			 */
 			kind: string;

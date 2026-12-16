@@ -1172,3 +1172,51 @@ async fn engine_projects_are_committed_with_their_pages() {
         repo.files("main").keys()
     );
 }
+
+/// A report in a folder and the report block it includes.
+const REPORTS: &str = "INSERT INTO folders (id, org_id, kind, name) VALUES ('00000000-0000-7000-8000-00000000f0b1', $ORG, 'report', 'Clients');
+         INSERT INTO reports (id, org_id, key, name, description, draft, current_version, folder_id) VALUES
+           ('00000000-0000-7000-8000-0000000000b1', $ORG, 'monthly', 'Monthly', 'For clients',
+            '{\"blocks\": [{\"type\": \"block\", \"key\": \"letterhead\"}]}', 1, '00000000-0000-7000-8000-00000000f0b1');
+         INSERT INTO report_versions (report_id, version, org_id, spec) VALUES
+           ('00000000-0000-7000-8000-0000000000b1', 1, $ORG,
+            '{\"page\": {\"size\": \"a4\", \"orientation\": \"portrait\"}, \"blocks\": [{\"type\": \"block\", \"key\": \"letterhead\"}]}');
+         INSERT INTO report_blocks (id, org_id, key, name, draft, current_version) VALUES
+           ('00000000-0000-7000-8000-0000000000b2', $ORG, 'letterhead', 'Letterhead',
+            '{\"blocks\": [{\"type\": \"text\", \"text\": \"Acme\"}]}', 1);
+         INSERT INTO report_block_versions (block_id, version, org_id, spec) VALUES
+           ('00000000-0000-7000-8000-0000000000b2', 1, $ORG, '{\"blocks\": [{\"type\": \"text\", \"text\": \"Acme\"}]}');";
+
+#[tokio::test]
+async fn reports_and_report_blocks_are_committed() {
+    let Some(db) = isolated("git_sync_reports").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let org = ensure_root(&pools).await;
+    let engine = engine(&pools);
+    let ctx = RequestContext::system(Via::System);
+    let repo = repo_with_readme();
+    let base = serve(github(repo.clone())).await;
+    run(&pools, org, REPORTS).await;
+    engine
+        .save_git_connection(&ctx, org, &github_input(&base))
+        .await
+        .unwrap();
+    assert_eq!(engine.sync_git().await.unwrap(), 2);
+    let repo = repo.lock().unwrap();
+    let files = repo.files("main");
+    let report = &files["huxley/reports/Clients/monthly.yaml"];
+    assert!(
+        report.starts_with(
+            "apiVersion: usehuxley.io/v1\nkind: Report\nmetadata:\n  key: monthly\n  name: Monthly\n  description: For clients\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("  page:\n") && report.contains("key: letterhead"),
+        "{report}"
+    );
+    let block = &files["huxley/report-blocks/letterhead.yaml"];
+    assert!(block.contains("kind: ReportBlock"), "{block}");
+}

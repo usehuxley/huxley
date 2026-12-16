@@ -53,8 +53,11 @@ const ITEM_SPEC: &[&str] = &[
     "action_for",
     "portal",
     "portal_category",
+    "record",
+    "page",
+    "data",
 ];
-const ITEM_SPEC_LAST: &[&str] = &["content"];
+const ITEM_SPEC_LAST: &[&str] = &["content", "blocks", "template"];
 const TRIGGER_FIRST: &[&str] = &["type", "id", "disabled"];
 
 /// A JSON value with its object keys in a chosen order.

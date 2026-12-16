@@ -49567,6 +49567,20 @@
 						},
 						"description": "Knowledge templates (`kb-templates/<key>.yaml`: `name`,\n`description`, `title`, `body`, `visibility` and `tags`). Installing\nadds them, or updates the pack's own."
 					},
+					"report_blocks": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Report blocks (`report-blocks/<key>.yaml`: a `kind: ReportBlock`\ndocument), which the pack's reports include."
+					},
+					"reports": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Reports (`reports/<key>.yaml`, ADR-133: a `kind: Report` document).\nInstalling adds them, or publishes a new version of the pack's own."
+					},
 					"scripts": {
 						"type": "array",
 						"items": {
@@ -51237,7 +51251,9 @@
 					"snippets",
 					"datasets",
 					"integrations",
-					"kbTemplates"
+					"kbTemplates",
+					"reports",
+					"reportBlocks"
 				]
 			},
 			"DependencyMap": {
@@ -53880,6 +53896,21 @@
 					"publisher": {
 						"type": "string"
 					},
+					"reportBlocks": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"reports": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Reports and report blocks (ADR-133): their published versions."
+					},
 					"scripts": {
 						"type": "array",
 						"items": {
@@ -55287,7 +55318,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "workflow, form, script, snippet, integration, `kb_template` or\n`engine_project`."
+						"description": "workflow, form, script, snippet, report, `report_block`,\nintegration, `kb_template` or\n`engine_project`."
 					},
 					"path": {
 						"type": "string",
