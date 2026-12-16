@@ -1,18 +1,12 @@
 # Purchasing
 
-Purchasing is part of the inventory module (ADR-068). You keep **vendors**, raise **purchase orders**, get the larger ones approved, send them, and **receive** deliveries into stock, in full or in part.
+Purchasing is part of the inventory module (ADR-068). You raise **purchase orders** to vendors, get the larger ones approved, send them, and **receive** deliveries into stock, in full or in part.
 
 ## Vendors
 
-**Business → Purchasing → Vendors** (`procurement:write`) keeps who you buy from:
+Orders go to vendors in the **[vendors directory](vendors.md)** (**Business → Vendors**), which also holds vendor risk. There you keep each vendor's orders email, your account number with them, payment terms and currency. A vendor's **Purchase Orders** tab lists its orders. An order at a client marks the vendor as used by that client.
 
-- the orders email
-- your account number with them
-- payment terms and currency
-
-A vendor with orders can't be removed. Turn it off instead (untick **In use**).
-
-If a catalog product's **vendor** matches a vendor's name, low stock of that product is reordered from that vendor (see [Reordering](#reordering)).
+If a catalog product's **vendor** matches a directory vendor's name, low stock of that product is reordered from that vendor (see [Reordering](#reordering)).
 
 ## Purchase orders
 
@@ -56,7 +50,7 @@ For example, a workflow can ask an approver in Teams, email the PDF to the vendo
 
 | Permission | What it allows |
 | --- | --- |
-| `procurement:read` | See vendors and orders. Technicians and read-only users have it. |
+| `procurement:read` | See orders. Technicians and read-only users have it. Seeing vendors takes `vendor:read` ([Vendors](vendors.md)). |
 | `cost:read` | See what orders cost. Every amount on a purchase order is a cost, so without it an order shows what's on it and what's arrived, but no unit costs or totals. Writing an order's lines needs it too. |
-| `procurement:write` | Keep vendors, draft, submit, send, cancel and close orders, and receive deliveries. |
+| `procurement:write` | Draft, submit, send, cancel and close orders, and receive deliveries. |
 | `procurement:approve` | Approve or send back orders over the threshold, and set it. |

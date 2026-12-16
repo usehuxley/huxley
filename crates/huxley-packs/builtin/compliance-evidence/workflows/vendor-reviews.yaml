@@ -28,6 +28,6 @@ spec:
             title: >-
               {% if item.kind == 'review_due' %}Vendor review due {{ item.on }}: {{ item.vendor }}{% else %}{{ item.vendor }}: {{ item.document }} expires {{ item.on }}{% endif %}
             message: "{{ item.orgName }}."
-            url: "/compliance/vendors/{{ item.vendorId }}"
+            url: "{{ item.link }}"
   outputs:
     reminded: "{{ steps.find.output.reminders | length }}"

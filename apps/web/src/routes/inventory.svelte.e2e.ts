@@ -158,14 +158,16 @@ test.describe('inventory', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Purchasing');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
-		await page.getByRole('link', { name: 'Vendors' }).click();
+		await page.getByRole('main').getByRole('link', { name: 'Vendors' }).click();
 		await page.getByRole('button', { name: 'New Vendor' }).click();
 		const vendor = page.getByRole('dialog', { name: 'New vendor' });
 		await vendor.getByLabel('Name').fill(`Ingram ${stamp}`);
-		await vendor.getByRole('button', { name: 'Save' }).click();
+		await vendor.getByRole('button', { name: 'Add It' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
+		await openFromMenu(page, 'Vendors');
 		await expect(page.getByRole('list', { name: 'Vendors' })).toContainText(`Ingram ${stamp}`);
 
-		await page.getByRole('link', { name: '← Purchasing' }).click();
+		await openFromMenu(page, 'Purchasing');
 		await page.getByRole('button', { name: 'New Order' }).click();
 		const start = page.getByRole('dialog', { name: 'New purchase order' });
 		await start.getByLabel('Vendor').selectOption({ label: `Ingram ${stamp}` });
