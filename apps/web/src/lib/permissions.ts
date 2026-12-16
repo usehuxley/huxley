@@ -156,6 +156,12 @@ export const SETTINGS_SECTIONS = [
 		module: 'expenses',
 		group: 'Business'
 	},
+	{
+		key: 'status',
+		label: 'Platform Status',
+		permission: 'platform:modules:manage',
+		group: 'Platform'
+	},
 	{ key: 'modules', label: 'Modules', permission: 'platform:modules:manage', group: 'Platform' },
 	{ key: 'email', label: 'Email', permission: 'platform:email:manage', group: 'Platform' },
 	{ key: 'updates', label: 'Updates', permission: 'platform:email:manage', group: 'Platform' },

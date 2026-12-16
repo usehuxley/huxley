@@ -75,6 +75,10 @@ The sweep runs in the scheduler role a few minutes after start, then daily. **Sw
 
 The **audit log** isn't swept. It's a hash chain (`huxley admin verify-audit` checks it), so export it to your SIEM or archive instead of deleting it.
 
+## Platform status
+
+**Settings → Platform Status** (`platform:modules:manage`) shows whether the web app can reach the API and the API its database, as `/readyz` reports it, with the API's version. For monitoring, probe `/healthz` (liveness) and `/readyz` (readiness) directly.
+
 ## Updates
 
 Huxley checks for a new release a minute after the scheduler starts, then daily (ADR-126). It asks `updates.url`, GitHub's latest-release endpoint for `usehuxley/huxley` by default. The request sends only a User-Agent with the running version (`huxley/1.1.0`): no instance ID, address or usage.
