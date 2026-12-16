@@ -11,6 +11,31 @@ use uuid::Uuid;
 
 use crate::{AdvisoryError, AdvisoryResult, required, text};
 
+/// The account-team roles advisory reads (sc-146), by lowercased name:
+/// whoever holds one at a client advises it. Archived roles count too, since
+/// the people holding one keep it until they're taken off.
+const ADVISOR_ROLES: &str = "('vcio', 'vciso', 'account manager')";
+
+/// SQL selecting `cols` (of `m` the entry, `u` the user) for the people
+/// holding account-team role `role` (lowercased) at the client `org` (an
+/// SQL expression), first added first: the first is the primary one.
+pub(crate) fn holders_sql(cols: &str, org: &str, role: &str) -> String {
+    format!(
+        "SELECT {cols} FROM crm_account_team m JOIN crm_team_roles r ON r.id = m.role_id \
+           JOIN users u ON u.id = m.user_id \
+         WHERE m.org_id = {org} AND lower(btrim(r.name)) = '{role}' ORDER BY m.created_at, m.id"
+    )
+}
+
+/// SQL true when `user` (an SQL expression) advises the client `org`: holds
+/// a vCIO, vCISO or Account Manager role on its account team.
+pub(crate) fn advises_sql(org: &str, user: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM crm_account_team atm JOIN crm_team_roles atr ON atr.id = atm.role_id \
+         WHERE atm.org_id = {org} AND atm.user_id = {user} AND lower(btrim(atr.name)) IN {ADVISOR_ROLES})"
+    )
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = AdvisoryTier)]
@@ -150,12 +175,11 @@ pub struct Profile {
     pub tier_name: Option<String>,
     pub goals: Option<String>,
     pub priorities: Option<String>,
-    pub vcio_id: Option<Uuid>,
-    pub vcio_name: Option<String>,
-    pub vciso_id: Option<Uuid>,
-    pub vciso_name: Option<String>,
-    pub account_manager_id: Option<Uuid>,
-    pub account_manager_name: Option<String>,
+    /// The client's vCIOs, vCISOs and account managers: from its account
+    /// team, first added first (the first is the primary one).
+    pub vcios: Vec<Advisor>,
+    pub vcisos: Vec<Advisor>,
+    pub account_managers: Vec<Advisor>,
     pub notes: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated_at: Option<OffsetDateTime>,
@@ -170,25 +194,37 @@ struct ProfileRow {
     tier_name: Option<String>,
     goals: Option<String>,
     priorities: Option<String>,
-    vcio_id: Option<Uuid>,
-    vcio_name: Option<String>,
-    vciso_id: Option<Uuid>,
-    vciso_name: Option<String>,
-    account_manager_id: Option<Uuid>,
-    account_manager_name: Option<String>,
     notes: Option<String>,
     updated_at: Option<OffsetDateTime>,
+}
+
+/// Someone advising a client, from its account team.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AdvisoryAdvisor)]
+pub struct Advisor {
+    pub user_id: Uuid,
+    pub name: String,
+    pub email: String,
+}
+
+async fn advisors(conn: &mut PgConnection, org: Uuid, role: &str) -> AdvisoryResult<Vec<Advisor>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(holders_sql(
+        "m.user_id, u.display_name AS name, u.email",
+        "$1",
+        role,
+    )))
+    .bind(org)
+    .fetch_all(conn)
+    .await?)
 }
 
 pub async fn get(conn: &mut PgConnection, org: Uuid) -> AdvisoryResult<Profile> {
     let row: ProfileRow = sqlx::query_as(
         "SELECT o.id AS org_id, o.name AS org_name, p.tier_id, t.name AS tier_name, p.goals, p.priorities, \
-            p.vcio_id, uc.display_name AS vcio_name, p.vciso_id, us.display_name AS vciso_name, \
-            p.account_manager_id, ua.display_name AS account_manager_name, p.notes, p.updated_at \
+            p.notes, p.updated_at \
          FROM organizations o LEFT JOIN adv_profiles p ON p.org_id = o.id \
            LEFT JOIN adv_tiers t ON t.id = p.tier_id \
-           LEFT JOIN users uc ON uc.id = p.vcio_id LEFT JOIN users us ON us.id = p.vciso_id \
-           LEFT JOIN users ua ON ua.id = p.account_manager_id \
          WHERE o.id = $1 AND o.kind = 'client'",
     )
     .bind(org)
@@ -212,12 +248,9 @@ pub async fn get(conn: &mut PgConnection, org: Uuid) -> AdvisoryResult<Profile> 
         tier_name: row.tier_name,
         goals: row.goals,
         priorities: row.priorities,
-        vcio_id: row.vcio_id,
-        vcio_name: row.vcio_name,
-        vciso_id: row.vciso_id,
-        vciso_name: row.vciso_name,
-        account_manager_id: row.account_manager_id,
-        account_manager_name: row.account_manager_name,
+        vcios: advisors(&mut *conn, org, "vcio").await?,
+        vcisos: advisors(&mut *conn, org, "vciso").await?,
+        account_managers: advisors(&mut *conn, org, "account manager").await?,
         notes: row.notes,
         updated_at: row.updated_at,
         stakeholders,
@@ -235,12 +268,6 @@ pub struct ProfileInput {
     #[serde(default)]
     pub priorities: Option<String>,
     #[serde(default)]
-    pub vcio_id: Option<Uuid>,
-    #[serde(default)]
-    pub vciso_id: Option<Uuid>,
-    #[serde(default)]
-    pub account_manager_id: Option<Uuid>,
-    #[serde(default)]
     pub notes: Option<String>,
 }
 
@@ -254,21 +281,6 @@ pub async fn save(
     let goals = text("goals", input.goals.as_deref(), 10_000)?;
     let priorities = text("priorities", input.priorities.as_deref(), 10_000)?;
     let notes = text("notes", input.notes.as_deref(), 10_000)?;
-    for (field, user) in [
-        ("vcioId", input.vcio_id),
-        ("vcisoId", input.vciso_id),
-        ("accountManagerId", input.account_manager_id),
-    ] {
-        if let Some(u) = user {
-            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
-                .bind(u)
-                .fetch_one(&mut *conn)
-                .await?;
-            if !ok {
-                return Err(AdvisoryError::invalid(field, "no such user"));
-            }
-        }
-    }
     if let Some(t) = input.tier_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM adv_tiers WHERE id = $1)")
             .bind(t)
@@ -279,19 +291,15 @@ pub async fn save(
         }
     }
     sqlx::query(
-        "INSERT INTO adv_profiles (org_id, tier_id, goals, priorities, vcio_id, vciso_id, account_manager_id, notes) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+        "INSERT INTO adv_profiles (org_id, tier_id, goals, priorities, notes) \
+         VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT (org_id) DO UPDATE SET tier_id = EXCLUDED.tier_id, goals = EXCLUDED.goals, \
-            priorities = EXCLUDED.priorities, vcio_id = EXCLUDED.vcio_id, vciso_id = EXCLUDED.vciso_id, \
-            account_manager_id = EXCLUDED.account_manager_id, notes = EXCLUDED.notes, updated_at = now()",
+            priorities = EXCLUDED.priorities, notes = EXCLUDED.notes, updated_at = now()",
     )
     .bind(org)
     .bind(input.tier_id)
     .bind(&goals)
     .bind(&priorities)
-    .bind(input.vcio_id)
-    .bind(input.vciso_id)
-    .bind(input.account_manager_id)
     .bind(&notes)
     .execute(&mut *conn)
     .await?;
@@ -301,7 +309,7 @@ pub async fn save(
         AuditRecord::new("advisory_profile.saved")
             .org(org)
             .target("organization", org)
-            .details(json!({ "tierId": input.tier_id, "vcioId": input.vcio_id, "vcisoId": input.vciso_id })),
+            .details(json!({ "tierId": input.tier_id })),
     )
     .await?;
     get(conn, org).await
@@ -399,8 +407,9 @@ pub struct AdvisedClient {
     pub org_id: Uuid,
     pub name: String,
     pub tier_name: Option<String>,
-    pub vcio_name: Option<String>,
-    pub vciso_name: Option<String>,
+    /// Its vCIOs and vCISOs from the account team, first added first.
+    pub vcio_names: Vec<String>,
+    pub vciso_names: Vec<String>,
     /// The latest alignment score, 0 to 100.
     pub alignment: Option<f64>,
     pub misaligned: i64,
@@ -410,14 +419,15 @@ pub struct AdvisedClient {
 }
 
 /// Client companies the scope sees, with their profile and alignment.
-/// `mine` keeps those `user` advises (as vCIO, vCISO or account manager).
+/// `mine` keeps those `user` advises (as vCIO, vCISO or account manager on
+/// its account team).
 pub async fn clients(
     conn: &mut PgConnection,
     mine: Option<Uuid>,
 ) -> AdvisoryResult<Vec<AdvisedClient>> {
-    Ok(sqlx::query_as(
-        "SELECT o.id AS org_id, o.name, t.name AS tier_name, uc.display_name AS vcio_name, \
-            us.display_name AS vciso_name, \
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT o.id AS org_id, o.name, t.name AS tier_name, ARRAY({vcio}) AS vcio_names, \
+            ARRAY({vciso}) AS vciso_names, \
             (SELECT s.score::float8 FROM adv_alignment_scores s WHERE s.org_id = o.id ORDER BY s.day DESC LIMIT 1) AS alignment, \
             (SELECT count(*) FROM adv_alignments a JOIN adv_standards st ON st.id = a.standard_id \
                WHERE a.org_id = o.id AND st.active AND a.status = 'misaligned') AS misaligned, \
@@ -427,11 +437,13 @@ pub async fn clients(
                  AND (a.next_review_on IS NULL OR a.next_review_on <= current_date)) AS due, \
             (SELECT count(*) FROM adv_alignment_reviews r WHERE r.org_id = o.id AND r.status = 'open') AS open_reviews \
          FROM organizations o LEFT JOIN adv_profiles p ON p.org_id = o.id LEFT JOIN adv_tiers t ON t.id = p.tier_id \
-           LEFT JOIN users uc ON uc.id = p.vcio_id LEFT JOIN users us ON us.id = p.vciso_id \
          WHERE o.kind = 'client' AND o.status = 'active' \
-           AND ($1::uuid IS NULL OR $1 IN (p.vcio_id, p.vciso_id, p.account_manager_id)) \
+           AND ($1::uuid IS NULL OR {mine}) \
          ORDER BY lower(o.name) LIMIT 2000",
-    )
+        vcio = holders_sql("u.display_name", "o.id", "vcio"),
+        vciso = holders_sql("u.display_name", "o.id", "vciso"),
+        mine = advises_sql("o.id", "$1"),
+    )))
     .bind(mine)
     .fetch_all(conn)
     .await?)

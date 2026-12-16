@@ -15380,14 +15380,20 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			tierName?: string | null;
-			vcioName?: string | null;
-			vcisoName?: string | null;
+			/** @description Its vCIOs and vCISOs from the account team, first added first. */
+			vcioNames: string[];
+			vcisoNames: string[];
+		};
+		/** @description Someone advising a client, from its account team. */
+		AdvisoryAdvisor: {
+			email: string;
+			name: string;
+			/** Format: uuid */
+			userId: string;
 		};
 		/** @description A client's profile. Every client has one; unsaved, it's empty. */
 		AdvisoryProfile: {
-			/** Format: uuid */
-			accountManagerId?: string | null;
-			accountManagerName?: string | null;
+			accountManagers: components['schemas']['AdvisoryAdvisor'][];
 			goals?: string | null;
 			notes?: string | null;
 			/** Format: uuid */
@@ -15400,25 +15406,19 @@ export interface components {
 			tierName?: string | null;
 			/** Format: date-time */
 			updatedAt?: string | null;
-			/** Format: uuid */
-			vcioId?: string | null;
-			vcioName?: string | null;
-			/** Format: uuid */
-			vcisoId?: string | null;
-			vcisoName?: string | null;
+			/**
+			 * @description The client's vCIOs, vCISOs and account managers: from its account
+			 *     team, first added first (the first is the primary one).
+			 */
+			vcios: components['schemas']['AdvisoryAdvisor'][];
+			vcisos: components['schemas']['AdvisoryAdvisor'][];
 		};
 		AdvisoryProfileInput: {
-			/** Format: uuid */
-			accountManagerId?: string | null;
 			goals?: string | null;
 			notes?: string | null;
 			priorities?: string | null;
 			/** Format: uuid */
 			tierId?: string | null;
-			/** Format: uuid */
-			vcioId?: string | null;
-			/** Format: uuid */
-			vcisoId?: string | null;
 		};
 		AdvisoryRecommendation: {
 			/** Format: uuid */
@@ -32758,7 +32758,10 @@ export interface operations {
 	list_advised_clients: {
 		parameters: {
 			query?: {
-				/** @description Only the clients you advise (as vCIO, vCISO or account manager). */
+				/**
+				 * @description Only the clients you advise (as vCIO, vCISO or account manager on
+				 *     their account team).
+				 */
 				mine?: boolean;
 			};
 			header?: never;

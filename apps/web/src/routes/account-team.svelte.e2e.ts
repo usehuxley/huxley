@@ -49,7 +49,13 @@ test.describe('account teams', () => {
 		// The seeded roles, and one more.
 		await page.goto('/settings/account-team-roles');
 		const roles = page.getByRole('list', { name: 'Account team roles' });
-		for (const role of ['Account Manager', 'Primary Technician', 'Backup Technician', 'vCIO']) {
+		for (const role of [
+			'Account Manager',
+			'Primary Technician',
+			'Backup Technician',
+			'vCIO',
+			'vCISO'
+		]) {
 			await expect(roles).toContainText(role);
 		}
 		await page.getByRole('button', { name: 'New Role' }).click();

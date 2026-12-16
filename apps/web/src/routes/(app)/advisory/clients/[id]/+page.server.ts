@@ -52,6 +52,8 @@ export const load: PageServerLoad = async (event) => {
 			.map((t) => ({ value: t.id, label: t.name })),
 		people,
 		me: { id: user.id, name: user.displayName },
+		// The advisors come from the account team, kept on the client's page.
+		canSeeTeam: user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read'),
 		...access
 	};
 };
@@ -68,9 +70,6 @@ export const actions: Actions = {
 					tierId: opt('tierId'),
 					goals: opt('goals'),
 					priorities: opt('priorities'),
-					vcioId: opt('vcioId'),
-					vcisoId: opt('vcisoId'),
-					accountManagerId: opt('accountManagerId'),
 					notes: opt('notes')
 				}
 			}
