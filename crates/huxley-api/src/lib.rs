@@ -17,6 +17,7 @@ pub mod agent_task_routes;
 pub mod agreement_routes;
 mod ai_routes;
 pub mod analytics_routes;
+mod announcement_routes;
 mod approval_routes;
 mod assistant;
 mod assistant_routes;

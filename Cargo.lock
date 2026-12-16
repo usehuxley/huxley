@@ -3293,6 +3293,7 @@ dependencies = [
  "huxley-core",
  "huxley-db",
  "huxley-email",
+ "huxley-orgs",
  "serde",
  "serde_json",
  "sqlx",
