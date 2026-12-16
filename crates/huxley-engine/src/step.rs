@@ -57,6 +57,7 @@ pub(crate) enum Executed {
     NotYet(OffsetDateTime),
     /// Work done in the recording transaction (so it happens exactly once).
     Notify(Json),
+    Announce(Json),
     Subworkflow(Json),
     /// Started something that will complete the step later (a subworkflow
     /// that is waited for): keep it running, record this as its output.
@@ -247,6 +248,7 @@ impl Engine {
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
             Step::Notify(_) => Executed::Notify(input.clone()),
+            Step::Announce(_) => Executed::Announce(input.clone()),
             Step::Email(_) => self.send_email(input).await.into(),
             Step::DatasetQuery(_) => self.query_dataset(org_id, input).await.into(),
             Step::ContactFind(_)
@@ -361,6 +363,12 @@ impl Engine {
                 Ok(output) => Executed::Done(output),
                 Err(failure) => Executed::Failed(failure),
             },
+            Executed::Announce(input) => {
+                match crate::announce::send(&mut *tx, org_id, run_id, &input).await? {
+                    Ok(output) => Executed::Done(output),
+                    Err(failure) => Executed::Failed(failure),
+                }
+            }
             Executed::Subworkflow(input) => {
                 let started = crate::run::start_child(
                     self,
@@ -450,7 +458,9 @@ impl Engine {
                 tx.commit().await?;
                 return Ok(());
             }
-            Executed::Notify(_) | Executed::Subworkflow(_) => unreachable!("handled above"),
+            Executed::Notify(_) | Executed::Announce(_) | Executed::Subworkflow(_) => {
+                unreachable!("handled above")
+            }
             Executed::Waiting(output) => {
                 sqlx::query(
                     "UPDATE step_runs SET output = $4 \

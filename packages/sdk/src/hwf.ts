@@ -778,6 +778,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.announce';
+			with: Announcement;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.email';
 			with: EmailMessage;
 	  }
@@ -3407,6 +3438,65 @@ export interface Notification {
 	 * A link in the app.
 	 */
 	url?: string | null;
+}
+/**
+ * An announcement (`core.announce`, ADR-135): shown to client contacts in
+ * the portal (a banner until read or expired) and, optionally, to staff as
+ * a notification. Clients are limited to the run's organization and those
+ * below it where the portal is on; staff only from a workflow at the top
+ * organization. Output: `{ announcement_id, staff_recipients,
+ * client_recipients }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "Announcement".
+ */
+export interface Announcement {
+	/**
+	 * Only the clients' client admins.
+	 */
+	admins_only?: boolean;
+	/**
+	 * Markdown.
+	 */
+	body?: string | null;
+	/**
+	 * Client contacts: `all` (every client in the run's organization and
+	 * below), or a client organization id or a list of them (with their
+	 * sub-organizations).
+	 */
+	clients?: unknown;
+	/**
+	 * Also email it.
+	 */
+	email?: boolean;
+	/**
+	 * When the portal banner stops showing: a timestamp.
+	 */
+	expires_at?: string | null;
+	/**
+	 * When the portal banner stops showing: a duration from now, such as
+	 * `3d`.
+	 */
+	expires_in?: string | null;
+	/**
+	 * A path in the app the recipient uses (the portal for clients), or an
+	 * `https://` address.
+	 */
+	link?: string | null;
+	/**
+	 * `info` (the default), `warning` or `critical` (critical ignores
+	 * staff's notification preferences).
+	 */
+	severity?: string | null;
+	/**
+	 * Staff (only from a workflow at the top organization): `everyone`,
+	 * or `user:<id>`, `team:<id>`, `role:<key>`, or a list of those.
+	 */
+	staff?: unknown;
+	/**
+	 * At most 200 characters.
+	 */
+	title: string;
 }
 /**
  * An email to send (`core.email`).

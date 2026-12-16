@@ -453,6 +453,7 @@ impl<'a> Walker<'a> {
             | Step::GraphqlRequest(_)
             | Step::Email(_)
             | Step::Notify(_)
+            | Step::Announce(_)
             | Step::DatasetQuery(_)
             | Step::DatasetUpsert(_)
             | Step::ContactFind(_)
@@ -1050,6 +1051,7 @@ fn with_block(step: &Step) -> Json {
         Step::GraphqlRequest(s) => serde_json::to_value(&s.request),
         Step::Email(s) => serde_json::to_value(&s.email),
         Step::Notify(s) => serde_json::to_value(&s.notification),
+        Step::Announce(s) => serde_json::to_value(&s.announcement),
         Step::DatasetQuery(s) => serde_json::to_value(&s.query),
         Step::DatasetUpsert(s) => serde_json::to_value(&s.upsert),
         Step::ContactFind(s) => serde_json::to_value(&s.find),

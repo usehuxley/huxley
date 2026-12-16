@@ -183,6 +183,69 @@
       ],
       "type": "object"
     },
+    "Announcement": {
+      "additionalProperties": false,
+      "description": "An announcement (`core.announce`, ADR-135): shown to client contacts in\nthe portal (a banner until read or expired) and, optionally, to staff as\na notification. Clients are limited to the run's organization and those\nbelow it where the portal is on; staff only from a workflow at the top\norganization. Output: `{ announcement_id, staff_recipients,\nclient_recipients }`.",
+      "properties": {
+        "admins_only": {
+          "description": "Only the clients' client admins.",
+          "type": "boolean"
+        },
+        "body": {
+          "description": "Markdown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clients": {
+          "description": "Client contacts: `all` (every client in the run's organization and\nbelow), or a client organization id or a list of them (with their\nsub-organizations)."
+        },
+        "email": {
+          "description": "Also email it.",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "description": "When the portal banner stops showing: a timestamp.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_in": {
+          "description": "When the portal banner stops showing: a duration from now, such as\n`3d`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link": {
+          "description": "A path in the app the recipient uses (the portal for clients), or an\n`https://` address.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "severity": {
+          "description": "`info` (the default), `warning` or `critical` (critical ignores\nstaff's notification preferences).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "staff": {
+          "description": "Staff (only from a workflow at the top organization): `everyone`,\nor `user:<id>`, `team:<id>`, `role:<key>`, or a list of those."
+        },
+        "title": {
+          "description": "At most 200 characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
     "AssetSync": {
       "additionalProperties": false,
       "description": "Mapping rules to run (`core.asset.sync`): a dataset's rows become\nassets, matched, updated and created by the rule. Give `mapping_id` for\none rule, or `dataset` (a dataset's key) for every rule on it that's on.\nRun it after the step that fills the dataset. Output: `{ rows, created,\nupdated, unchanged, skipped, problems: [{ row, reason }] }`, summed over\nthe rules, plus `mappings` (how many ran) given `dataset`.",
@@ -1155,13 +1218,16 @@
     },
     "ReportSend": {
       "additionalProperties": false,
-      "description": "A report to email (`core.report.send`): either a shared dashboard (at\nthe run's organization, above or below it) or a prebuilt one by key,\nwith the numbers of the run's organization and below over `range`\n(default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the\ndefault); or a report (ADR-133) by key, found from the run's\norganization up, rendered as a PDF with `params`, or for the record\n`record_id` (a record kind's name, e.g. `invoice`, renders that kind's\nPDF as its downloads do). It's attached to an email to `to` (`user:<id>`,\n`team:<id>` or `role:<key>` entries, or email addresses) with an\noptional `subject` and `message`. Output: `{ sent, file_name }`.",
+      "description": "A report to email (`core.report.send`): either a shared dashboard (at\nthe run's organization, above or below it) or a prebuilt one by key,\nwith the numbers of the run's organization and below over `range`\n(default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the\ndefault; a PDF on landscape `paper`, `a4` or `letter`); or a report (ADR-133) by key, found from the run's\norganization up, rendered as a PDF with `params`, or for the record\n`record_id` (a record kind's name, e.g. `invoice`, renders that kind's\nPDF as its downloads do). It's attached to an email to `to` (`user:<id>`,\n`team:<id>` or `role:<key>` entries, or email addresses) with an\noptional `subject` and `message`. Output: `{ sent, file_name }`.",
       "properties": {
         "dashboard_id": {
           "description": "A dashboard: its id, or a prebuilt one's key. Give this or `report`."
         },
         "format": true,
         "message": true,
+        "paper": {
+          "description": "A dashboard PDF's paper: `a4` (the default) or `letter`, landscape."
+        },
         "params": {
           "description": "The report's parameters, by key."
         },
@@ -2835,6 +2901,73 @@
             },
             "with": {
               "$ref": "#/$defs/Notification"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Send an announcement to client contacts in the portal (and staff).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.announce",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/Announcement"
             }
           },
           "required": [
