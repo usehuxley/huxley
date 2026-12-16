@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { Plus, Ticket } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import { statusTone, when } from '#lib/tickets/status.ts';
 	import NpsForm from '#lib/csat/NpsForm.svelte';
 	import type { PageProps } from './$types';
@@ -48,6 +49,10 @@
 				message={form && 'npsMessage' in form ? form.npsMessage : null}
 			/>
 		</Card>
+	{/if}
+
+	{#if data.widgets.length > 0}
+		<WidgetGrid cells={data.widgets} label="Your numbers" />
 	{/if}
 
 	<Card title="Your open tickets">

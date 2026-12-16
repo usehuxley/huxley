@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card } from '@usehuxley/ui';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import { statusBadge } from '#lib/status.ts';
 	import SlaBar from '#lib/tickets/SlaBar.svelte';
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
@@ -105,6 +106,22 @@
 				</div>
 			{/each}
 		</div>
+	{/if}
+
+	{#if data.widgets.length > 0}
+		<section class="flex flex-col gap-2" aria-label="Home widgets">
+			<WidgetGrid cells={data.widgets} label="Home widgets" />
+		</section>
+	{/if}
+	{#if data.homeOrg && data.user.grantedPermissions.includes('dashboard:manage')}
+		<p class="-mt-2 text-right text-[12.5px]">
+			<a
+				href="{resolve('/(app)/widget-layouts/[place]', { place: 'home' })}?org={data.homeOrg}"
+				class="font-semibold text-accent hover:underline"
+			>
+				{data.widgets.length > 0 ? 'Edit Home Widgets' : 'Add Widgets to the Home Page'}
+			</a>
+		</p>
 	{/if}
 
 	<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">

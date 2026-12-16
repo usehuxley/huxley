@@ -55,6 +55,8 @@
 				return resolve('/(app)/widgets/[id]', { id: use.id });
 			case 'dashboard':
 				return resolve('/(app)/dashboards/[id]', { id: use.id });
+			case 'page':
+				return `${resolve('/(app)/widget-layouts/[place]', { place: use.key })}?org=${use.id}`;
 			case 'organization':
 				return resolve('/(app)/reports');
 			default:

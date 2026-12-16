@@ -139,6 +139,15 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
   - `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`.
   - A spec is `{ range, cells: [{ id, x, y, w, h, widget | inline | text, title? }] }` (ADR-134). Widgets store query specs, never SQL.
 
+### Widgets on other pages
+
+Widgets also show outside dashboards (ADR-134), laid out on the same grid. Each page's layout is set at an organization, by people with `dashboard:manage` there, and applies to it and the organizations below it that set none (the nearest one set wins). Saving makes it live at once; **Use the One Above** goes back to the layout above.
+
+- **Home page:** **Add Widgets to the Home Page** (or **Edit Home Widgets**) on the home page. Everyone whose top organization is there or below sees them, each widget with their own numbers, as on a dashboard. There's one layout per organization, not one per person.
+- **Client pages:** **Add Widgets to Client Pages** on a client's Overview. Each client's page shows the layout, each widget limited to that client (and to what the viewer may see there).
+- **The client portal:** a layout for the portal's home page, shown to client admins with their own company's numbers. Only library widgets marked **May show in the client portal** can be placed (over tickets, time entries or assets), and text. A widget that's later taken out of the portal stops showing there.
+- **API:** `GET`/`PUT`/`DELETE /api/v1/widget-layouts/{home|company|portal}` (`?orgId=`; `PUT` takes `{ orgId, spec }`), `GET /api/v1/widget-layouts/{place}/view?orgId=…&range=…` (rendered for you), and in the portal `GET /api/portal/v1/widgets`.
+
 ### Download and email
 
 - **Download:** on a dashboard, **Download** gives a **PDF**, an **Excel** workbook (a sheet per widget) or a **CSV**, for the range and organization you're looking at, with the numbers you may see. Charts come out as their tables. `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…`.

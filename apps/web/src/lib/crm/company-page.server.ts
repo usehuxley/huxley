@@ -120,6 +120,17 @@ export async function loadCompany(
 			: Promise.resolve({ data: undefined })
 	]);
 	const accountTeam = isClient ? await loadAccountTeam(event, id) : null;
+	// The client page's widgets (ADR-134), limited to this client.
+	const widgets =
+		isClient && user.grantedPermissions.includes('dashboard:read')
+			? ((
+					await client
+						.GET('/api/v1/widget-layouts/{place}/view', {
+							params: { path: { place: 'company' }, query: { orgId: id } }
+						})
+						.catch(() => ({ data: undefined }))
+				).data?.cells ?? [])
+			: [];
 	// This month's usage of each active agreement.
 	const usage = Object.fromEntries(
 		await Promise.all(
@@ -155,6 +166,7 @@ export async function loadCompany(
 			: null,
 		agreements: agreements.data ?? null,
 		health: health.data ?? null,
+		widgets,
 		agreementUsage: usage,
 		workTypes: workTypes.data ?? [],
 		assetTypes: (assetTypes.data ?? []).filter((t) => !t.archived),
