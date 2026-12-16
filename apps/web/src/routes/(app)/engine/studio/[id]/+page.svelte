@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -107,8 +108,6 @@
 
 	let renameOpen = $state(false);
 	let deleteOpen = $state(false);
-	const menuItem =
-		'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] text-fg hover:bg-surface-sunken';
 	const MENU_ITEM =
 		'flex cursor-default items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-[13px] outline-none data-highlighted:bg-surface-sunken';
 	const keep =
@@ -177,17 +176,17 @@
 						return keep();
 					}}
 				>
-					<button type="submit" class={menuItem}>
+					<button type="submit" class={menuButton(project.archived ? 'default' : 'archive')}>
 						{#if project.archived}
 							<ArchiveRestore size={15} class="text-fg-subtle" /> Restore
 						{:else}
-							<Archive size={15} class="text-fg-subtle" /> Archive
+							<Archive size={15} /> Archive
 						{/if}
 					</button>
 				</form>
 				<button
 					type="button"
-					class="{menuItem} text-danger"
+					class={menuButton('delete')}
 					onclick={() => {
 						close();
 						deleteOpen = true;
