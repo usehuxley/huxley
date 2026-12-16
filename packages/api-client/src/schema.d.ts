@@ -11175,6 +11175,385 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/report-blocks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_report_blocks'];
+		put?: never;
+		post: operations['create_report_block'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_report_block'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes it with its versions. Refused (409, with `usedBy`) while
+		 *     something uses it, and for built-in ones.
+		 */
+		delete: operations['delete_report_block'];
+		options?: never;
+		head?: never;
+		/** Renames it or changes its description (not a new version). */
+		patch: operations['update_report_block'];
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/archive': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['archive_report_block'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile
+		 *     (another `revision`) is a 409.
+		 */
+		put: operations['save_report_block_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Publishes the draft as the next version. */
+		post: operations['publish_report_block'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['restore_report_block'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every version, newest first. */
+		get: operations['list_report_block_versions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/report-blocks/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One version's spec. */
+		get: operations['get_report_block_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_reports'];
+		put?: never;
+		post: operations['create_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/builtins': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The built-in reports: one per record kind, used for its PDFs until
+		 *     another report is chosen. Duplicate one to start a custom report.
+		 */
+		get: operations['list_builtin_reports'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/defaults': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Which report each record kind's PDFs use at an organization. */
+		get: operations['list_report_defaults'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/defaults/{record}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Chooses the report a record kind's PDFs use at an organization (and the
+		 *     organizations below it that choose none).
+		 */
+		put: operations['set_report_default'];
+		post?: never;
+		/** Goes back to the report above (or the built-in one) for a record kind. */
+		delete: operations['clear_report_default'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Renders a spec that isn't saved: the designer's preview, as SVG pages
+		 *     (with the template the blocks compile to) or a PDF. Problems come back
+		 *     as a 422 saying where.
+		 */
+		post: operations['preview_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_report'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes it with its versions. Refused (409, with `usedBy`) while
+		 *     something uses it, and for built-in ones.
+		 */
+		delete: operations['delete_report'];
+		options?: never;
+		head?: never;
+		/** Renames it or changes its description (not a new version). */
+		patch: operations['update_report'];
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/archive': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['archive_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile
+		 *     (another `revision`) is a 409.
+		 */
+		put: operations['save_report_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Publishes the draft as the next version. */
+		post: operations['publish_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/render': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Renders a report as a PDF: its published version (or draft), with
+		 *     parameters, or a record. Its queries run with your own permissions.
+		 */
+		post: operations['render_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['restore_report'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every version, newest first. */
+		get: operations['list_report_versions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One version's spec. */
+		get: operations['get_report_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/role-assignments': {
 		parameters: {
 			query?: never;
@@ -13418,6 +13797,26 @@ export interface paths {
 		put?: never;
 		/** Adds a public, internal or resolution note. */
 		post: operations['add_note'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/pdf': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The ticket as a PDF (ADR-133): its details, description and public
+		 *     updates, with the report chosen for tickets (or the built-in one).
+		 */
+		get: operations['ticket_pdf'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -17378,6 +17777,14 @@ export interface components {
 			name: string;
 			version: string;
 		};
+		/** @description A built-in report. */
+		BuiltinReport: {
+			description: string;
+			key: string;
+			name: string;
+			record: components['schemas']['RecordKind'];
+			spec: components['schemas']['ReportSpec'];
+		};
 		/**
 		 * @description The same changes for many tickets (bulk edit): each field left out is
 		 *     unchanged, `null` clears.
@@ -17984,6 +18391,8 @@ export interface components {
 			email: boolean;
 			inApp: boolean;
 		};
+		/** @enum {string} */
+		ChartKind: 'bar' | 'line' | 'pie';
 		ChecksStarted: {
 			/**
 			 * @description Check workflows that couldn't run (archived, unpublished, or
@@ -18927,6 +19336,29 @@ export interface components {
 			orgId: string;
 			quote: components['schemas']['QuoteInput'];
 		};
+		CreateReportItemRequest: {
+			description?: string | null;
+			/**
+			 * @description Lowercase letters, digits and hyphens: how reports include a block,
+			 *     and how packs and Git sync name it.
+			 */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once.
+			 */
+			projectId?: string | null;
+			/** @description Publish it as version 1 at once (default: it starts as a draft). */
+			publish?: boolean;
+			/**
+			 * @description The spec: a report's (`page`, `parameters`, `data`, `blocks` or
+			 *     `template`, `record`), or a block's (`blocks` or `template`).
+			 */
+			spec: Record<string, never>;
+		};
 		CreateSalesOrderRequest: {
 			/**
 			 * Format: uuid
@@ -19807,6 +20239,8 @@ export interface components {
 		EngineProjectItems: {
 			datasets?: components['schemas']['ProjectItem'][] | null;
 			forms?: components['schemas']['ProjectItem'][] | null;
+			reportBlocks?: components['schemas']['ProjectItem'][] | null;
+			reports?: components['schemas']['ProjectItem'][] | null;
 			scripts?: components['schemas']['ProjectItem'][] | null;
 			snippets?: components['schemas']['ProjectItem'][] | null;
 			workflows?: components['schemas']['ProjectItem'][] | null;
@@ -20701,7 +21135,7 @@ export interface components {
 		 * @description What a folder holds.
 		 * @enum {string}
 		 */
-		FolderKind: 'workflow' | 'form' | 'script' | 'dataset' | 'snippet';
+		FolderKind: 'workflow' | 'form' | 'script' | 'dataset' | 'snippet' | 'report' | 'report_block';
 		/**
 		 * @description Which forecast an open opportunity counts in.
 		 * @enum {string}
@@ -22063,12 +22497,22 @@ export interface components {
 			syncedAt?: string | null;
 			target: string;
 		};
+		/** @description A report or report block with its published spec and its draft. */
+		Item: components['schemas']['ItemSummary'] & {
+			draft: Record<string, never>;
+			/** @description The published version's spec (none: never published). */
+			spec?: Record<string, never> | null;
+		};
 		/** @description How many items of each kind a project holds. */
 		ItemCounts: {
 			/** Format: int64 */
 			datasets: number;
 			/** Format: int64 */
 			forms: number;
+			/** Format: int64 */
+			reportBlocks: number;
+			/** Format: int64 */
+			reports: number;
 			/** Format: int64 */
 			scripts: number;
 			/** Format: int64 */
@@ -22080,6 +22524,45 @@ export interface components {
 		ItemDetail: {
 			item: components['schemas']['InventoryItem'];
 			levels: components['schemas']['InventoryStockLevel'][];
+		};
+		/** @description A name and description (not versioned). */
+		ItemDetails: {
+			description?: string | null;
+			name: string;
+		};
+		/** @description A draft to save. */
+		ItemDraft: {
+			/**
+			 * Format: int32
+			 * @description The revision the edit started from: if the draft has been saved
+			 *     since, nothing is saved (409).
+			 */
+			revision: number;
+			spec: Record<string, never>;
+		};
+		/** @description A report or report block, without its spec. */
+		ItemSummary: {
+			archived: boolean;
+			/** Format: int32 */
+			currentVersion?: number | null;
+			description?: string | null;
+			draftChanged: boolean;
+			/** Format: uuid */
+			folderId?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			projectId?: string | null;
+			record?: components['schemas']['RecordKind'] | null;
+			/** Format: int32 */
+			revision: number;
+			system: boolean;
+			/** Format: date-time */
+			updatedAt: string;
 		};
 		/** @description One tag on one item. */
 		ItemTag: {
@@ -22101,6 +22584,16 @@ export interface components {
 			kind: string;
 			name: string;
 			orgName: string;
+		};
+		ItemVersion: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
+			/** Format: int32 */
+			version: number;
 		};
 		/** @description Something that happened to an article. */
 		KbActivity: {
@@ -23464,6 +23957,8 @@ export interface components {
 			 */
 			version: number;
 		};
+		/** @enum {string} */
+		Orientation: 'portrait' | 'landscape';
 		/** @description An integration's overlay: edits by action key. */
 		Overlay: {
 			actions?: {
@@ -23581,6 +24076,8 @@ export interface components {
 			status?: number | null;
 		};
 		/** @enum {string} */
+		PaperSize: 'a4' | 'letter' | 'legal';
+		/** @enum {string} */
 		ParamLocation: 'path' | 'query' | 'header' | 'cookie';
 		Parameter: {
 			description?: string | null;
@@ -23588,6 +24085,11 @@ export interface components {
 			name: string;
 			required: boolean;
 		};
+		/**
+		 * @description What a parameter takes.
+		 * @enum {string}
+		 */
+		ParameterType: 'text' | 'number' | 'boolean' | 'date' | 'range' | 'org';
 		/** @description The browser's answer to a passkey sign-in ceremony. */
 		PasskeyAnswer: {
 			/** Format: uuid */
@@ -24777,6 +25279,26 @@ export interface components {
 			runId: string;
 			value?: Record<string, never> | null;
 		};
+		/** @enum {string} */
+		PreviewFormat: 'svg' | 'pdf';
+		PreviewReportRequest: {
+			/** @description `true`: `spec` is a report block's. */
+			block?: boolean;
+			format?: components['schemas']['PreviewFormat'];
+			/**
+			 * Format: uuid
+			 * @description The organization the report (or block) belongs to: report blocks are
+			 *     found from there.
+			 */
+			orgId: string;
+			params?: Record<string, never>;
+			/**
+			 * Format: uuid
+			 * @description For a record report: a record to show (default: an empty one).
+			 */
+			recordId?: string | null;
+			spec: Record<string, never>;
+		};
 		PreviewRequest: {
 			spec: string;
 		};
@@ -25852,6 +26374,19 @@ export interface components {
 		RecommendationSource: 'manual' | 'standard' | 'risk' | 'asset' | 'ticket_trend';
 		/** @enum {string} */
 		RecommendationStatus: 'draft' | 'proposed' | 'approved' | 'deferred' | 'declined' | 'done';
+		/**
+		 * @description The kinds of record a report can be the PDF of.
+		 * @enum {string}
+		 */
+		RecordKind: 'invoice' | 'quote' | 'purchase_order' | 'business_review' | 'ticket';
+		/** @description The report a record kind renders with at an organization. */
+		RecordReport: {
+			chosen?: components['schemas']['ReportDefault'] | null;
+			/** @description Chosen at this organization (not inherited from above). */
+			here: boolean;
+			label: string;
+			record: components['schemas']['RecordKind'];
+		};
 		RecoveryCodesView: {
 			/** @description Shown only now. Each code signs in once if the passkeys are lost. */
 			recoveryCodes: string[];
@@ -25924,6 +26459,23 @@ export interface components {
 		RenamePasskeyRequest: {
 			name: string;
 		};
+		RenderReportRequest: {
+			/** @description Render the draft instead of the published version. */
+			draft?: boolean;
+			/**
+			 * Format: uuid
+			 * @description The organization it's for: its queries cover it and those below it
+			 *     (default: everything you can see).
+			 */
+			orgId?: string | null;
+			/** @description Values for the report's parameters (defaults for the rest). */
+			params?: Record<string, never>;
+			/**
+			 * Format: uuid
+			 * @description For a record report: the record to render.
+			 */
+			recordId?: string | null;
+		};
 		ReopenTimesheet: {
 			/** @description Needed when a reviewer reopens one: why. */
 			note?: string | null;
@@ -25964,8 +26516,196 @@ export interface components {
 		ReplayResult: {
 			runIds: string[];
 		};
+		/** @description A designer block. Text fields are minijinja: `{{ … }}` for values. */
+		ReportBlockNode:
+			| {
+					/**
+					 * Format: int32
+					 * @description 1 to 3 (default 1).
+					 */
+					level?: number | null;
+					style?: components['schemas']['ReportTextStyle'] | null;
+					text: string;
+					/** @enum {string} */
+					type: 'heading';
+			  }
+			| {
+					style?: components['schemas']['ReportTextStyle'] | null;
+					text: string;
+					/** @enum {string} */
+					type: 'text';
+			  }
+			| {
+					/** @description `rows` (default), `grid` or `none`. */
+					border?: string | null;
+					columns: components['schemas']['ReportTableColumn'][];
+					/** @description Shown when `source` is empty. */
+					empty?: string | null;
+					/** @description The heading row (default: shown). */
+					header?: boolean | null;
+					source: string;
+					/** @description A `#rrggbb` background for every other row. */
+					stripe?: string | null;
+					style?: components['schemas']['ReportTextStyle'] | null;
+					/** @enum {string} */
+					type: 'table';
+			  }
+			| {
+					chart?: components['schemas']['ChartKind'];
+					/** Format: double */
+					height?: number | null;
+					label: string;
+					source: string;
+					title?: string | null;
+					/** @enum {string} */
+					type: 'chart';
+					value: string;
+			  }
+			| {
+					align?: string | null;
+					/** Format: double */
+					height?: number | null;
+					/**
+					 * @description Left out, rather than an error, when the image can't be used
+					 *     (e.g. no logo, or an SVG one).
+					 */
+					optional?: boolean;
+					src: string;
+					/** @enum {string} */
+					type: 'image';
+					/** Format: double */
+					width?: number | null;
+			  }
+			| {
+					columns: components['schemas']['ReportColumn'][];
+					/** Format: double */
+					gap?: number | null;
+					/** @enum {string} */
+					type: 'columns';
+			  }
+			| {
+					as?: string | null;
+					background?: string | null;
+					blocks?: components['schemas']['ReportBlockNode'][];
+					border?: string | null;
+					if?: string | null;
+					/** @description Kept on one page if it fits. */
+					keep_together?: boolean;
+					/** Format: double */
+					padding?: number | null;
+					repeat?: string | null;
+					/** @enum {string} */
+					type: 'section';
+			  }
+			| {
+					/** Format: double */
+					height?: number | null;
+					/** @enum {string} */
+					type: 'spacer';
+			  }
+			| {
+					color?: string | null;
+					/** @enum {string} */
+					type: 'divider';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'page_break';
+			  }
+			| {
+					format?: string | null;
+					style?: components['schemas']['ReportTextStyle'] | null;
+					/** @enum {string} */
+					type: 'page_number';
+			  }
+			| {
+					blocks?: components['schemas']['ReportBlockNode'][];
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					blocks?: components['schemas']['ReportBlockNode'][];
+					/** @enum {string} */
+					type: 'footer';
+			  }
+			| {
+					key: string;
+					/** @enum {string} */
+					type: 'block';
+			  }
+			| {
+					content: string;
+					/** @enum {string} */
+					type: 'markup';
+			  };
+		/** @description A report block's spec: blocks or a template. */
+		ReportBlockSpec: {
+			blocks?: components['schemas']['ReportBlockNode'][] | null;
+			template?: string | null;
+		};
+		/** @description One of a `columns` block's columns. */
+		ReportColumn: {
+			blocks?: components['schemas']['ReportBlockNode'][];
+			/**
+			 * Format: double
+			 * @description Relative width (default 1).
+			 */
+			width?: number | null;
+		};
+		/** @description A record kind's report at an organization. */
+		ReportDefault: {
+			/**
+			 * Format: uuid
+			 * @description Where it's set (this organization or one above it).
+			 */
+			orgId: string;
+			record: components['schemas']['RecordKind'];
+			/** Format: uuid */
+			reportId: string;
+			reportKey: string;
+			reportName: string;
+		};
+		/** @description The paper. */
+		ReportPage: {
+			/**
+			 * Format: double
+			 * @description Points on each side (default 40, about 14 mm).
+			 */
+			margin?: number | null;
+			orientation?: components['schemas']['Orientation'];
+			size?: components['schemas']['PaperSize'];
+		};
+		/** @description A value given when the report is rendered. */
+		ReportParameter: {
+			default?: components['schemas']['Value'];
+			key: string;
+			label?: string | null;
+			required?: boolean;
+			type: components['schemas']['ParameterType'];
+		};
+		ReportPreview: {
+			/** @description Each page as SVG. */
+			pages: string[];
+			/** @description The template the blocks compile to (the code view). */
+			template: string;
+		};
 		ReportSharing: {
 			clientVisible: boolean;
+		};
+		/** @description A report's spec. */
+		ReportSpec: {
+			/** @description The designer's blocks… */
+			blocks?: components['schemas']['ReportBlockNode'][] | null;
+			/**
+			 * @description Analytics queries by name (as a dashboard widget's), whose strings
+			 *     may use `{{ params.… }}`.
+			 */
+			data?: Record<string, never>;
+			page?: components['schemas']['ReportPage'];
+			parameters?: components['schemas']['ReportParameter'][];
+			record?: components['schemas']['RecordKind'] | null;
+			/** @description …or a template (code mode). */
+			template?: string | null;
 		};
 		/** @description A report's accounting status. */
 		ReportSync: {
@@ -25981,6 +26721,36 @@ export interface components {
 			/** @description `pending`, `synced` or `failed`; none if it was never sent. */
 			syncStatus?: string | null;
 			syncTarget?: string | null;
+		};
+		/** @description A table column: its heading and the text of each cell. */
+		ReportTableColumn: {
+			align?: string | null;
+			label?: string;
+			/** @description The cell, e.g. `{{ row.amount | money(record.currency) }}`. */
+			value: string;
+			/**
+			 * Format: double
+			 * @description Relative width (default 1).
+			 */
+			width?: number | null;
+		};
+		/** @description How text looks (each unset: as around it). */
+		ReportTextStyle: {
+			/** @description `left`, `center` or `right`. */
+			align?: string | null;
+			bold?: boolean | null;
+			/** @description `#rrggbb`. */
+			color?: string | null;
+			/** @description `sans` or `mono`. */
+			font?: string | null;
+			italic?: boolean | null;
+			/** Format: double */
+			size?: number | null;
+		};
+		ReportVersionSpec: {
+			spec: Record<string, never>;
+			/** Format: int32 */
+			version: number;
 		};
 		/** @description A report, with the open approval for the caller to decide. */
 		ReportView: components['schemas']['ExpenseReport'] & {
@@ -27653,6 +28423,16 @@ export interface components {
 			 *     take them out of theirs.
 			 */
 			projectId?: string | null;
+		};
+		SetReportDefaultRequest: {
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description A published report for this record kind, of the organization or one
+			 *     above it.
+			 */
+			reportId: string;
 		};
 		SetRequirementRequest: {
 			required: boolean;
@@ -52208,6 +52988,807 @@ export interface operations {
 			};
 		};
 	};
+	list_report_blocks: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemSummary'][];
+				};
+			};
+		};
+	};
+	create_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateReportItemRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	save_report_block_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	publish_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	restore_report_block: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	list_report_block_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemVersion'][];
+				};
+			};
+		};
+	};
+	get_report_block_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReportVersionSpec'];
+				};
+			};
+		};
+	};
+	list_reports: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemSummary'][];
+				};
+			};
+		};
+	};
+	create_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateReportItemRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_builtin_reports: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BuiltinReport'][];
+				};
+			};
+		};
+	};
+	list_report_defaults: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecordReport'][];
+				};
+			};
+		};
+	};
+	set_report_default: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetReportDefaultRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	clear_report_default: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	preview_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PreviewReportRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReportPreview'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	save_report_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	publish_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	render_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RenderReportRequest'];
+			};
+		};
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	restore_report: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	list_report_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemVersion'][];
+				};
+			};
+		};
+	};
+	get_report_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReportVersionSpec'];
+				};
+			};
+		};
+	};
 	create_assignment: {
 		parameters: {
 			query?: never;
@@ -56822,6 +58403,28 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	ticket_pdf: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
 				};
 			};
 		};

@@ -136,3 +136,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [130](0130-item-documents.md) | Forms, scripts and snippets as documents like workflows | Accepted |
 | [131](0131-development-module.md) | Development: stories, epics and iterations for software teams | Accepted |
 | [132](0132-vendors-directory.md) | One vendors directory for purchasing and vendor risk | Accepted |
+| [133](0133-report-designer.md) | Reports: designed PDFs from datasets and records | Accepted |

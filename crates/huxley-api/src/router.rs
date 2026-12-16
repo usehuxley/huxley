@@ -102,6 +102,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_git_routes::routes())
 }
 
+#[allow(clippy::too_many_lines)] // every route group
 pub fn router(state: AppState) -> Router {
     let body_limit = MAX_BODY_BYTES
         .max(
@@ -156,6 +157,8 @@ pub fn router(state: AppState) -> Router {
         .nest("/forms", form_routes::routes())
         .nest("/scripts", script_routes::routes())
         .nest("/snippets", snippet_routes::routes())
+        .nest("/reports", crate::report_routes::routes())
+        .nest("/report-blocks", crate::report_routes::block_routes())
         .nest("/runners", runner_routes::routes())
         .nest("/templates", template_routes::routes())
         .nest("/packs", pack_routes::routes())

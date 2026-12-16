@@ -1,0 +1,205 @@
+//! Built-in reports: one per record kind, rendering a record's PDF when no
+//! report is chosen for its kind. They reproduce the invoice, quote,
+//! purchase order and business review PDFs Huxley made before reports
+//! (ADR-133), and can be duplicated to start a custom one.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::doc::{RecordKind, ReportSpec};
+
+const FILES: [(RecordKind, &str); 5] = [
+    (RecordKind::Invoice, include_str!("../builtin/invoice.yaml")),
+    (RecordKind::Quote, include_str!("../builtin/quote.yaml")),
+    (
+        RecordKind::PurchaseOrder,
+        include_str!("../builtin/purchase-order.yaml"),
+    ),
+    (
+        RecordKind::BusinessReview,
+        include_str!("../builtin/business-review.yaml"),
+    ),
+    (RecordKind::Ticket, include_str!("../builtin/ticket.yaml")),
+];
+
+/// A built-in report.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltinReport {
+    pub record: RecordKind,
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub spec: ReportSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    #[serde(rename = "apiVersion")]
+    _api_version: String,
+    #[serde(rename = "kind")]
+    _kind: String,
+    metadata: Metadata,
+    spec: ReportSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    key: String,
+    name: String,
+    description: String,
+}
+
+fn parse(record: RecordKind, yaml: &str) -> BuiltinReport {
+    let file: File = serde_saphyr::from_str(yaml)
+        .unwrap_or_else(|e| panic!("built-in report {} is broken: {e}", record.as_str()));
+    BuiltinReport {
+        record,
+        key: file.metadata.key,
+        name: file.metadata.name,
+        description: file.metadata.description,
+        spec: file.spec,
+    }
+}
+
+/// Every built-in report.
+pub fn all() -> Vec<BuiltinReport> {
+    FILES.iter().map(|(k, y)| parse(*k, y)).collect()
+}
+
+/// The built-in report for a record kind.
+pub fn of(record: RecordKind) -> BuiltinReport {
+    let (_, yaml) = FILES
+        .iter()
+        .find(|(k, _)| *k == record)
+        .expect("a built-in report for every kind");
+    parse(record, yaml)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value as Json, json};
+
+    use super::*;
+
+    fn brand() -> Json {
+        json!({"name": "Acme IT", "accentColor": "#4f46e5", "logo": null})
+    }
+
+    fn render(record: RecordKind, value: &Json) -> (crate::Rendered, String) {
+        let b = of(record);
+        b.spec.check().unwrap();
+        let template = b.spec.template();
+        let ctx = json!({"record": value.clone(), "brand": brand(), "org": {"name": "Client"}, "params": {}});
+        let markup = crate::template::render(&template, &BTreeMap::new(), &ctx).unwrap();
+        let out = crate::render_markup(&markup, b.spec.page.setup(), &b.name)
+            .unwrap_or_else(|e| panic!("{e}\n{markup}"));
+        // To look at them: HUXLEY_REPORT_SAMPLES=<dir> cargo test -p huxley-reports
+        if let Ok(dir) = std::env::var("HUXLEY_REPORT_SAMPLES") {
+            let doc = crate::lay_out(&markup, b.spec.page.setup(), &b.name).unwrap();
+            for (i, svg) in crate::svg::pages(&doc).iter().enumerate() {
+                std::fs::write(format!("{dir}/{}-{}.svg", record.as_str(), i + 1), svg).unwrap();
+            }
+            std::fs::write(format!("{dir}/{}.pdf", record.as_str()), &out.pdf).unwrap();
+        }
+        (out, markup)
+    }
+
+    #[test]
+    fn every_kind_has_a_valid_built_in() {
+        for r in RecordKind::ALL {
+            let b = of(r);
+            assert_eq!(b.spec.record, Some(r));
+            b.spec.check().unwrap();
+            crate::template::check(&b.spec.template()).unwrap();
+        }
+    }
+
+    #[test]
+    fn invoice_renders_its_lines_and_total() {
+        let (out, markup) = render(
+            RecordKind::Invoice,
+            &json!({
+                "number": 1042, "kind": "invoice", "orgName": "Globex", "currency": "USD",
+                "periodStart": "2026-11-01", "periodEnd": "2026-11-30", "dueOn": "2026-12-30",
+                "total": "1250", "notes": "Thanks & regards",
+                "lines": [
+                    {"description": "Managed services <gold>", "quantity": "10", "unit": "seat", "unitPrice": "100", "amount": "1000"},
+                    {"description": "Onsite", "quantity": "2.5", "unit": "hour", "unitPrice": "100", "amount": "250"}
+                ]
+            }),
+        );
+        assert_eq!(out.pages, 1);
+        assert!(markup.contains("Invoice INV-1042"), "{markup}");
+        assert!(markup.contains("Globex · 2026-11-01 to 2026-11-30 · due 2026-12-30"));
+        assert!(markup.contains("Managed services &lt;gold&gt;"));
+        assert!(markup.contains("USD 1,250.00"));
+        assert!(markup.contains("2.5 hour"));
+        assert!(markup.contains("Thanks &amp; regards"));
+        assert!(out.pdf.starts_with(b"%PDF-1.4"));
+    }
+
+    #[test]
+    fn quote_renders_sections_options_scope_and_totals() {
+        let line = |name: &str| {
+            json!({"name": name, "sku": "SKU1", "quantity": "1", "unit": "each", "unitPrice": "50",
+                   "discountPct": "0", "billing": "one_time", "total": "50"})
+        };
+        let (_, markup) = render(
+            RecordKind::Quote,
+            &json!({
+                "number": 7, "title": "Network refresh", "orgName": "Globex", "revision": 2,
+                "validUntil": "2027-01-31", "currency": "EUR", "intro": "", "terms": "Net 30",
+                "sections": [{"title": "Quote", "lines": [line("Switch")]}, {"title": "Install", "lines": [line("Labour")]}],
+                "options": [line("Spare")],
+                "scope": {"number": 3, "sections": [{"title": "Goals", "body": "Faster"}]},
+                "totals": {"oneTime": "150", "monthly": "0", "firstYear": "150"}
+            }),
+        );
+        for want in [
+            "Quote Q-7: Network refresh",
+            "revision 2 · valid until 2027-01-31",
+            "Switch (SKU1)",
+            "Install",
+            "Options",
+            "Scope of work (version 3)",
+            "EUR 150.00",
+            "one-time",
+            "Net 30",
+        ] {
+            assert!(markup.contains(want), "{want}: {markup}");
+        }
+    }
+
+    #[test]
+    fn purchase_order_review_and_ticket_render() {
+        let (_, markup) = render(
+            RecordKind::PurchaseOrder,
+            &json!({"number": 12, "vendorName": "Ingram", "shipToName": "HQ", "currency": "USD", "total": "99.5",
+                   "lines": [{"name": "Cable", "sku": null, "quantity": "3", "unitCost": "33.1666", "total": "99.5"}]}),
+        );
+        assert!(markup.contains("Purchase order PO-12"));
+        assert!(markup.contains("Ingram · deliver to HQ"));
+        assert!(markup.contains("USD 33.17"));
+        let (_, markup) = render(
+            RecordKind::BusinessReview,
+            &json!({"orgName": "Globex", "title": "Q4 review", "periodStart": "2026-10-01", "periodEnd": "2026-12-31",
+                   "sections": [{"title": "Service", "columns": ["Measure", "This period"], "rows": [["Tickets opened", "12"]]}]}),
+        );
+        assert!(markup.contains("Globex: Q4 review"));
+        assert!(markup.contains("Tickets opened"));
+        let (_, markup) = render(
+            RecordKind::Ticket,
+            &json!({"reference": "T-5", "title": "Printer", "orgName": "Globex", "typeName": "Incident",
+                   "statusName": "Open", "priority": "p3", "description": "It jams",
+                   "createdAt": "2026-12-01T10:00:00Z", "resolvedAt": null,
+                   "comments": [{"authorName": "Sam", "createdAt": "2026-12-02T10:00:00Z", "body": "Cleared"}]}),
+        );
+        assert!(markup.contains("T-5: Printer"));
+        assert!(markup.contains("Cleared"));
+    }
+}

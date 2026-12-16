@@ -71,6 +71,9 @@ fn guard(entity_type: &str) -> ApiResult<(&'static str, &'static str)> {
         huxley_entity::FORM => Ok((permissions::FORM_SUBMIT, permissions::FORM_MANAGE)),
         huxley_entity::SCRIPT => Ok((permissions::SCRIPT_READ, permissions::SCRIPT_MANAGE)),
         huxley_entity::SNIPPET => Ok((permissions::SNIPPET_READ, permissions::SNIPPET_MANAGE)),
+        huxley_entity::REPORT | huxley_entity::REPORT_BLOCK => {
+            Ok((permissions::REPORT_READ, permissions::REPORT_MANAGE))
+        }
         huxley_entity::DATASET => Ok((permissions::DATASET_READ, permissions::DATASET_MANAGE)),
         huxley_entity::ENGINE_PROJECT => Ok((
             permissions::ENGINE_PROJECT_READ,

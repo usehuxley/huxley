@@ -31,15 +31,20 @@ pub enum FolderKind {
     Script,
     Dataset,
     Snippet,
+    Report,
+    #[serde(rename = "report_block")]
+    ReportBlock,
 }
 
 impl FolderKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Workflow,
         Self::Form,
         Self::Script,
         Self::Dataset,
         Self::Snippet,
+        Self::Report,
+        Self::ReportBlock,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -49,6 +54,8 @@ impl FolderKind {
             Self::Script => "script",
             Self::Dataset => "dataset",
             Self::Snippet => "snippet",
+            Self::Report => "report",
+            Self::ReportBlock => "report_block",
         }
     }
 
@@ -61,12 +68,17 @@ impl FolderKind {
             Self::Script => "scripts",
             Self::Dataset => "datasets",
             Self::Snippet => "snippets",
+            Self::Report => "reports",
+            Self::ReportBlock => "report_blocks",
         }
     }
 
     /// The items, in messages: "workflows", "forms", ...
     pub fn plural(self) -> &'static str {
-        self.table()
+        match self {
+            Self::ReportBlock => "report blocks",
+            other => other.table(),
+        }
     }
 }
 

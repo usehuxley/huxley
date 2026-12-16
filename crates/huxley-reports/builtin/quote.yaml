@@ -1,0 +1,75 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: quote
+  name: Quote
+  description: The built-in quote, with its lines by heading, options, Scope of Work and totals. Duplicate it to make your own.
+spec:
+  record: quote
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "Quote Q-{{ record.number }}: {{ record.title }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ record.orgName }} · revision {{ record.revision }}{% if record.validUntil %} · valid until {{ record.validUntil }}{% endif %}"
+    - type: section
+      if: record.intro
+      blocks:
+        - { type: text, text: "{{ record.intro }}" }
+    - type: section
+      repeat: record.sections
+      as: section
+      blocks:
+        - { type: heading, level: 2, text: "{{ section.title }}" }
+        - type: table
+          source: section.lines
+          columns: &lines
+            - { label: Item, value: "{{ row.name }}{% if row.sku %} ({{ row.sku }}){% endif %}", width: 3 }
+            - { label: Quantity, value: "{{ row.quantity | number }} {{ row.unit }}", align: right }
+            - { label: Unit price, value: "{{ row.unitPrice | money(record.currency) }}", align: right }
+            - { label: Discount, value: "{% if row.discountPct | float %}{{ row.discountPct | number }}%{% endif %}", align: right }
+            - { label: Billing, value: "{{ row.billing | replace('_', '-') }}" }
+            - { label: Total, value: "{{ row.total | money(record.currency) }}", align: right }
+    - type: section
+      if: record.options
+      blocks:
+        - { type: heading, level: 2, text: Options }
+        - { type: text, text: Not in the totals unless taken. }
+        - type: table
+          source: record.options
+          columns: *lines
+    - type: section
+      if: record.scope
+      blocks:
+        - { type: heading, level: 2, text: "Scope of work (version {{ record.scope.number }})" }
+        - type: table
+          source: record.scope.sections
+          header: false
+          columns:
+            - { label: "", value: "{{ row.title }}" }
+            - { label: "", value: "{{ row.body }}" }
+    - type: heading
+      level: 2
+      text: Totals
+    - type: section
+      if: record.terms
+      blocks:
+        - { type: text, text: "{{ record.terms }}" }
+    - type: table
+      source: "[['One-time', record.totals.oneTime], ['Monthly', record.totals.monthly], ['First year', record.totals.firstYear]]"
+      header: false
+      columns:
+        - { label: "", value: "{{ row[0] }}" }
+        - { label: "", value: "{{ row[1] | money(record.currency) }}", align: right }
