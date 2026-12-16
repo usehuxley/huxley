@@ -33,7 +33,10 @@ test.describe('report export', () => {
 		const stream = await download.createReadStream();
 		const chunks: Buffer[] = [];
 		for await (const chunk of stream) chunks.push(chunk as Buffer);
-		expect(Buffer.concat(chunks).subarray(0, 8).toString()).toBe('%PDF-1.4');
+		const pdf = Buffer.concat(chunks);
+		expect(pdf.subarray(0, 8).toString()).toBe('%PDF-1.4');
+		// The grid drawn on landscape paper: Letter, for the browser's en-US.
+		expect(pdf.toString('latin1')).toContain('/MediaBox [0 0 792 612]');
 
 		await page.getByRole('button', { name: 'Email Regularly' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Email this regularly' });

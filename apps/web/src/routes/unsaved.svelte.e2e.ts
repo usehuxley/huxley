@@ -72,7 +72,7 @@ test.describe('unsaved edits', () => {
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 
 		// A YAML edit to the workflow, then over to the snippet's tab and back.
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
 		await yaml.click();
 		await page.keyboard.press('ControlOrMeta+End');
@@ -124,7 +124,7 @@ test.describe('unsaved edits', () => {
 
 		await page.goto(`/workflows/${ids.workflow}`);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).click();
 		await page.keyboard.press('ControlOrMeta+End');
 		await page.keyboard.type(`\n# kept ${stamp}`);

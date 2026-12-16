@@ -5172,8 +5172,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Downloads a dashboard: each widget's numbers (as you may see them) as a
-		 *     CSV, an XLSX workbook (a sheet per widget) or a PDF.
+		 * Downloads a dashboard, each widget as you may see it: a CSV or an XLSX
+		 *     workbook (a sheet per widget) of their numbers, or a PDF of the grid as
+		 *     it shows, charts and code visuals drawn.
 		 */
 		get: operations['export_dashboard'];
 		put?: never;
@@ -41492,6 +41493,8 @@ export interface operations {
 				range?: string;
 				/** @description Only this organization and those below. */
 				orgId?: string;
+				/** @description A PDF's paper, landscape: `a4` (the default) or `letter`. */
+				paper?: string;
 			};
 			header?: never;
 			path: {

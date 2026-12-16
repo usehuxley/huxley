@@ -1054,6 +1054,15 @@ export const STEPS: StepSpec[] = [
 				]
 			},
 			{
+				path: 'with.paper',
+				label: 'Paper',
+				kind: 'select',
+				options: [
+					{ value: 'a4', label: 'A4 (landscape)' },
+					{ value: 'letter', label: 'Letter (landscape)' }
+				]
+			},
+			{
 				path: 'with.to',
 				label: 'To',
 				kind: 'expression',

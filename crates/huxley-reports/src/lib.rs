@@ -7,11 +7,14 @@
 //! ([`layout`], [`chart`]); the pages are written as a PDF ([`pdf`]).
 //! Reports and report blocks are engine items with drafts and published
 //! versions ([`store`]); built-in reports ([`builtin`]) reproduce the
-//! invoice, quote, purchase order and business review PDFs.
+//! invoice, quote, purchase order and business review PDFs. Dashboard
+//! PDFs ([`dashboard`]) are drawn with the same pieces: the grid's
+//! widgets as charts, and code visuals' SVG as shapes ([`svgdraw`]).
 
 pub mod builtin;
 pub mod chart;
 pub mod compile;
+pub mod dashboard;
 pub mod doc;
 pub mod image;
 pub mod layout;
@@ -24,6 +27,7 @@ pub mod run;
 pub mod store;
 pub mod svg;
 pub mod svgcode;
+pub mod svgdraw;
 pub mod template;
 
 /// The bundled fonts and their metrics (shared with dashboard exports and

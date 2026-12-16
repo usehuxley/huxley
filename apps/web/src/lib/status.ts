@@ -1,6 +1,6 @@
 import type { BadgeTone } from '@usehuxley/ui';
 
-/** Platform status as shown on the home page. */
+/** Platform status as shown in Settings → Platform Status. */
 export type PlatformStatus =
 	| { state: 'ready'; version: string }
 	| { state: 'degraded'; detail: string }

@@ -57,7 +57,7 @@ A code visual (`type: code`) has a **minijinja template that writes one `<svg>`*
 - **Pages show it as an image** (`<img src="data:image/svg+xml,…">`), which can't run scripts or fetch anything even if something slipped through.
 - Because it's drawn on the server, the same SVG is available wherever a widget goes: the portal (rendered for the portal account, see below), and later exports.
 
-We chose this over a client-side grammar like Vega-Lite: no large library in the web and portal bundles, no sandboxed iframe, and the drawing exists on the server, so it can go into PDFs without a browser. **Dashboard PDF and XLSX/CSV exports and scheduled emails** keep writing every widget's numbers as a table, as they did for every chart (a code visual's table is its query's rows); the SVG subset maps one-to-one onto the report layout's drawing operations, so drawing charts and code visuals into dashboard PDFs can follow without changing widgets.
+We chose this over a client-side grammar like Vega-Lite: no large library in the web and portal bundles, no sandboxed iframe, and the drawing exists on the server, so it can go into PDFs without a browser. **Dashboard XLSX/CSV exports** write every widget's numbers as a table (a code visual's table is its query's rows). **Dashboard PDFs and scheduled PDF emails** draw it (since sc-162, ADR-052): the SVG subset maps onto the report layout's drawing operations (`huxley_reports::svgdraw`), so the server-cleaned SVG is drawn as vector shapes without changing widgets.
 
 ### Dashboards
 
@@ -100,4 +100,4 @@ Widgets travel as `widgets/<key>.yaml` (`kind: Widget`) in packs, Git sync and `
 - One "Open tickets" widget, changed once, changes every dashboard and page that places it. Publishing a widget is the change; the dashboard's approval (ADR-045) covered its layout, not the widgets' later versions.
 - Code visuals can draw anything an SVG of shapes and text can, and nothing else; authors see exactly what was refused and where.
 - The portal shows only what was explicitly published to it, for the viewer's own company, over the portal's sources.
-- Dashboard PDFs still show tables, not charts.
+- Dashboard PDFs draw the grid, charts and code visuals as the page shows them (sc-162). A code visual's opacity is blended with the white page and its text is drawn level (a rotation moves it, it doesn't turn it), as PDF 1.4 without graphics states allows.

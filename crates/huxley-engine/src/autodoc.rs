@@ -195,8 +195,9 @@ impl Engine {
 impl Engine {
     /// `core.report.send`: a shared or prebuilt dashboard, with the numbers
     /// of the run's organization and below, emailed as a CSV, XLSX or PDF
-    /// to people (`user:`, `team:` or `role:` entries). Output: `{ sent,
-    /// file_name }`.
+    /// (the grid drawn as it shows, on landscape `paper`: `a4` or
+    /// `letter`) to people (`user:`, `team:` or `role:` entries). Output:
+    /// `{ sent, file_name }`.
     pub(crate) async fn report_send(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
         use huxley_analytics::export;
         let mailer = self
@@ -213,6 +214,11 @@ impl Engine {
         }
         let format = export::Format::parse(input["format"].as_str().unwrap_or("pdf"))
             .ok_or_else(|| error("input", "format is csv, xlsx or pdf"))?;
+        let paper = match input["paper"].as_str().map(str::trim) {
+            None | Some("") => huxley_reports::dashboard::Paper::default(),
+            Some(p) => huxley_reports::dashboard::Paper::parse(p)
+                .ok_or_else(|| error("input", "paper is a4 or letter"))?,
+        };
         let key = input["dashboard_id"]
             .as_str()
             .unwrap_or_default()
@@ -247,8 +253,17 @@ impl Engine {
         let emails = recipient_emails(&mut tx, org_id, &input["to"]).await?;
         tx.commit().await.map_err(internal)?;
         let cache = huxley_analytics::Cache::default();
-        let tables = export::tables(self.db(), &cache, &dashboard, &range, &resolved).await;
-        let bytes = export::render(format, &dashboard.name, &range, &tables).map_err(internal)?;
+        let bytes = huxley_reports::dashboard::export(
+            self.db(),
+            &cache,
+            &dashboard,
+            &range,
+            &resolved,
+            format,
+            paper,
+        )
+        .await
+        .map_err(internal)?;
         let file_name = export::file_name(&dashboard.name, format);
         let subject = input["subject"]
             .as_str()
