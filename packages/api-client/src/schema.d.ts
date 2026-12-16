@@ -1237,6 +1237,65 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account-team-roles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The roles people can hold on account teams, in order. Needs `crm:read`
+		 *     somewhere, or `crm:configure`.
+		 */
+		get: operations['list_team_roles'];
+		put?: never;
+		/** Adds an account team role. Needs `crm:configure`. */
+		post: operations['create_team_role'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/account-team-roles/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames an account team role; send back the `version` you read. */
+		put: operations['update_team_role'];
+		post?: never;
+		/**
+		 * Archives an account team role: no longer offered; the people holding
+		 *     it keep it until they're taken off.
+		 */
+		delete: operations['archive_team_role'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/account-team/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Takes someone off a client's account team in one role. */
+		delete: operations['remove_from_account_team'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/activities': {
 		parameters: {
 			query?: never;
@@ -2928,6 +2987,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/asset-labels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asset tag labels as a PDF: a sheet for an office printer, or a page a
+		 *     label for a label printer. Needs `asset:read` where each asset is, and
+		 *     `asset:write` there to generate missing tags.
+		 */
+		post: operations['asset_labels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/asset-labels/formats': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The built-in label formats: sheets for an office printer, and single
+		 *     labels for label printers.
+		 */
+		get: operations['list_asset_label_formats'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/asset-mappings': {
 		parameters: {
 			query?: never;
@@ -3155,6 +3255,26 @@ export interface paths {
 		 *     `asset:read` where the other is). Relating them again is fine.
 		 */
 		post: operations['relate_asset'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assets/{id}/tag': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Gives the asset the next tag of its organization's sequence (e.g.
+		 *     `ACME-00042`), unless it already has one (`asset:write`).
+		 */
+		post: operations['assign_asset_tag'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -9281,6 +9401,30 @@ export interface paths {
 		patch: operations['update_org'];
 		trace?: never;
 	};
+	'/api/v1/orgs/{id}/account-team': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A client's account team: who looks after it, and as what. One person
+		 *     may hold several roles, and a role may have several people.
+		 */
+		get: operations['list_account_team'];
+		put?: never;
+		/**
+		 * Puts someone on a client's account team in a role (a role they hold
+		 *     already comes back unchanged).
+		 */
+		post: operations['add_to_account_team'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/orgs/{id}/archive': {
 		parameters: {
 			query?: never;
@@ -9473,6 +9617,26 @@ export interface paths {
 		 *     portal (and those of the organizations below it).
 		 */
 		post: operations['create_portal_identity_provider'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/orgs/{id}/role-assignments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The role assignments made at an organization itself (not those
+		 *     inherited from above it): its users and teams, and their roles.
+		 */
+		get: operations['list_org_assignments'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -9841,6 +10005,59 @@ export interface paths {
 		put?: never;
 		post?: never;
 		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/picklists/{list}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A list's choices, in order. Lists: `sales-sources`, `risk-categories`. */
+		get: operations['list_picklist_entries'];
+		put?: never;
+		/** Adds a choice at the end of the list. */
+		post: operations['add_picklist_entry'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/picklists/{list}/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Puts the list's choices in a new order. */
+		put: operations['reorder_picklist_entries'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/picklists/{list}/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames a choice, and the records that use it. */
+		put: operations['rename_picklist_entry'];
+		post?: never;
+		/** Removes a choice. Records that use it keep their value. */
+		delete: operations['remove_picklist_entry'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -10296,6 +10513,116 @@ export interface paths {
 		/** Sets what reaching a milestone bills (milestone-billed projects). */
 		put: operations['set_project_milestone_amount'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Adds a phase at the end of a project. */
+		post: operations['add_project_phase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Puts a project's phases in a new order. */
+		put: operations['reorder_project_phases'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/phases/{phase}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a phase; its tasks stay in the project, in no phase. */
+		delete: operations['delete_project_phase'];
+		options?: never;
+		head?: never;
+		/** Renames a phase or changes its budget. */
+		patch: operations['update_project_phase'];
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/qc': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an item to a project's QC/QA checklist, for the project as a whole
+		 *     or one phase.
+		 */
+		post: operations['add_project_qc_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/qc/{item}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a QC item. */
+		delete: operations['delete_project_qc_item'];
+		options?: never;
+		head?: never;
+		/** Rewords a QC item or moves it to another phase. */
+		patch: operations['update_project_qc_item'];
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/qc/{item}/check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Checks a QC item off as confirmed by you (now, with an optional note),
+		 *     or undoes that. Audited.
+		 */
+		post: operations['check_project_qc_item'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -14858,6 +15185,51 @@ export interface components {
 			 */
 			statement: string;
 		};
+		AccountTeamInput: {
+			/**
+			 * Format: uuid
+			 * @description A role from the list, not archived.
+			 */
+			roleId: string;
+			/**
+			 * Format: uuid
+			 * @description A person (not a service account), active.
+			 */
+			userId: string;
+		};
+		/** @description Someone on a client's account team, in one role. */
+		AccountTeamMember: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			roleId: string;
+			roleName: string;
+			userEmail: string;
+			/** Format: uuid */
+			userId: string;
+			userName: string;
+		};
+		/** @description A role on an account team. */
+		AccountTeamRole: {
+			archived: boolean;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			version: number;
+		};
+		AccountTeamRoleInput: {
+			name: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
 		AccountingMapping: {
 			/** Format: uuid */
 			id: string;
@@ -16147,6 +16519,11 @@ export interface components {
 		/** @enum {string} */
 		AssessmentStatus: 'in_progress' | 'completed';
 		Asset: {
+			/**
+			 * @description The number on its label (empty: none yet), unique in its
+			 *     organization.
+			 */
+			assetTag: string;
 			/** @description The type's fields. */
 			attributes: {
 				[key: string]: unknown;
@@ -16220,6 +16597,11 @@ export interface components {
 		};
 		/** @description An asset's fields, for creating it or changing it (all of them). */
 		AssetInput: {
+			/**
+			 * @description The number on its label, unique in its organization. Left out:
+			 *     unchanged (empty clears it).
+			 */
+			assetTag?: string | null;
 			/** @description Values for the type's fields. */
 			attributes?: {
 				[key: string]: unknown;
@@ -16264,6 +16646,83 @@ export interface components {
 			version?: number | null;
 			/** Format: date */
 			warrantyEndsOn?: string | null;
+		};
+		/**
+		 * @description Which code a label carries.
+		 * @enum {string}
+		 */
+		AssetLabelCode: 'qr' | 'code128' | 'none';
+		/**
+		 * @description A line on the label under the tag.
+		 * @enum {string}
+		 */
+		AssetLabelField: 'name' | 'client' | 'serial';
+		/** @description A sheet of labels, or one label a page for a label printer. */
+		AssetLabelFormat: {
+			/** Format: int32 */
+			columns: number;
+			key: string;
+			/** @description `sheet` (an office printer) or `roll` (a label printer). */
+			kind: string;
+			/** Format: double */
+			labelHeight: number;
+			/**
+			 * Format: double
+			 * @description A label, in points.
+			 */
+			labelWidth: number;
+			/**
+			 * Format: double
+			 * @description From the page's left and top edges to the first label.
+			 */
+			left: number;
+			name: string;
+			/** Format: double */
+			pageHeight: number;
+			/**
+			 * Format: double
+			 * @description The page, in points.
+			 */
+			pageWidth: number;
+			/**
+			 * Format: double
+			 * @description From one label's left (top) edge to the next one's.
+			 */
+			pitchX: number;
+			/** Format: double */
+			pitchY: number;
+			/** Format: int32 */
+			rows: number;
+			/** Format: double */
+			top: number;
+		};
+		/**
+		 * @description Whose logo goes on the labels.
+		 * @enum {string}
+		 */
+		AssetLabelLogo: 'none' | 'provider' | 'client';
+		/** @description What to print. */
+		AssetLabelsRequest: {
+			/** @description The assets, one label each, in this order (at most 1,000). */
+			assetIds: string[];
+			/** @description `qr` (the asset's page; the default), `code128` (its tag) or `none`. */
+			code?: components['schemas']['AssetLabelCode'];
+			/** @description The lines under the tag, in order. */
+			fields?: components['schemas']['AssetLabelField'][];
+			/** @description A format's key, from `/api/v1/asset-labels/formats`. */
+			format: string;
+			/**
+			 * @description Give assets without a tag the next one of their organization's
+			 *     sequence first (`asset:write` there).
+			 */
+			generateTags?: boolean;
+			logo?: components['schemas']['AssetLabelLogo'];
+			/**
+			 * Format: int32
+			 * @description On a sheet, the position to start at (1, the top left, by default),
+			 *     to use up a part-used sheet.
+			 */
+			start?: number | null;
 		};
 		AssetMapping: {
 			/** @description `manual_wins` or `source_wins`. */
@@ -16451,11 +16910,14 @@ export interface components {
 			 */
 			teamId?: string | null;
 			teamName?: string | null;
+			userEmail?: string | null;
 			/**
 			 * Format: uuid
 			 * @description Set for an assignment to a user.
 			 */
 			userId?: string | null;
+			/** @description The user's name and email, for an assignment to a user. */
+			userName?: string | null;
 		};
 		AssignmentInput: {
 			/**
@@ -22574,6 +23036,12 @@ export interface components {
 			/** @description `public` (the requester can see it), `internal` or `resolution`. */
 			kind: string;
 		};
+		/** @description A phase to add to a project (at the end). */
+		NewPhase: {
+			/** Format: double */
+			budgetHours?: number | null;
+			name: string;
+		};
 		NewProject: {
 			/**
 			 * Format: uuid
@@ -22606,6 +23074,15 @@ export interface components {
 			/** Format: uuid */
 			templateId?: string | null;
 			thresholds?: number[] | null;
+		};
+		/** @description An item to add to a project's QC/QA checklist. */
+		NewProjectQcItem: {
+			/**
+			 * Format: uuid
+			 * @description The phase it checks (none: the project as a whole).
+			 */
+			phaseId?: string | null;
+			title: string;
 		};
 		NewQuestion: {
 			question: string;
@@ -23253,6 +23730,32 @@ export interface components {
 			 * @description Remaining estimates of their project tasks falling that week.
 			 */
 			projectHours: number;
+		};
+		/** @description Changes to a phase (send what changes). */
+		PhaseChanges: {
+			/** Format: double */
+			budgetHours?: number | null;
+			/** @description Remove the phase's budget. */
+			clearBudget?: boolean;
+			name?: string | null;
+		};
+		PhaseOrder: {
+			/** @description Every phase of the project, in the new order. */
+			phaseIds: string[];
+		};
+		PicklistEntry: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			position: number;
+		};
+		PicklistEntryInput: {
+			name: string;
+		};
+		PicklistOrder: {
+			/** @description Every entry's id, in the new order. */
+			ids: string[];
 		};
 		/** @description Items needed of a kind the caller can't view: only how many. */
 		PlanHidden: {
@@ -24449,6 +24952,12 @@ export interface components {
 			phases: components['schemas']['ProjectPhase'][];
 			portalVisible: boolean;
 			progress: components['schemas']['Progress'];
+			/** @description Its QC/QA checklist, project-wide items first, then by phase. */
+			qcItems: components['schemas']['ProjectQcItem'][];
+			/** @description QC items checked off of all. */
+			qcProgress: components['schemas']['Progress'];
+			/** @description It can't be marked completed until every QC item is checked. */
+			qcRequired: boolean;
 			scopeChanges: components['schemas']['ScopeChange'][];
 			startOn: string;
 			status: string;
@@ -24495,6 +25004,8 @@ export interface components {
 			managerUserId?: string | null;
 			name?: string | null;
 			portalVisible?: boolean | null;
+			/** @description Whether it can be completed only once every QC item is checked. */
+			qcRequired?: boolean | null;
 			status?: string | null;
 			thresholds?: number[] | null;
 			/** Format: int32 */
@@ -24519,6 +25030,36 @@ export interface components {
 			position: number;
 			/** Format: double */
 			usedHours: number;
+		};
+		/** @description Checking an item off (or undoing that), with an optional note. */
+		ProjectQcCheck: {
+			checked: boolean;
+			note?: string | null;
+		};
+		/** @description An item on a project's QC/QA checklist, and who confirmed it. */
+		ProjectQcItem: {
+			/** Format: date-time */
+			checkedAt?: string | null;
+			/** Format: uuid */
+			checkedBy?: string | null;
+			checkedByName?: string | null;
+			/** Format: uuid */
+			id: string;
+			note?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The phase it checks (none: the project as a whole).
+			 */
+			phaseId?: string | null;
+			title: string;
+		};
+		/** @description Changes to a QC item (send what changes). */
+		ProjectQcItemChanges: {
+			/** @description Make it about the project as a whole. */
+			clearPhase?: boolean;
+			/** Format: uuid */
+			phaseId?: string | null;
+			title?: string | null;
 		};
 		ProjectTask: {
 			assigneeName?: string | null;
@@ -27825,6 +28366,8 @@ export interface components {
 		Structure: {
 			milestones?: components['schemas']['TemplateMilestone'][];
 			phases?: components['schemas']['TemplatePhase'][];
+			/** @description QC/QA checklist items for the project as a whole. */
+			qc?: string[];
 		};
 		/** @enum {string} */
 		SubmissionStatus: 'pending' | 'approved' | 'rejected' | 'withdrawn';
@@ -28037,6 +28580,8 @@ export interface components {
 		 *     date clears it).
 		 */
 		TaskChanges: {
+			/** @description Take the task out of its phase. */
+			clearPhase?: boolean;
 			clientVisible?: boolean | null;
 			dependsOn?: string[] | null;
 			dueOn?: string | null;
@@ -28128,6 +28673,8 @@ export interface components {
 			/** Format: double */
 			budgetHours?: number | null;
 			name: string;
+			/** @description QC/QA checklist items for the phase. */
+			qc?: string[];
 			tasks?: components['schemas']['TemplateTask'][];
 		};
 		/** @description A skill a template task needs, at a level (1 learning … 4 expert). */
@@ -31498,6 +32045,138 @@ export interface operations {
 			};
 		};
 	};
+	list_team_roles: {
+		parameters: {
+			query?: {
+				/** @description Include archived ones. */
+				archived?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'][];
+				};
+			};
+		};
+	};
+	create_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamRoleInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamRoleInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	remove_from_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_activities: {
 		parameters: {
 			query?: {
@@ -34723,6 +35402,57 @@ export interface operations {
 			};
 		};
 	};
+	asset_labels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AssetLabelsRequest'];
+			};
+		};
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_asset_label_formats: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssetLabelFormat'][];
+				};
+			};
+		};
+	};
 	list_asset_mappings: {
 		parameters: {
 			query?: never;
@@ -35276,6 +36006,35 @@ export interface operations {
 				content?: never;
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	assign_asset_tag: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssetView'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -37555,6 +38314,11 @@ export interface operations {
 				search?: string | null;
 				/** @description Include provider organizations too (default: clients only). */
 				providers?: boolean;
+				/**
+				 * @description `client` or `provider`: only organizations of this kind. Providers
+				 *     include the root organization. Overrides `providers`.
+				 */
+				kind?: string | null;
 			};
 			header?: never;
 			path?: never;
@@ -47871,6 +48635,68 @@ export interface operations {
 			};
 		};
 	};
+	list_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamMember'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_to_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamMember'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	archive_org: {
 		parameters: {
 			query?: never;
@@ -48278,6 +49104,36 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_org_assignments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Organization id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Assignment'][];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -48965,6 +49821,139 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Permission'][];
 				};
+			};
+		};
+	};
+	list_picklist_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'][];
+				};
+			};
+		};
+	};
+	add_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistEntryInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_picklist_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'][];
+				};
+			};
+		};
+	};
+	rename_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PicklistEntryInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PicklistEntry'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_picklist_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				list: string;
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
@@ -49827,6 +50816,251 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	add_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPhase'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_project_phases: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	update_project_phase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				phase: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PhaseChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProjectQcItem'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	update_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProjectQcItemChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	check_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProjectQcCheck'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

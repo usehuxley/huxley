@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users", get(list_users).post(create_user))
         .route("/users/{id}", get(get_user).patch(update_user))
         .route("/users/{id}/assignments", get(list_assignments))
+        .route("/orgs/{id}/role-assignments", get(list_org_assignments))
         .route("/users/{id}/mfa", delete(reset_mfa))
         .route("/users/{id}/password-reset", post(send_password_reset))
         .route("/role-assignments", post(create_assignment))
@@ -370,6 +371,28 @@ pub async fn list_assignments(
     let scope = authed.scope(&state).await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
     let assignments = huxley_authz::user_assignments(&mut tx, id)
+        .await
+        .map_err(map_authz)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(assignments))
+}
+
+/// The role assignments made at an organization itself (not those
+/// inherited from above it): its users and teams, and their roles.
+#[utoipa::path(get, path = "/api/v1/orgs/{id}/role-assignments", tag = "users",
+    params(("id" = Uuid, Path, description = "Organization id")),
+    responses((status = 200, body = Vec<Assignment>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_org_assignments(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<Assignment>>> {
+    authed
+        .require_at(&state, permissions::USER_READ, id)
+        .await?;
+    let scope = authed.scope(&state).await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let assignments = huxley_authz::org_assignments(&mut tx, id)
         .await
         .map_err(map_authz)?;
     tx.commit().await.map_err(db_err)?;

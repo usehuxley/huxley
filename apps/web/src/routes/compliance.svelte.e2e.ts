@@ -360,6 +360,13 @@ test.describe('risks', () => {
 		await api.dispose();
 
 		await signIn(page);
+		// Categories are a list kept in Settings → Compliance.
+		const category = `Resilience ${stamp}`;
+		await page.goto('/settings/compliance');
+		await page.getByLabel('Add to Risk Categories').fill(category);
+		await page.getByLabel('Add to Risk Categories').press('Enter');
+		await expect(page.getByRole('list', { name: 'Risk Categories' })).toContainText(category);
+
 		await openFromMenu(page, 'Risks');
 		await page.getByRole('button', { name: 'Add a Risk' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a risk' });
@@ -376,8 +383,10 @@ test.describe('risks', () => {
 		await page.locator('#ri').selectOption('3');
 		await page.locator('#treatment').selectOption('transfer');
 		await page.locator('#transferred').fill('Cyber insurance, policy CY-1');
+		await page.locator('#category').selectOption(category);
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText('Residual Medium · 6')).toBeVisible();
+		await expect(page.locator('#category')).toHaveValue(category);
 		await expect(page.getByText('Above appetite')).toHaveCount(0);
 
 		await openFromMenu(page, 'Risks');

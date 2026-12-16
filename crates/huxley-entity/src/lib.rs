@@ -14,6 +14,7 @@
 
 pub mod attachments;
 pub mod custom_fields;
+pub mod picklists;
 pub mod tags;
 
 use serde::Serialize;

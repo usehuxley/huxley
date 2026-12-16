@@ -64,6 +64,8 @@ export function assetBody(form: FormData, types: AssetType[]) {
 		typeId,
 		name: formString(form, 'name'),
 		status: formString(form, 'status') || 'active',
+		// Empty clears it.
+		assetTag: formString(form, 'assetTag').trim(),
 		serialNumber: optional('serialNumber'),
 		hostname: optional('hostname'),
 		manufacturer: optional('manufacturer'),

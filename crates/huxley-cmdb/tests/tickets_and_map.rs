@@ -34,6 +34,7 @@ fn input(org: Uuid, type_id: Uuid, name: &str, contact: Option<Uuid>) -> AssetIn
         type_id,
         name: name.into(),
         status: None,
+        asset_tag: None,
         serial_number: None,
         hostname: None,
         manufacturer: None,
