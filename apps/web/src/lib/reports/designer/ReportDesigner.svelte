@@ -9,6 +9,7 @@
 	import { Code, Eye, PencilRuler, RefreshCw } from '@lucide/svelte';
 	import { Button, CodeEditor, type SelectOption } from '@usehuxley/ui';
 	import { newBlock, type Block, type BlockType, type Mode } from '../blocks.ts';
+	import CanvasModes from '#lib/library/CanvasModes.svelte';
 	import BlockList from './BlockList.svelte';
 	import BlockPanel from './BlockPanel.svelte';
 	import BlockPicker from './BlockPicker.svelte';
@@ -127,28 +128,10 @@
 						<RefreshCw size={14} /> Refresh
 					</Button>
 				{/if}
-				<div
-					class="flex overflow-hidden rounded-control border border-border bg-surface shadow-sm"
-					role="radiogroup"
-					aria-label="Canvas"
-				>
-					{#each MODES as option (option.value)}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={mode === option.value}
-							disabled={option.value === 'design' && blocks === null}
-							class="flex h-8 items-center gap-1.5 px-2.5 text-[12.5px] font-semibold disabled:opacity-40 {mode ===
-							option.value
-								? 'bg-accent text-white'
-								: 'text-fg-muted hover:bg-surface-sunken hover:text-fg'}"
-							onclick={() => (mode = option.value)}
-						>
-							<option.Icon size={14} />
-							{option.label}
-						</button>
-					{/each}
-				</div>
+				<CanvasModes
+					bind:value={mode}
+					options={MODES.map((o) => ({ ...o, disabled: o.value === 'design' && blocks === null }))}
+				/>
 			</div>
 
 			<div class="mx-auto mt-3 w-full max-w-3xl px-4 pb-16 sm:px-6">

@@ -22,6 +22,7 @@
 	import type { components } from '@usehuxley/api-client';
 	import { RANGES } from '#lib/dashboards/spec.ts';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
+	import CanvasModes from '#lib/library/CanvasModes.svelte';
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import RenameDialog from '#lib/library/RenameDialog.svelte';
@@ -353,27 +354,7 @@
 							<RefreshCw size={14} /> Refresh
 						</Button>
 					{/if}
-					<div
-						class="flex overflow-hidden rounded-control border border-border bg-surface shadow-sm"
-						role="radiogroup"
-						aria-label="Canvas"
-					>
-						{#each MODES as option (option.value)}
-							<button
-								type="button"
-								role="radio"
-								aria-checked={mode === option.value}
-								class="flex h-8 items-center gap-1.5 px-2.5 text-[12.5px] font-semibold {mode ===
-								option.value
-									? 'bg-accent text-white'
-									: 'text-fg-muted hover:bg-surface-sunken hover:text-fg'}"
-								onclick={() => (mode = option.value)}
-							>
-								<option.Icon size={14} />
-								{option.label}
-							</button>
-						{/each}
-					</div>
+					<CanvasModes bind:value={mode} options={MODES} />
 				</div>
 
 				<div class="mx-auto mt-3 w-full max-w-5xl px-4 pb-16 sm:px-6">

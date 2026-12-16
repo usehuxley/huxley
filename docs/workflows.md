@@ -48,7 +48,7 @@ With nothing selected, the side panel is the workflow's overview: its problems (
 
 ## The visual editor
 
-The **Visual** tab shows the workflow as a flow chart, from **Start** at the top:
+The canvas (**Design**, at its top right) shows the workflow as a flow chart, from **Start** at the top:
 
 - **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
 - **Completion handlers:** **If the run fails** always has its own column. **Add Handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
@@ -60,7 +60,7 @@ The **Visual** tab shows the workflow as a flow chart, from **Start** at the top
 - **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
 - **Problems:** shown as a badge on the step they belong to.
 
-Connections follow from the order and nesting of the steps, so the canvas can't build a workflow the format doesn't allow. Scroll or drag to move around, zoom with the controls, and use the minimap for large workflows. The arrows in the corner switch the flow between **top to bottom** and **left to right**; your browser remembers the choice. The **YAML** tab edits the same draft.
+Connections follow from the order and nesting of the steps, so the canvas can't build a workflow the format doesn't allow. Scroll or drag to move around, zoom with the controls at the bottom left, and use the minimap for large workflows. Two more buttons there flip the flow between top to bottom and left to right, and show or hide the minimap; your browser remembers both. **Code**, at the canvas's top right, edits the same draft as YAML.
 
 ## Lifecycle
 
@@ -346,7 +346,7 @@ huxley workflows test workflows/                 # run the *.test.yaml fixture t
 Things to know:
 
 - **Exit codes:** `validate` and `diff` exit 1 when there are problems or differences, so they work as CI checks. `run` exits 1 if the run fails.
-- **Pulled files** use the same key order as the YAML tab in the editor (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
+- **Pulled files** use the same key order as the editor's Code view (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
 - **Matching:** files are matched to workflows by `metadata.key`. The same key in two files is an error.
 - **Folders are directories.**
   - `pull` writes each workflow into its [folder](#folders)'s directory (`workflows/System/ConnectWise Automate/…`, `workflows/Ops/Daily/…`), and unfiled ones at the top. When a workflow has moved, its old file is removed.
