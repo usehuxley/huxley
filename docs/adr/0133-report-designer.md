@@ -28,7 +28,7 @@ The product owner asked for a PDF report builder with a visual designer (sc-130)
 **Decision: our own.** A report renders in three steps, all in the new crate `huxley-reports`:
 
 1. **Template → markup.** The report's template is minijinja (the engine workflows and snippets already use), rendered with HTML auto-escaping, fuel and an output limit. The result is **report markup**, a small XML vocabulary that reads like HTML.
-2. **Markup → layout.** `quick-xml` parses it; a box layout engine breaks text into lines (Helvetica and Courier metrics), sizes tables and columns, draws charts as vector paths and flows everything onto pages, repeating the page header and footer and table header rows.
+2. **Markup → layout.** `quick-xml` parses it; a box layout engine breaks text into lines (with the embedded fonts' metrics), sizes tables and columns, draws charts as vector paths and flows everything onto pages, repeating the page header and footer and table header rows.
 3. **Layout → PDF.** The writer (grown from today's) emits text, lines, rectangles, colors, JPEG images as is and PNG images through `FlateDecode` (with an alpha mask when they have transparency).
 
 The markup:
@@ -46,7 +46,7 @@ The markup:
 
 Common attributes: `align`, `size`, `color` (`#rrggbb`), `bold`, `italic`, `font` (`sans`, `mono`). Unknown elements are an error with their line, so mistakes show in the preview.
 
-Text outside Latin-1 prints as `?`, as today. Embedding a TrueType font (for other scripts) can come later inside the writer without changing reports.
+Text is set in bundled Noto Sans and Noto Sans Mono (see **Fonts** below), so Latin, Greek and Cyrillic print as written.
 
 ## Decision
 
@@ -110,12 +110,23 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 - **Schedules** work like a dashboard's **Email this regularly**: the report page makes a workflow with a schedule trigger and that step, so schedules show in runs, can be changed like any workflow, and need nothing new in the scheduler. A scheduled send renders with its workflow's run scope, as above.
 - **Packs and Git sync:** `reports/<key>.yaml` and `report-blocks/<key>.yaml`, like snippets; a report's included blocks are its dependencies.
 
+**Fonts** (sc-147). The first version used the PDF's standard 14 fonts (Helvetica and Courier in `WinAnsiEncoding`), so anything outside Latin-1 (Polish, Greek, Cyrillic names on invoices) printed as `?`. Reports now embed fonts:
+
+- **Which:** Noto Sans Regular and Bold, and Noto Sans Mono Regular and Bold (for `font="mono"`, which was Courier), from [notofonts/latin-greek-cyrillic](https://github.com/notofonts/latin-greek-cyrillic) (Noto Sans v2.015, Noto Sans Mono v2.014, unhinted). They're SIL Open Font License 1.1: free to bundle and embed, and the licence ships next to them in `crates/huxley-reports/fonts/OFL.txt`. Fonts aren't crates, so `deny.toml` doesn't change.
+- **Coverage:** the bundled files are cut down (with `pyftsubset`, command in `fonts/README.md`) to Basic Latin, Latin-1, Latin Extended A/B/Additional/C/D, IPA, combining marks, Greek and Greek Extended, Cyrillic and its supplements and extensions, general punctuation, super/subscripts, currency signs, letterlike symbols, number forms, arrows, math operators, enclosed alphanumerics, geometric shapes, miscellaneous symbols and the Latin ligatures, about 200 KB each. OpenType layout tables are dropped because the layout doesn't shape text.
+- **Italic** is the upright face slanted 12° with the text matrix, as Helvetica-Oblique was; it saves two more files.
+- **Missing glyphs** (CJK, Arabic, Hebrew, Indic, emoji, ✓ and so on) print as the font's `.notdef` box, so it's visible that something is missing, and copy out as U+FFFD. Bundling another script's font (e.g. Noto Sans CJK, ~16 MB) or a per-character fallback chain can come later in `fonts.rs` without changing reports.
+- **Embedding:** each face a document uses is embedded as a `Type0` font with `Identity-H` encoding over a `CIDFontType2` descendant whose `FontFile2` is a subset of only the glyphs that document uses (the `subsetter` crate, MIT/Apache-2.0, from typst; `fonts.rs` reads the cmap and metrics itself, as `ttf-parser` is unmaintained (RUSTSEC-2026-0192) and `skrifa` is far more than it needs). A `ToUnicode` CMap maps each CID back to its character, so text copies and searches. A one-page invoice is about 10 KB.
+- **Measuring:** line breaking and charts measure with the faces' own advance widths.
+- The document title is written as UTF-16, so it's not limited to Latin-1 either.
+
 **Delete and usage:** a report block can't be deleted while a published report or block includes it; a report can't be deleted while it's an organization's default or an active workflow sends it.
 
 ## Consequences
 
 - Invoices, quotes, purchase orders and business reviews look the same as before until someone picks another report; then every download, the portal and email attachments use it.
-- No new dependencies and no browser: rendering is fast and runs in the API process, bounded by the limits above.
-- Typography is simpler than a browser's (Helvetica and Courier, Latin-1, no hyphenation). Fonts are the obvious next step if people ask.
+- No browser and few dependencies (`subsetter` for fonts, small and pure Rust): rendering is fast and runs in the API process, bounded by the limits above.
+- Typography is simpler than a browser's: two bundled families, no shaping (so no Arabic, Indic or other complex scripts), no kerning, no hyphenation.
+- The API binary carries about 830 KB of fonts.
 - Dashboards' "Export as PDF" keeps its own small writer for now; a dashboard could later be exported through a built-in report.
 - `huxley-analytics::export::pdf` is no longer used for records.

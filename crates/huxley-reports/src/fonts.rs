@@ -1,7 +1,14 @@
-//! The PDF's standard fonts: Helvetica and Courier, each regular, bold,
-//! oblique and bold oblique, in `WinAnsiEncoding`. Their widths (from the
-//! Adobe font metrics, in thousandths of the size) are what line breaking
-//! measures with.
+//! The fonts reports print with: Noto Sans and Noto Sans Mono, regular and
+//! bold, bundled in `fonts/` (SIL Open Font License, see `fonts/OFL.txt`)
+//! and embedded in each PDF as a subset of the glyphs it uses. They cover
+//! Latin (with Latin Extended and Vietnamese), Greek and Cyrillic, plus
+//! common punctuation, currency signs, arrows and math operators. Italic is
+//! the upright face slanted, as Helvetica-Oblique was. Line breaking
+//! measures with each face's advance widths.
+
+use std::sync::LazyLock;
+
+use std::collections::HashMap;
 
 /// A font family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -10,7 +17,7 @@ pub enum Family {
     Mono,
 }
 
-/// One of the eight fonts.
+/// A family in a weight, maybe slanted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Font {
     pub family: Family,
@@ -30,197 +37,276 @@ impl Font {
         Self { bold, ..self }
     }
 
-    /// Its resource number in the PDF: `/F1` … `/F8`.
-    pub const fn number(self) -> u8 {
+    /// Which of the [`faces`] it prints with (italic uses the upright face,
+    /// slanted by [`ITALIC_SHEAR`]).
+    pub const fn face_index(self) -> usize {
         let base = match self.family {
-            Family::Sans => 1,
-            Family::Mono => 5,
+            Family::Sans => 0,
+            Family::Mono => 2,
         };
-        base + if self.bold { 1 } else { 0 } + if self.italic { 2 } else { 0 }
+        base + if self.bold { 1 } else { 0 }
     }
 
-    /// Every font, by [`Font::number`] order, with its PostScript name.
-    pub const ALL: [(&'static str, Self); 8] = [
-        ("Helvetica", Self::of(Family::Sans, false, false)),
-        ("Helvetica-Bold", Self::of(Family::Sans, true, false)),
-        ("Helvetica-Oblique", Self::of(Family::Sans, false, true)),
-        ("Helvetica-BoldOblique", Self::of(Family::Sans, true, true)),
-        ("Courier", Self::of(Family::Mono, false, false)),
-        ("Courier-Bold", Self::of(Family::Mono, true, false)),
-        ("Courier-Oblique", Self::of(Family::Mono, false, true)),
-        ("Courier-BoldOblique", Self::of(Family::Mono, true, true)),
-    ];
+    /// The face it prints with.
+    pub fn face(self) -> &'static Face {
+        &faces()[self.face_index()]
+    }
+}
 
-    const fn of(family: Family, bold: bool, italic: bool) -> Self {
-        Self {
-            family,
-            bold,
-            italic,
+/// How far italic text leans: the text matrix's shear, `tan 12°` (what
+/// Helvetica-Oblique used).
+pub const ITALIC_SHEAR: f64 = 0.2126;
+
+/// One bundled TrueType font.
+#[derive(Debug)]
+pub struct Face {
+    /// Its PostScript name.
+    pub name: &'static str,
+    /// The TrueType file.
+    pub data: &'static [u8],
+    /// Character → glyph, from the font's Unicode `cmap`.
+    cmap: HashMap<char, u16>,
+    /// Advance widths by glyph, in font units (glyphs past the end use the
+    /// last one).
+    advances: Vec<u16>,
+    units_per_em: u16,
+    ascent: i16,
+    descent: i16,
+    cap_height: i16,
+    bbox: [i16; 4],
+    monospaced: bool,
+}
+
+static FACES: LazyLock<[Face; 4]> = LazyLock::new(|| {
+    [
+        Face::load(
+            "NotoSans-Regular",
+            include_bytes!("../fonts/NotoSans-Regular.ttf"),
+        ),
+        Face::load(
+            "NotoSans-Bold",
+            include_bytes!("../fonts/NotoSans-Bold.ttf"),
+        ),
+        Face::load(
+            "NotoSansMono-Regular",
+            include_bytes!("../fonts/NotoSansMono-Regular.ttf"),
+        ),
+        Face::load(
+            "NotoSansMono-Bold",
+            include_bytes!("../fonts/NotoSansMono-Bold.ttf"),
+        ),
+    ]
+});
+
+/// The bundled faces: sans, sans bold, mono, mono bold.
+pub fn faces() -> &'static [Face; 4] {
+    &FACES
+}
+
+// ---- reading the font files ----
+//
+// Only what layout and the PDF need: the `cmap`, advance widths and a few
+// header values. The files are the bundled ones, so they're trusted, but
+// every read is still bounds-checked.
+
+fn u16_at(data: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn i16_at(data: &[u8], at: usize) -> Option<i16> {
+    Some(i16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn u32_at(data: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn usize_at(data: &[u8], at: usize) -> Option<usize> {
+    usize::try_from(u32_at(data, at)?).ok()
+}
+
+/// A table of an `sfnt` file, by its tag.
+fn table(data: &[u8], tag: [u8; 4]) -> Option<&[u8]> {
+    let count = usize::from(u16_at(data, 4)?);
+    (0..count).find_map(|i| {
+        let record = 12 + i * 16;
+        if data.get(record..record + 4)? != tag.as_slice() {
+            return None;
         }
-    }
-}
-
-/// Helvetica's widths for ASCII 32 to 126.
-const HELVETICA: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278,
-    278, // ' '…'/'
-    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, // digits
-    278, 278, 584, 584, 584, 556, 1015, // ':'…'@'
-    667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, // A…M
-    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, // N…Z
-    278, 278, 278, 469, 556, 333, // '['…'`'
-    556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, // a…m
-    556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, // n…z
-    334, 260, 334, 584, // '{'…'~'
-];
-
-/// Helvetica-Bold's widths for ASCII 32 to 126.
-const HELVETICA_BOLD: [u16; 95] = [
-    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278,
-    278, // ' '…'/'
-    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, // digits
-    333, 333, 584, 584, 584, 611, 975, // ':'…'@'
-    722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, // A…M
-    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, // N…Z
-    333, 278, 333, 584, 556, 333, // '['…'`'
-    556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, // a…m
-    611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, // n…z
-    389, 280, 389, 584, // '{'…'~'
-];
-
-/// A character as a `WinAnsiEncoding` byte: Latin-1 as is, the common
-/// typographic characters in their slots, anything else `None`.
-pub fn encode(c: char) -> Option<u8> {
-    let b = match c {
-        '\u{20}'..='\u{7e}' | '\u{a0}'..='\u{ff}' => u8::try_from(u32::from(c)).ok()?,
-        '€' => 0x80,
-        '‚' => 0x82,
-        '„' => 0x84,
-        '…' => 0x85,
-        '†' => 0x86,
-        '‡' => 0x87,
-        '‰' => 0x89,
-        'Š' => 0x8a,
-        '‹' => 0x8b,
-        'Œ' => 0x8c,
-        'Ž' => 0x8e,
-        '‘' => 0x91,
-        '’' => 0x92,
-        '“' => 0x93,
-        '”' => 0x94,
-        '•' => 0x95,
-        '–' => 0x96,
-        '—' => 0x97,
-        '™' => 0x99,
-        'š' => 0x9a,
-        '›' => 0x9b,
-        'œ' => 0x9c,
-        'ž' => 0x9e,
-        'Ÿ' => 0x9f,
-        // Spaces of other widths print as a space.
-        '\u{2000}'..='\u{200a}' | '\u{202f}' => b' ',
-        _ => return None,
-    };
-    Some(b)
-}
-
-/// The letter an accented Latin-1 letter is measured as.
-fn base_letter(b: u8) -> Option<u8> {
-    Some(match b {
-        0xc0..=0xc5 => b'A',
-        0xc7 => b'C',
-        0xc8..=0xcb => b'E',
-        0xcc..=0xcf => b'I',
-        0xd0 => b'D',
-        0xd1 => b'N',
-        0xd2..=0xd6 | 0xd8 => b'O',
-        0xd9..=0xdc => b'U',
-        0xdd | 0x9f => b'Y',
-        0xde => b'P',
-        0xe0..=0xe5 => b'a',
-        0xe7 => b'c',
-        0xe8..=0xeb => b'e',
-        0xec..=0xef => b'i',
-        0xf0 | 0xf2..=0xf6 | 0xf8 => b'o',
-        0xf1 => b'n',
-        0xf9..=0xfc => b'u',
-        0xfd | 0xff => b'y',
-        0xfe => b'p',
-        0x8a => b'S',
-        0x9a => b's',
-        0x8e => b'Z',
-        0x9e => b'z',
-        _ => return None,
+        let offset = usize_at(data, record + 8)?;
+        let length = usize_at(data, record + 12)?;
+        data.get(offset..offset + length)
     })
 }
 
-/// The width of one encoded byte, in thousandths of the size.
-fn byte_width(font: Font, b: u8) -> u16 {
-    if font.family == Family::Mono {
-        return 600;
-    }
-    let table = if font.bold {
-        &HELVETICA_BOLD
-    } else {
-        &HELVETICA
-    };
-    if (32..=126).contains(&b) {
-        return table[usize::from(b - 32)];
-    }
-    if let Some(base) = base_letter(b) {
-        return table[usize::from(base - 32)];
-    }
-    match b {
-        0xa0 | 0xb7 => 278,
-        0x85 | 0x97 | 0x99 | 0x89 | 0xc6 | 0x8c => 1000,
-        0xe6 | 0x9c => 889,
-        0x91 | 0x92 | 0x82 | 0x8b | 0x9b => {
-            if font.bold {
-                278
-            } else {
-                222
+/// How many glyphs an `sfnt` file has.
+#[cfg(test)]
+pub(crate) fn number_of_glyphs(data: &[u8]) -> Option<u16> {
+    u16_at(table(data, *b"maxp")?, 4)
+}
+
+/// The Unicode `cmap` subtable: format 12 (all of Unicode) if there is one,
+/// else format 4 (the Basic Multilingual Plane).
+fn read_cmap(cmap: &[u8]) -> Option<HashMap<char, u16>> {
+    let count = usize::from(u16_at(cmap, 2)?);
+    let subtables: Vec<(u16, u16, &[u8])> = (0..count)
+        .filter_map(|i| {
+            let platform = u16_at(cmap, 4 + i * 8)?;
+            let encoding = u16_at(cmap, 6 + i * 8)?;
+            let sub = cmap.get(usize_at(cmap, 8 + i * 8)?..)?;
+            Some((platform, encoding, sub))
+        })
+        .filter(|(platform, encoding, _)| {
+            *platform == 0 || (*platform == 3 && matches!(encoding, 1 | 10))
+        })
+        .collect();
+    let mut map = HashMap::new();
+    if let Some((_, _, sub)) = subtables.iter().find(|(.., s)| u16_at(s, 0) == Some(12)) {
+        for g in 0..usize_at(sub, 12)? {
+            let at = 16 + g * 12;
+            let (start, end, glyph) =
+                (u32_at(sub, at)?, u32_at(sub, at + 4)?, u32_at(sub, at + 8)?);
+            for code in start..=end {
+                let (Some(c), Ok(glyph)) =
+                    (char::from_u32(code), u16::try_from(glyph + (code - start)))
+                else {
+                    continue;
+                };
+                if glyph != 0 {
+                    map.insert(c, glyph);
+                }
             }
         }
-        0x93 | 0x94 | 0x84 | 0xab | 0xbb => {
-            if font.bold {
-                500
+        return Some(map);
+    }
+    let (_, _, sub) = subtables.iter().find(|(.., s)| u16_at(s, 0) == Some(4))?;
+    let seg_x2 = usize::from(u16_at(sub, 6)?);
+    let (ends, starts, deltas, offsets) = (14, 16 + seg_x2, 16 + 2 * seg_x2, 16 + 3 * seg_x2);
+    for i in (0..seg_x2).step_by(2) {
+        let (start, end) = (u16_at(sub, starts + i)?, u16_at(sub, ends + i)?);
+        let delta = u16_at(sub, deltas + i)?;
+        let range_offset = usize::from(u16_at(sub, offsets + i)?);
+        for code in start..=end {
+            if code == 0xffff {
+                break;
+            }
+            let glyph = if range_offset == 0 {
+                code.wrapping_add(delta)
             } else {
-                333
+                let at = offsets + i + range_offset + 2 * usize::from(code - start);
+                match u16_at(sub, at)? {
+                    0 => 0,
+                    g => g.wrapping_add(delta),
+                }
+            };
+            if let (Some(c), true) = (char::from_u32(u32::from(code)), glyph != 0) {
+                map.insert(c, glyph);
             }
         }
-        0x95 => 350,
-        0xa9 | 0xae => 737,
-        0xb0 => 400,
-        0xbc..=0xbe => 834,
-        0xa6 => 260,
-        0xd7 | 0xf7 | 0xb1 | 0xac => 584,
-        0xa1 | 0xa8 | 0xaf | 0xb2 | 0xb3 | 0xb4 | 0xb8 | 0xb9 | 0xad => 333,
-        0xdf => 611,
-        _ => 556,
+    }
+    Some(map)
+}
+
+impl Face {
+    fn load(name: &'static str, data: &'static [u8]) -> Self {
+        // The files are part of the crate; a test loads every one.
+        Self::read(name, data).unwrap_or_else(|| panic!("bundled font {name} doesn't parse"))
+    }
+
+    fn read(name: &'static str, data: &'static [u8]) -> Option<Self> {
+        let head = table(data, *b"head")?;
+        let hhea = table(data, *b"hhea")?;
+        let hmtx = table(data, *b"hmtx")?;
+        let metrics = usize::from(u16_at(hhea, 34)?);
+        let advances = (0..metrics)
+            .map(|g| u16_at(hmtx, g * 4))
+            .collect::<Option<Vec<u16>>>()?;
+        let ascent = i16_at(hhea, 4)?;
+        let cap_height = table(data, *b"OS/2")
+            .filter(|os2| u16_at(os2, 0).is_some_and(|v| v >= 2))
+            .and_then(|os2| i16_at(os2, 88))
+            .unwrap_or(ascent);
+        Some(Self {
+            name,
+            data,
+            cmap: read_cmap(table(data, *b"cmap")?)?,
+            advances,
+            units_per_em: u16_at(head, 18).filter(|u| *u > 0)?,
+            ascent,
+            descent: i16_at(hhea, 6)?,
+            cap_height,
+            bbox: [
+                i16_at(head, 36)?,
+                i16_at(head, 38)?,
+                i16_at(head, 40)?,
+                i16_at(head, 42)?,
+            ],
+            monospaced: table(data, *b"post")
+                .and_then(|post| u32_at(post, 12))
+                .is_some_and(|fixed| fixed != 0),
+        })
+    }
+
+    /// The glyph `c` prints as: its own, a space for spaces of other widths
+    /// the font lacks, or `.notdef` (glyph 0, drawn as a box) when the font
+    /// has no glyph for it.
+    pub fn glyph(&self, c: char) -> u16 {
+        if let Some(g) = self.cmap.get(&c) {
+            return *g;
+        }
+        if c.is_whitespace()
+            && let Some(g) = self.cmap.get(&' ')
+        {
+            return *g;
+        }
+        0
+    }
+
+    /// Whether the font has its own glyph for `c`.
+    pub fn has(&self, c: char) -> bool {
+        self.cmap.contains_key(&c)
+    }
+
+    fn scale(&self, units: impl Into<f64>) -> f64 {
+        units.into() * 1000.0 / f64::from(self.units_per_em)
+    }
+
+    /// A glyph's advance width, in thousandths of the size.
+    pub fn advance(&self, glyph: u16) -> f64 {
+        let units = self
+            .advances
+            .get(usize::from(glyph))
+            .or(self.advances.last())
+            .copied()
+            .unwrap_or(0);
+        self.scale(units)
+    }
+
+    /// Ascent and descent (negative), in thousandths of the size.
+    pub fn ascent_descent(&self) -> (f64, f64) {
+        (self.scale(self.ascent), self.scale(self.descent))
+    }
+
+    /// The height of capital letters, in thousandths of the size.
+    pub fn cap_height(&self) -> f64 {
+        self.scale(self.cap_height)
+    }
+
+    /// The bounding box of every glyph, in thousandths of the size.
+    pub fn bbox(&self) -> [f64; 4] {
+        self.bbox.map(|v| self.scale(v))
+    }
+
+    pub fn is_monospaced(&self) -> bool {
+        self.monospaced
     }
 }
 
 /// How wide `text` is in `font` at `size` points.
 pub fn width(font: Font, size: f64, text: &str) -> f64 {
-    let units: u32 = text
-        .chars()
-        .map(|c| u32::from(byte_width(font, encode(c).unwrap_or(b'?'))))
-        .sum();
-    f64::from(units) * size / 1000.0
-}
-
-/// `text` for a PDF string literal: encoded, with `(`, `)` and `\`
-/// escaped; characters the encoding lacks print as `?`.
-pub fn pdf_string(text: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    for c in text.chars() {
-        let b = encode(c).unwrap_or(b'?');
-        if matches!(b, b'(' | b')' | b'\\') {
-            out.push(b'\\');
-        }
-        out.push(b);
-    }
-    out
+    let face = font.face();
+    let units: f64 = text.chars().map(|c| face.advance(face.glyph(c))).sum();
+    units * size / 1000.0
 }
 
 #[cfg(test)]
@@ -228,32 +314,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_face_loads_and_covers_its_scripts() {
+        // The cmap as fontTools reads it: characters, and the sum of their
+        // glyph numbers.
+        let expected = [
+            (2580, 3_331_592),
+            (2580, 3_331_592),
+            (2801, 3_924_299),
+            (2801, 3_924_299),
+        ];
+        for (face, (count, sum)) in faces().iter().zip(expected) {
+            assert_eq!(face.cmap.len(), count, "{}", face.name);
+            let total: u64 = face.cmap.values().map(|g| u64::from(*g)).sum();
+            assert_eq!(total, sum, "{}", face.name);
+        }
+        for face in faces() {
+            for c in "Zażółć gęślą jaźń Ελληνικά Кириллица Ђурђевдан €₽₴ “quotes” – … ✓".chars()
+            {
+                if c == '✓' {
+                    // Not in Noto Sans: prints as `.notdef`.
+                    assert_eq!(face.glyph(c), 0, "{}", face.name);
+                } else {
+                    assert!(face.has(c) || c == ' ', "{} lacks {c:?}", face.name);
+                }
+            }
+            let (ascent, descent) = face.ascent_descent();
+            assert!(ascent > 0.0 && descent < 0.0);
+        }
+    }
+
+    #[test]
     fn widths_follow_the_metrics() {
-        assert!((width(Font::SANS, 10.0, "Hi") - (7.22 + 2.22)).abs() < 1e-9);
-        assert!((width(Font::SANS.bold(true), 10.0, "W") - 9.44).abs() < 1e-9);
+        // Noto Sans: H 741, i 258; bold W 967; mono 600 throughout.
+        assert!((width(Font::SANS, 10.0, "Hi") - (7.41 + 2.58)).abs() < 1e-9);
+        assert!((width(Font::SANS.bold(true), 10.0, "W") - 9.67).abs() < 1e-9);
         let mono = Font {
             family: Family::Mono,
             bold: false,
             italic: false,
         };
-        assert!((width(mono, 10.0, "abc") - 18.0).abs() < 1e-9);
-        // Accented letters measure as their letter.
-        assert!((width(Font::SANS, 10.0, "é") - width(Font::SANS, 10.0, "e")).abs() < 1e-9);
-    }
-
-    #[test]
-    fn text_is_encoded_and_escaped() {
-        assert_eq!(pdf_string("a(b)\\"), b"a\\(b\\)\\\\".to_vec());
-        assert_eq!(pdf_string("€ – ✓"), vec![0x80, b' ', 0x96, b' ', b'?']);
-        assert_eq!(Font::SANS.number(), 1);
-        assert_eq!(
-            Font {
-                family: Family::Mono,
-                bold: true,
-                italic: true
-            }
-            .number(),
-            8
-        );
+        assert!((width(mono, 10.0, "abcЖ") - 24.0).abs() < 1e-9);
+        // Italic is the upright face slanted, so measures the same.
+        let italic = Font {
+            italic: true,
+            ..Font::SANS
+        };
+        assert!((width(italic, 10.0, "Ωmega") - width(Font::SANS, 10.0, "Ωmega")).abs() < 1e-9);
+        // An ideographic space the font lacks measures as a space.
+        let face = Font::SANS.face();
+        assert_eq!(face.glyph('\u{3000}'), face.glyph(' '));
     }
 }
