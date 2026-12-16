@@ -38,6 +38,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Security'
 	},
 	{
+		key: 'compliance',
+		label: 'Compliance',
+		permission: 'grc:manage',
+		module: 'grc',
+		group: 'Security'
+	},
+	{
 		key: 'queues',
 		label: 'Service Queues',
 		permission: 'servicedesk:configure',

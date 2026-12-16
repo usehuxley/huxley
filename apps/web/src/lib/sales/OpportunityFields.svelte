@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Field, Input, Select } from '@usehuxley/ui';
+	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { FORECASTS } from './labels.ts';
 
 	type SelectOption = { value: string; label: string };
@@ -21,12 +22,15 @@
 	let {
 		values = {},
 		people,
+		sources = [],
 		contacts = [],
 		errors = {},
 		stageProbability
 	}: {
 		values?: Values;
 		people: SelectOption[];
+		/** The Lead and Opportunity Sources list (Settings → Sales Pipeline). */
+		sources?: { name: string }[];
 		contacts?: SelectOption[];
 		errors?: Record<string, string>;
 		/** The stage's chance of winning, shown as the default. */
@@ -112,12 +116,11 @@
 		</Field>
 	{/if}
 	<Field label="Source" for="source" error={errors.source}>
-		<Input
+		<Select
 			id="source"
 			name="source"
-			maxlength={60}
 			value={values.source ?? ''}
-			placeholder="Referral, web, event…"
+			options={picklistOptions(sources, values.source)}
 		/>
 	</Field>
 </div>

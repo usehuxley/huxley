@@ -3,17 +3,19 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
+import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
 import { addActivity, completeActivity } from '#lib/sales/activities.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [found, orgs, people, activities] = await Promise.all([
+	const [found, orgs, people, activities, sources] = await Promise.all([
 		client.GET('/api/v1/leads/{id}', { params: { path: { id: event.params.id } } }),
 		client.GET('/api/v1/orgs'),
 		assignees(event),
-		client.GET('/api/v1/activities', { params: { query: { leadId: event.params.id } } })
+		client.GET('/api/v1/activities', { params: { query: { leadId: event.params.id } } }),
+		picklist(event, 'sales-sources')
 	]);
 	if (found.response.status === 404) error(404, 'Lead not found.');
 	if (!found.data) error(503, 'Could not load the lead.');
@@ -25,6 +27,7 @@ export const load: PageServerLoad = async (event) => {
 			.map((o) => ({ value: o.id, label: o.name })),
 		people: people.people,
 		activities: activities.data ?? [],
+		sources,
 		canWrite: user.grantedPermissions.includes('sales:write')
 	};
 };

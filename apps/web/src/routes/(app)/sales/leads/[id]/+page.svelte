@@ -5,6 +5,7 @@
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import ActivityPanel from '#lib/sales/ActivityPanel.svelte';
 	import OpportunityFields from '#lib/sales/OpportunityFields.svelte';
+	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { LEAD_STATUSES, label, leadTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -119,7 +120,12 @@
 						<Input id="phone" name="phone" value={lead.phone ?? ''} />
 					</Field>
 					<Field label="Source" for="source">
-						<Input id="source" name="source" value={lead.source ?? ''} />
+						<Select
+							id="source"
+							name="source"
+							value={lead.source ?? ''}
+							options={picklistOptions(data.sources, lead.source)}
+						/>
 					</Field>
 					<Field label="Owner" for="ownerId">
 						<Select
@@ -187,6 +193,7 @@
 				ownerId: lead.ownerId
 			}}
 			people={data.people}
+			sources={data.sources}
 			errors={convertErrors}
 		/>
 		{#if form && 'convert' in form && form.convert?.message}

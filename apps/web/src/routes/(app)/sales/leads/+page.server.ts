@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { picklist } from '#lib/picklists/server.ts';
 import { fieldErrors } from '#lib/sales/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -11,11 +12,12 @@ export const load: PageServerLoad = async (event) => {
 		(s) => s === params.get('status')
 	);
 	const client = api(event);
-	const [leads, orgs] = await Promise.all([
+	const [leads, orgs, sources] = await Promise.all([
 		client.GET('/api/v1/leads', {
 			params: { query: { status: status, q: params.get('q') || undefined } }
 		}),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		picklist(event, 'sales-sources')
 	]);
 	if (leads.response.status === 404) error(404, 'Sales is turned off.');
 	if (!leads.data) error(503, 'Could not load leads.');
@@ -27,6 +29,7 @@ export const load: PageServerLoad = async (event) => {
 		providers: (orgs.data ?? [])
 			.filter((o) => o.kind === 'provider' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),
+		sources,
 		canWrite: user.grantedPermissions.includes('sales:write')
 	};
 };
