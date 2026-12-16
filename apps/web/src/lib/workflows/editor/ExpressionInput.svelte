@@ -11,7 +11,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { Maximize2 } from '@lucide/svelte';
-	import { Button, CodeEditor, Dialog, type CodeDiagnostic } from '@usehuxley/ui';
+	import { CodeEditor, CodeEditorDialog, type CodeDiagnostic } from '@usehuxley/ui';
 	import { complete, type Suggestion } from './suggest.ts';
 	import type { PreviewResult } from './context.ts';
 	import PreviewButton from './PreviewButton.svelte';
@@ -131,36 +131,28 @@
 	{/if}
 </div>
 
-<Dialog
+<CodeEditorDialog
 	bind:open={expanded}
-	size="wide"
 	title={label}
 	description={readonly
 		? 'Read-only.'
 		: 'Jinja: type inside {{ }} to complete inputs, steps, filters and functions.'}
+	label="{label} (expanded)"
+	language="jinja"
+	{readonly}
+	complete={completions}
+	{lint}
+	onchange={edited}
+	bind:value={text}
 >
-	{#if expanded}
-		<div class="flex flex-col gap-1">
-			<CodeEditor
-				label="{label} (expanded)"
-				language="jinja"
-				lines={28}
-				{readonly}
-				autofocus
-				complete={completions}
-				{lint}
-				onchange={edited}
-				bind:value={text}
-			/>
-			{#if preview && text.includes('{{')}
+	{#snippet after()}
+		{#if preview && text.includes('{{')}
+			<div class="shrink-0 pt-2">
 				<PreviewButton {preview} value={() => text} />
-			{/if}
-		</div>
-	{/if}
-	{#snippet footer()}
-		<Button variant="primary" onclick={() => (expanded = false)}>Done</Button>
+			</div>
+		{/if}
 	{/snippet}
-</Dialog>
+</CodeEditorDialog>
 
 <style>
 	/* Room for the expand button at the end of the first line. */
