@@ -54,6 +54,9 @@ pub struct TemplatePhase {
     pub budget_hours: Option<f64>,
     #[serde(default)]
     pub tasks: Vec<TemplateTask>,
+    /// QC/QA checklist items for the phase.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qc: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -78,6 +81,9 @@ pub struct Structure {
     pub phases: Vec<TemplatePhase>,
     #[serde(default)]
     pub milestones: Vec<TemplateMilestone>,
+    /// QC/QA checklist items for the project as a whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qc: Vec<String>,
 }
 
 impl Structure {
@@ -156,6 +162,24 @@ impl Structure {
             return Err(bad(
                 format!("structure/tasks/{key}/dependsOn"),
                 "dependencies can't loop",
+            ));
+        }
+        let qc_ok = |items: &[String]| {
+            items.len() <= 100
+                && items
+                    .iter()
+                    .all(|q| !q.trim().is_empty() && q.chars().count() <= 300)
+        };
+        if !qc_ok(&self.qc) {
+            return Err(bad(
+                "structure/qc".into(),
+                "up to 100 items of 1 to 300 characters",
+            ));
+        }
+        if let Some(i) = self.phases.iter().position(|p| !qc_ok(&p.qc)) {
+            return Err(bad(
+                format!("structure/phases/{i}/qc"),
+                "up to 100 items of 1 to 300 characters",
             ));
         }
         for (i, m) in self.milestones.iter().enumerate() {
@@ -376,14 +400,19 @@ mod tests {
                 name: "Setup".into(),
                 budget_hours: Some(10.0),
                 tasks: vec![task("a", &[]), task("b", &["a"])],
+                qc: vec!["Backups verified".into()],
             }],
             milestones: vec![TemplateMilestone {
                 name: "Live".into(),
                 offset_days: 14,
                 client_visible: true,
             }],
+            qc: vec!["Client signed off".into()],
         };
         assert!(ok.check().is_ok());
+        let mut blank = ok.clone();
+        blank.phases[0].qc = vec![" ".into()];
+        assert!(blank.check().is_err());
         let mut looping = ok.clone();
         looping.phases[0].tasks[0].depends_on = vec!["b".into()];
         assert!(looping.check().is_err());

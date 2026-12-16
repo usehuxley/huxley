@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { picklist } from '#lib/picklists/server.ts';
 import { complianceAccess, failed } from '#lib/compliance/server.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
@@ -18,19 +19,21 @@ export const load: PageServerLoad = async (event) => {
 	const orgId = risk.data.orgId;
 	const has = (m: string, p: string) =>
 		user.activeModules.includes(m) && user.grantedPermissions.includes(p);
-	const [matrices, acceptances, controls, programs, contacts, assets, vendors] = await Promise.all([
-		client.GET('/api/v1/grc/risk-matrices'),
-		client.GET('/api/v1/grc/risks/{id}/acceptances', { params: { path: { id } } }),
-		client.GET('/api/v1/grc/controls'),
-		client.GET('/api/v1/grc/programs', { params: { query: { orgId } } }),
-		has('crm', 'crm:read')
-			? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: orgId } } })
-			: Promise.resolve({ data: undefined }),
-		has('cmdb', 'asset:read')
-			? client.GET('/api/v1/assets', { params: { query: { orgId, limit: 500 } } })
-			: Promise.resolve({ data: undefined }),
-		client.GET('/api/v1/grc/vendors', { params: { query: { orgId } } })
-	]);
+	const [matrices, acceptances, controls, programs, contacts, assets, vendors, categories] =
+		await Promise.all([
+			client.GET('/api/v1/grc/risk-matrices'),
+			client.GET('/api/v1/grc/risks/{id}/acceptances', { params: { path: { id } } }),
+			client.GET('/api/v1/grc/controls'),
+			client.GET('/api/v1/grc/programs', { params: { query: { orgId } } }),
+			has('crm', 'crm:read')
+				? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: orgId } } })
+				: Promise.resolve({ data: undefined }),
+			has('cmdb', 'asset:read')
+				? client.GET('/api/v1/assets', { params: { query: { orgId, limit: 500 } } })
+				: Promise.resolve({ data: undefined }),
+			client.GET('/api/v1/grc/vendors', { params: { query: { orgId } } }),
+			picklist(event, 'risk-categories')
+		]);
 	return {
 		risk: risk.data,
 		matrix: (matrices.data ?? []).find((m) => m.id === risk.data.matrixId),
@@ -38,6 +41,7 @@ export const load: PageServerLoad = async (event) => {
 		controls: (controls.data ?? []).filter((c) => c.active),
 		programs: (programs.data ?? []).map((p) => ({ value: p.id, label: p.name })),
 		vendors: (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name })),
+		categories,
 		contacts: (contacts.data?.items ?? []).map((c) => ({
 			value: c.id,
 			label: `${c.firstName} ${c.lastName}`.trim() || (c.email ?? 'Contact')

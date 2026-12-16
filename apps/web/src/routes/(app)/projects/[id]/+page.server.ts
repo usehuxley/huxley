@@ -263,6 +263,74 @@ export const actions: Actions = {
 			});
 		return { saved: 'phase' };
 	},
+	qcAdd: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST('/api/v1/projects/{id}/qc', {
+			params: { path: { id: event.params.id } },
+			body: { title: formString(form, 'title'), phaseId: formString(form, 'phaseId') || null }
+		});
+		if (response.status !== 201)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not add the QC item.')
+			});
+		return { saved: 'qc' };
+	},
+	qcEdit: async (event) => {
+		const form = await event.request.formData();
+		const phase = formString(form, 'phaseId');
+		const { error: problem, response } = await api(event).PATCH('/api/v1/projects/{id}/qc/{item}', {
+			params: { path: { id: event.params.id, item: formString(form, 'item') } },
+			body: { title: formString(form, 'title'), phaseId: phase || null, clearPhase: !phase }
+		});
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the QC item.')
+			});
+		return { saved: 'qc' };
+	},
+	qcDelete: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/projects/{id}/qc/{item}',
+			{ params: { path: { id: event.params.id, item: formString(form, 'item') } } }
+		);
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not remove the QC item.')
+			});
+		return { saved: 'qc' };
+	},
+	qcCheck: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).POST(
+			'/api/v1/projects/{id}/qc/{item}/check',
+			{
+				params: { path: { id: event.params.id, item: formString(form, 'item') } },
+				body: {
+					checked: formString(form, 'checked') === 'true',
+					note: formString(form, 'note') || null
+				}
+			}
+		);
+		if (response.status !== 200)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not check it off.')
+			});
+		return { saved: 'qc' };
+	},
+	qcRequired: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).PATCH('/api/v1/projects/{id}', {
+			params: { path: { id: event.params.id } },
+			body: {
+				qcRequired: form.get('qcRequired') === 'on',
+				version: Number(formString(form, 'version'))
+			}
+		});
+		if (response.status !== 200)
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		return { saved: 'qc' };
+	},
 	assign: async (event) => {
 		const form = await event.request.formData();
 		const client = api(event);

@@ -46,8 +46,8 @@ test.describe('development', () => {
 
 		// A new internal story, with a Markdown description and a label.
 		await page.getByRole('link', { name: 'New Story' }).click();
-		// The list has a Type filter too: wait for the new story's form.
-		await expect(page.getByLabel('Title')).toBeVisible();
+		// The list has a Type filter too: wait for the form.
+		await expect(page.getByRole('heading', { name: 'New Story', level: 1 })).toBeVisible();
 		await page.getByLabel('Type').selectOption('bug');
 		await page.getByLabel('Title').fill(`Sign-in loops ${stamp}`);
 		await page.getByLabel('Description').fill('Steps:\n\n1. Sign in\n2. **Loop**');

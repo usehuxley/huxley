@@ -9,6 +9,7 @@ Turn on **Projects** (Settings → Modules). It needs CRM and the service desk. 
 - **Phases**, each with an optional budget in hours.
 - **Tasks** in each phase: an estimate in hours, the day it **starts on** (counted from the project's start) and how many **days it takes**, a task it comes **after** (it shows *Waiting on another task* until that one is done), and whether **the client sees it** in the portal.
 - **Milestones**, due a number of **days after the start**, and whether the client sees them.
+- **QC items**: what has to be confirmed before the work is done, for the project as a whole or in a phase. See [QC checklist](#qc-checklist).
 
 **Workflows** on a template's page lists the workflows that run for its projects: those on a project event whose trigger filter names the template, e.g. `{{ event.payload.templateId == '<id>' }}`. **New Workflow for This Template** drafts one on `project.created`, ready to fill in (send a kickoff email, create a Teams channel, order hardware).
 
@@ -52,6 +53,12 @@ Each budget threshold (50, 75, 90 and 100% by default) raises `project.budget_th
 Tasks without dates are counted as **undated**. Filter by team, and page through the weeks.
 
 Template tasks can **need a skill** at a level, which becomes the task's requirement. For each unassigned task, the project page suggests up to three people who are qualified and available, with their skill match and free hours this week. Assign one with a click.
+
+## QC checklist
+
+The project page's **QC Checklist** lists what has to be confirmed before the work is done, grouped by phase, with how many are checked. Projects made from a template start with the template's QC items. People who manage projects (*project:manage*) add, reword, move or remove items. Anyone who works the project (*project:write*) can **Check Off** an item, with an optional note. The project records who checked it and when, and shows both. **Undo** clears the check. Each check-off and undo is audited (`project.qc_checked`, `project.qc_unchecked`), and so are changes to the items.
+
+By default a project can't be marked **Completed** until every QC item is checked. Clear **Require every QC item checked before the project is completed** on the checklist to turn that off for one project.
 
 ## Scope changes
 

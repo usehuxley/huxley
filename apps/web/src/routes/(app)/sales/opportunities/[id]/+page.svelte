@@ -149,6 +149,7 @@
 						<OpportunityFields
 							values={o}
 							people={data.people}
+							sources={data.sources}
 							contacts={data.contacts}
 							errors={saveErrors}
 							{stageProbability}
