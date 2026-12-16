@@ -7,16 +7,19 @@
 		Check,
 		ChevronRight,
 		Clock,
+		Code,
 		Copy,
 		Ellipsis,
 		History,
 		Pencil,
+		PencilRuler,
 		Play,
 		TriangleAlert,
 		Trash2,
 		UserRound
 	} from '@lucide/svelte';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
+	import CanvasModes from '#lib/library/CanvasModes.svelte';
 	import { Popover } from 'bits-ui';
 	import {
 		Badge,
@@ -277,28 +280,6 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
-			<div
-				class="inline-flex overflow-hidden rounded-control border border-border-strong"
-				role="tablist"
-				aria-label="Editor"
-			>
-				{#each [{ value: 'visual', label: 'Visual', blocked: edited }, { value: 'yaml', label: 'YAML', blocked: visualDirty }] as const as tab (tab.value)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={mode === tab.value}
-						disabled={tab.blocked}
-						title={tab.blocked ? 'Save the draft first' : undefined}
-						class="px-3 py-1.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-45 {mode ===
-						tab.value
-							? 'bg-fg text-surface'
-							: 'text-fg-muted hover:text-fg'}"
-						onclick={() => (mode = tab.value)}
-					>
-						{tab.label}
-					</button>
-				{/each}
-			</div>
 			<Button variant="secondary" size="sm" onclick={() => (runsOpen = true)}>
 				<Clock size={15} /> Runs
 			</Button>
@@ -455,6 +436,7 @@
 					actions={data.actions}
 					modules={data.user.activeModules}
 					{overview}
+					corner={modes}
 				/>
 			{/key}
 		</form>
@@ -470,6 +452,7 @@
 				use:enhance={notify}
 			>
 				<input type="hidden" name="revision" value={workflow.revision} />
+				<div class="flex justify-end px-3 pt-3">{@render modes()}</div>
 				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
 					<CodeEditor
 						id="yaml"
@@ -512,6 +495,28 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet modes()}
+	<CanvasModes
+		bind:value={mode}
+		options={[
+			{
+				value: 'visual',
+				label: 'Design',
+				Icon: PencilRuler,
+				disabled: edited,
+				title: edited ? 'Save the draft first' : undefined
+			},
+			{
+				value: 'yaml',
+				label: 'Code',
+				Icon: Code,
+				disabled: visualDirty,
+				title: visualDirty ? 'Save the draft first' : undefined
+			}
+		]}
+	/>
+{/snippet}
 
 {#snippet sectionTitle(text: string, action?: { label: string; onclick: () => void })}
 	<div class="flex items-center">
