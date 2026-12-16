@@ -40,6 +40,9 @@ export async function loadReportItem(event: RequestEvent, kind: ReportKind) {
 					)
 				).data
 			: undefined;
+	// A data report can be emailed on a schedule (with workflow:write).
+	const canSchedule = kind === 'reports' && !item.data.record;
+	const audiences = canSchedule ? (await client.GET('/api/v1/dashboard-audiences')).data : null;
 	let defaults = null;
 	if (kind === 'reports' && item.data.record) {
 		const d = await client.GET('/api/v1/reports/defaults', {
@@ -56,8 +59,71 @@ export async function loadReportItem(event: RequestEvent, kind: ReportKind) {
 		blockKeys: (blocks.data ?? [])
 			.filter((b) => b.currentVersion && !b.archived && b.id !== id)
 			.map((b) => ({ value: b.key, label: `${b.name} (${b.key})` })),
-		defaults
+		defaults,
+		canSchedule,
+		teams: audiences?.teams ?? []
 	};
+}
+
+/**
+ * Emails a published data report on a schedule: made as a workflow at the
+ * report's organization, with a schedule trigger and a `core.report.send`
+ * step, published at once.
+ */
+export async function scheduleReport(event: RequestEvent) {
+	const form = await event.request.formData();
+	const { data: report } = await api(event).GET('/api/v1/reports/{id}', {
+		params: { path: { id: event.params.id ?? '' } }
+	});
+	if (!report) return fail(404, { schedule: 'Could not find the report.' });
+	const hour = Math.min(23, Math.max(0, Number(formString(form, 'hour')) || 8));
+	const cron = {
+		daily: `0 ${hour} * * *`,
+		weekly: `0 ${hour} * * 1`,
+		monthly: `0 ${hour} 1 * *`
+	}[formString(form, 'cadence') as 'daily' | 'weekly' | 'monthly'];
+	if (!cron) return fail(422, { schedule: 'Pick how often.' });
+	const {
+		data: workflow,
+		error: problem,
+		response
+	} = await api(event).POST('/api/v1/workflows', {
+		body: {
+			orgId: report.orgId,
+			document: {
+				apiVersion: 'usehuxley.io/v1',
+				kind: 'Workflow',
+				metadata: {
+					key: `report-${report.key}-${Date.now().toString(36)}`.slice(0, 64),
+					name: `Email “${report.name}”`,
+					description: `Emails the ${report.name} report (PDF) on a schedule.`
+				},
+				spec: {
+					triggers: [{ type: 'schedule', cron }],
+					steps: [
+						{
+							id: 'send',
+							type: 'core.report.send',
+							with: { report: report.key, to: formString(form, 'to') }
+						}
+					]
+				}
+			}
+		}
+	});
+	if (!workflow) {
+		return fail(response.status, { schedule: problemMessage(problem, 'Could not schedule it.') });
+	}
+	const published = await api(event).POST('/api/v1/workflows/{id}/publish', {
+		params: { path: { id: workflow.id } },
+		body: {}
+	});
+	if (published.response.status !== 200) {
+		return fail(published.response.status, {
+			schedule: 'Scheduled as a draft: publish it to start.'
+		});
+	}
+	return { scheduled: workflow.id };
 }
 
 /** The editor's form actions. */

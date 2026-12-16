@@ -1015,15 +1015,33 @@ export const STEPS: StepSpec[] = [
 		type: 'core.report.send',
 		label: 'Email a report',
 		description:
-			'Email a shared or prebuilt dashboard, with this organization’s numbers, as a PDF, Excel or CSV attachment.',
+			'Email a report as a PDF (or a record’s PDF, such as an invoice), or a dashboard as a PDF, Excel or CSV attachment, with this organization’s numbers.',
 		group: 'Actions',
 		template: { with: { dashboard_id: 'service-desk', format: 'pdf', to: 'role:admin' } },
 		fields: [
 			{
+				path: 'with.report',
+				label: 'Report',
+				kind: 'expression',
+				hint: 'A report’s key, or a record kind (invoice, quote, purchase_order, business_review, ticket) for its PDF'
+			},
+			{
+				path: 'with.record_id',
+				label: 'Record',
+				kind: 'expression',
+				hint: 'For a record report: e.g. {{ trigger.subject_id }}'
+			},
+			{
+				path: 'with.params',
+				label: 'Report parameters',
+				kind: 'json',
+				hint: 'e.g. { "range": "last_month" }'
+			},
+			{
 				path: 'with.dashboard_id',
 				label: 'Dashboard',
 				kind: 'expression',
-				hint: 'Its id, or a prebuilt key such as service-desk'
+				hint: 'Instead of a report: its id, or a prebuilt key such as service-desk'
 			},
 			{
 				path: 'with.format',
@@ -1039,7 +1057,7 @@ export const STEPS: StepSpec[] = [
 				path: 'with.to',
 				label: 'To',
 				kind: 'expression',
-				hint: 'user:<id>, team:<id> or role:<key>'
+				hint: 'user:<id>, team:<id>, role:<key> or email addresses'
 			},
 			{
 				path: 'with.range',

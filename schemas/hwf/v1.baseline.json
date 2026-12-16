@@ -1155,17 +1155,27 @@
     },
     "ReportSend": {
       "additionalProperties": false,
-      "description": "A report to email (`core.report.send`): a shared dashboard (at the\nrun's organization, above or below it) or a prebuilt one by key, with\nthe numbers of the run's organization and below over `range` (default:\nthe dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the default),\nattached to an email to `to` (`user:<id>`, `team:<id>` or `role:<key>`\nentries) with an optional `subject` and `message`. Output: `{ sent,\nfile_name }`.",
+      "description": "A report to email (`core.report.send`): either a shared dashboard (at\nthe run's organization, above or below it) or a prebuilt one by key,\nwith the numbers of the run's organization and below over `range`\n(default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the\ndefault); or a report (ADR-133) by key, found from the run's\norganization up, rendered as a PDF with `params`, or for the record\n`record_id` (a record kind's name, e.g. `invoice`, renders that kind's\nPDF as its downloads do). It's attached to an email to `to` (`user:<id>`,\n`team:<id>` or `role:<key>` entries, or email addresses) with an\noptional `subject` and `message`. Output: `{ sent, file_name }`.",
       "properties": {
-        "dashboard_id": true,
+        "dashboard_id": {
+          "description": "A dashboard: its id, or a prebuilt one's key. Give this or `report`."
+        },
         "format": true,
         "message": true,
+        "params": {
+          "description": "The report's parameters, by key."
+        },
         "range": true,
+        "record_id": {
+          "description": "For a record report: the record (at the run's organization or below)."
+        },
+        "report": {
+          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`) for its PDF."
+        },
         "subject": true,
         "to": true
       },
       "required": [
-        "dashboard_id",
         "to"
       ],
       "type": "object"

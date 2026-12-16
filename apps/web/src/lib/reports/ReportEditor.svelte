@@ -6,9 +6,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
-	import { Archive, ArchiveRestore, Download, History, Trash2 } from '@lucide/svelte';
+	import { Archive, ArchiveRestore, Download, History, Mail, Trash2 } from '@lucide/svelte';
 	import { Badge, Button, tray } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
+	import ScheduleDialog from '#lib/dashboards/ScheduleDialog.svelte';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
@@ -46,7 +47,8 @@
 		section,
 		sectionHref,
 		selfHref,
-		pdfHref
+		pdfHref,
+		schedule = null
 	}: {
 		kind: 'report' | 'block';
 		item: Item;
@@ -57,11 +59,14 @@
 		blockKeys: { value: string; label: string }[];
 		defaults: components['schemas']['RecordReport'] | null;
 		permissions: string[];
-		form: { message?: string; spec?: string } | null | undefined;
+		form:
+			{ message?: string; spec?: string; schedule?: string; scheduled?: string } | null | undefined;
 		section: string;
 		sectionHref: string;
 		selfHref: string;
 		pdfHref?: string;
+		/** Who can be emailed, when the caller can schedule it (a data report). */
+		schedule?: { me: string; teams: components['schemas']['AudienceOption'][] } | null;
 	} = $props();
 
 	let inBlock = $derived(kind === 'block');
@@ -159,6 +164,10 @@
 		spec.blocks = null;
 		mode = 'code';
 	}
+	let scheduling = $state(false);
+	$effect(() => {
+		if (form?.schedule || form?.scheduled) scheduling = true;
+	});
 	let versionsOpen = $state(false);
 	let renameOpen = $state(false);
 	let deleteOpen = $state(false);
@@ -226,6 +235,11 @@
 			{#if pdfHref && item.currentVersion && !spec.record}
 				<Button variant="secondary" size="sm" href={pdfHref}>
 					<Download size={15} /> Download PDF
+				</Button>
+			{/if}
+			{#if schedule && item.currentVersion && !spec.record && !item.archived}
+				<Button variant="secondary" size="sm" onclick={() => (scheduling = true)}>
+					<Mail size={15} /> Email Regularly
 				</Button>
 			{/if}
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
@@ -383,3 +397,14 @@
 <RenameDialog bind:open={renameOpen} name={item.name} description={item.description} />
 
 <DeleteItemDialog bind:open={deleteOpen} {noun} id={item.id} name={item.name} />
+
+{#if schedule}
+	<ScheduleDialog
+		bind:open={scheduling}
+		me={schedule.me}
+		teams={schedule.teams}
+		formats={[{ value: 'pdf', label: 'PDF' }]}
+		problem={form?.schedule ?? null}
+		scheduled={form?.scheduled ?? null}
+	/>
+{/if}

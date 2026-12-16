@@ -727,6 +727,7 @@ pub async fn uses(
                     draft: false,
                 });
             }
+            found.extend(workflow_uses(&mut *conn, org_id, key).await?);
         }
         Kind::Block => {
             for k in [Kind::Report, Kind::Block] {
@@ -784,6 +785,66 @@ pub async fn uses(
         }
     }
     Ok(found)
+}
+
+/// Whether a workflow document sends the report `key` (a
+/// `core.report.send` step with `report: <key>`, anywhere in it).
+pub fn sends_report(doc: &Json, key: &str) -> bool {
+    match doc {
+        Json::Object(m) => {
+            (m.get("type").and_then(Json::as_str) == Some("core.report.send")
+                && m.get("with")
+                    .and_then(|w| w.get("report"))
+                    .and_then(Json::as_str)
+                    .map(str::trim)
+                    == Some(key))
+                || m.values().any(|v| sends_report(v, key))
+        }
+        Json::Array(items) => items.iter().any(|v| sends_report(v, key)),
+        _ => false,
+    }
+}
+
+/// The active workflows at `org_id` or below whose published version or
+/// draft sends the report `key`.
+async fn workflow_uses(conn: &mut PgConnection, org_id: Uuid, key: &str) -> StoreResult<Vec<Use>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        key: String,
+        name: String,
+        org_name: String,
+        draft: Json,
+        published: Option<Json>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT w.id, w.key, w.name, o.name AS org_name, w.draft, v.document AS published \
+           FROM workflows w JOIN organizations o ON o.id = w.org_id \
+           LEFT JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
+          CROSS JOIN (SELECT path FROM organizations WHERE id = $1) t \
+          WHERE w.status = 'active' AND o.path <@ t.path \
+            AND (strpos(w.draft::text, $2) > 0 OR strpos(v.document::text, $2) > 0) \
+          ORDER BY lower(w.name), w.id",
+    )
+    .bind(org_id)
+    .bind(key)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|w| {
+            let published = w.published.as_ref().is_some_and(|d| sends_report(d, key));
+            (published || sends_report(&w.draft, key)).then(|| Use {
+                kind: "workflow".into(),
+                id: w.id,
+                key: w.key,
+                name: w.name,
+                org_name: w.org_name,
+                how: "emails it (core.report.send)".into(),
+                draft: !published,
+            })
+        })
+        .collect())
 }
 
 // ---- which report renders a record kind ----
@@ -906,4 +967,25 @@ pub async fn clear_default(
         .map_err(db)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workflows_that_send_a_report_are_found() {
+        let doc = json!({ "spec": { "steps": [
+            { "id": "a", "type": "core.email", "with": { "report": "weekly" } },
+            { "id": "b", "type": "core.foreach", "steps": [
+                { "id": "c", "type": "core.report.send", "with": { "report": "weekly", "to": "x@example.com" } }
+            ] }
+        ] } });
+        assert!(sends_report(&doc, "weekly"));
+        assert!(!sends_report(&doc, "monthly"));
+        assert!(!sends_report(
+            &json!({ "type": "core.email", "with": { "report": "weekly" } }),
+            "weekly"
+        ));
+    }
 }

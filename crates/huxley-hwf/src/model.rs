@@ -2173,17 +2173,32 @@ pub struct TimeSuggest {
     pub user_id: Option<Value>,
 }
 
-/// A report to email (`core.report.send`): a shared dashboard (at the
-/// run's organization, above or below it) or a prebuilt one by key, with
-/// the numbers of the run's organization and below over `range` (default:
-/// the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the default),
-/// attached to an email to `to` (`user:<id>`, `team:<id>` or `role:<key>`
-/// entries) with an optional `subject` and `message`. Output: `{ sent,
-/// file_name }`.
+/// A report to email (`core.report.send`): either a shared dashboard (at
+/// the run's organization, above or below it) or a prebuilt one by key,
+/// with the numbers of the run's organization and below over `range`
+/// (default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the
+/// default); or a report (ADR-133) by key, found from the run's
+/// organization up, rendered as a PDF with `params`, or for the record
+/// `record_id` (a record kind's name, e.g. `invoice`, renders that kind's
+/// PDF as its downloads do). It's attached to an email to `to` (`user:<id>`,
+/// `team:<id>` or `role:<key>` entries, or email addresses) with an
+/// optional `subject` and `message`. Output: `{ sent, file_name }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportSend {
-    pub dashboard_id: Value,
+    /// A dashboard: its id, or a prebuilt one's key. Give this or `report`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dashboard_id: Option<Value>,
+    /// A report's key, or a record kind (`invoice`, `quote`,
+    /// `purchase_order`, `business_review`, `ticket`) for its PDF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
+    /// For a record report: the record (at the run's organization or below).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<Value>,
+    /// The report's parameters, by key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
     pub to: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Value>,

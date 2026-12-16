@@ -459,29 +459,7 @@ pub(crate) async fn report_record(
         Ok((tickets::get(tx, id).await?, tickets::notes(tx, id).await?))
     })
     .await?;
-    let mut record = serde_json::to_value(&t).unwrap_or_default();
-    record["comments"] = serde_json::Value::Array(
-        notes
-            .iter()
-            .filter(|n| n.kind != "internal")
-            .map(|n| {
-                serde_json::json!({
-                    "kind": n.kind,
-                    "authorName": n.author_name.clone().or_else(|| n.author_contact_name.clone()),
-                    "createdAt": n.created_at
-                        .format(&time::format_description::well_known::Rfc3339)
-                        .unwrap_or_default(),
-                    "body": n.body,
-                })
-            })
-            .collect(),
-    );
-    Ok(crate::report_render::RecordData {
-        org_id: t.org_id,
-        file_name: format!("{}.pdf", t.reference),
-        title: format!("{}: {}", t.reference, t.title),
-        record,
-    })
+    Ok(huxley_reports::records::ticket(&t, &notes))
 }
 
 /// Changes a ticket's fields; send back the `version` you read. `null`

@@ -1,4 +1,4 @@
-<!-- Email a dashboard on a schedule: made as a workflow. -->
+<!-- Email a dashboard or a report on a schedule: made as a workflow. -->
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -10,13 +10,20 @@
 		me,
 		teams,
 		problem = null,
-		scheduled = null
+		scheduled = null,
+		formats = [
+			{ value: 'pdf', label: 'PDF' },
+			{ value: 'xlsx', label: 'Excel (XLSX)' },
+			{ value: 'csv', label: 'CSV' }
+		]
 	}: {
 		open?: boolean;
 		me: string;
 		teams: components['schemas']['AudienceOption'][];
 		problem?: string | null;
 		scheduled?: string | null;
+		/** The formats it can be sent as (one: no choice). */
+		formats?: { value: string; label: string }[];
 	} = $props();
 
 	let recipients = $derived([
@@ -63,18 +70,13 @@
 				<Field label="At" for="sched-hour">
 					<Select id="sched-hour" name="hour" value="8" options={HOURS} />
 				</Field>
-				<Field label="As" for="sched-format">
-					<Select
-						id="sched-format"
-						name="format"
-						value="pdf"
-						options={[
-							{ value: 'pdf', label: 'PDF' },
-							{ value: 'xlsx', label: 'Excel (XLSX)' },
-							{ value: 'csv', label: 'CSV' }
-						]}
-					/>
-				</Field>
+				{#if formats.length > 1}
+					<Field label="As" for="sched-format">
+						<Select id="sched-format" name="format" value="pdf" options={formats} />
+					</Field>
+				{:else}
+					<input type="hidden" name="format" value={formats[0]?.value ?? 'pdf'} />
+				{/if}
 				<Field label="To" for="sched-to">
 					<Select id="sched-to" name="to" options={recipients} />
 				</Field>
