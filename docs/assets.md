@@ -33,6 +33,8 @@ An asset's tag is typed in on its form, or generated: each organization (each cl
 - What goes **under the tag**: the asset's name, its client, its serial number.
 - Whether assets without a tag get the next number first (with `asset:write`). Without one, a label shows the name and QR code only.
 
+Label text is set in Noto Sans, embedded in the PDF, so names in Polish, Greek or Cyrillic print as written; lines too long for the label are cut with `...`. A Code 128 barcode can only carry ASCII: other characters in a tag become `?` in the barcode (the printed tag above it is unaffected).
+
 The choices are remembered in your browser for next time.
 
 ## Warranties

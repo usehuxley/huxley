@@ -1,0 +1,20 @@
+[package]
+name = "huxley-pdf-fonts"
+description = "The fonts Huxley's PDFs print with (Noto Sans and Noto Sans Mono, bundled): their metrics, and embedding them as subsets with ToUnicode maps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Reading written PDFs back (objects, text through ToUnicode) in tests.
+testing = []
+
+[dependencies]
+flate2.workspace = true
+subsetter.workspace = true
+
+[lints]
+workspace = true

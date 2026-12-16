@@ -2608,6 +2608,7 @@ dependencies = [
  "huxley-core",
  "huxley-db",
  "huxley-orgs",
+ "huxley-pdf-fonts",
  "serde",
  "serde_json",
  "sqlx",
@@ -2794,6 +2795,7 @@ dependencies = [
  "huxley-entity",
  "huxley-modules",
  "huxley-orgs",
+ "huxley-pdf-fonts",
  "huxley-servicedesk",
  "qrcode",
  "serde",
@@ -3347,6 +3349,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "huxley-pdf-fonts"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "subsetter",
+]
+
+[[package]]
 name = "huxley-portal"
 version = "0.1.0"
 dependencies = [
@@ -3387,6 +3397,7 @@ dependencies = [
  "huxley-core",
  "huxley-db",
  "huxley-inventory",
+ "huxley-pdf-fonts",
  "huxley-portal",
  "huxley-sales",
  "huxley-servicedesk",
@@ -3397,7 +3408,6 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "sqlx",
- "subsetter",
  "thiserror 2.0.21",
  "time",
  "tokio",

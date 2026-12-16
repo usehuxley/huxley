@@ -3,13 +3,16 @@
 //! sheet) or one label a page, sized for a thermal label printer (Dymo,
 //! Brother, Zebra). Each label has a QR code (the asset's page), a Code 128
 //! barcode (its tag) or no code, an optional logo, the tag and the fields
-//! asked for. Everything is drawn as PDF vectors and the base fonts, so the
-//! codes stay sharp at any printer resolution.
+//! asked for. Codes are drawn as PDF vectors, so they stay sharp at any
+//! printer resolution; text is in the bundled Noto Sans, embedded as a
+//! subset (`huxley-pdf-fonts`), so names in Polish, Greek or Cyrillic print
+//! as written.
 
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 
 use base64::Engine as _;
+use huxley_pdf_fonts::{self as fonts, Font, Usage};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -269,11 +272,11 @@ pub struct Label {
     pub logo: Option<usize>,
 }
 
-/// A line of text: font (1 regular, 2 bold), size, where its baseline
+/// A line of text: font (sans, the tag bold), size, where its baseline
 /// starts, and the text, cut to fit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLine {
-    pub font: u8,
+    pub font: Font,
     pub size: f64,
     pub x: f64,
     pub y: f64,
@@ -288,29 +291,8 @@ pub struct Arranged {
     pub text: Vec<TextLine>,
 }
 
-/// Roughly how wide text is in Helvetica (bold a little wider).
-fn text_width(s: &str, size: f64, font: u8) -> f64 {
-    let em = if font == 2 { 0.6 } else { 0.55 };
-    #[allow(clippy::cast_precision_loss)]
-    let n = s.chars().count() as f64;
-    n * size * em
-}
-
-/// Cuts `s` to fit `width` at `size`, with an ellipsis when cut.
-fn fit(s: &str, width: f64, size: f64, font: u8) -> String {
-    if text_width(s, size, font) <= width {
-        return s.to_owned();
-    }
-    let mut out: String = s.chars().collect();
-    while !out.is_empty() && text_width(&format!("{out}..."), size, font) > width {
-        out.pop();
-    }
-    if out.is_empty() {
-        String::new()
-    } else {
-        format!("{}...", out.trim_end())
-    }
-}
+const REGULAR: Font = Font::SANS;
+const BOLD: Font = Font::SANS.bold(true);
 
 /// The smallest text worth printing, in points.
 const MIN_TEXT: f64 = 4.5;
@@ -380,21 +362,21 @@ pub fn arrange(
     }
     // The tag in bold, a quarter bigger than the other lines; drop lines
     // from the end until the text is big enough to read.
-    let mut texts: Vec<(u8, &str)> = Vec::new();
+    let mut texts: Vec<(Font, &str)> = Vec::new();
     if !tag.is_empty() {
-        texts.push((2, tag));
+        texts.push((BOLD, tag));
     }
     texts.extend(
         lines
             .iter()
             .filter(|l| !l.is_empty())
-            .map(|l| (1, l.as_str())),
+            .map(|l| (REGULAR, l.as_str())),
     );
     while !texts.is_empty() {
         #[allow(clippy::cast_precision_loss)]
         let units = texts
             .iter()
-            .map(|(font, _)| if *font == 2 { 1.25 } else { 1.0 })
+            .map(|(font, _)| if font.bold { 1.25 } else { 1.0 })
             .sum::<f64>()
             * 1.2;
         let base = (area.h / units).min(10.0);
@@ -405,11 +387,11 @@ pub fn arrange(
             }
             let mut y = area.y + area.h;
             for (font, s) in &texts {
-                let slot = if *font == 2 { base * 1.25 } else { base };
+                let slot = if font.bold { base * 1.25 } else { base };
                 y -= slot * 1.2;
                 // The tag shrinks to fit rather than being cut.
-                let size = if *font == 2 {
-                    slot.min(area.w * 0.99 / text_width(s, 1.0, 2).max(0.01))
+                let size = if font.bold {
+                    slot.min(area.w * 0.99 / fonts::width(BOLD, 1.0, s).max(0.01))
                         .max(MIN_TEXT * 0.8)
                 } else {
                     slot
@@ -420,7 +402,7 @@ pub fn arrange(
                     x: area.x,
                     // The baseline, above the descenders.
                     y: y + size * 0.22,
-                    text: fit(s, area.w, size, *font),
+                    text: fonts::fit(*font, size, area.w, s),
                 });
             }
             break;
@@ -735,26 +717,6 @@ pub fn fit_image(width: u32, height: u32, within: Rect) -> Rect {
 
 // ---- The PDF ----
 
-/// Text in the PDF's `WinAnsi` encoding: Latin-1 as is, anything else `?`.
-fn pdf_text(s: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(s.len());
-    for c in s.chars() {
-        let b = match c {
-            '(' | ')' | '\\' => {
-                out.push(b'\\');
-                u8::try_from(u32::from(c)).unwrap_or(b'?')
-            }
-            '\u{20}'..='\u{7e}' | '\u{a0}'..='\u{ff}' => u8::try_from(u32::from(c)).unwrap_or(b'?'),
-            '\u{2019}' | '\u{2018}' => b'\'',
-            '\u{201c}' | '\u{201d}' => b'"',
-            '\u{2013}' | '\u{2014}' => b'-',
-            _ => b'?',
-        };
-        out.push(b);
-    }
-    out
-}
-
 /// Draws a QR code of `data` filling `rect` (with a two-module margin).
 fn draw_qr(out: &mut String, data: &str, rect: Rect) {
     let Ok(code) = qrcode::QrCode::with_error_correction_level(data, qrcode::EcLevel::M) else {
@@ -816,6 +778,7 @@ fn draw_code128(out: &mut String, text: &str, rect: Rect) {
 /// Draws one label (its code, logo and text) onto a page's content.
 fn draw_label(
     page: &mut Vec<u8>,
+    usage: &mut Usage,
     label: &Label,
     rect: Rect,
     code: CodeKind,
@@ -845,13 +808,15 @@ fn draw_label(
     for t in &parts.text {
         page.extend_from_slice(
             format!(
-                "BT /F{} {:.2} Tf {:.3} {:.3} Td (",
-                t.font, t.size, t.x, t.y
+                "BT /{} {:.2} Tf {:.3} {:.3} Td {} Tj ET\n",
+                fonts::resource(t.font),
+                t.size,
+                t.x,
+                t.y,
+                usage.show(t.font, &t.text)
             )
             .as_bytes(),
         );
-        page.extend_from_slice(&pdf_text(&t.text));
-        page.extend_from_slice(b") Tj ET\n");
     }
 }
 
@@ -868,23 +833,38 @@ pub fn render(
     let placements = format.placements(labels.len(), start);
     let pages = placements.last().map_or(1, |p| p.page + 1);
     let mut contents: Vec<Vec<u8>> = vec![Vec::new(); pages];
+    let mut usage = Usage::new();
     for (label, place) in labels.iter().zip(&placements) {
-        draw_label(&mut contents[place.page], label, place.rect, code, logos);
+        draw_label(
+            &mut contents[place.page],
+            &mut usage,
+            label,
+            place.rect,
+            code,
+            logos,
+        );
     }
-    write_pdf(format, &contents, logos)
+    write_pdf(format, &contents, &usage, logos)
 }
 
-/// The PDF: the base fonts, the logos, and a page for each content.
-fn write_pdf(format: &LabelFormat, contents: &[Vec<u8>], logos: &[Option<Image>]) -> Vec<u8> {
+/// The PDF: the fonts the text uses, the logos, and a page for each
+/// content.
+fn write_pdf(
+    format: &LabelFormat,
+    contents: &[Vec<u8>],
+    usage: &Usage,
+    logos: &[Option<Image>],
+) -> Vec<u8> {
     let pages = contents.len();
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
     let mut offsets: Vec<usize> = Vec::new();
-    let object = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, body: &[u8]| {
+    let object = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, body: &[u8]| -> usize {
         offsets.push(out.len());
         let n = offsets.len();
         out.extend_from_slice(format!("{n} 0 obj\n").as_bytes());
         out.extend_from_slice(body);
         out.extend_from_slice(b"\nendobj\n");
+        n
     };
     let stream = |dict: &str, data: &[u8]| {
         let mut s = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
@@ -892,10 +872,11 @@ fn write_pdf(format: &LabelFormat, contents: &[Vec<u8>], logos: &[Option<Image>]
         s.extend_from_slice(b"\nendstream");
         s
     };
-    // 1 catalog, 2 pages, 3 Helvetica, 4 Helvetica-Bold, then each logo
-    // (and its mask), then a page and its content for each page.
+    // 1 catalog, 2 pages, then the fonts, then each logo (and its mask),
+    // then a page and its content for each page.
+    let embedding = usage.embed();
     let mut image_refs = String::new();
-    let mut next = 5;
+    let mut next = 3 + embedding.objects();
     let mut image_objects: Vec<(usize, &Image)> = Vec::new();
     for (i, img) in logos.iter().enumerate() {
         if let Some(img) = img {
@@ -915,16 +896,7 @@ fn write_pdf(format: &LabelFormat, contents: &[Vec<u8>], logos: &[Option<Image>]
         &mut offsets,
         format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>").as_bytes(),
     );
-    object(
-        &mut out,
-        &mut offsets,
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    );
-    object(
-        &mut out,
-        &mut offsets,
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-    );
+    let font_refs = embedding.write(|body| object(&mut out, &mut offsets, body));
     for (n, img) in image_objects {
         let mask = if img.smask.is_some() {
             format!(" /SMask {} 0 R", n + 1)
@@ -961,7 +933,7 @@ fn write_pdf(format: &LabelFormat, contents: &[Vec<u8>], logos: &[Option<Image>]
             &mut offsets,
             format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.3} {h:.3}] \
-                 /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {image_refs}>> >> \
+                 /Resources << /Font << {font_refs}>> /XObject << {image_refs}>> >> \
                  /Contents {} 0 R >>",
                 first_page + i * 2 + 1
             )
@@ -993,6 +965,8 @@ fn finish(mut out: Vec<u8>, offsets: &[usize]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use huxley_pdf_fonts::testing::{embedded_subsets, extract};
+
     use super::*;
 
     fn page_rect(f: &LabelFormat) -> Rect {
@@ -1082,7 +1056,7 @@ mod tests {
                     for t in &a.text {
                         assert!(t.size >= MIN_TEXT * 0.8, "{} text too small", f.key);
                         assert!(t.y > rect.y && t.y + t.size <= rect.y + rect.h, "{}", f.key);
-                        let width = text_width(&t.text, t.size, t.font);
+                        let width = fonts::width(t.font, t.size, &t.text);
                         assert!(
                             t.x + width <= rect.x + rect.w + 0.01,
                             "{} text too wide",
@@ -1187,8 +1161,9 @@ mod tests {
         assert!(text.contains("/Count 2"));
         assert!(text.contains("/Im0 Do"));
         assert!(text.contains("/SMask"));
-        assert!(text.contains("(ACME-00034) Tj"));
-        assert!(text.contains("(Acme \\(UK\\)) Tj"));
+        let (lines, _) = extract(&pdf);
+        assert!(lines.iter().any(|l| l == "ACME-00034"));
+        assert!(lines.iter().any(|l| l == "Acme (UK)"));
         // Each object's offset in the cross-reference table is right.
         let xref = text.rfind("xref\n").unwrap();
         for (n, line) in text[xref..].lines().skip(3).take(5).enumerate() {
@@ -1203,5 +1178,59 @@ mod tests {
             &[],
         );
         assert!(String::from_utf8_lossy(&pdf).contains("/Count 2"));
+    }
+
+    #[test]
+    fn label_text_in_any_script_prints_in_embedded_subset_fonts() {
+        let lines = [
+            "Laptop Łukasza Żółkiewskiego",
+            "Γραφείο Αθήνας",
+            "Сервер бухгалтерии, Київ",
+        ];
+        let labels: Vec<Label> = (0..3)
+            .map(|i| Label {
+                tag: format!("ŁÓDŹ-{i:03}"),
+                lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+                link: format!("https://huxley.example/assets/{i}"),
+                logo: None,
+            })
+            .collect();
+        for (key, code) in [
+            ("avery-l7160", CodeKind::Qr),
+            ("avery-5160", CodeKind::None),
+            ("zebra-2x1", CodeKind::Code128),
+        ] {
+            let pdf = render(format(key).unwrap(), &labels, code, 1, &[]);
+            let (shown, objects) = extract(&pdf);
+            let all = shown.join("\n");
+            assert!(all.contains("ŁÓDŹ-002"), "{key}: {all}");
+            assert!(
+                !all.contains('?') && !all.contains('\u{fffd}'),
+                "{key}: {all}"
+            );
+            // Each line is there, whole or cut to the label's width.
+            for line in lines {
+                let start: String = line.chars().take(4).collect();
+                assert!(
+                    all.contains(line) || shown.iter().any(|s| s.starts_with(&start)),
+                    "{key}: {line} not in {all}"
+                );
+            }
+            // Regular and bold, each only the glyphs used.
+            let (files, names) = embedded_subsets(&objects);
+            assert_eq!(names.len(), 2, "{key}");
+            for file in files {
+                assert!(huxley_pdf_fonts::number_of_glyphs(file).unwrap() < 100);
+            }
+            let text = String::from_utf8_lossy(&pdf);
+            assert!(!text.contains("Helvetica") && !text.contains("WinAnsi"));
+        }
+        // On a small label, long lines are cut by their real width.
+        let rect = format("zebra-2x1").unwrap().placements(1, 1)[0].rect;
+        let long = "Сервер бухгалтерии и складского учёта".repeat(3);
+        let a = arrange(rect, CodeKind::Qr, false, "ŁÓDŹ-001", &[long]);
+        let cut = &a.text[1];
+        assert!(cut.text.ends_with("..."), "{}", cut.text);
+        assert!(cut.x + fonts::width(cut.font, cut.size, &cut.text) <= rect.x + rect.w);
     }
 }
