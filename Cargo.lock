@@ -2666,6 +2666,7 @@ dependencies = [
  "huxley-notify",
  "huxley-orgs",
  "huxley-packs",
+ "huxley-pdf-fonts",
  "huxley-portal",
  "huxley-reports",
  "huxley-runners",
