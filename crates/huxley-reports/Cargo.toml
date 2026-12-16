@@ -31,7 +31,6 @@ subsetter.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
-ttf-parser.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 

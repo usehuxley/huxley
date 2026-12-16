@@ -116,7 +116,7 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 - **Coverage:** the bundled files are cut down (with `pyftsubset`, command in `fonts/README.md`) to Basic Latin, Latin-1, Latin Extended A/B/Additional/C/D, IPA, combining marks, Greek and Greek Extended, Cyrillic and its supplements and extensions, general punctuation, super/subscripts, currency signs, letterlike symbols, number forms, arrows, math operators, enclosed alphanumerics, geometric shapes, miscellaneous symbols and the Latin ligatures, about 200 KB each. OpenType layout tables are dropped because the layout doesn't shape text.
 - **Italic** is the upright face slanted 12° with the text matrix, as Helvetica-Oblique was; it saves two more files.
 - **Missing glyphs** (CJK, Arabic, Hebrew, Indic, emoji, ✓ and so on) print as the font's `.notdef` box, so it's visible that something is missing, and copy out as U+FFFD. Bundling another script's font (e.g. Noto Sans CJK, ~16 MB) or a per-character fallback chain can come later in `fonts.rs` without changing reports.
-- **Embedding:** each face a document uses is embedded as a `Type0` font with `Identity-H` encoding over a `CIDFontType2` descendant whose `FontFile2` is a subset of only the glyphs that document uses (the `subsetter` crate, MIT/Apache-2.0, from typst; `ttf-parser` reads the cmap and metrics). A `ToUnicode` CMap maps each CID back to its character, so text copies and searches. A one-page invoice is about 10 KB.
+- **Embedding:** each face a document uses is embedded as a `Type0` font with `Identity-H` encoding over a `CIDFontType2` descendant whose `FontFile2` is a subset of only the glyphs that document uses (the `subsetter` crate, MIT/Apache-2.0, from typst; `fonts.rs` reads the cmap and metrics itself, as `ttf-parser` is unmaintained (RUSTSEC-2026-0192) and `skrifa` is far more than it needs). A `ToUnicode` CMap maps each CID back to its character, so text copies and searches. A one-page invoice is about 10 KB.
 - **Measuring:** line breaking and charts measure with the faces' own advance widths.
 - The document title is written as UTF-16, so it's not limited to Latin-1 either.
 
@@ -125,7 +125,7 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 ## Consequences
 
 - Invoices, quotes, purchase orders and business reviews look the same as before until someone picks another report; then every download, the portal and email attachments use it.
-- No browser and few dependencies (`subsetter` and `ttf-parser` for fonts, both small and pure Rust): rendering is fast and runs in the API process, bounded by the limits above.
+- No browser and few dependencies (`subsetter` for fonts, small and pure Rust): rendering is fast and runs in the API process, bounded by the limits above.
 - Typography is simpler than a browser's: two bundled families, no shaping (so no Arabic, Indic or other complex scripts), no kerning, no hyphenation.
 - The API binary carries about 830 KB of fonts.
 - Dashboards' "Export as PDF" keeps its own small writer for now; a dashboard could later be exported through a built-in report.

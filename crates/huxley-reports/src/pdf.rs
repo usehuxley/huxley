@@ -917,9 +917,9 @@ mod tests {
             .collect();
         assert_eq!(files.len(), 3);
         for (_, file) in files {
-            let face = ttf_parser::Face::parse(file, 0).unwrap();
             // Subsets: a few dozen glyphs of the bundled ~2,600.
-            assert!(face.number_of_glyphs() < 80, "{}", face.number_of_glyphs());
+            let glyphs = fonts::number_of_glyphs(file).unwrap();
+            assert!(glyphs < 80, "{glyphs}");
             assert!(file.len() < 30_000, "{}", file.len());
         }
         let descriptors: Vec<&String> = objects
