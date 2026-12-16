@@ -86,6 +86,7 @@ huxley-core.workspace = true
 axum.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
+huxley-pdf-fonts = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

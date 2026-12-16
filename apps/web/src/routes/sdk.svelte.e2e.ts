@@ -76,7 +76,7 @@ test.describe('the TypeScript SDK', () => {
 		for (const step of ['find', 'remind', 'tell', 'late', 'tell_leads']) {
 			await expect(page.getByRole('button', { name: new RegExp(`^Step ${step},`) })).toBeAttached();
 		}
-		await page.getByRole('tab', { name: 'YAML' }).click();
+		await page.getByRole('radio', { name: 'Code' }).click();
 		await expect(page.getByRole('textbox', { name: 'Workflow YAML' })).toContainText(
 			'lead_after_days'
 		);

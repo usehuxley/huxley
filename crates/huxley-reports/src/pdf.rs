@@ -85,6 +85,24 @@ pub enum Op {
         w: f64,
         h: f64,
     },
+    /// Lines through points, each `(points, closed)` a subpath of one
+    /// shape: filled together (so a hole is a subpath inside another, by
+    /// the nonzero rule or, with `even_odd`, the even-odd one), and
+    /// stroked.
+    Shape {
+        subpaths: Vec<(Vec<(f64, f64)>, bool)>,
+        fill: Option<Rgb>,
+        stroke: Option<Stroke>,
+        even_odd: bool,
+    },
+    /// `ops` drawn only inside the box.
+    Clip {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        ops: Vec<Op>,
+    },
 }
 
 impl Op {
@@ -103,8 +121,29 @@ impl Op {
                     p.1 += dy;
                 }
             }
+            Self::Shape { subpaths, .. } => {
+                for p in subpaths.iter_mut().flat_map(|(points, _)| points) {
+                    p.0 += dx;
+                    p.1 += dy;
+                }
+            }
+            Self::Clip { x, y, ops, .. } => {
+                *x += dx;
+                *y += dy;
+                *ops = ops.iter().map(|o| o.shifted(dx, dy)).collect();
+            }
         }
         op
+    }
+
+    /// The op and, for a clip, those inside it.
+    pub fn flatten(&self) -> Box<dyn Iterator<Item = &Self> + '_> {
+        match self {
+            Self::Clip { ops, .. } => {
+                Box::new(std::iter::once(self).chain(ops.iter().flat_map(Self::flatten)))
+            }
+            _ => Box::new(std::iter::once(self)),
+        }
     }
 }
 
@@ -184,7 +223,7 @@ fn info_string(s: &str) -> String {
 /// The glyphs the document's text uses.
 fn usage(doc: &Document) -> Usage {
     let mut used = Usage::new();
-    for op in doc.pages.iter().flatten() {
+    for op in doc.pages.iter().flatten().flat_map(Op::flatten) {
         if let Op::Text { font, text, .. } = op {
             used.add(*font, text);
         }
@@ -194,6 +233,12 @@ fn usage(doc: &Document) -> Usage {
 
 fn content(page: &[Op], height: f64, used: &Usage) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
+    write_ops(&mut out, page, height, used);
+    out
+}
+
+#[allow(clippy::too_many_lines)] // one arm per op
+fn write_ops(out: &mut Vec<u8>, page: &[Op], height: f64, used: &Usage) {
     let y = |v: f64| num(height - v);
     for op in page {
         match op {
@@ -283,9 +328,62 @@ fn content(page: &[Op], height: f64, used: &Usage) -> Vec<u8> {
                     index + 1
                 );
             }
+            Op::Shape {
+                subpaths,
+                fill,
+                stroke,
+                even_odd,
+            } => {
+                let mut path = String::new();
+                for (points, closed) in subpaths {
+                    let Some((first, rest)) = points.split_first() else {
+                        continue;
+                    };
+                    let _ = write!(path, "{} {} m ", num(first.0), y(first.1));
+                    for p in rest {
+                        let _ = write!(path, "{} {} l ", num(p.0), y(p.1));
+                    }
+                    if *closed {
+                        path.push_str("h ");
+                    }
+                }
+                if path.is_empty() {
+                    continue;
+                }
+                let paint = match (fill.is_some(), stroke.is_some(), *even_odd) {
+                    (true, true, false) => "B",
+                    (true, true, true) => "B*",
+                    (true, false, false) => "f",
+                    (true, false, true) => "f*",
+                    (false, true, _) => "S",
+                    (false, false, _) => "n",
+                };
+                let _ = writeln!(
+                    out,
+                    "q 1 j 1 J {}{path}{paint} Q",
+                    paint_setup(*fill, *stroke)
+                );
+            }
+            Op::Clip {
+                x,
+                y: top,
+                w,
+                h,
+                ops,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "q {} {} {} {} re W n",
+                    num(*x),
+                    y(*top + *h),
+                    num(*w),
+                    num(*h)
+                );
+                write_ops(out, ops, height, used);
+                let _ = writeln!(out, "Q");
+            }
         }
     }
-    out
 }
 
 fn paint_setup(fill: Option<Rgb>, stroke: Option<Stroke>) -> String {

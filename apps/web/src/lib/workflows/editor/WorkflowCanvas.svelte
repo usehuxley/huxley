@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Background,
+		ControlButton,
 		Controls,
 		MiniMap,
 		Panel,
@@ -8,7 +9,8 @@
 		type Edge,
 		type Node
 	} from '@xyflow/svelte';
-	import { ArrowDown, ArrowRight, Plus } from '@lucide/svelte';
+	import { page } from '$app/state';
+	import { ArrowDown, ArrowRight, Map as MapIcon, Plus } from '@lucide/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import AddEdge from './AddEdge.svelte';
 	import LoopEdge from './LoopEdge.svelte';
@@ -66,10 +68,27 @@
 			// Private browsing and the like: the choice lasts for this page.
 		}
 	}
-	const DIRECTIONS: { value: Direction; label: string; Icon: typeof ArrowDown }[] = [
-		{ value: 'down', label: 'Top to bottom', Icon: ArrowDown },
-		{ value: 'right', label: 'Left to right', Icon: ArrowRight }
-	];
+
+	// The overview map: shown unless this person hid it (in this browser).
+	let userId = $derived((page.data.user as { id?: string } | undefined)?.id ?? '');
+	let minimapKey = $derived(`hx-canvas-minimap-hidden:${userId}`);
+	function savedMinimap(key: string): boolean {
+		try {
+			return localStorage.getItem(key) !== '1';
+		} catch {
+			return true;
+		}
+	}
+	let minimap = $derived(savedMinimap(minimapKey));
+	function toggleMinimap() {
+		minimap = !minimap;
+		try {
+			if (minimap) localStorage.removeItem(minimapKey);
+			else localStorage.setItem(minimapKey, '1');
+		} catch {
+			// The choice lasts for this page.
+		}
+	}
 
 	// Completion handlers the workflow doesn't have yet, to add.
 	let addable = $derived.by(() => {
@@ -211,8 +230,28 @@
 		proOptions={{ hideAttribution: false }}
 	>
 		<Background gap={20} />
-		<Controls showLock={false} />
-		<MiniMap pannable zoomable />
+		<Controls showLock={false}>
+			<ControlButton
+				class="workflow-canvas-control"
+				aria-label={direction === 'down' ? 'Lay Out Left to Right' : 'Lay Out Top to Bottom'}
+				title={direction === 'down' ? 'Lay Out Left to Right' : 'Lay Out Top to Bottom'}
+				onclick={() => setDirection(direction === 'down' ? 'right' : 'down')}
+			>
+				{#if direction === 'down'}<ArrowRight size={14} />{:else}<ArrowDown size={14} />{/if}
+			</ControlButton>
+			<ControlButton
+				class="workflow-canvas-control"
+				aria-label="Minimap"
+				aria-pressed={minimap}
+				title={minimap ? 'Hide Minimap' : 'Show Minimap'}
+				onclick={toggleMinimap}
+			>
+				<MapIcon size={14} />
+			</ControlButton>
+		</Controls>
+		{#if minimap}
+			<MiniMap pannable zoomable />
+		{/if}
 		<Opening {width} {height} {bounds} {direction} />
 		<Follow selected={selectedAt} {width} {height} {container} {direction} />
 		{#if !editor.readonly && addable.length > 0}
@@ -253,29 +292,6 @@
 				</div>
 			</Panel>
 		{/if}
-		<Panel position="top-right">
-			<div
-				class="flex overflow-hidden rounded-control border border-border bg-surface shadow-sm"
-				role="radiogroup"
-				aria-label="Layout direction"
-			>
-				{#each DIRECTIONS as option (option.value)}
-					<button
-						type="button"
-						role="radio"
-						aria-checked={direction === option.value}
-						aria-label={option.label}
-						title={option.label}
-						class="flex size-8 items-center justify-center {direction === option.value
-							? 'bg-accent text-white'
-							: 'text-fg-muted hover:bg-surface-sunken hover:text-fg'}"
-						onclick={() => setDirection(option.value)}
-					>
-						<option.Icon size={16} />
-					</button>
-				{/each}
-			</div>
-		</Panel>
 	</SvelteFlow>
 </div>
 
@@ -307,6 +323,15 @@
 		.workflow-canvas :global(.svelte-flow__minimap) {
 			display: none;
 		}
+	}
+	/* Lucide icons are stroked; xyflow's control styles fill svgs. */
+	.workflow-canvas :global(.workflow-canvas-control svg) {
+		fill: none;
+		max-width: 14px;
+		max-height: 14px;
+	}
+	.workflow-canvas :global(.workflow-canvas-control[aria-pressed='true']) {
+		color: var(--hx-accent);
 	}
 	.workflow-canvas :global(.svelte-flow__node) {
 		padding: 0;

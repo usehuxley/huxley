@@ -38,6 +38,8 @@
 	--hx-danger-soft: #fdebe9;
 	--hx-warning: #9a6200;
 	--hx-warning-soft: #fcf2dc;
+	/* Orange, for Archive in menus: 4.6:1 on the hover's sunken surface. */
+	--hx-caution: #b8400a;
 	--hx-success: #16703f;
 	--hx-success-soft: #e3f4ea;
 	--hx-info: #0a5fbf;
@@ -102,6 +104,7 @@
 		--hx-danger-soft: #3a1a17;
 		--hx-warning: #f2a73b;
 		--hx-warning-soft: #33270f;
+		--hx-caution: #fb923c;
 		--hx-success: #47c181;
 		--hx-success-soft: #12301f;
 		--hx-info: #7cbcff;
@@ -155,6 +158,7 @@
 	--hx-danger-soft: #3a1a17;
 	--hx-warning: #f2a73b;
 	--hx-warning-soft: #33270f;
+	--hx-caution: #fb923c;
 	--hx-success: #47c181;
 	--hx-success-soft: #12301f;
 	--hx-info: #7cbcff;
@@ -204,6 +208,7 @@
 	--color-danger-soft: var(--hx-danger-soft);
 	--color-warning: var(--hx-warning);
 	--color-warning-soft: var(--hx-warning-soft);
+	--color-caution: var(--hx-caution);
 	--color-success: var(--hx-success);
 	--color-success-soft: var(--hx-success-soft);
 	--color-info: var(--hx-info);

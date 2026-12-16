@@ -1155,13 +1155,16 @@
     },
     "ReportSend": {
       "additionalProperties": false,
-      "description": "A report to email (`core.report.send`): either a shared dashboard (at\nthe run's organization, above or below it) or a prebuilt one by key,\nwith the numbers of the run's organization and below over `range`\n(default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the\ndefault); or a report (ADR-133) by key, found from the run's\norganization up, rendered as a PDF with `params`, or for the record\n`record_id` (a record kind's name, e.g. `invoice`, renders that kind's\nPDF as its downloads do). It's attached to an email to `to` (`user:<id>`,\n`team:<id>` or `role:<key>` entries, or email addresses) with an\noptional `subject` and `message`. Output: `{ sent, file_name }`.",
+      "description": "A report to email (`core.report.send`): either a shared dashboard (at\nthe run's organization, above or below it) or a prebuilt one by key,\nwith the numbers of the run's organization and below over `range`\n(default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the\ndefault; a PDF on landscape `paper`, `a4` or `letter`); or a report (ADR-133) by key, found from the run's\norganization up, rendered as a PDF with `params`, or for the record\n`record_id` (a record kind's name, e.g. `invoice`, renders that kind's\nPDF as its downloads do). It's attached to an email to `to` (`user:<id>`,\n`team:<id>` or `role:<key>` entries, or email addresses) with an\noptional `subject` and `message`. Output: `{ sent, file_name }`.",
       "properties": {
         "dashboard_id": {
           "description": "A dashboard: its id, or a prebuilt one's key. Give this or `report`."
         },
         "format": true,
         "message": true,
+        "paper": {
+          "description": "A dashboard PDF's paper: `a4` (the default) or `letter`, landscape."
+        },
         "params": {
           "description": "The report's parameters, by key."
         },

@@ -13,6 +13,7 @@ export { default as ErrorPage, errorCopy, errorDetail } from './components/Error
 export { default as Field } from './components/Field.svelte';
 export { default as FilterMenu, type FilterOption } from './components/FilterMenu.svelte';
 export { default as Input } from './components/Input.svelte';
+export { default as SearchBox } from './components/SearchBox.svelte';
 export { default as CurrencySelect } from './components/CurrencySelect.svelte';
 export { default as MoneyInput } from './components/MoneyInput.svelte';
 export {

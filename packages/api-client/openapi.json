@@ -13106,7 +13106,7 @@
 		"/api/v1/dashboards/{id}/export": {
 			"get": {
 				"tags": ["analytics"],
-				"summary": "Downloads a dashboard: each widget's numbers (as you may see them) as a\nCSV, an XLSX workbook (a sheet per widget) or a PDF.",
+				"summary": "Downloads a dashboard, each widget as you may see it: a CSV or an XLSX\nworkbook (a sheet per widget) of their numbers, or a PDF of the grid as\nit shows, charts and code visuals drawn.",
 				"operationId": "export_dashboard",
 				"parameters": [
 					{
@@ -13143,6 +13143,15 @@
 						"schema": {
 							"type": "string",
 							"format": "uuid"
+						}
+					},
+					{
+						"name": "paper",
+						"in": "query",
+						"description": "A PDF's paper, landscape: `a4` (the default) or `letter`.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],
