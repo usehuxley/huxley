@@ -86,7 +86,7 @@ A report has either `blocks` (the designer) or `template` (code mode). Blocks co
 **What a template sees:**
 
 - `params`: the report's parameters, given when it's rendered (defaults otherwise), checked against their types.
-- `data.<name>`: each query's rows, each a map by column key (`columns.<name>` has the columns). Queries run **as the person rendering**, through the same source and scope checks as dashboards: a source they can't read is an error, not an empty table. A record's PDF runs its report's queries over the record's organization and those below it, whoever downloads it: who may see the record decides, as for the record itself.
+- `data.<name>`: each query's rows, each a map by column key (`columns.<name>` has the columns). Queries run **as the person rendering**, through the same source and scope checks as dashboards: a source they can't read is an error, not an empty table. A record's PDF runs its report's queries over **what the downloader can see within the record's organization and those below it** (sc-148): for staff, each source at the organizations where they hold its permission (and its module is on), as on a dashboard; for a portal account, its own company only. A record's PDF always downloads for whoever may see the record, so there a source the downloader can't read anywhere gives no rows rather than an error. Reports, report blocks, branding and a dataset's definition are found from the organization up (system scope); only the rows are limited.
 - `record`: for a record report, the record as the API returns it (camelCase), plus what it needs (an invoice's lines, a quote's options and Scope of Work, a review's snapshot and action items).
 - `org` (the organization it's for), `brand` (name, accent color and logo from the branding settings) and `now`.
 
@@ -106,8 +106,8 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 
 **Delivery** (the third pull request):
 
-- **Workflow step:** `core.report.send`, which emails a dashboard today, also takes a `report` (by key, found from the run's organization up) with `params` or a `record_id`, and renders it as the PDF attachment. In a workflow, a report's queries cover the run's organization and those below it, as the step does for dashboards.
-- **Schedules** work like a dashboard's **Email this regularly**: the report page makes a workflow with a schedule trigger and that step, so schedules show in runs, can be changed like any workflow, and need nothing new in the scheduler.
+- **Workflow step:** `core.report.send`, which emails a dashboard today, also takes a `report` (by key, found from the run's organization up) with `params` or a `record_id`, and renders it as the PDF attachment. In a workflow there's no downloader: the render has the run's scope, as every workflow step does (the run's organization and those below it). The record is read in that scope (one elsewhere, including above the run's organization, isn't found), and the queries cover the record's organization and those below it within it; a report without a record, the run's organization and below. A workflow's run-as service account decides whether its triggers start runs; it doesn't narrow what steps read.
+- **Schedules** work like a dashboard's **Email this regularly**: the report page makes a workflow with a schedule trigger and that step, so schedules show in runs, can be changed like any workflow, and need nothing new in the scheduler. A scheduled send renders with its workflow's run scope, as above.
 - **Packs and Git sync:** `reports/<key>.yaml` and `report-blocks/<key>.yaml`, like snippets; a report's included blocks are its dependencies.
 
 **Delete and usage:** a report block can't be deleted while a published report or block includes it; a report can't be deleted while it's an organization's default or an active workflow sends it.

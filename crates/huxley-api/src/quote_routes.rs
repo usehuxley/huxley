@@ -256,7 +256,13 @@ pub async fn quote_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
     let data = report_record(&state, &authed, id).await?;
-    crate::report_render::render_record(&state, huxley_reports::RecordKind::Quote, data).await
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::Quote,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await
 }
 
 /// A quote for a report (ADR-133), after checking `sales:read`.

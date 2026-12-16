@@ -703,7 +703,13 @@ pub async fn invoice_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<axum::response::Response> {
     let data = report_record(&state, &authed, id).await?;
-    crate::report_render::render_record(&state, huxley_reports::RecordKind::Invoice, data).await
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::Invoice,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await
 }
 
 /// An invoice for a report (ADR-133), after checking `billing:read`.
