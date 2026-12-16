@@ -46,6 +46,8 @@ test.describe('projects', () => {
 		await phase.getByRole('button', { name: 'Add a Task' }).click();
 		await phase.getByLabel('Task', { exact: true }).fill(`Install agents ${stamp}`);
 		await phase.getByLabel('Hours', { exact: true }).fill('8');
+		await phase.getByRole('button', { name: 'Add a QC Item' }).click();
+		await phase.getByLabel('QC item', { exact: true }).fill('Agents reporting in');
 		await page.getByRole('button', { name: 'Add a Milestone' }).click();
 		await page.getByLabel('Milestone', { exact: true }).fill(`Go live ${stamp}`);
 		await page.getByLabel('Days after start').fill('7');
@@ -98,6 +100,27 @@ test.describe('projects', () => {
 		await expect(phases.getByRole('listitem')).toHaveCount(1);
 		await expect(page.getByRole('list', { name: 'Other tasks' })).toContainText(
 			`Install agents ${stamp}`
+		);
+
+		// QC: the template's item holds up completing the project until it's
+		// checked off; checking it records who did it, with a note.
+		const status = page.locator('form[action="?/status"]');
+		await status.getByLabel('Status').selectOption({ label: 'Completed' });
+		await status.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByRole('alert')).toContainText('1 QC item still to check');
+		await page.getByLabel('New QC item').fill('Client walkthrough done');
+		await page.getByRole('button', { name: 'Add QC Item' }).click();
+		await expect(page.getByLabel('QC progress')).toContainText('0 of 2 checked');
+		const qc = page.getByRole('list', { name: 'Install QC items' });
+		await qc.getByLabel('Note for Agents reporting in').fill('All 12 online');
+		await qc.getByRole('button', { name: 'Check off Agents reporting in' }).click();
+		await expect(qc.getByRole('listitem', { name: 'Agents reporting in' })).toContainText(
+			'by E2E User'
+		);
+		await expect(qc).toContainText('Note: All 12 online');
+		await expect(page.getByLabel('QC progress')).toContainText('1 of 2 checked');
+		await expect(page.getByRole('list', { name: 'Whole project QC items' })).toContainText(
+			'Client walkthrough done'
 		);
 		await page
 			.getByRole('navigation', { name: 'Views' })
