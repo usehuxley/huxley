@@ -137,9 +137,10 @@ pub async fn overview(conn: &mut PgConnection) -> GrcResult<Overview> {
     .fetch_all(&mut *conn)
     .await?;
     let vendors = sqlx::query_as(
-        "SELECT o.name AS org_name, v.name || CASE WHEN expired.n > 0 THEN ' (' || expired.n || ' expired documents)' \
-                ELSE ' (review due)' END AS title, v.next_review_on AS \"on\", '/compliance/vendors/' || v.id AS link \
-         FROM grc_vendors v JOIN organizations o ON o.id = v.org_id \
+        "SELECT o.name AS org_name, dv.name || CASE WHEN expired.n > 0 THEN ' (' || expired.n || ' expired documents)' \
+                ELSE ' (review due)' END AS title, v.next_review_on AS \"on\", \
+                '/vendors/' || v.vendor_id || '?tab=risk&org=' || v.org_id AS link \
+         FROM grc_vendors v JOIN vendors dv ON dv.id = v.vendor_id JOIN organizations o ON o.id = v.org_id \
            CROSS JOIN LATERAL (SELECT count(*) AS n FROM grc_vendor_documents d WHERE d.vendor_id = v.id \
                AND d.valid_until < current_date) expired \
          WHERE v.status = 'active' AND (v.next_review_on <= current_date OR expired.n > 0) \

@@ -7765,6 +7765,13 @@ export interface paths {
 		/** Vendors where you have `grc:read`, most critical first. */
 		get: operations['list_grc_vendors'];
 		put?: never;
+		/**
+		 * Adds a vendor to an organization's register: its assessment of a
+		 *     directory vendor, given as `vendorId` (one you can see in the
+		 *     directory, or one the organization already uses) or by `name` (the
+		 *     provider's vendor by that name, added to the directory if there's
+		 *     none). A client's vendor is marked as used by it.
+		 */
 		post: operations['create_grc_vendor'];
 		delete?: never;
 		options?: never;
@@ -14637,6 +14644,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** Vendors you can see, by name. */
 		get: operations['list_vendors'];
 		put?: never;
 		post: operations['create_vendor'];
@@ -14656,8 +14664,49 @@ export interface paths {
 		get: operations['get_vendor'];
 		put: operations['update_vendor'];
 		post?: never;
-		/** Removes a vendor with no orders; turn others off instead. */
+		/**
+		 * Removes a vendor with no purchase orders or risk assessments; turn
+		 *     others off instead.
+		 */
 		delete: operations['delete_vendor'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/vendors/{id}/clients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The clients using a vendor (that you can see). */
+		get: operations['list_vendor_clients'];
+		put?: never;
+		/** Marks a client as using the vendor. Returns the vendor's clients. */
+		post: operations['add_vendor_client'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/vendors/{id}/clients/{org_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * No longer marks a client as using the vendor; refused while the client
+		 *     has a risk assessment of it or purchase orders to it.
+		 */
+		delete: operations['remove_vendor_client'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -15753,6 +15802,13 @@ export interface components {
 		};
 		AddSample: components['schemas']['TriageSampleInput'] & {
 			/** Format: uuid */
+			orgId: string;
+		};
+		AddVendorClient: {
+			/**
+			 * Format: uuid
+			 * @description A client below the vendor's provider.
+			 */
 			orgId: string;
 		};
 		Added: {
@@ -19376,7 +19432,10 @@ export interface components {
 			user: components['schemas']['UserView'];
 		};
 		CreateVendorRequest: {
-			/** Format: uuid */
+			/**
+			 * Format: uuid
+			 * @description The provider organization whose directory it joins.
+			 */
 			orgId: string;
 			vendor: components['schemas']['VendorInput'];
 		};
@@ -21476,8 +21535,12 @@ export interface components {
 			 * @description Documents past their date.
 			 */
 			expiredDocuments: number;
-			/** Format: uuid */
+			/**
+			 * Format: uuid
+			 * @description The assessment.
+			 */
 			id: string;
+			/** @description The directory vendor's name and website. */
 			name: string;
 			/** Format: date */
 			nextReviewOn: string;
@@ -21498,6 +21561,11 @@ export interface components {
 			reviewIntervalDays: number;
 			service?: string | null;
 			status: components['schemas']['GrcVendorStatus'];
+			/**
+			 * Format: uuid
+			 * @description The directory vendor assessed.
+			 */
+			vendorId: string;
 			/** Format: date-time */
 			versionMarker: string;
 			website?: string | null;
@@ -21533,7 +21601,12 @@ export interface components {
 		GrcVendorInput: {
 			criticality: components['schemas']['GrcVendorCriticality'];
 			dataHandled?: string | null;
-			name: string;
+			/**
+			 * @description Or, when adding one, the vendor's name: the provider's directory
+			 *     vendor by that name, added to the directory (with `website`) if
+			 *     there's none. Change the name and website in the directory.
+			 */
+			name?: string | null;
 			notes?: string | null;
 			/** Format: uuid */
 			orgId: string;
@@ -21541,8 +21614,14 @@ export interface components {
 			ownerId?: string | null;
 			/** Format: int32 */
 			reviewIntervalDays?: number | null;
+			/** @description What they provide to this organization. */
 			service?: string | null;
 			status?: components['schemas']['GrcVendorStatus'] | null;
+			/**
+			 * Format: uuid
+			 * @description The directory vendor to assess (when adding one).
+			 */
+			vendorId?: string | null;
 			website?: string | null;
 		};
 		/** @enum {string} */
@@ -30456,8 +30535,23 @@ export interface components {
 			accountNumber?: string | null;
 			active: boolean;
 			address?: string | null;
+			/**
+			 * Format: int64
+			 * @description Vendor risk assessments of it (that you can see).
+			 */
+			assessments: number;
+			/**
+			 * Format: int64
+			 * @description Clients marked as using it (that you can see).
+			 */
+			clients: number;
 			/** Format: date-time */
 			createdAt: string;
+			/**
+			 * @description The highest criticality among its active risk assessments: `low`,
+			 *     `medium`, `high` or `critical`.
+			 */
+			criticality?: string | null;
 			currency: string;
 			email?: string | null;
 			/** Format: uuid */
@@ -30469,11 +30563,32 @@ export interface components {
 			 * @description Purchase orders not yet received or cancelled.
 			 */
 			openOrders: number;
-			/** Format: uuid */
+			/**
+			 * Format: uuid
+			 * @description The provider organization it belongs to.
+			 */
 			orgId: string;
 			paymentTerms?: string | null;
 			phone?: string | null;
 			website?: string | null;
+		};
+		/** @description A client marked as using a vendor. */
+		VendorClient: {
+			/**
+			 * Format: uuid
+			 * @description The client's vendor risk assessment of it, if there is one.
+			 */
+			assessmentId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/**
+			 * Format: int64
+			 * @description The client's purchase orders to it.
+			 */
+			orders: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
 		};
 		VendorInput: {
 			accountNumber?: string | null;
@@ -45855,6 +45970,8 @@ export interface operations {
 		parameters: {
 			query?: {
 				orgId?: string;
+				/** @description Assessments of this directory vendor. */
+				vendorId?: string;
 				/** @description Offboarded vendors are left out unless asked for. */
 				offboarded?: boolean;
 			};
@@ -59864,6 +59981,8 @@ export interface operations {
 				q?: string;
 				/** @description Include vendors no longer used. */
 				all?: boolean;
+				/** @description Only vendors this client uses. */
+				clientId?: string;
 			};
 			header?: never;
 			path?: never;
@@ -59964,6 +60083,88 @@ export interface operations {
 			header?: never;
 			path: {
 				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_vendor_clients: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VendorClient'][];
+				};
+			};
+		};
+	};
+	add_vendor_client: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AddVendorClient'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VendorClient'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_vendor_client: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				org_id: string;
 			};
 			cookie?: never;
 		};

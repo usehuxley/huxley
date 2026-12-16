@@ -9,16 +9,20 @@
 
 	let { data }: PageProps = $props();
 	let adding = $state(false);
+	let vendorId = $state('');
 </script>
 
 <svelte:head>
-	<title>Vendor risk · Huxley</title>
+	<title>Vendor Risk Register · Huxley</title>
 </svelte:head>
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
-			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Vendor risk</h1>
+			<a href={resolve('/(app)/vendors')} class="text-sm text-fg-muted hover:text-fg">Vendors</a>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
+				Vendor Risk Register
+			</h1>
 			<p class="mt-1 text-sm text-fg-subtle">
 				Third parties yours and your clients' data depends on: how critical each is, their reports
 				and certificates, and the risks they bring.
@@ -48,15 +52,15 @@
 	</form>
 
 	<Card>
-		{#if data.vendors.length === 0}
+		{#if data.assessments.length === 0}
 			<EmptyState title="No vendors" description="Nothing matches, or none have been added yet." />
 		{:else}
-			<ul class="divide-y divide-border" aria-label="Vendors">
-				{#each data.vendors as v (v.id)}
+			<ul class="divide-y divide-border" aria-label="Vendor risk">
+				{#each data.assessments as v (v.id)}
 					<li class="flex flex-wrap items-center gap-3 py-2.5">
 						<div class="min-w-0 flex-1">
 							<a
-								href={resolve('/(app)/compliance/vendors/[id]', { id: v.id })}
+								href="{resolve('/(app)/vendors/[id]', { id: v.vendorId })}?tab=risk&org={v.orgId}"
 								class="text-sm font-medium text-fg hover:underline"
 							>
 								{v.name}
@@ -92,9 +96,22 @@
 		<Field label="Whose vendor" for="vendor-org" class="sm:col-span-2">
 			<Select id="vendor-org" name="orgId" options={data.orgs} />
 		</Field>
-		<Field label="Name" for="vendor-name">
-			<Input id="vendor-name" name="name" required maxlength={200} />
+		<Field label="Vendor" for="vendor-pick" class="sm:col-span-2">
+			<Select
+				id="vendor-pick"
+				name="vendorId"
+				bind:value={vendorId}
+				options={[{ value: '', label: 'A new vendor' }, ...data.directory]}
+			/>
 		</Field>
+		{#if !vendorId}
+			<Field label="Name" for="vendor-name">
+				<Input id="vendor-name" name="name" required maxlength={200} />
+			</Field>
+			<Field label="Website" for="vendor-website">
+				<Input id="vendor-website" name="website" type="url" maxlength={500} />
+			</Field>
+		{/if}
 		<Field label="Criticality" for="vendor-criticality">
 			<Select
 				id="vendor-criticality"
@@ -105,9 +122,6 @@
 		</Field>
 		<Field label="What they provide" for="vendor-service">
 			<Input id="vendor-service" name="service" maxlength={500} placeholder="Offsite backup" />
-		</Field>
-		<Field label="Website" for="vendor-website">
-			<Input id="vendor-website" name="website" type="url" maxlength={500} />
 		</Field>
 	</form>
 	{#snippet footer()}
