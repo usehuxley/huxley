@@ -84,6 +84,7 @@
 							...item(can('link:read') || can('link:manage'), '/links', 'Links'),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
+							...item(can('notification:send'), '/notifications/sent', 'Sent Notifications'),
 							...item(can('ai:use'), '/assistant', 'Assistant')
 						]
 					}

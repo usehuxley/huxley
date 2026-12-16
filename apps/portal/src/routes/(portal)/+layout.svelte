@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import AnnouncementBanner from '#lib/notifications/AnnouncementBanner.svelte';
 	import {
+		Bell,
 		BookOpen,
 		Boxes,
 		MonitorSmartphone,
@@ -80,6 +82,23 @@
 <div style={accentStyle(branding.accentColor)}>
 	<AppShell brand={branding.name} logo={branding.logo} {nav} currentPath={page.url.pathname}>
 		{#snippet topbar()}
+			<a
+				href={resolve('/(portal)/notifications')}
+				class="relative inline-flex items-center text-fg-muted hover:text-fg"
+				aria-label={data.unreadNotifications > 0
+					? `Notifications, ${data.unreadNotifications} unread`
+					: 'Notifications'}
+			>
+				<Bell size={18} />
+				{#if data.unreadNotifications > 0}
+					<span
+						class="absolute -top-1.5 -right-2 rounded-full bg-accent px-1 text-[10px] leading-4 font-semibold text-accent-fg"
+						data-testid="portal-unread-count"
+					>
+						{data.unreadNotifications > 99 ? '99+' : data.unreadNotifications}
+					</span>
+				{/if}
+			</a>
 			<a href={resolve('/(portal)/profile')} class="text-sm text-fg-muted hover:text-fg">
 				{data.me.name} · {data.me.orgName}
 			</a>
@@ -87,6 +106,13 @@
 				<Button type="submit" variant="ghost" size="sm">Sign Out</Button>
 			</form>
 		{/snippet}
+		{#if data.banners.length}
+			<div class="mx-auto mb-6 flex max-w-4xl flex-col gap-2">
+				{#each data.banners as notice (notice.id)}
+					<AnnouncementBanner {notice} />
+				{/each}
+			</div>
+		{/if}
 		{@render children()}
 	</AppShell>
 </div>
