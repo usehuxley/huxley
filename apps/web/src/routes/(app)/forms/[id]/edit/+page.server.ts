@@ -1,6 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { deleteAction } from '#lib/server/archive.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { loadFolders } from '#lib/server/folders.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
@@ -35,6 +36,7 @@ function parse(text: string): unknown {
 }
 
 export const actions: Actions = {
+	delete: deleteAction('forms', '/forms'),
 	tag: itemTagAction('form'),
 	save: async (event) => {
 		const form = await event.request.formData();

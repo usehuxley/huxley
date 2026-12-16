@@ -80,6 +80,14 @@ test.describe('clients and contacts', () => {
 		await expect(sites).toContainText('Primary');
 		await expect(sites).toContainText('Mon–Thu 09:00–17:00; Fri 09:00–16:00');
 
+		// Sites stay on their own tab: the tabs after it don't repeat them.
+		const tabs = page.getByRole('tablist', { name: 'Client sections' }).getByRole('tab');
+		const labels = await tabs.allTextContents();
+		for (const label of labels.slice(labels.findIndex((l) => l.startsWith('Sites')) + 1)) {
+			await page.getByRole('tab', { name: label }).click();
+			await expect(page.getByRole('list', { name: 'Sites' })).toHaveCount(0);
+		}
+
 		// A contact, then their page.
 		await page.getByRole('tab', { name: /Contacts/ }).click();
 		await page.getByRole('button', { name: 'Add Contact' }).click();

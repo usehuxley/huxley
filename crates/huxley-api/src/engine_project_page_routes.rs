@@ -45,7 +45,7 @@ fn map_err(e: PageError) -> ApiError {
             "The page changed",
         )
         .with_detail(e.to_string())
-        .with_current_revision(i64::from(current)),
+        .with_current_revision(current),
         PageError::Invalid { field, message } => {
             ApiError::validation().with_field_error(format!("/{field}"), message)
         }

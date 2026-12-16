@@ -140,6 +140,10 @@
 		archived: (w: Item) => w.status === 'archived',
 		consequence: 'It stops running, and its webhooks stop answering.'
 	}}
+	deleting={{
+		can: data.user.grantedPermissions.includes('workflow:publish'),
+		consequence: 'Its past runs stay in Runs.'
+	}}
 	emptyDescription="Workflows automate tasks: on a schedule, from a webhook or an event, or when someone starts them."
 >
 	{#snippet summary(scope: Item[])}

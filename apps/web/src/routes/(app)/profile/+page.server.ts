@@ -8,16 +8,18 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [sessions, mfa, passkeys, methods, tokens, permissions, apps] = await Promise.all([
-		client.GET('/api/v1/auth/sessions'),
-		client.GET('/api/v1/auth/mfa'),
-		client.GET('/api/v1/auth/passkeys'),
-		client.GET('/api/v1/auth/methods'),
-		client.GET('/api/v1/auth/tokens'),
-		// Refused while two-factor setup is required; the token card waits.
-		client.GET('/api/v1/permissions'),
-		client.GET('/api/v1/auth/connected-apps')
-	]);
+	const [sessions, mfa, passkeys, methods, tokens, permissions, apps, preferences] =
+		await Promise.all([
+			client.GET('/api/v1/auth/sessions'),
+			client.GET('/api/v1/auth/mfa'),
+			client.GET('/api/v1/auth/passkeys'),
+			client.GET('/api/v1/auth/methods'),
+			client.GET('/api/v1/auth/tokens'),
+			// Refused while two-factor setup is required; the token card waits.
+			client.GET('/api/v1/permissions'),
+			client.GET('/api/v1/auth/connected-apps'),
+			client.GET('/api/v1/notifications/preferences')
+		]);
 	if (!sessions.data || !mfa.data || !passkeys.data) error(503, 'Could not load your profile.');
 	return {
 		sessions: sessions.data,
@@ -27,7 +29,8 @@ export const load: PageServerLoad = async (event) => {
 		emailEnabled: methods.data?.passwordReset ?? false,
 		tokens: tokens.data ?? [],
 		permissions: permissions.data ?? [],
-		connectedApps: apps.data ?? []
+		connectedApps: apps.data ?? [],
+		notificationPreferences: preferences.data ?? []
 	};
 };
 
@@ -132,6 +135,18 @@ export const actions: Actions = {
 		});
 		if (response.status !== 204) return fail(response.status, { revoke: { failed: true } });
 		return { revoke: { done: true } };
+	},
+
+	notificationPreference: async (event) => {
+		const form = await event.request.formData();
+		const { response } = await api(event).PUT('/api/v1/notifications/preferences/{kind}', {
+			params: { path: { kind: formString(form, 'kind') } },
+			body: { inApp: form.get('inApp') === 'on', email: form.get('email') === 'on' }
+		});
+		if (response.status !== 204) {
+			return fail(response.status, { notifications: { error: 'Could not save.' } });
+		}
+		return { notifications: { saved: true } };
 	},
 
 	disconnectApp: async (event) => {

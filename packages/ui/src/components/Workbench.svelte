@@ -40,6 +40,11 @@
 		flush?: boolean;
 		/** The keyboard shortcuts list is open (`?`, or e.g. a menu item). */
 		shortcutsOpen?: boolean;
+		/**
+		 * Where this browser remembers that the menu beside the rail is hidden
+		 * (localStorage), e.g. one key per person.
+		 */
+		menuKey?: string;
 		children: Snippet;
 	};
 
@@ -56,10 +61,44 @@
 		railEnd,
 		flush = false,
 		shortcutsOpen = $bindable(false),
+		menuKey = 'hx-menu-hidden',
 		children
 	}: Props = $props();
 
 	let menuOpen = $state(false);
+
+	// Wide screens dock the space's menu beside the rail; the three-line button
+	// hides or shows it (remembered). Narrower ones open it as a sheet.
+	const WIDE = '(min-width: 80rem)';
+	let wide = $state(true);
+	let menuHidden = $state(false);
+	$effect(() => {
+		const query = window.matchMedia(WIDE);
+		wide = query.matches;
+		const changed = (e: MediaQueryListEvent) => (wide = e.matches);
+		query.addEventListener('change', changed);
+		return () => query.removeEventListener('change', changed);
+	});
+	$effect(() => {
+		try {
+			menuHidden = localStorage.getItem(menuKey) === '1';
+		} catch {
+			menuHidden = false;
+		}
+	});
+	function toggleMenu() {
+		if (!window.matchMedia(WIDE).matches) {
+			menuOpen = true;
+			return;
+		}
+		menuHidden = !menuHidden;
+		try {
+			if (menuHidden) localStorage.setItem(menuKey, '1');
+			else localStorage.removeItem(menuKey);
+		} catch {
+			// Not remembered, e.g. storage is blocked: it still toggles.
+		}
+	}
 	let now = $state(Date.now());
 
 	$effect(() => {
@@ -413,7 +452,10 @@
 	<!-- The open space's menu: a column on wide screens, a sheet below that. -->
 	{#if hasMenu}
 		<aside
-			class="sticky top-0 hidden h-dvh w-56 flex-none overflow-y-auto border-r border-border bg-surface px-2.5 py-4 xl:block"
+			class="sticky top-0 hidden h-dvh w-56 flex-none overflow-y-auto border-r border-border bg-surface px-2.5 py-4 {menuHidden
+				? ''
+				: 'xl:block'}"
+			id="space-menu"
 			aria-label="{activeSpace?.label} menu"
 		>
 			{@render spaceMenu()}
@@ -427,9 +469,13 @@
 			{#if hasMenu}
 				<button
 					type="button"
-					class="grid size-9 flex-none place-items-center self-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg xl:hidden"
-					aria-label="Open {activeSpace?.label} menu"
-					onclick={() => (menuOpen = true)}
+					class="grid size-9 flex-none place-items-center self-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"
+					aria-label={wide
+						? `${menuHidden ? 'Show' : 'Hide'} ${activeSpace?.label} menu`
+						: `Open ${activeSpace?.label} menu`}
+					aria-controls={wide ? 'space-menu' : undefined}
+					aria-expanded={wide ? !menuHidden : menuOpen}
+					onclick={toggleMenu}
 				>
 					<Menu size={19} />
 				</button>

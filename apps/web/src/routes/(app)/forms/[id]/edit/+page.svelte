@@ -11,8 +11,10 @@
 		ExternalLink,
 		History,
 		Link2,
-		Pencil
+		Pencil,
+		Trash2
 	} from '@lucide/svelte';
+	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import { Popover } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import {
@@ -162,6 +164,7 @@
 	let linksOpen = $state(false);
 	let moreOpen = $state(false);
 	let renameOpen = $state(false);
+	let deleteOpen = $state(false);
 	let saveForm = $state<HTMLFormElement>();
 
 	// Every action's message, as a toast (the editor has no room for a status line).
@@ -369,6 +372,18 @@
 									{/if}
 								</button>
 							</form>
+							{#if !item.system}
+								<button
+									type="button"
+									class="{menuItem} text-danger"
+									onclick={() => {
+										moreOpen = false;
+										deleteOpen = true;
+									}}
+								>
+									<Trash2 size={15} /> Delete…
+								</button>
+							{/if}
 						{/if}
 					</Popover.Content>
 				</Popover.Portal>
@@ -683,3 +698,11 @@
 		<Button type="submit" form="rename-form" variant="primary">Save</Button>
 	{/snippet}
 </Dialog>
+
+<DeleteItemDialog
+	bind:open={deleteOpen}
+	noun="form"
+	id={item.id}
+	name={item.name}
+	consequence="Its links and submissions are deleted too."
+/>
