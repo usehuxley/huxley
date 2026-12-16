@@ -506,7 +506,7 @@ impl Row {
     }
 }
 
-const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p.name AS program_name, r.vendor_id, vn.name AS vendor_name, r.matrix_id, \
+const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p.name AS program_name, r.vendor_id, vd.name AS vendor_name, r.matrix_id, \
         r.title, r.description, r.category, r.owner_id, u.display_name AS owner_name, r.inherent_likelihood, \
         r.inherent_impact, r.residual_likelihood, r.residual_impact, r.treatment, r.treatment_plan, r.transferred_to, \
         r.status, r.annual_loss_low, r.annual_loss_high, r.currency, r.review_interval_days, r.next_review_on, \
@@ -517,7 +517,7 @@ const SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.program_id, p
             FROM grc_risk_assets ra JOIN assets a ON a.id = ra.asset_id WHERE ra.risk_id = r.id), '[]') AS assets \
      FROM grc_risks r JOIN organizations o ON o.id = r.org_id \
        LEFT JOIN grc_programs p ON p.id = r.program_id LEFT JOIN users u ON u.id = r.owner_id \
-       LEFT JOIN grc_vendors vn ON vn.id = r.vendor_id";
+       LEFT JOIN grc_vendors vn ON vn.id = r.vendor_id LEFT JOIN vendors vd ON vd.id = vn.vendor_id";
 
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]

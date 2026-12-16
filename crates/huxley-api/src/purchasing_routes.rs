@@ -1,8 +1,9 @@
-//! Purchasing (ADR-068): vendors and purchase orders, part of the
-//! inventory module.
+//! Purchasing (ADR-068): purchase orders, part of the inventory module.
+//! Orders go to vendors in the vendors directory (`vendor_routes`,
+//! ADR-132).
 //!
-//! - `procurement:read` at an organization: its vendors and orders.
-//! - `procurement:write`: keep vendors, draft, submit, send, cancel and
+//! - `procurement:read` at an organization: its orders.
+//! - `procurement:write`: draft, submit, send, cancel and
 //!   close orders, and receive deliveries (which also needs nothing more in
 //!   inventory: receiving is how stock arrives).
 //! - `procurement:approve`: approve or send back orders over the
@@ -18,7 +19,6 @@ use huxley_db::{OrgScope, begin_scoped};
 use huxley_inventory::orders::{
     self, Filter, Order, OrderInput, Receipt, ReceiptInput, Step, StepInput, Suggestion,
 };
-use huxley_inventory::vendors::{self, Vendor, VendorFilter, VendorInput};
 use huxley_inventory::{InventoryError, MODULE};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -33,31 +33,25 @@ use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/vendors", get(list_vendors).post(create_vendor))
-        .route(
-            "/vendors/{id}",
-            get(get_vendor).put(update_vendor).delete(delete_vendor),
-        )
-        .nest(
-            "/purchase-orders",
-            Router::new()
-                .route("/", get(list_orders).post(create_order))
-                .route("/suggestions", get(reorder_suggestions))
-                .route("/reorder", post(draft_reorders))
-                .route("/settings", get(get_settings).put(put_settings))
-                .route(
-                    "/{id}",
-                    get(get_order).put(update_order).delete(delete_order),
-                )
-                .route("/{id}/step", post(step_order))
-                .route("/{id}/receive", post(receive_order))
-                .route("/{id}/receipts", get(order_receipts))
-                .route("/{id}/pdf", get(order_pdf)),
-        )
+    Router::new().nest(
+        "/purchase-orders",
+        Router::new()
+            .route("/", get(list_orders).post(create_order))
+            .route("/suggestions", get(reorder_suggestions))
+            .route("/reorder", post(draft_reorders))
+            .route("/settings", get(get_settings).put(put_settings))
+            .route(
+                "/{id}",
+                get(get_order).put(update_order).delete(delete_order),
+            )
+            .route("/{id}/step", post(step_order))
+            .route("/{id}/receive", post(receive_order))
+            .route("/{id}/receipts", get(order_receipts))
+            .route("/{id}/pdf", get(order_pdf)),
+    )
 }
 
-fn map(e: InventoryError) -> ApiError {
+pub(crate) fn map(e: InventoryError) -> ApiError {
     match e {
         InventoryError::NotFound => ApiError::not_found(),
         InventoryError::Invalid { field, message } => {
@@ -69,7 +63,7 @@ fn map(e: InventoryError) -> ApiError {
     }
 }
 
-async fn scoped<T>(
+pub(crate) async fn scoped<T>(
     state: &AppState,
     scope: &OrgScope,
     f: impl AsyncFnOnce(&mut sqlx::PgConnection) -> Result<T, InventoryError>,
@@ -110,109 +104,6 @@ async fn reading(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
     authed
         .module_scope(state, permissions::PROCUREMENT_READ, MODULE)
         .await
-}
-
-// ---- vendors ----
-
-#[utoipa::path(get, path = "/api/v1/vendors", operation_id = "list_vendors", tag = "purchasing",
-    params(VendorFilter), responses((status = 200, body = Vec<Vendor>)))]
-pub async fn list_vendors(
-    State(state): State<AppState>,
-    authed: Authed,
-    Query(filter): Query<VendorFilter>,
-) -> ApiResult<Json<Vec<Vendor>>> {
-    let scope = reading(&state, &authed).await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| vendors::list(tx, &filter).await).await?,
-    ))
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CreateVendorRequest {
-    pub org_id: Uuid,
-    pub vendor: VendorInput,
-}
-
-#[utoipa::path(post, path = "/api/v1/vendors", operation_id = "create_vendor", tag = "purchasing",
-    request_body = CreateVendorRequest,
-    responses((status = 201, body = Vendor), (status = 422, body = ApiError, content_type = "application/problem+json")))]
-pub async fn create_vendor(
-    State(state): State<AppState>,
-    authed: Authed,
-    Json(body): Json<CreateVendorRequest>,
-) -> ApiResult<(StatusCode, Json<Vendor>)> {
-    let scope = access_at(&state, &authed, body.org_id, permissions::PROCUREMENT_WRITE).await?;
-    let ctx = authed.user.ctx.clone();
-    let v = scoped(&state, &scope, async |tx| {
-        vendors::create(tx, &ctx, body.org_id, &body.vendor).await
-    })
-    .await?;
-    Ok((StatusCode::CREATED, Json(v)))
-}
-
-#[utoipa::path(get, path = "/api/v1/vendors/{id}", operation_id = "get_vendor", tag = "purchasing",
-    params(("id" = Uuid, Path)), responses((status = 200, body = Vendor)))]
-pub async fn get_vendor(
-    State(state): State<AppState>,
-    authed: Authed,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Json<Vendor>> {
-    let (_, scope) = access(&state, &authed, permissions::PROCUREMENT_READ, async |tx| {
-        vendors::org_of(tx, id).await
-    })
-    .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| vendors::get(tx, id).await).await?,
-    ))
-}
-
-#[utoipa::path(put, path = "/api/v1/vendors/{id}", operation_id = "update_vendor", tag = "purchasing",
-    params(("id" = Uuid, Path)), request_body = VendorInput, responses((status = 200, body = Vendor)))]
-pub async fn update_vendor(
-    State(state): State<AppState>,
-    authed: Authed,
-    Path(id): Path<Uuid>,
-    Json(body): Json<VendorInput>,
-) -> ApiResult<Json<Vendor>> {
-    let (_, scope) = access(
-        &state,
-        &authed,
-        permissions::PROCUREMENT_WRITE,
-        async |tx| vendors::org_of(tx, id).await,
-    )
-    .await?;
-    let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            vendors::update(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
-}
-
-/// Removes a vendor with no orders; turn others off instead.
-#[utoipa::path(delete, path = "/api/v1/vendors/{id}", operation_id = "delete_vendor", tag = "purchasing",
-    params(("id" = Uuid, Path)),
-    responses((status = 204), (status = 409, body = ApiError, content_type = "application/problem+json")))]
-pub async fn delete_vendor(
-    State(state): State<AppState>,
-    authed: Authed,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    let (_, scope) = access(
-        &state,
-        &authed,
-        permissions::PROCUREMENT_WRITE,
-        async |tx| vendors::org_of(tx, id).await,
-    )
-    .await?;
-    let ctx = authed.user.ctx.clone();
-    scoped(&state, &scope, async |tx| {
-        vendors::delete(tx, &ctx, id).await
-    })
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---- orders ----
