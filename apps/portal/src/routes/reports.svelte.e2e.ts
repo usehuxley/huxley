@@ -81,23 +81,32 @@ async function setUp(stamp: string) {
 			orgId: root,
 			dashboard: {
 				name: `Your service ${stamp}`,
-				range: 'this_year',
-				widgets: [
-					{
-						id: 'raised',
-						title: 'Tickets raised',
-						viz: 'number',
-						width: 4,
-						spec: { source: 'tickets', measures: count }
-					},
-					{
-						id: 'priority',
-						title: 'By priority',
-						viz: 'bar',
-						width: 8,
-						spec: { source: 'tickets', measures: count, dimensions: [{ field: 'priority' }] }
-					}
-				]
+				spec: {
+					range: 'this_year',
+					cells: [
+						{
+							id: 'raised',
+							x: 0,
+							y: 0,
+							w: 4,
+							h: 2,
+							title: 'Tickets raised',
+							inline: { query: { source: 'tickets', measures: count }, visual: { type: 'number' } }
+						},
+						{
+							id: 'priority',
+							x: 4,
+							y: 0,
+							w: 8,
+							h: 4,
+							title: 'By priority',
+							inline: {
+								query: { source: 'tickets', measures: count, dimensions: [{ field: 'priority' }] },
+								visual: { type: 'bar' }
+							}
+						}
+					]
+				}
 			}
 		}
 	});
