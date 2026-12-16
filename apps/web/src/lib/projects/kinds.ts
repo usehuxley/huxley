@@ -3,8 +3,10 @@
  * them, with what the page needs to list, add and make each.
  */
 
-export type ProjectKind = 'workflow' | 'form' | 'script' | 'snippet' | 'dataset';
-export type ProjectPlural = 'workflows' | 'forms' | 'scripts' | 'snippets' | 'datasets';
+export type ProjectKind =
+	'workflow' | 'form' | 'script' | 'snippet' | 'dataset' | 'report' | 'report_block';
+export type ProjectPlural =
+	'workflows' | 'forms' | 'scripts' | 'snippets' | 'datasets' | 'reports' | 'reportBlocks';
 
 export interface KindInfo {
 	kind: ProjectKind;
@@ -14,6 +16,8 @@ export interface KindInfo {
 	title: string;
 	/** e.g. "workflow". */
 	one: string;
+	/** e.g. "report blocks" (default: `plural`). */
+	many?: string;
 	/** The permission to change items of the kind (and so add or take them out). */
 	write: string;
 }
@@ -41,16 +45,25 @@ export const KINDS: readonly KindInfo[] = [
 		title: 'Datasets',
 		one: 'dataset',
 		write: 'dataset:manage'
+	},
+	{ kind: 'report', plural: 'reports', title: 'Reports', one: 'report', write: 'report:manage' },
+	{
+		kind: 'report_block',
+		plural: 'reportBlocks',
+		title: 'Report Blocks',
+		one: 'report block',
+		many: 'report blocks',
+		write: 'report:manage'
 	}
 ];
 
 export const kindInfo = (kind: string): KindInfo | undefined => KINDS.find((k) => k.kind === kind);
 
 /** "2 workflows · 1 form", or "No items yet". */
-export function countsLine(counts: Record<ProjectPlural, number>): string {
-	const parts = KINDS.filter((k) => counts[k.plural] > 0).map((k) => {
-		const n = counts[k.plural];
-		return `${n} ${n === 1 ? k.one : k.plural}`;
+export function countsLine(counts: Partial<Record<ProjectPlural, number>>): string {
+	const parts = KINDS.filter((k) => (counts[k.plural] ?? 0) > 0).map((k) => {
+		const n = counts[k.plural] ?? 0;
+		return `${n} ${n === 1 ? k.one : (k.many ?? k.plural)}`;
 	});
 	return parts.length ? parts.join(' · ') : 'No items yet';
 }

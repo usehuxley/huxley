@@ -47,6 +47,12 @@
 				return resolve('/(app)/forms/[id]/edit', { id: use.id });
 			case 'snippet':
 				return resolve('/(app)/snippets/[id]', { id: use.id });
+			case 'report':
+				return resolve('/(app)/reports/[id]', { id: use.id });
+			case 'report_block':
+				return resolve('/(app)/report-blocks/[id]', { id: use.id });
+			case 'organization':
+				return resolve('/(app)/reports');
 			default:
 				return resolve('/(app)/workflows/[id]', { id: use.id });
 		}

@@ -64,6 +64,10 @@
 				return resolve('/(app)/snippets/[id]', { id });
 			case 'dataset':
 				return resolve('/(app)/datasets/[id]', { id });
+			case 'report':
+				return resolve('/(app)/reports/[id]', { id });
+			case 'report_block':
+				return resolve('/(app)/report-blocks/[id]', { id });
 		}
 	}
 	/** The kind's list, with its New … dialog open for this project. */
@@ -73,7 +77,9 @@
 			form: resolve('/(app)/forms'),
 			script: resolve('/(app)/scripts'),
 			snippet: resolve('/(app)/snippets'),
-			dataset: resolve('/(app)/datasets')
+			dataset: resolve('/(app)/datasets'),
+			report: resolve('/(app)/reports'),
+			report_block: resolve('/(app)/report-blocks')
 		}[kind];
 		return newInProject(list, project.id);
 	}
