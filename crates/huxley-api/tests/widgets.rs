@@ -521,6 +521,247 @@ async fn widgets_travel_in_packs() {
     assert_eq!(versions[0]["pack"]["key"], "contoso/widgets", "{versions}");
 }
 
+/// Exports a pack of `dashboards` at `org` as `version`, uploads it at
+/// `to` and installs it there.
+async fn pack_round_trip(
+    w: &World,
+    org: Uuid,
+    to: Uuid,
+    dashboards: &[&Value],
+    version: &str,
+) -> (Vec<u8>, Value) {
+    let body = json!({ "orgId": org, "key": "contoso/desk-board", "name": "Desk board",
+                       "version": version, "publisher": "Contoso", "dashboards": dashboards });
+    let (status, bytes) = raw(
+        &w.app,
+        &w.owner,
+        "POST",
+        "/api/v1/packs/export",
+        "application/json",
+        body.to_string(),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let (status, review) = raw(
+        &w.app,
+        &w.owner,
+        "POST",
+        &format!("/api/v1/packs/uploads?orgId={to}"),
+        "application/octet-stream",
+        bytes.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let review: Value = serde_json::from_slice(&review).unwrap();
+    let (status, installed) = call(
+        &w.app,
+        &w.owner,
+        "POST",
+        &format!(
+            "/api/v1/packs/uploads/{}/install",
+            review["uploadId"].as_str().unwrap()
+        ),
+        json!({ "orgId": to, "version": version }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    (bytes, installed)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // export, install, upgrade, then roll back
+async fn a_dashboard_brings_its_widgets_and_datasets_into_packs() {
+    let Some(db) = isolated("widgets_dashboard_packs").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+    let provider = org(
+        &w.pools,
+        w.root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Src"),
+    )
+    .await;
+    let other = org(
+        &w.pools,
+        w.root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Dst"),
+    )
+    .await;
+    // At the provider: a dataset, a widget over it, a widget of tickets,
+    // and a dashboard placing both.
+    let (status, dataset) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/datasets",
+        json!({ "orgId": provider, "dataset": {
+            "key": "staff", "name": "Staff", "primaryKey": ["upn"],
+            "columns": [{ "name": "upn", "type": "text" }] } }),
+    )
+    .await;
+    assert!(status.is_success(), "{dataset}");
+    let staff = json!({ "query": { "source": "dataset:staff", "measures": [{ "fn": "count" }] },
+                        "visual": { "type": "number" } });
+    for (key, name, spec) in [
+        ("open-tickets", "Open tickets", open_tickets()),
+        ("staff-count", "Staff", staff),
+    ] {
+        let (status, made) = call(
+            app,
+            owner,
+            "POST",
+            "/api/v1/widgets",
+            json!({ "orgId": provider, "key": key, "name": name, "spec": spec, "publish": true }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let cells = |extra: bool| {
+        let mut cells = vec![
+            json!({ "id": "a", "x": 0, "y": 0, "w": 3, "h": 2, "widget": "open-tickets" }),
+            json!({ "id": "b", "x": 3, "y": 0, "w": 3, "h": 2, "widget": "staff-count" }),
+        ];
+        if extra {
+            cells.push(json!({ "id": "t", "x": 0, "y": 2, "w": 12, "h": 1,
+                               "text": { "heading": "Added in 1.1" } }));
+        }
+        json!({ "range": "last_7_days", "cells": cells })
+    };
+    let (status, board) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        json!({ "orgId": provider, "shared": true, "key": "desk",
+                "dashboard": { "name": "Desk", "spec": cells(false) } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{board}");
+    let board_id = board["id"].as_str().unwrap().to_owned();
+
+    // Only the dashboard is chosen: its widgets and their dataset come too.
+    let (bytes, installed) = pack_round_trip(&w, provider, other, &[&board["id"]], "1.0.0").await;
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    let mut widgets = pack.manifest.contents.widgets.clone();
+    widgets.sort();
+    assert_eq!(widgets, ["open-tickets", "staff-count"]);
+    assert_eq!(pack.manifest.contents.datasets, ["staff"]);
+    assert_eq!(pack.manifest.contents.dashboards, ["desk"]);
+    let id = installed["items"]["dashboards"]["desk"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{installed}"))
+        .to_owned();
+    assert!(
+        installed["items"]["datasets"]["staff"].is_string(),
+        "{installed}"
+    );
+    let (_, there) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(there["orgId"], other.to_string().as_str());
+    assert_eq!(
+        there["library"]["staff-count"]["id"], installed["items"]["widgets"]["staff-count"],
+        "the dashboard places the widget installed with it: {there}"
+    );
+
+    // 1.1.0 adds a heading: the upgrade publishes it as version 2 there.
+    let (status, saved) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/dashboards/{board_id}/draft"),
+        json!({ "revision": board["revision"], "spec": cells(true) }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = call(
+        app,
+        owner,
+        "POST",
+        &format!("/api/v1/dashboards/{board_id}/publish"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    pack_round_trip(&w, provider, other, &[&board["id"]], "1.1.0").await;
+    let (_, there) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(there["currentVersion"], 2, "{there}");
+    assert_eq!(there["spec"], cells(true), "{there}");
+
+    // Rolling back to 1.0.0 from the history publishes its layout again.
+    let (_, history) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/packs/history?orgId={other}"),
+        Value::Null,
+    )
+    .await;
+    let first = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["version"] == "1.0.0")
+        .unwrap_or_else(|| panic!("{history}"));
+    let (status, older) = raw(
+        app,
+        owner,
+        "POST",
+        &format!(
+            "/api/v1/packs/history/{}/review?orgId={other}",
+            first["id"].as_str().unwrap()
+        ),
+        "application/json",
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let older: Value = serde_json::from_slice(&older).unwrap();
+    assert_eq!(older["versionChange"], "downgrade");
+    let (status, rolled) = call(
+        app,
+        owner,
+        "POST",
+        &format!(
+            "/api/v1/packs/uploads/{}/install",
+            older["uploadId"].as_str().unwrap()
+        ),
+        json!({ "orgId": other, "version": "1.0.0" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{rolled}");
+    let (_, there) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(there["currentVersion"], 3, "{there}");
+    assert_eq!(there["spec"], cells(false), "{there}");
+}
+
 #[tokio::test]
 #[allow(clippy::too_many_lines)] // placing, viewing, changing, then deleting
 async fn dashboards_place_library_widgets_by_key() {
