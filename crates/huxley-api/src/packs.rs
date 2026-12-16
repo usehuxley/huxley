@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// The kinds of things a pack adds.
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 12] = [
     "frameworks",
     "standards",
     "datasets",
@@ -31,6 +31,8 @@ pub const KINDS: [&str; 10] = [
     "forms",
     "scripts",
     "snippets",
+    "reports",
+    "report_blocks",
     "kb_templates",
     "templates",
 ];
@@ -273,6 +275,8 @@ fn keys<'a>(pack: &'a Pack, kind: &str) -> &'a [String] {
         "forms" => &c.forms,
         "scripts" => &c.scripts,
         "snippets" => &c.snippets,
+        "reports" => &c.reports,
+        "report_blocks" => &c.report_blocks,
         "kb_templates" => &c.kb_templates,
         "datasets" => &c.datasets,
         "frameworks" => &c.frameworks,
@@ -294,6 +298,8 @@ pub(crate) async fn existing(
         "forms" => "forms",
         "scripts" => "scripts",
         "snippets" => "snippets",
+        "reports" => "reports",
+        "report_blocks" => "report_blocks",
         "kb_templates" => "kb_templates",
         "datasets" => "datasets",
         // Templates have no key: a pack's own are tracked by id.
@@ -473,10 +479,11 @@ fn names(kind: &str, key: &str, tags: &Json) -> Result<Vec<String>, InstallError
 /// flat fields. A pack's items carry no project: the pack is one.
 fn item_flat(pack: &Pack, kind: &str, key: &str) -> Result<Json, InstallError> {
     let item = ItemKind::of_folder(kind)
-        .ok_or_else(|| content_error(kind, key, "not a form, script or snippet"))?;
+        .ok_or_else(|| content_error(kind, key, "not a form, script, snippet or report"))?;
+    let dir = kind.replace('_', "-");
     let text = pack
-        .text(&format!("{kind}/{key}.yaml"))
-        .ok_or_else(|| content_error(kind, key, format!("no {kind}/{key}.yaml")))?;
+        .text(&format!("{dir}/{key}.yaml"))
+        .ok_or_else(|| content_error(kind, key, format!("no {dir}/{key}.yaml")))?;
     let mut flat =
         huxley_hwf::item::parse(item, Some(key), text).map_err(|e| content_error(kind, key, e))?;
     if let Some(map) = flat.as_object_mut() {
@@ -491,6 +498,8 @@ fn taggable(kind: &str) -> Option<&'static str> {
         "forms" => Some(huxley_entity::FORM),
         "scripts" => Some(huxley_entity::SCRIPT),
         "snippets" => Some(huxley_entity::SNIPPET),
+        "reports" => Some(huxley_entity::REPORT),
+        "report_blocks" => Some(huxley_entity::REPORT_BLOCK),
         "datasets" => Some(huxley_entity::DATASET),
         "workflows" => Some(huxley_entity::WORKFLOW),
         _ => None,
@@ -957,6 +966,94 @@ impl Target<'_> {
         Ok(snippet.summary.id)
     }
 
+    /// Adds a report or report block (ADR-133), or publishes a new version
+    /// of the pack's own. Its name and description stay as they are here
+    /// unless the installer chose the pack's.
+    async fn report(
+        &mut self,
+        pack: &Pack,
+        kind: &str,
+        key: &str,
+        current: Option<Uuid>,
+    ) -> Result<Uuid, InstallError> {
+        use huxley_reports::store;
+        let bad = |e: &dyn std::fmt::Display| content_error(kind, key, e);
+        let item = ItemKind::of_folder(kind).ok_or_else(|| bad(&"not a report"))?;
+        let store_kind = if item == ItemKind::Report {
+            store::Kind::Report
+        } else {
+            store::Kind::Block
+        };
+        let flat = item_flat(pack, kind, key)?;
+        let name = flat["name"]
+            .as_str()
+            .ok_or_else(|| bad(&"metadata.name is missing"))?
+            .to_owned();
+        let description = flat["description"].as_str().map(str::to_owned);
+        let spec = Json::Object(
+            item.spec_keys()
+                .iter()
+                .filter_map(|k| Some(((*k).to_owned(), flat.get(*k)?.clone())))
+                .filter(|(_, v)| !v.is_null())
+                .collect(),
+        );
+        let notes = format!("From pack {} {}", pack.manifest.key, pack.manifest.version);
+        let saved = if let Some(id) = current {
+            let saved = store::publish_spec(
+                &mut *self.conn,
+                self.ctx,
+                store_kind,
+                id,
+                &spec,
+                Some(&notes),
+            )
+            .await
+            .map_err(|e| bad(&e))?;
+            if self
+                .choices
+                .replace_settings
+                .contains(&format!("{kind}/{key}"))
+            {
+                store::update_details(
+                    &mut *self.conn,
+                    self.ctx,
+                    store_kind,
+                    id,
+                    &store::ItemDetails { name, description },
+                )
+                .await
+                .map_err(|e| bad(&e))?
+            } else {
+                saved
+            }
+        } else {
+            let created = store::create(
+                &mut *self.conn,
+                self.ctx,
+                store_kind,
+                self.org_id,
+                &store::NewItem {
+                    key: key.to_owned(),
+                    name,
+                    description,
+                    spec,
+                },
+            )
+            .await
+            .map_err(|e| bad(&e))?;
+            store::publish(
+                &mut *self.conn,
+                self.ctx,
+                store_kind,
+                created.summary.id,
+                Some(&notes),
+            )
+            .await
+            .map_err(|e| bad(&e))?
+        };
+        Ok(saved.summary.id)
+    }
+
     /// Adds a knowledge template, or updates the pack's own, and records
     /// that the pack installed it as it now is.
     async fn kb_template(
@@ -1193,6 +1290,8 @@ pub async fn install(
         "forms",
         "scripts",
         "snippets",
+        "report_blocks",
+        "reports",
         "kb_templates",
         "workflows",
     ] {
@@ -1215,6 +1314,8 @@ pub async fn install(
                 "scripts" => Some(Versioned::Script),
                 "snippets" => Some(Versioned::Snippet),
                 "integrations" => Some(Versioned::Integration),
+                "reports" => Some(Versioned::Report),
+                "report_blocks" => Some(Versioned::ReportBlock),
                 _ => None,
             };
             let before = match (versioned, at) {
@@ -1226,6 +1327,7 @@ pub async fn install(
                 "forms" => target.form(pack, key, at).await?,
                 "scripts" => target.script(pack, key, at).await?,
                 "snippets" => target.snippet(pack, key, at).await?,
+                "reports" | "report_blocks" => target.report(pack, kind, key, at).await?,
                 "kb_templates" => target.kb_template(pack, key, at, &origin).await?,
                 "datasets" => target.dataset(pack, key, at).await?,
                 _ => target.workflow(expr, pack, key, at).await?,
@@ -1284,6 +1386,8 @@ pub async fn install(
                 "forms" => Some(FolderKind::Form),
                 "scripts" => Some(FolderKind::Script),
                 "snippets" => Some(FolderKind::Snippet),
+                "reports" => Some(FolderKind::Report),
+                "report_blocks" => Some(FolderKind::ReportBlock),
                 "datasets" => Some(FolderKind::Dataset),
                 "workflows" => Some(FolderKind::Workflow),
                 _ => None,
@@ -1393,6 +1497,11 @@ pub struct ExportRequest {
     pub scripts: Vec<Uuid>,
     #[serde(default)]
     pub snippets: Vec<Uuid>,
+    /// Reports and report blocks (ADR-133): their published versions.
+    #[serde(default)]
+    pub reports: Vec<Uuid>,
+    #[serde(default)]
+    pub report_blocks: Vec<Uuid>,
     /// Knowledge templates (without their category, which is particular
     /// to this instance).
     #[serde(default)]
@@ -1527,6 +1636,50 @@ pub async fn export(
             item_bytes(ItemKind::Snippet, &summary.key, &file)?,
         );
         contents.snippets.push(summary.key.clone());
+    }
+    for (ids, kind) in [
+        (&request.reports, huxley_reports::store::Kind::Report),
+        (&request.report_blocks, huxley_reports::store::Kind::Block),
+    ] {
+        let (noun, item, entity, dir) = match kind {
+            huxley_reports::store::Kind::Report => {
+                ("report", ItemKind::Report, huxley_entity::REPORT, "reports")
+            }
+            huxley_reports::store::Kind::Block => (
+                "report block",
+                ItemKind::ReportBlock,
+                huxley_entity::REPORT_BLOCK,
+                "report-blocks",
+            ),
+        };
+        for id in ids {
+            let report = huxley_reports::store::get(&mut *conn, kind, *id)
+                .await
+                .map_err(|_| elsewhere(noun))?;
+            let summary = &report.summary;
+            if summary.org_id != request.org_id {
+                return Err(elsewhere(noun));
+            }
+            let mut file = report.spec.clone().unwrap_or_else(|| report.draft.clone());
+            if let Some(map) = file.as_object_mut() {
+                map.insert("name".into(), json!(summary.name));
+                map.insert("description".into(), json!(summary.description));
+                map.insert(
+                    "tags".into(),
+                    json!(tag_names(&mut *conn, entity, *id).await?),
+                );
+            }
+            files.insert(
+                format!("{dir}/{}.yaml", summary.key),
+                item_bytes(item, &summary.key, &file)?,
+            );
+            match kind {
+                huxley_reports::store::Kind::Report => contents.reports.push(summary.key.clone()),
+                huxley_reports::store::Kind::Block => {
+                    contents.report_blocks.push(summary.key.clone());
+                }
+            }
+        }
     }
     for id in &request.kb_templates {
         let template = huxley_knowledge::templates::get(&mut *conn, *id)
@@ -1711,7 +1864,14 @@ fn trust_change(installed: &str, signer: Option<&str>, now: &Trust) -> Option<St
 }
 
 /// Kinds whose items an upgrade may archive when the pack drops them.
-const ARCHIVABLE: &[&str] = &["workflows", "forms", "scripts", "snippets"];
+const ARCHIVABLE: &[&str] = &[
+    "workflows",
+    "forms",
+    "scripts",
+    "snippets",
+    "reports",
+    "report_blocks",
+];
 
 /// What the installed version added (`installed`) that `pack` no longer has.
 fn removed_items(pack: &Pack, installed: &Items) -> Vec<RemovedItem> {
@@ -1770,6 +1930,18 @@ async fn unpublished_draft(
                FROM snippets s \
                LEFT JOIN snippet_versions v ON v.snippet_id = s.id AND v.version = s.current_version \
               WHERE s.id = $1"
+        }
+        "reports" => {
+            "SELECT r.current_version IS NOT NULL AND r.draft IS DISTINCT FROM v.spec \
+               FROM reports r \
+               LEFT JOIN report_versions v ON v.report_id = r.id AND v.version = r.current_version \
+              WHERE r.id = $1"
+        }
+        "report_blocks" => {
+            "SELECT r.current_version IS NOT NULL AND r.draft IS DISTINCT FROM v.spec \
+               FROM report_blocks r \
+               LEFT JOIN report_block_versions v ON v.block_id = r.id AND v.version = r.current_version \
+              WHERE r.id = $1"
         }
         _ => return Ok(false),
     };
@@ -1838,6 +2010,20 @@ async fn settings_choice(
             );
             (installed, snippet_settings(&file))
         }
+        "reports" | "report_blocks" => {
+            let file = item_flat(pack, kind, key)?;
+            let store_kind = if kind == "reports" {
+                huxley_reports::store::Kind::Report
+            } else {
+                huxley_reports::store::Kind::Block
+            };
+            let here = huxley_reports::store::summary(conn, store_kind, id)
+                .await
+                .map_err(|e| content_error(kind, key, e))?;
+            let installed =
+                snippet_settings(&json!({ "name": here.name, "description": here.description }));
+            (installed, snippet_settings(&file))
+        }
         _ => return Ok(None),
     };
     if installed == theirs {
@@ -1874,6 +2060,20 @@ async fn archive(
             .await
             .map(|_| ())
             .map_err(|e| e.to_string()),
+        "reports" | "report_blocks" => huxley_reports::store::set_archived(
+            conn,
+            ctx,
+            if kind == "reports" {
+                huxley_reports::store::Kind::Report
+            } else {
+                huxley_reports::store::Kind::Block
+            },
+            id,
+            true,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string()),
         _ => Ok(()),
     }
 }
@@ -1904,6 +2104,16 @@ async fn changed_since_install(
         }
         "integrations" => {
             Versioned::Integration
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "reports" => {
+            Versioned::Report
+                .changed_since_install(&mut *conn, id, pack_key)
+                .await?
+        }
+        "report_blocks" => {
+            Versioned::ReportBlock
                 .changed_since_install(&mut *conn, id, pack_key)
                 .await?
         }
@@ -1984,9 +2194,15 @@ fn fill_defaults(path: &str, value: &mut Json) {
         return;
     };
     // Forms, scripts and snippets: their spec (ADR-130).
-    let item = ["forms/", "scripts/", "snippets/"]
-        .iter()
-        .any(|p| path.starts_with(p))
+    let item = [
+        "forms/",
+        "scripts/",
+        "snippets/",
+        "reports/",
+        "report-blocks/",
+    ]
+    .iter()
+    .any(|p| path.starts_with(p))
         && std::path::Path::new(path)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("yaml"));
@@ -2060,6 +2276,8 @@ async fn installed_files(
         forms: Vec::new(),
         scripts: Vec::new(),
         snippets: Vec::new(),
+        reports: Vec::new(),
+        report_blocks: Vec::new(),
         kb_templates: Vec::new(),
         datasets: Vec::new(),
         project_id: None,
@@ -2070,6 +2288,8 @@ async fn installed_files(
         "forms" => request.forms.push(id),
         "scripts" => request.scripts.push(id),
         "snippets" => request.snippets.push(id),
+        "reports" => request.reports.push(id),
+        "report_blocks" => request.report_blocks.push(id),
         "kb_templates" => request.kb_templates.push(id),
         "datasets" => request.datasets.push(id),
         _ => return Ok(BTreeMap::new()),
@@ -2352,11 +2572,13 @@ async fn review_project(
 }
 
 /// The kinds of items that go in a project, and their folder kinds.
-const PROJECT_KINDS: [(&str, FolderKind); 5] = [
+const PROJECT_KINDS: [(&str, FolderKind); 7] = [
     ("workflows", FolderKind::Workflow),
     ("forms", FolderKind::Form),
     ("scripts", FolderKind::Script),
     ("snippets", FolderKind::Snippet),
+    ("reports", FolderKind::Report),
+    ("report_blocks", FolderKind::ReportBlock),
     ("datasets", FolderKind::Dataset),
 ];
 

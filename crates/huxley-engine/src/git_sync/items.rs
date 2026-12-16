@@ -2,7 +2,8 @@
 //! the files it becomes in the repository, and how to tell it changed.
 //!
 //! The layout follows packs' (`workflows/`, `forms/`, `scripts/`,
-//! `snippets/`, `integrations/`, `kb-templates/`), with folders in Huxley
+//! `snippets/`, `reports/`, `report-blocks/`, `integrations/`,
+//! `kb-templates/`), with folders in Huxley
 //! as directories for the kinds that have them. Workflows are written
 //! exactly as `huxley workflows pull` writes them.
 //!
@@ -165,6 +166,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
     forms(conn, c, &folders, &mut out).await?;
     scripts(conn, c, &folders, &mut out).await?;
     snippets(conn, c, &folders, &mut out).await?;
+    reports(conn, c, &folders, &mut out).await?;
     integrations(conn, c, &folders, &mut out).await?;
     kb_templates(conn, c, &folders, &mut out).await?;
     engine_projects(conn, c, &mut out).await?;
@@ -177,7 +179,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
 async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> EngineResult<()> {
     let rows: Vec<(String, Uuid, Vec<String>, String)> = sqlx::query_as(
         "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 \
-            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
+            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'report', 'report_block', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
     )
     .bind(c.org_id)
     .fetch_all(conn)
@@ -210,7 +212,11 @@ async fn with_projects(
          UNION ALL SELECT 'script', i.id, p.key FROM scripts i JOIN engine_projects p ON p.id = i.project_id \
           WHERE i.org_id = $1 \
          UNION ALL SELECT 'snippet', i.id, p.key FROM snippets i JOIN engine_projects p ON p.id = i.project_id \
-          WHERE i.org_id = $1",
+          WHERE i.org_id = $1 \
+         UNION ALL SELECT 'report', i.id, p.key FROM reports i JOIN engine_projects p ON p.id = i.project_id \
+          WHERE i.org_id = $1 \
+         UNION ALL SELECT 'report_block', i.id, p.key FROM report_blocks i \
+           JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1",
     )
     .bind(c.org_id)
     .fetch_all(conn)
@@ -380,6 +386,35 @@ async fn snippets(
     Ok(())
 }
 
+/// Reports and report blocks (ADR-133): their published versions.
+async fn reports(
+    conn: &mut PgConnection,
+    c: &Scope<'_>,
+    folders: &Folders,
+    out: &mut Vec<Item>,
+) -> EngineResult<()> {
+    for (kind, table, dir) in [
+        ("report", "reports", "reports"),
+        ("report_block", "report_blocks", "report-blocks"),
+    ] {
+        let rows: Vec<(Uuid, String, Option<Uuid>, i32)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "SELECT id, key, folder_id, current_version FROM {table} \
+              WHERE org_id = $1 AND NOT archived AND current_version IS NOT NULL \
+                AND ($2 OR NOT system) ORDER BY key"
+            )))
+            .bind(c.org_id)
+            .bind(c.include_system)
+            .fetch_all(&mut *conn)
+            .await?;
+        for (id, key, folder, version) in rows {
+            let path = format!("{dir}/{}{key}.yaml", folder_path(folders, folder));
+            out.push(versioned(c, kind, id, key, &path, version));
+        }
+    }
+    Ok(())
+}
+
 async fn integrations(
     conn: &mut PgConnection,
     c: &Scope<'_>,
@@ -486,6 +521,7 @@ pub(super) async fn render(conn: &mut PgConnection, item: &Item) -> EngineResult
         "form" => render_form(conn, item).await,
         "script" => render_script(conn, item).await,
         "snippet" => render_snippet(conn, item).await,
+        "report" | "report_block" => render_report(conn, item).await,
         "integration" => render_integration(conn, item).await,
         "kb_template" => render_kb_template(conn, item).await,
         "engine_project" => render_engine_project(conn, item).await,
@@ -601,6 +637,46 @@ async fn render_snippet(conn: &mut PgConnection, item: &Item) -> EngineResult<Fi
                        "project": project_field(item), "format": format, "content": content });
     Ok(File {
         contents: vec![document(item, ItemKind::Snippet, &file)?],
+        notes,
+        by,
+    })
+}
+
+async fn render_report(conn: &mut PgConnection, item: &Item) -> EngineResult<File> {
+    let (table, versions, fk, kind) = if item.kind == "report" {
+        ("reports", "report_versions", "report_id", ItemKind::Report)
+    } else {
+        (
+            "report_blocks",
+            "report_block_versions",
+            "block_id",
+            ItemKind::ReportBlock,
+        )
+    };
+    let (name, description, spec, notes, by): (
+        String,
+        Option<String>,
+        Value,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT r.name, r.description, v.spec, v.notes, u.display_name \
+           FROM {table} r JOIN {versions} v ON v.{fk} = r.id AND v.version = $2 \
+           LEFT JOIN users u ON u.id = v.created_by WHERE r.id = $1"
+    )))
+    .bind(item.id)
+    .bind(item.version)
+    .fetch_one(conn)
+    .await?;
+    let mut file = spec;
+    if let Some(map) = file.as_object_mut() {
+        map.insert("name".into(), json!(name));
+        map.insert("description".into(), json!(description));
+        map.insert("tags".into(), tags_field(item));
+        map.insert("project".into(), project_field(item));
+    }
+    Ok(File {
+        contents: vec![document(item, kind, &file)?],
         notes,
         by,
     })

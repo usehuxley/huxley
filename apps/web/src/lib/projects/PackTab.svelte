@@ -48,6 +48,8 @@
 		{ kind: 'forms', title: 'Forms', one: 'form' },
 		{ kind: 'scripts', title: 'Scripts', one: 'script' },
 		{ kind: 'snippets', title: 'Snippets', one: 'snippet' },
+		{ kind: 'reports', title: 'Reports', one: 'report' },
+		{ kind: 'reportBlocks', title: 'Report blocks', one: 'report block' },
 		{ kind: 'datasets', title: 'Datasets', one: 'dataset' },
 		{ kind: 'integrations', title: 'Integrations', one: 'integration' },
 		{ kind: 'kbTemplates', title: 'Knowledge templates', one: 'knowledge template' }

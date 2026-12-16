@@ -103,6 +103,8 @@ const KIND_DIRS: &[(&str, &str)] = &[
     ("forms", "form"),
     ("scripts", "script"),
     ("snippets", "snippet"),
+    ("reports", "report"),
+    ("report-blocks", "report_block"),
     ("integrations", "integration"),
     ("kb-templates", "kb_template"),
 ];
@@ -389,6 +391,8 @@ fn flat(text: &str, key: Option<&str>) -> anyhow::Result<Json> {
             "Form" => Some(ItemKind::Form),
             "Script" => Some(ItemKind::Script),
             "Snippet" => Some(ItemKind::Snippet),
+            "Report" => Some(ItemKind::Report),
+            "ReportBlock" => Some(ItemKind::ReportBlock),
             _ => None,
         });
     match item {
@@ -501,6 +505,8 @@ async fn push(
                 "form" => "/api/v1/forms",
                 "script" => "/api/v1/scripts",
                 "snippet" => "/api/v1/snippets",
+                "report" => "/api/v1/reports",
+                "report_block" => "/api/v1/report-blocks",
                 "integration" => "/api/v1/integrations",
                 _ => "/api/v1/kb/templates",
             };
@@ -519,6 +525,10 @@ async fn push(
             "form" => push_form(client, &item, existing.as_ref()).await,
             "script" => push_script(client, &item, existing.as_ref()).await,
             "snippet" => push_snippet(client, &item, existing.as_ref()).await,
+            "report" => push_report(client, &item, existing.as_ref(), ItemKind::Report).await,
+            "report_block" => {
+                push_report(client, &item, existing.as_ref(), ItemKind::ReportBlock).await
+            }
             "integration" => push_integration(client, &item, existing.as_ref()).await,
             _ => push_template(client, &item, existing.as_ref()).await,
         };
@@ -530,7 +540,10 @@ async fn push(
             }
         };
         saved_count += 1;
-        if matches!(kind, "form" | "script" | "snippet") {
+        if matches!(
+            kind,
+            "form" | "script" | "snippet" | "report" | "report_block"
+        ) {
             // Tags, by name, when the file's differ from the server's.
             let here = item.main().and_then(|m| load(&m.file));
             if let Ok(here) = here
@@ -1015,6 +1028,63 @@ async fn push_snippet(
         println!("published snippet {} as a new version", item.key);
     }
     Ok(snippet.clone())
+}
+
+/// A report or report block (ADR-133): made and published, or its name
+/// and description saved, and a changed spec published as a new version.
+async fn push_report(
+    client: &Client,
+    item: &Pushing<'_>,
+    existing: Option<&Json>,
+    kind: ItemKind,
+) -> anyhow::Result<Json> {
+    let (base, noun) = if kind == ItemKind::Report {
+        ("/api/v1/reports", "report")
+    } else {
+        ("/api/v1/report-blocks", "report block")
+    };
+    let v = load(&item.main()?.file)?;
+    let spec = Json::Object(
+        kind.spec_keys()
+            .iter()
+            .filter_map(|k| Some(((*k).to_owned(), v.get(*k)?.clone())))
+            .filter(|(_, v)| !v.is_null())
+            .collect(),
+    );
+    let Some(report) = existing else {
+        let body = json!({ "orgId": client.org_id, "key": item.key, "name": v["name"],
+                           "description": v["description"], "spec": spec, "publish": true });
+        let saved = client.post(base, &body).await?;
+        println!("created {noun} {}", item.key);
+        return Ok(saved);
+    };
+    let id = report["id"].as_str().unwrap_or_default();
+    let there = item.there(".yaml");
+    if differs(&v, there, &["name", "description"]) {
+        let body = json!({ "name": v["name"], "description": v["description"] });
+        client
+            .send(reqwest::Method::PATCH, &format!("{base}/{id}"), Some(&body))
+            .await?;
+        println!("saved {noun} {}'s details", item.key);
+    }
+    if differs(&v, there, kind.spec_keys()) {
+        let body = json!({ "spec": spec, "revision": report["revision"] });
+        client
+            .send(
+                reqwest::Method::PUT,
+                &format!("{base}/{id}/draft"),
+                Some(&body),
+            )
+            .await?;
+        client
+            .post(
+                &format!("{base}/{id}/publish"),
+                &json!({ "notes": item.notes }),
+            )
+            .await?;
+        println!("published {noun} {} as a new version", item.key);
+    }
+    Ok(report.clone())
 }
 
 async fn push_template(

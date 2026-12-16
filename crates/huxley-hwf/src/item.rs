@@ -31,6 +31,10 @@ pub enum ItemKind {
     Form,
     Script,
     Snippet,
+    /// A report (ADR-133).
+    Report,
+    /// A report block (ADR-133).
+    ReportBlock,
 }
 
 /// The metadata keys of the flat shape (`key` is the item's, given
@@ -44,6 +48,8 @@ impl ItemKind {
             Self::Form => "Form",
             Self::Script => "Script",
             Self::Snippet => "Snippet",
+            Self::Report => "Report",
+            Self::ReportBlock => "ReportBlock",
         }
     }
 
@@ -53,6 +59,8 @@ impl ItemKind {
             Self::Form => &["schema", "ui", "action_for", "portal", "portal_category"],
             Self::Script => &["language", "parameters"],
             Self::Snippet => &["format", "content"],
+            Self::Report => &["record", "page", "parameters", "data", "blocks", "template"],
+            Self::ReportBlock => &["blocks", "template"],
         }
     }
 
@@ -62,6 +70,8 @@ impl ItemKind {
             "forms" => Some(Self::Form),
             "scripts" => Some(Self::Script),
             "snippets" => Some(Self::Snippet),
+            "reports" => Some(Self::Report),
+            "report_blocks" | "report-blocks" => Some(Self::ReportBlock),
             _ => None,
         }
     }

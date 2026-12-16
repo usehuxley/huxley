@@ -26,6 +26,8 @@ pub enum Versioned {
     Script,
     Snippet,
     Integration,
+    Report,
+    ReportBlock,
 }
 
 impl Versioned {
@@ -35,6 +37,8 @@ impl Versioned {
             Self::Script => ("scripts", "script_versions", "script_id"),
             Self::Snippet => ("snippets", "snippet_versions", "snippet_id"),
             Self::Integration => ("integrations", "integration_versions", "integration_id"),
+            Self::Report => ("reports", "report_versions", "report_id"),
+            Self::ReportBlock => ("report_blocks", "report_block_versions", "block_id"),
         }
     }
 

@@ -236,6 +236,8 @@ impl Setup {
                 standards: vec!["widget-standards".into()],
                 snippets: vec!["greeting".into()],
                 kb_templates: vec!["widget-fix".into()],
+                reports: Vec::new(),
+                report_blocks: Vec::new(),
             },
             project: None,
             files: BTreeMap::new(),

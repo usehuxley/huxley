@@ -188,6 +188,8 @@ const READ: &[(&str, &str)] = &[
     ("form", permissions::FORM_MANAGE),
     ("script", permissions::SCRIPT_READ),
     ("snippet", permissions::SNIPPET_READ),
+    ("report", permissions::REPORT_READ),
+    ("report_block", permissions::REPORT_READ),
     ("integration", permissions::INTEGRATION_READ),
     ("kb_template", permissions::KB_WRITE),
     ("engine_project", permissions::ENGINE_PROJECT_READ),

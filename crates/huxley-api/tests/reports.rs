@@ -20,6 +20,7 @@ fn crypto(pools: &TestPools) -> Crypto {
 }
 
 struct Setup {
+    pools: TestPools,
     app: axum::Router,
     org: Uuid,
     owner: String,
@@ -53,7 +54,12 @@ async fn setup() -> Option<Setup> {
     .id;
     tx.commit().await.unwrap();
     let owner = login(&app, &user(&pools, true).await).await;
-    Some(Setup { app, org, owner })
+    Some(Setup {
+        pools,
+        app,
+        org,
+        owner,
+    })
 }
 
 async fn user(pools: &TestPools, owner: bool) -> String {
@@ -401,4 +407,142 @@ async fn a_record_kind_renders_with_the_report_chosen_for_it() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{preview}");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // export, then install elsewhere
+async fn reports_and_their_blocks_travel_in_packs() {
+    let Some(s) = setup().await else { return };
+    let (status, block) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/report-blocks",
+            Some(
+                json!({ "orgId": s.org, "key": "letterhead", "name": "Letterhead",
+                         "spec": { "blocks": [{ "type": "text", "text": "**{{ brand.name }}**" }] },
+                         "publish": true }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{block}");
+    let (status, report) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/reports",
+            Some(json!({ "orgId": s.org, "key": "summary", "name": "Summary", "description": "Monthly",
+                         "spec": { "page": { "size": "letter" },
+                                   "blocks": [{ "type": "block", "key": "letterhead" },
+                                              { "type": "heading", "text": "Summary" }] },
+                         "publish": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{report}");
+
+    let body = json!({ "orgId": s.org, "key": "contoso/reports", "name": "Reports",
+                       "version": "1.0.0", "publisher": "Contoso",
+                       "reports": [report["id"]], "reportBlocks": [block["id"]] });
+    let req = Request::post("/api/v1/packs/export")
+        .header("x-requested-with", "huxley")
+        .header("cookie", &s.owner)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let res = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    assert_eq!(pack.manifest.contents.reports, ["summary"]);
+    assert_eq!(pack.manifest.contents.report_blocks, ["letterhead"]);
+    let file: Value = serde_saphyr::from_str(pack.text("reports/summary.yaml").unwrap()).unwrap();
+    assert_eq!(file["kind"], "Report");
+    assert_eq!(file["metadata"]["description"], "Monthly");
+    assert_eq!(file["spec"]["page"]["size"], "letter");
+    let file: Value =
+        serde_saphyr::from_str(pack.text("report-blocks/letterhead.yaml").unwrap()).unwrap();
+    assert_eq!(file["kind"], "ReportBlock");
+
+    // Installed in another organization: published, blocks first.
+    let root = ensure_root(&s.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let other = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Pk"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let req = Request::post(format!("/api/v1/packs/uploads?orgId={other}"))
+        .header("x-requested-with", "huxley")
+        .header("cookie", &s.owner)
+        .header("content-type", "application/octet-stream")
+        .body(Body::from(bytes))
+        .unwrap();
+    let res = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let review: Value =
+        serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let kinds: Vec<&str> = review["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"reports") && kinds.contains(&"report_blocks"),
+        "{review}"
+    );
+    let (status, installed) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!(
+                "/api/v1/packs/uploads/{}/install",
+                review["uploadId"].as_str().unwrap()
+            ),
+            Some(json!({ "orgId": other, "version": "1.0.0" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let (_, list) = s.call(&s.owner, "GET", "/api/v1/reports", None).await;
+    let here = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["orgId"] == other.to_string().as_str() && r["key"] == "summary")
+        .expect("installed");
+    assert_eq!(here["currentVersion"], 1);
+    let id = here["id"].as_str().unwrap();
+    let (_, versions) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/reports/{id}/versions"),
+            None,
+        )
+        .await;
+    assert_eq!(versions[0]["pack"]["key"], "contoso/reports", "{versions}");
+    // It renders there, with the block that came with it.
+    let (status, preview) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/reports/preview",
+            Some(json!({ "orgId": other, "spec": here_spec(&s, id).await })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+}
+
+async fn here_spec(s: &Setup, id: &str) -> Value {
+    let (_, report) = s
+        .call(&s.owner, "GET", &format!("/api/v1/reports/{id}"), None)
+        .await;
+    report["spec"].clone()
 }
