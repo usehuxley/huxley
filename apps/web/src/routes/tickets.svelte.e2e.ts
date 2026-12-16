@@ -180,4 +180,58 @@ test.describe('service desk', () => {
 			'2099-12-25 Christmas Day\n2099-12-26 Boxing Day'
 		);
 	});
+
+	test('a long ticket scrolls in its panes, not the page', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const orgId = await newClient(`Scroll ${stamp}`);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const created = await api.post('/api/v1/tickets', {
+			data: { orgId, title: `Long thread ${stamp}` }
+		});
+		expect(created.status()).toBe(201);
+		const id = ((await created.json()) as { id: string }).id;
+		// A thread far taller than the window.
+		for (let i = 1; i <= 30; i++) {
+			const note = await api.post(`/api/v1/tickets/${id}/notes`, {
+				data: {
+					kind: i % 3 ? 'public' : 'internal',
+					body: `Reply ${i}.\n\nStill looking into it; more to follow.`
+				}
+			});
+			expect(note.status()).toBe(201);
+		}
+		await api.dispose();
+
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await signIn(page);
+		await page.goto(`/tickets/${id}`);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long thread ${stamp}`);
+		await expect(page.getByText('Reply 30.')).toBeAttached();
+
+		// The page itself doesn't scroll (sr-only labels deep in the thread
+		// used to stretch it); the conversation and the side panel do, and
+		// the top bar stays put.
+		const fits = () =>
+			page.evaluate(() => document.scrollingElement!.scrollHeight <= window.innerHeight);
+		expect(await fits()).toBe(true);
+		const thread = page.getByTestId('ticket-conversation');
+		const panel = page.getByRole('complementary', { name: 'Ticket properties' });
+		for (const pane of [thread, panel]) {
+			expect(await pane.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+			await pane.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+			expect(await pane.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+		}
+		await page.mouse.wheel(0, 2000);
+		expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+		await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+
+		// Still so with the side panel hidden.
+		await page.getByRole('button', { name: 'Hide the side panel' }).click();
+		await expect(panel).toBeHidden();
+		expect(await fits()).toBe(true);
+	});
 });
