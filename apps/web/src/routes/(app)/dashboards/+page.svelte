@@ -59,7 +59,7 @@
 									{#if group.title === 'Yours'}<Badge>Personal</Badge>{/if}
 								</span>
 								{#if d.description}<span class="text-sm text-fg-muted">{d.description}</span>{/if}
-								<span class="text-xs text-fg-subtle">{d.widgets.length} widgets</span>
+								<span class="text-xs text-fg-subtle">{d.spec.cells?.length ?? 0} cells</span>
 							</a>
 						</li>
 					{/each}

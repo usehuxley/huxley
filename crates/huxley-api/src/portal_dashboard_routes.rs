@@ -1,16 +1,15 @@
-//! Dashboards in the client portal (ADR-040, ADR-041): shared dashboards
-//! published to the portal, for client admins, with their company's numbers
-//! only. Widgets over other sources (or modules that are off) show as
-//! unavailable.
-
-use std::collections::BTreeMap;
+//! Dashboards in the client portal (ADR-040, ADR-041, ADR-134): shared
+//! dashboards published to the portal, for client admins, with their
+//! company's numbers only. A library widget shows only when it's published
+//! for the portal; widgets over other sources (or modules that are off)
+//! show as unavailable. The portal gets each cell's result, never the
+//! queries behind them.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use huxley_analytics::dashboards::{self, Dashboard, PORTAL_SOURCES};
-use huxley_analytics::{Answer, Scope};
+use huxley_analytics::dashboards::{self, Dashboard};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_portal::Perm;
 use serde::{Deserialize, Serialize};
@@ -19,6 +18,7 @@ use uuid::Uuid;
 
 use crate::analytics_routes::map;
 use crate::portal_routes::PortalAuthed;
+use crate::widget_routes::{RenderedCell, RunAs, render_cells};
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
@@ -52,15 +52,40 @@ async fn published(state: &AppState, org: Uuid) -> ApiResult<Vec<Dashboard>> {
     Ok(all)
 }
 
+/// A dashboard in the portal: what it's called.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDashboard {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+impl From<&Dashboard> for PortalDashboard {
+    fn from(d: &Dashboard) -> Self {
+        Self {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            description: d.description.clone(),
+        }
+    }
+}
+
 /// The dashboards published to your company's portal.
 #[utoipa::path(get, path = "/api/portal/v1/dashboards", operation_id = "portal_dashboards", tag = "portal",
-    responses((status = 200, body = Vec<Dashboard>)))]
+    responses((status = 200, body = Vec<PortalDashboard>)))]
 pub async fn list_dashboards(
     State(state): State<AppState>,
     authed: PortalAuthed,
-) -> ApiResult<Json<Vec<Dashboard>>> {
+) -> ApiResult<Json<Vec<PortalDashboard>>> {
     allowed(&authed)?;
-    Ok(Json(published(&state, authed.principal.org_id).await?))
+    Ok(Json(
+        published(&state, authed.principal.org_id)
+            .await?
+            .iter()
+            .map(PortalDashboard::from)
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -72,18 +97,11 @@ pub struct PortalDashboardParams {
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct PortalWidgetResult {
-    pub answer: Option<Answer>,
-    pub problem: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct PortalDashboardView {
-    pub dashboard: Dashboard,
+    pub dashboard: PortalDashboard,
     pub range: String,
-    /// By widget id.
-    pub results: BTreeMap<String, PortalWidgetResult>,
+    /// Its grid, in reading order, each widget with your company's numbers.
+    pub cells: Vec<RenderedCell>,
 }
 
 /// A published dashboard with your company's numbers.
@@ -97,58 +115,33 @@ pub async fn view_dashboard(
 ) -> ApiResult<Json<PortalDashboardView>> {
     allowed(&authed)?;
     let org = authed.principal.org_id;
-    let dashboard = published(&state, org)
+    let mut dashboard = published(&state, org)
         .await?
         .into_iter()
         .find(|d| d.id == id.to_string())
         .ok_or_else(ApiError::not_found)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    dashboards::resolve(&mut tx, &mut dashboard)
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
     let range = params
         .range
         .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
-        .unwrap_or_else(|| dashboard.range.clone());
-    let pool = state.read_db.as_ref().unwrap_or(&state.db);
-    let mut results = BTreeMap::new();
-    for widget in &dashboard.widgets {
-        let source = huxley_analytics::catalog::source(&widget.spec.source);
-        let on = match source.and_then(|s| s.module) {
-            Some(module) if PORTAL_SOURCES.contains(&widget.spec.source.as_str()) => {
-                let mut tx = begin_scoped(&state.db, &OrgScope::System)
-                    .await
-                    .map_err(db_err)?;
-                let on = huxley_modules::is_active_at(&mut tx, module, org)
-                    .await
-                    .map_err(db_err)?;
-                tx.commit().await.map_err(db_err)?;
-                on
-            }
-            _ => false,
-        };
-        let result = if on {
-            let spec = dashboards::with_range(widget, &range);
-            match huxley_analytics::run(pool, &state.analytics, &spec, &Scope::Orgs(vec![org]))
-                .await
-            {
-                Ok(answer) => PortalWidgetResult {
-                    answer: Some(answer),
-                    problem: None,
-                },
-                Err(huxley_analytics::AnalyticsError::TooSlow) => PortalWidgetResult {
-                    answer: None,
-                    problem: Some("This took too long; try a shorter range.".into()),
-                },
-                Err(e) => return Err(map(e)),
-            }
-        } else {
-            PortalWidgetResult {
-                answer: None,
-                problem: Some("Not available here.".into()),
-            }
-        };
-        results.insert(widget.id.clone(), result);
-    }
+        .unwrap_or_else(|| dashboard.range().to_owned());
+    let cells = render_cells(
+        &state,
+        &dashboard.spec.cells,
+        &dashboard.library,
+        &range,
+        RunAs::Portal(org),
+    )
+    .await;
     Ok(Json(PortalDashboardView {
-        dashboard,
+        dashboard: PortalDashboard::from(&dashboard),
         range,
-        results,
+        cells,
     }))
 }

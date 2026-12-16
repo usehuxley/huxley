@@ -768,7 +768,7 @@ async fn the_finance_dashboard_answers_every_widget() {
     )
     .await;
     let finance = s.get("/api/v1/dashboards/finance").await;
-    let widgets = finance["widgets"].as_array().unwrap();
+    let widgets = finance["spec"]["cells"].as_array().unwrap();
     assert_eq!(widgets.len(), 8);
     for w in widgets {
         let (status, answer) = s
@@ -776,7 +776,7 @@ async fn the_finance_dashboard_answers_every_widget() {
                 &s.owner,
                 "POST",
                 "/api/v1/analytics/query",
-                Some(w["spec"].clone()),
+                Some(w["inline"]["query"].clone()),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{}: {answer}", w["id"]);

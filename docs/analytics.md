@@ -108,7 +108,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 ## Dashboards
 
-**Dashboards** in the staff app show widgets built on these sources: a number, a table, bars, a line, an area, or a donut.
+**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text.
 
 - **Prebuilt:**
   - **Service desk overview**
@@ -126,9 +126,18 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
   They're read-only: **Copy to Change It** makes a personal copy.
 - **Shared** dashboards live at an organization. People with `dashboard:read` there see them (or only the teams and roles it's published to), and `dashboard:manage` changes them. **Personal** dashboards are yours alone; `dashboard:read` is enough to keep them.
 - **Range and organization:** pick a range (it's applied to each widget's source time field, unless the widget ignores the dashboard's range) and an organization (that client and those below it). Everyone sees the numbers their own access allows, so the same dashboard can show different numbers to different people.
-- **Building a widget:** pick the data, a measure ("how many", "total of", "average of"…), a grouping (with a time bucket for dates), an optional split, and conditions. Charts can switch to a table of the same numbers.
-- **The client portal:** a shared dashboard can be shown there, to client admins with their company's numbers. See [Client portal: Reports](portal.md#reports).
-- **API:** `GET`/`POST /api/v1/dashboards`; `GET`/`PUT`/`DELETE /api/v1/dashboards/{id}` (a uuid, or a prebuilt dashboard's key such as `service-desk`); `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`. Widgets store query specs, never SQL.
+- **The designer** (**Edit** on a dashboard you may change) shows the draft on a 12-column grid with each widget's numbers:
+  - **Add From Library** places a published widget by its key (found from the dashboard's organization up: a widget changed in the library changes here too). **Add a One-Off Widget** makes one just for this dashboard, with the same Data and Visual panels as the widget designer. **Add Text** adds a heading and paragraphs.
+  - Drag a cell by its handle to move it, and by its corner to resize it; or focus it and use the arrow keys (Shift to resize). Cells it lands on move down below it. A selected cell's panel also sets its place, title and contents.
+  - **Save Draft** keeps your changes; **Publish** makes them what everyone sees (with release notes), as version 2, 3, …. **Versions** shows the earlier ones.
+  - On a phone, cells stack in reading order.
+- **The client portal:** a shared dashboard can be shown there (**Show in the Client Portal** in the designer), to client admins with their company's numbers. Only widgets the portal may show can be on it: library widgets marked **May show in the client portal**, and one-off widgets over tickets, time entries or assets. See [Client portal: Reports](portal.md#reports).
+- **API:**
+  - `GET`/`POST /api/v1/dashboards` (`{ orgId, shared, dashboard: { name, description?, spec? } }`, published as version 1); `GET`/`PATCH`/`DELETE /api/v1/dashboards/{id}` (a uuid, or a prebuilt dashboard's key such as `service-desk`; `PATCH` takes `name`, `description`, `portal` and `shared`).
+  - `PUT /api/v1/dashboards/{id}/draft` `{ revision, spec }`, `POST …/publish` `{ notes }`, `GET …/versions`, `…/versions/{version}`.
+  - `GET /api/v1/dashboards/{id}/view?range=…&orgId=…`: the published grid with each widget's result. `POST /api/v1/dashboards/preview` `{ orgId, spec, range?, numbersFor? }` renders a grid that isn't published.
+  - `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`.
+  - A spec is `{ range, cells: [{ id, x, y, w, h, widget | inline | text, title? }] }` (ADR-134). Widgets store query specs, never SQL.
 
 ### Download and email
 
@@ -141,7 +150,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 Anyone with `dashboard:read` can build a personal dashboard and ask for it to be shared (ADR-045):
 
-1. **Submit:** on your dashboard, **Publish** asks who should see it: teams, roles (neither: everyone who sees dashboards there), and the client portal (its widgets must use tickets, time or assets). Add a note for the reviewer. What's submitted is the dashboard as it is then; later changes aren't part of it.
+1. **Submit:** on your dashboard, **Submit for Sharing** asks who should see it: teams, roles (neither: everyone who sees dashboards there), and the client portal (its widgets must use tickets, time or assets). Add a note for the reviewer. What's submitted is the dashboard's draft as it is then; later changes aren't part of it.
 2. **Review:** people with `dashboard:manage` there find it under **Waiting for your approval** on the Dashboards page. The review page shows it as submitted, with their own numbers. Someone else has to decide your own submission.
 3. **Decide:**
    - **Approve and Publish** shares it, as submitted, with that audience (and the portal), as publication 1, 2, ….

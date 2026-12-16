@@ -129,8 +129,8 @@ Workflow **approval** steps can ask client contacts, who decide in the portal's 
 
 **Reports** in the portal shows the dashboards you publish there, to client admins, with their own company's numbers.
 
-- **Publishing:** in a shared dashboard's editor, tick **Show it in the client portal**. A personal dashboard can be shared first (needs `dashboard:manage`). It shows in the portal of its organization and the organizations below it, so a dashboard at the MSP reaches every client.
-- **Their numbers only:** every widget is narrowed to the contact's company. Only tickets, time entries and assets show there, and only where those modules are on for the company. Other widgets show as unavailable.
+- **Publishing:** in a shared dashboard's designer, choose **Show in the Client Portal**. A personal dashboard can be shared first (needs `dashboard:manage`). It shows in the portal of its organization and the organizations below it, so a dashboard at the MSP reaches every client. Every widget on it must be one the portal may show: a library widget marked **May show in the client portal**, or a one-off widget over tickets, time entries or assets (ADR-134).
+- **Their numbers only:** every widget is narrowed to the contact's company, whatever organization its query names. Only tickets, time entries and assets show there, and only where those modules are on for the company; anything else shows as unavailable. The portal gets each widget's numbers (and a code visual's drawing), never the queries behind them.
 - **Range:** they can pick a range. The dashboard's own range is the default.
 
 ## Compliance

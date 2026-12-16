@@ -226,7 +226,7 @@ impl Engine {
         let range = input["range"]
             .as_str()
             .filter(|r| huxley_analytics::query::ranges().any(|k| k == *r))
-            .map_or_else(|| dashboard.range.clone(), str::to_owned);
+            .map_or_else(|| dashboard.range().to_owned(), str::to_owned);
         let scope = huxley_analytics::Scope::Orgs(subtree);
         let mut resolved = export::Resolved::new();
         for source_key in export::sources(&dashboard) {
@@ -418,7 +418,14 @@ async fn report_dashboard(
             }
         }
     };
-    found.ok_or_else(|| error("not_found", "No such shared dashboard here"))
+    let mut found = found.ok_or_else(|| error("not_found", "No such shared dashboard here"))?;
+    // Its library widgets, found from its organization up (ADR-134).
+    if !found.builtin {
+        huxley_analytics::dashboards::resolve(&mut *tx, &mut found)
+            .await
+            .map_err(internal)?;
+    }
+    Ok(found)
 }
 
 /// Emails the report to each address. Returns how many were sent.

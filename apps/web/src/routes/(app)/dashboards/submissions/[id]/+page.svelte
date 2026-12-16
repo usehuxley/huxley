@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field } from '@usehuxley/ui';
-	import { Widget } from '@usehuxley/widgets';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -79,15 +79,5 @@
 		{/if}
 	</Card>
 	<p class="text-sm text-fg-muted">As submitted, with the numbers you can see:</p>
-	<div class="grid grid-cols-1 gap-4 md:grid-cols-12">
-		{#each s.snapshot.widgets as w (w.id)}
-			<Widget
-				title={w.title}
-				viz={w.viz}
-				width={w.width}
-				answer={data.results[w.id]?.answer}
-				problem={data.results[w.id]?.problem}
-			/>
-		{/each}
-	</div>
+	<WidgetGrid cells={data.cells} label="Widgets" />
 </div>

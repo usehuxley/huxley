@@ -2,26 +2,42 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { api } from '#lib/server/api.ts';
-import { answersFor, homeOrg } from '#lib/dashboards/server.ts';
+import { homeOrg } from '#lib/dashboards/server.ts';
 import { RANGES } from '#lib/dashboards/spec.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const { data: dashboard, response } = await api(event).GET('/api/v1/dashboards/{id}', {
-		params: { path: { id: event.params.id } }
-	});
-	if (!dashboard) error(response.status === 403 ? 403 : 404, 'There’s no such dashboard.');
 	const asked = event.url.searchParams.get('range') ?? '';
-	const range = RANGES.some((r) => r.value === asked) ? asked : dashboard.range;
 	const orgId = event.url.searchParams.get('org') || null;
-	const [{ results }, orgs] = await Promise.all([
-		answersFor(event, dashboard, range, orgId),
-		api(event).GET('/api/v1/orgs')
-	]);
+	const client = api(event);
+	const { data: view, response } = await client.GET('/api/v1/dashboards/{id}/view', {
+		params: {
+			path: { id: event.params.id },
+			query: {
+				range: RANGES.some((r) => r.value === asked) ? asked : undefined,
+				orgId: orgId ?? undefined
+			}
+		}
+	});
+	if (!view) error(response.status === 403 ? 403 : 404, 'There’s no such dashboard.');
+	const { dashboard, range } = view;
+	let cells = view.cells;
+	// An earlier version, read-only.
+	const version = Number(event.url.searchParams.get('version')) || null;
+	if (version && dashboard.orgId && version !== dashboard.currentVersion) {
+		const old = await client.GET('/api/v1/dashboards/{id}/versions/{version}', {
+			params: { path: { id: dashboard.id, version } }
+		});
+		if (!old.data) error(404, 'There’s no such version.');
+		const shown = await client.POST('/api/v1/dashboards/preview', {
+			body: { orgId: dashboard.orgId, spec: old.data.spec, range, numbersFor: orgId }
+		});
+		cells = shown.data?.cells ?? [];
+	}
+	const orgs = await client.GET('/api/v1/orgs');
 	const { user } = await event.parent();
-	const canEdit =
-		!dashboard.builtin &&
-		(dashboard.ownerUserId === user.id || user.grantedPermissions.includes('dashboard:manage'));
+	// Those who may change it get its draft.
+	const canEdit = !dashboard.builtin && !!dashboard.draft;
 	// Its author follows its publishing; shared ones name their audience.
 	const mine =
 		!dashboard.builtin && (dashboard.ownerUserId === user.id || dashboard.createdBy === user.id);
@@ -46,7 +62,8 @@ export const load: PageServerLoad = async (event) => {
 		dashboard,
 		range,
 		orgId,
-		results,
+		cells,
+		version: version && version !== dashboard.currentVersion ? version : null,
 		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
 		canEdit
 	};

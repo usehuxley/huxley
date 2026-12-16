@@ -73,6 +73,7 @@ pub fn widget_routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_widgets).post(create_widget))
         .route("/run", post(crate::widget_routes::run_widget))
+        .route("/available", get(crate::widget_routes::available_widgets))
         .route(
             "/{id}",
             get(get_widget).patch(update_widget).delete(delete_widget),

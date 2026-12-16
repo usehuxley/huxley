@@ -438,3 +438,162 @@ async fn widgets_travel_in_packs() {
     .await;
     assert_eq!(versions[0]["pack"]["key"], "contoso/widgets", "{versions}");
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // placing, viewing, changing, then deleting
+async fn dashboards_place_library_widgets_by_key() {
+    let Some(db) = isolated("widgets_dashboards").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+    let (status, widget) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets",
+        json!({ "orgId": w.root, "key": "open-tickets", "name": "Open tickets",
+                "spec": open_tickets(), "publish": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{widget}");
+    let widget_id = widget["id"].as_str().unwrap().to_owned();
+    // Placeable at Acme: it's the root's, above it.
+    let (status, available) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/widgets/available?orgId={}", w.acme),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(available[0]["key"], "open-tickets", "{available}");
+
+    let (status, board) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        json!({ "orgId": w.acme, "shared": true, "dashboard": { "name": "Acme board", "spec": { "cells": [
+            { "id": "a", "x": 0, "y": 0, "w": 3, "h": 2, "widget": "open-tickets" },
+            { "id": "b", "x": 3, "y": 0, "w": 3, "h": 2, "widget": "open-tickets", "title": "Still open" },
+            { "id": "c", "x": 6, "y": 0, "w": 3, "h": 2, "widget": "nowhere" }
+        ] } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{board}");
+    assert_eq!(board["library"]["open-tickets"]["version"], 1, "{board}");
+    let id = board["id"].as_str().unwrap().to_owned();
+    let (status, view) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}/view"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["cells"][0]["title"], "Open tickets");
+    assert_eq!(view["cells"][0]["visual"]["type"], "number");
+    assert_eq!(
+        view["cells"][0]["result"]["answer"]["rows"],
+        json!([[5]]),
+        "the root's widget, with the viewer's own access: {view}"
+    );
+    let (_, narrowed) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}/view?orgId={}", w.acme),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        narrowed["cells"][0]["result"]["answer"]["rows"],
+        json!([[2]]),
+        "numbers for Acme: {narrowed}"
+    );
+    assert_eq!(view["cells"][1]["title"], "Still open");
+    assert_eq!(
+        view["cells"][2]["result"]["problem"],
+        "This widget isn't available here."
+    );
+
+    // A new version of the widget shows on the dashboard at once.
+    let mut changed = open_tickets();
+    changed["visual"]["type"] = json!("table");
+    let (status, _) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/widgets/{widget_id}/draft"),
+        json!({ "revision": widget["revision"], "spec": changed }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    call(
+        app,
+        owner,
+        "POST",
+        &format!("/api/v1/widgets/{widget_id}/publish"),
+        json!({}),
+    )
+    .await;
+    let (_, view) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}/view"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(view["cells"][0]["visual"]["type"], "table", "{view}");
+
+    // It can't be deleted while the dashboard places it.
+    let (status, problem) = call(
+        app,
+        owner,
+        "DELETE",
+        &format!("/api/v1/widgets/{widget_id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(problem["usedBy"][0]["kind"], "dashboard", "{problem}");
+    assert_eq!(problem["usedBy"][0]["name"], "Acme board");
+
+    // Exports and emails run library widgets too.
+    let (status, csv) = raw(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}/export?format=csv"),
+        "application/json",
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let csv = String::from_utf8(csv).unwrap();
+    assert!(csv.contains("Still open"), "{csv}");
+
+    // Once the dashboard's gone, so is the use.
+    let (status, _) = call(
+        app,
+        owner,
+        "DELETE",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        app,
+        owner,
+        "DELETE",
+        &format!("/api/v1/widgets/{widget_id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

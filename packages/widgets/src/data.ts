@@ -21,6 +21,24 @@ export interface Threshold {
 	color: string;
 }
 
+/** A placed cell (ADR-134): where it sits on the 12-column grid, and a widget's result or text. */
+export interface GridCell {
+	id: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	title?: string | null;
+	visual?: {
+		type: Viz;
+		colors?: string[] | null;
+		format?: NumberFormat | null;
+		thresholds?: Threshold[] | null;
+	} | null;
+	text?: { heading?: string | null; body?: string | null } | null;
+	result?: { answer?: unknown; svg?: string | null; problem?: string | null } | null;
+}
+
 /** A number written with a widget's format (default: grouped, up to two decimals). */
 export function formatNumber(value: number, format?: NumberFormat | null): string {
 	const places = format?.places ?? null;

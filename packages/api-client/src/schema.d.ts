@@ -4884,7 +4884,32 @@ export interface paths {
 		/** Prebuilt dashboards, then shared ones and your own. */
 		get: operations['list_dashboards'];
 		put?: never;
+		/**
+		 * Adds a dashboard, published as version 1 (an empty grid unless a spec
+		 *     is given).
+		 */
 		post: operations['create_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Renders a grid as it would show (the designer's canvas, a submission's
+		 *     review), each widget run with your own access. A spec that's wrong is a
+		 *     422 pointing at the cell.
+		 */
+		post: operations['preview_dashboard'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -4898,14 +4923,22 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`). */
+		/**
+		 * One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),
+		 *     with the library widgets it places, and its draft for those who may
+		 *     change it.
+		 */
 		get: operations['get_dashboard'];
-		put: operations['update_dashboard'];
+		put?: never;
 		post?: never;
 		delete: operations['delete_dashboard'];
 		options?: never;
 		head?: never;
-		patch?: never;
+		/**
+		 * Renames or describes it, shows it in the client portal or not, or
+		 *     shares a personal dashboard (`shared`, with `dashboard:manage`).
+		 */
+		patch: operations['update_dashboard'];
 		trace?: never;
 	};
 	'/api/v1/dashboards/{id}/copy': {
@@ -4918,10 +4951,31 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Copies a dashboard you can see (prebuilt, shared or yours) into a new
-		 *     personal one.
+		 * Copies a dashboard you can see (prebuilt, shared or yours), as
+		 *     published, into a new personal one. Its library widgets stay placed by
+		 *     key: they're found from the copy's organization up.
 		 */
 		post: operations['copy_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile
+		 *     (another `revision`) is a 409.
+		 */
+		put: operations['save_dashboard_draft'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -4942,6 +4996,23 @@ export interface paths {
 		get: operations['export_dashboard'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Publishes the draft as the next version: what people see from then on. */
+		post: operations['publish_dashboard'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -4983,6 +5054,60 @@ export interface paths {
 		 *     `dashboard:manage` there approves or rejects it.
 		 */
 		post: operations['submit_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A stored dashboard's published versions, newest first. */
+		get: operations['list_dashboard_versions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One published version's spec. */
+		get: operations['get_dashboard_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/view': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A dashboard's published grid, each widget run for the range (and
+		 *     organization) with your own access.
+		 */
+		get: operations['view_dashboard'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -14728,6 +14853,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/widgets/available': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The library widgets a dashboard or page at an organization can place:
+		 *     the published version of each, the nearest at it or above.
+		 */
+		get: operations['list_available_widgets'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/widgets/run': {
 		parameters: {
 			query?: never;
@@ -19705,9 +19850,23 @@ export interface components {
 			builtin: boolean;
 			/** Format: uuid */
 			createdBy?: string | null;
+			/** Format: int32 */
+			currentVersion?: number | null;
 			description?: string | null;
+			draft?: components['schemas']['DashboardSpec'] | null;
+			/** @description The draft differs from the published version. */
+			draftChanged: boolean;
 			/** @description A uuid, or a prebuilt dashboard's key. */
 			id: string;
+			/** @description How packs and Git sync name it (stored dashboards). */
+			key?: string | null;
+			/**
+			 * @description The library widgets the published spec and the draft place, by key
+			 *     (those not found are left out: their cells show as unavailable).
+			 */
+			library: {
+				[key: string]: components['schemas']['LibraryWidget'];
+			};
 			name: string;
 			/** Format: uuid */
 			orgId?: string | null;
@@ -19715,34 +19874,93 @@ export interface components {
 			ownerUserId?: string | null;
 			/** @description Shown in the client portal (shared dashboards only). */
 			portal: boolean;
-			range: string;
+			/**
+			 * Format: int32
+			 * @description The draft's revision (send it back when saving the draft).
+			 */
+			revision: number;
+			/** @description What people see: the published version. */
+			spec: components['schemas']['DashboardSpec'];
 			/** Format: date-time */
 			updatedAt?: string | null;
-			/** Format: int32 */
-			version: number;
-			widgets: components['schemas']['Widget'][];
 		};
-		DashboardInput: {
+		/**
+		 * @description A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
+		 *     wide and `h` rows high, holding exactly one of a library widget (by
+		 *     key), a one-off widget, or text.
+		 */
+		DashboardCell: {
+			/** Format: int32 */
+			h: number;
+			/** @description Unique in the layout. */
+			id: string;
+			inline?: components['schemas']['WidgetSpec'] | null;
+			text?: components['schemas']['TextCell'] | null;
+			/**
+			 * @description The widget's title here (a one-off widget's, or a library widget's
+			 *     instead of its name).
+			 */
+			title?: string | null;
+			/** Format: int32 */
+			w: number;
+			/** @description A library widget's key, found from the dashboard's organization up. */
+			widget?: string | null;
+			/** Format: int32 */
+			x: number;
+			/** Format: int32 */
+			y: number;
+		};
+		/** @description A dashboard's name, description and where it shows (not versioned). */
+		DashboardDetails: {
 			description?: string | null;
 			name: string;
 			/** @description Show it in the client portal (a shared dashboard only). */
-			portal?: boolean;
-			range?: string | null;
+			portal?: boolean | null;
 			/**
 			 * @description Share a personal dashboard with its organization (changing it then
 			 *     needs `dashboard:manage`).
 			 */
 			shared?: boolean | null;
-			/** Format: int32 */
-			version?: number | null;
-			widgets?: components['schemas']['Widget'][];
+		};
+		/** @description A draft to save. */
+		DashboardDraft: {
+			/**
+			 * Format: int32
+			 * @description The revision the edit started from: if the draft has been saved
+			 *     since, nothing is saved (409).
+			 */
+			revision: number;
+			spec: components['schemas']['DashboardSpec'];
+		};
+		/**
+		 * @description A new dashboard: its name and description, and maybe a spec (else an
+		 *     empty grid). It's published as version 1 at once.
+		 */
+		DashboardInput: {
+			description?: string | null;
+			name: string;
+			spec?: components['schemas']['DashboardSpec'] | null;
+		};
+		/** @description A grid that isn't published (a draft, a submission), rendered. */
+		DashboardPreview: {
+			cells: components['schemas']['RenderedCell'][];
+			/** @description The library widgets it places, by key. */
+			library: {
+				[key: string]: components['schemas']['LibraryWidget'];
+			};
+			range: string;
 		};
 		/** @description What was submitted. */
 		DashboardSnapshot: {
 			description?: string | null;
 			name: string;
-			range: string;
-			widgets: components['schemas']['Widget'][];
+			/** @description Its draft when it was submitted (ADR-134). */
+			spec: components['schemas']['DashboardSpec'];
+		};
+		/** @description A dashboard's spec: the range it opens with and its grid. */
+		DashboardSpec: {
+			cells?: components['schemas']['DashboardCell'][];
+			range?: string;
 		};
 		DashboardSubmission: {
 			comment?: string | null;
@@ -19773,6 +19991,31 @@ export interface components {
 			submittedBy?: string | null;
 			submittedByName?: string | null;
 			teams: string[];
+		};
+		DashboardVersion: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			notes?: string | null;
+			pack?: components['schemas']['PackOrigin'] | null;
+			/** Format: int32 */
+			version: number;
+		};
+		DashboardVersionSpec: {
+			spec: components['schemas']['DashboardSpec'];
+			/** Format: int32 */
+			version: number;
+		};
+		/**
+		 * @description A dashboard as people see it: its published grid with each widget's
+		 *     result, run with the viewer's own access.
+		 */
+		DashboardView: {
+			/** @description In reading order. */
+			cells: components['schemas']['RenderedCell'][];
+			dashboard: components['schemas']['Dashboard'];
+			range: string;
 		};
 		Dataset: {
 			columns: components['schemas']['Column'][];
@@ -23106,6 +23349,16 @@ export interface components {
 		};
 		/** @enum {string} */
 		LeadStatus: 'new' | 'working' | 'disqualified' | 'converted';
+		/** @description A library widget a layout places: its published version. */
+		LibraryWidget: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			spec: components['schemas']['WidgetSpec'];
+			/** Format: int32 */
+			version: number;
+		};
 		/** @description An asset coming due for replacement. */
 		LifecycleItem: {
 			/** Format: uuid */
@@ -24901,13 +25154,17 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A dashboard in the portal: what it's called. */
+		PortalDashboard: {
+			description?: string | null;
+			id: string;
+			name: string;
+		};
 		PortalDashboardView: {
-			dashboard: components['schemas']['Dashboard'];
+			/** @description Its grid, in reading order, each widget with your company's numbers. */
+			cells: components['schemas']['RenderedCell'][];
+			dashboard: components['schemas']['PortalDashboard'];
 			range: string;
-			/** @description By widget id. */
-			results: {
-				[key: string]: components['schemas']['PortalWidgetResult'];
-			};
 		};
 		PortalDecision: {
 			approve: boolean;
@@ -25435,10 +25692,6 @@ export interface components {
 			/** @description For typing into the app (base32). */
 			secret: string;
 		};
-		PortalWidgetResult: {
-			answer?: components['schemas']['AnalyticsResult'] | null;
-			problem?: string | null;
-		};
 		/** @description How a framework stands in a program. */
 		Posture: {
 			/** Format: int64 */
@@ -25488,6 +25741,22 @@ export interface components {
 			 */
 			runId: string;
 			value?: Record<string, never> | null;
+		};
+		PreviewDashboardRequest: {
+			/**
+			 * Format: uuid
+			 * @description Only this organization and those below.
+			 */
+			numbersFor?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Where its library widgets are found from (and that organization's
+			 *     `dashboard:read` is needed).
+			 */
+			orgId: string;
+			/** @description A named range (default: the spec's). */
+			range?: string | null;
+			spec: components['schemas']['DashboardSpec'];
 		};
 		/** @enum {string} */
 		PreviewFormat: 'svg' | 'pdf';
@@ -26685,6 +26954,26 @@ export interface components {
 			 * @description For a record report: the record to render.
 			 */
 			recordId?: string | null;
+		};
+		/**
+		 * @description A layout's cell as a page shows it: where it is, what it holds, and its
+		 *     widget's result.
+		 */
+		RenderedCell: {
+			/** Format: int32 */
+			h: number;
+			id: string;
+			result?: components['schemas']['WidgetResult'] | null;
+			text?: components['schemas']['TextCell'] | null;
+			/** @description The widget's title (none for text). */
+			title?: string | null;
+			visual?: components['schemas']['WidgetVisual'] | null;
+			/** Format: int32 */
+			w: number;
+			/** Format: int32 */
+			x: number;
+			/** Format: int32 */
+			y: number;
 		};
 		ReopenTimesheet: {
 			/** @description Needed when a reviewer reopens one: why. */
@@ -29740,6 +30029,12 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description Text on a dashboard: a heading and plain paragraphs. */
+		TextCell: {
+			/** @description Paragraphs, separated by blank lines. */
+			body?: string | null;
+			heading?: string | null;
+		};
 		/**
 		 * @description A value from `from` up shows in `color` (the highest threshold reached
 		 *     wins).
@@ -30873,11 +31168,6 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
-		/**
-		 * @description How a widget shows its numbers.
-		 * @enum {string}
-		 */
-		Viz: 'number' | 'table' | 'bar' | 'line' | 'area' | 'pie';
 		/** @description Something the importer skipped or guessed, and where. */
 		Warning: {
 			message: string;
@@ -30913,20 +31203,6 @@ export interface components {
 			reference?: string | null;
 			/** Format: date */
 			startsOn?: string | null;
-		};
-		Widget: {
-			/** @description Ignore the dashboard's range (e.g. "open now"). */
-			fixedRange?: boolean;
-			/** @description Unique within the dashboard. */
-			id: string;
-			spec: components['schemas']['QuerySpec'];
-			title: string;
-			viz: components['schemas']['Viz'];
-			/**
-			 * Format: int32
-			 * @description Grid columns, 1 to 12.
-			 */
-			width?: number;
 		};
 		/**
 		 * @description How a widget shows its answer.
@@ -31959,7 +32235,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Dashboard'][];
+					'application/json': components['schemas']['PortalDashboard'][];
 				};
 			};
 		};
@@ -40314,6 +40590,37 @@ export interface operations {
 			};
 		};
 	};
+	preview_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PreviewDashboardRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DashboardPreview'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_dashboard: {
 		parameters: {
 			query?: never;
@@ -40335,39 +40642,6 @@ export interface operations {
 			};
 		};
 	};
-	update_dashboard: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['DashboardInput'];
-			};
-		};
-		responses: {
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Dashboard'];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
 	delete_dashboard: {
 		parameters: {
 			query?: never;
@@ -40384,6 +40658,39 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	update_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DashboardDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};
@@ -40408,6 +40715,47 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+		};
+	};
+	save_dashboard_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DashboardDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -40437,6 +40785,39 @@ export interface operations {
 				};
 				content: {
 					'application/octet-stream': number[];
+				};
+			};
+		};
+	};
+	publish_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -40491,6 +40872,75 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_dashboard_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DashboardVersion'][];
+				};
+			};
+		};
+	};
+	get_dashboard_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DashboardVersionSpec'];
+				};
+			};
+		};
+	};
+	view_dashboard: {
+		parameters: {
+			query?: {
+				/** @description A named range (default: the dashboard's). */
+				range?: string;
+				/** @description Only this organization and those below. */
+				orgId?: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DashboardView'];
 				};
 			};
 		};
@@ -60530,6 +60980,28 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_widgets: {
+		parameters: {
+			query: {
+				/** @description The organization a dashboard or page is at. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LibraryWidget'][];
 				};
 			};
 		};

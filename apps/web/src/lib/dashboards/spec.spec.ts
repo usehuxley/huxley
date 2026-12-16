@@ -1,42 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { shape, ticks } from '@usehuxley/widgets';
-import { effectiveSpec, type DashboardWidget, type Source } from './spec.ts';
-
-const source = { key: 'tickets', timeField: 'created_at' } as Source;
-const widget = (over: Partial<DashboardWidget> = {}): DashboardWidget => ({
-	id: 'w',
-	title: 'W',
-	viz: 'number',
-	width: 3,
-	fixedRange: false,
-	spec: { source: 'tickets', measures: [{ fn: 'count' }] },
-	...over
-});
-
-describe('effectiveSpec', () => {
-	it('adds the dashboard range on the time field', () => {
-		expect(effectiveSpec(widget(), source, 'this_month', null).filters).toEqual([
-			{ field: 'created_at', op: 'within', value: 'this_month' }
-		]);
-	});
-
-	it('leaves fixed widgets and their own time filters alone', () => {
-		expect(effectiveSpec(widget({ fixedRange: true }), source, 'today', null).filters).toEqual([]);
-		const own = widget({
-			spec: {
-				source: 'tickets',
-				measures: [{ fn: 'count' }],
-				filters: [{ field: 'created_at', op: 'within', value: 'last_year' }]
-			}
-		});
-		expect(effectiveSpec(own, source, 'today', null).filters).toHaveLength(1);
-	});
-
-	it('narrows to an organization', () => {
-		expect(effectiveSpec(widget(), source, 'today', 'org-1').orgId).toBe('org-1');
-	});
-});
-
 describe('shape', () => {
 	it('makes each measure a series for one grouping', () => {
 		const s = shape({
