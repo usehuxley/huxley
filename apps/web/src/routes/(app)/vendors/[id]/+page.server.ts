@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { failed } from '#lib/compliance/server.ts';
 import { vendorsAccess } from '#lib/vendors/server.ts';
 import type { components } from '@usehuxley/api-client';
@@ -18,7 +19,7 @@ export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
 	const vendor = await client.GET('/api/v1/vendors/{id}', { params: { path: { id } } });
 	if (!vendor.data) error(vendor.response.status === 404 ? 404 : 503, 'No such vendor.');
-	const [orders, clients, assessments, orgs] = await Promise.all([
+	const [orders, clients, assessments, orgs, currency] = await Promise.all([
 		access.seeOrders
 			? client.GET('/api/v1/purchase-orders', { params: { query: { vendorId: id } } })
 			: null,
@@ -26,7 +27,8 @@ export const load: PageServerLoad = async (event) => {
 		access.seeRisk
 			? client.GET('/api/v1/grc/vendors', { params: { query: { vendorId: id, offboarded: true } } })
 			: null,
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		defaultCurrency(event)
 	]);
 	const assessed = assessments?.data ?? [];
 	// The assessment shown on the Risk tab: the organization asked for, or the first.
@@ -78,6 +80,7 @@ export const load: PageServerLoad = async (event) => {
 			})),
 		tab: TABS.includes(tab) ? tab : 'overview',
 		me: user.id,
+		defaultCurrency: currency,
 		...access
 	};
 };

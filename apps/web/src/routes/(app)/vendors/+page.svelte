@@ -2,7 +2,17 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CurrencySelect,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { VENDOR_CRITICALITY, criticalityTone, label } from '#lib/compliance/labels.ts';
 	import type { PageProps } from './$types';
@@ -125,7 +135,12 @@
 			<Input id="vendor-website" name="website" />
 		</Field>
 		<Field label="Currency" for="vendor-currency">
-			<Input id="vendor-currency" name="currency" maxlength={3} value="USD" />
+			<CurrencySelect
+				id="vendor-currency"
+				name="currency"
+				value={data.defaultCurrency}
+				preferred={data.defaultCurrency}
+			/>
 		</Field>
 	</form>
 	{#snippet footer()}

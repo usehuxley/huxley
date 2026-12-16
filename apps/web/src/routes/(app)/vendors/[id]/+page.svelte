@@ -2,7 +2,17 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Globe, Mail, Phone } from '@lucide/svelte';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select, Tabs } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CurrencySelect,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Tabs
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import {
 		VENDOR_CRITICALITY,
@@ -100,7 +110,12 @@
 								/>
 							</Field>
 							<Field label="Currency" for="vendor-currency">
-								<Input id="vendor-currency" name="currency" maxlength={3} value={v.currency} />
+								<CurrencySelect
+									id="vendor-currency"
+									name="currency"
+									value={v.currency}
+									preferred={data.defaultCurrency}
+								/>
 							</Field>
 							<Field label="Address" for="vendor-address" class="sm:col-span-2">
 								<textarea id="vendor-address" name="address" rows="2" maxlength={1000} class={box}

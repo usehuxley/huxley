@@ -10,7 +10,8 @@
 		Field,
 		Input,
 		Select,
-		toast
+		toast,
+		CurrencySelect
 	} from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import type { PageProps } from './$types';
@@ -113,7 +114,7 @@
 		vendor = p?.vendor ?? '';
 		manufacturerPart = p?.manufacturerPart ?? '';
 		unit = p?.unit ?? 'each';
-		currency = p?.currency ?? 'USD';
+		currency = p?.currency ?? data.defaultCurrency;
 		cost = p?.cost ?? '';
 		price = p?.price ?? '';
 		billing = p?.billing ?? 'one_time';
@@ -339,7 +340,7 @@
 				<Input id="p-price" bind:value={price} inputmode="decimal" placeholder="0.00" />
 			</Field>
 			<Field label="Currency" for="p-currency" error={errors.currency}>
-				<Input id="p-currency" bind:value={currency} maxlength={3} />
+				<CurrencySelect id="p-currency" bind:value={currency} preferred={data.defaultCurrency} />
 			</Field>
 			<Field label="Billing" for="p-billing" error={errors.billing}>
 				<Select id="p-billing" bind:value={billing} options={BILLING} />

@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { failed } from '#lib/compliance/server.ts';
 import { vendorsAccess } from '#lib/vendors/server.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -13,9 +14,10 @@ export const load: PageServerLoad = async (event) => {
 	const clientId = params.get('client') || undefined;
 	const all = params.get('all') === 'on';
 	const q = params.get('q') ?? '';
-	const [vendors, orgs] = await Promise.all([
+	const [vendors, orgs, currency] = await Promise.all([
 		client.GET('/api/v1/vendors', { params: { query: { q: q || undefined, all, clientId } } }),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		defaultCurrency(event)
 	]);
 	if (!vendors.data) error(vendors.response.status === 403 ? 403 : 503, 'Could not load vendors.');
 	const list = orgs.data ?? [];
@@ -29,6 +31,7 @@ export const load: PageServerLoad = async (event) => {
 			.sort((a, b) => a.name.localeCompare(b.name))
 			.map((o) => ({ value: o.id, label: o.name })),
 		filters: { clientId: clientId ?? '', all, q },
+		defaultCurrency: currency,
 		...access
 	};
 };

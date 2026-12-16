@@ -158,7 +158,7 @@ test.describe('inventory', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Purchasing');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
-		await page.getByRole('link', { name: 'Vendors' }).click();
+		await page.getByRole('main').getByRole('link', { name: 'Vendors' }).click();
 		await page.getByRole('button', { name: 'New Vendor' }).click();
 		const vendor = page.getByRole('dialog', { name: 'New vendor' });
 		await vendor.getByLabel('Name').fill(`Ingram ${stamp}`);
