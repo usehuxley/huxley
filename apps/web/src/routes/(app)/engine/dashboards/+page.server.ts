@@ -5,15 +5,24 @@ import { homeOrg } from '#lib/dashboards/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const { data, response } = await api(event).GET('/api/v1/dashboards');
+	const [{ data, response }, orgs] = await Promise.all([
+		api(event).GET('/api/v1/dashboards'),
+		api(event).GET('/api/v1/orgs')
+	]);
 	if (!data) error(response.status, 'You can’t see dashboards.');
 	const { user } = await event.parent();
-	const waiting = user.grantedPermissions.includes('dashboard:manage')
+	const canManage = user.grantedPermissions.includes('dashboard:manage');
+	const waiting = canManage
 		? ((await api(event).GET('/api/v1/dashboard-submissions')).data ?? []).filter(
 				(s) => s.submittedBy !== user.id
 			)
 		: [];
-	return { dashboards: data, waiting };
+	return {
+		dashboards: data,
+		waiting,
+		canManage,
+		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name }))
+	};
 };
 
 export const actions: Actions = {

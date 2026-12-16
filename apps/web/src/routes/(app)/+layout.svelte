@@ -51,8 +51,8 @@
 	let settings = $derived(settingsMenu(data.user.grantedPermissions, data.user.activeModules));
 	let canSeeSettings = $derived(settings.length > 0);
 
-	function item(show: boolean, href: string, label: string): SpaceMenuItem[] {
-		return show ? [{ href, label }] : [];
+	function item(show: boolean, href: string, label: string, paths?: string[]): SpaceMenuItem[] {
+		return show ? [{ href, label, ...(paths ? { paths } : {}) }] : [];
 	}
 
 	// Seven spaces, each with its own menu (in labelled groups where it's long). Modules arrive phase by phase
@@ -73,7 +73,9 @@
 					'/approvals',
 					'/notifications',
 					'/assistant',
-					'/profile'
+					'/profile',
+					'/analytics',
+					'/dashboards'
 				],
 				menu: [
 					{
@@ -82,6 +84,12 @@
 							...item(desk, '/my-work', 'My Work'),
 							...item(desk, '/time', 'My Time'),
 							...item(can('link:read') || can('link:manage'), '/links', 'Links'),
+							...item(
+								can('dashboard:read') || can('report:read'),
+								'/analytics',
+								'Reports & Dashboards',
+								['/dashboards']
+							),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
 							...item(can('notification:send'), '/notifications/sent', 'Sent Notifications'),
@@ -242,7 +250,6 @@
 					'/purchasing',
 					'/billing',
 					'/expenses',
-					'/dashboards',
 					'/people',
 					'/timesheets'
 				],
@@ -276,10 +283,6 @@
 								'Timesheets'
 							)
 						]
-					},
-					{
-						label: 'Reports',
-						items: [...item(can('dashboard:read'), '/dashboards', 'Dashboards')]
 					}
 				]
 			},
@@ -319,6 +322,7 @@
 							...item(can('snippet:read'), '/snippets', 'Snippets'),
 							...item(can('report:read'), '/reports', 'Reports'),
 							...item(can('report:read'), '/report-blocks', 'Report Blocks'),
+							...item(can('dashboard:read'), '/engine/dashboards', 'Dashboards'),
 							...item(can('dashboard:read'), '/widgets', 'Widgets'),
 							...item(can('dataset:read'), '/datasets', 'Datasets'),
 							...item(can('workflow:read'), '/variables', 'Variables')

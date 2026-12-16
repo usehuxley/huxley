@@ -55,8 +55,10 @@ test.describe('dashboards', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await openFromMenu(page, 'Dashboards');
-		await page.getByRole('link', { name: /Service desk overview/ }).click();
+		await openFromMenu(page, 'Reports & Dashboards');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Reports & Dashboards');
+		await page.getByLabel('Search reports and dashboards').fill('service desk');
+		await page.getByRole('link', { name: 'Service desk overview' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Service desk overview');
 		// Narrowed to the new client: three open tickets, by priority.
 		await page.getByLabel('Show numbers for').selectOption({ label: `Dash ${stamp}` });

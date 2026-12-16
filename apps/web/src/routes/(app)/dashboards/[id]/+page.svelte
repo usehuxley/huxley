@@ -44,8 +44,8 @@
 <div class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-end justify-between gap-3">
 		<div>
-			<a href={resolve('/(app)/dashboards')} class="text-sm text-accent hover:underline">
-				Dashboards
+			<a href={resolve('/(app)/analytics')} class="text-sm text-accent hover:underline">
+				Reports & Dashboards
 			</a>
 			<h1 class="mt-1 flex items-center gap-2 text-2xl font-semibold text-fg">
 				{data.dashboard.name}
