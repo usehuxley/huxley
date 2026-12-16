@@ -55,9 +55,22 @@ test.describe('clients and contacts', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients');
 		await page.getByLabel('Search clients').fill(name);
 		await page.getByLabel('Search clients').press('Enter');
+		await expect(page).toHaveURL(/[?&]q=Acme/);
 		// A client's relationship (client, prospect, vendor, partner) is listed.
 		const clients = page.getByRole('table', { name: 'Clients' });
 		await expect(clients.getByRole('columnheader', { name: 'Relationship' })).toBeVisible();
+		// Status and relationship filter the list, as on the engine's lists.
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox').first().check();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('button', { name: /^Status: / })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Relationship', exact: true })).toBeVisible();
+		await expect(clients.getByRole('link', { name })).toBeVisible();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/[?&]q=/);
+		await expect(page.getByRole('button', { name: 'Status', exact: true })).toBeVisible();
+		await page.getByLabel('Search clients').fill(name);
+		await expect(page).toHaveURL(/[?&]q=Acme/);
 		await page.getByRole('link', { name }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
