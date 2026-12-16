@@ -57,8 +57,8 @@ pub fn pages(doc: &Document) -> Vec<String> {
                         text,
                     } => {
                         let family = match font.family {
-                            Family::Sans => "Helvetica, Arial, sans-serif",
-                            Family::Mono => "Courier, monospace",
+                            Family::Sans => "'Noto Sans', Helvetica, Arial, sans-serif",
+                            Family::Mono => "'Noto Sans Mono', Courier, monospace",
                         };
                         let _ = write!(
                             out,

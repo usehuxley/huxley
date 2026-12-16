@@ -148,7 +148,7 @@ The designer's code view shows the template the blocks compile to. A report can 
 
 Any element takes `align`, `size`, `color` (`#rrggbb`), `bold`, `italic`, `font` (`sans` or `mono`), `margin-top` and `margin-bottom`. A report block is included with `{% include "block:<key>" %}`. Problems in the template or the markup are reported with their line.
 
-Text is set in Helvetica (and Courier for `mono`). Characters outside Latin-1 (and the common typographic ones such as € and curly quotes) print as `?`.
+Text is set in Noto Sans (and Noto Sans Mono for `mono`), embedded in the PDF with only the characters it uses, so it stays small and the text can be copied and searched. Italic is the upright face slanted. The fonts cover Latin (including Latin Extended and Vietnamese), Greek and Cyrillic, plus common punctuation, currency signs, arrows and math symbols. Other scripts (Chinese, Japanese, Korean, Arabic, Hebrew, Indic scripts) and emoji aren't covered yet: each such character prints as an empty box.
 
 ## Limits
 
