@@ -422,7 +422,8 @@ async fn reports(
 }
 
 /// Shared dashboards (ADR-134): their published versions (personal ones
-/// stay out of the repository).
+/// stay out of the repository, and built-in ones unless system items are
+/// included, like built-in packs' items).
 async fn dashboards(
     conn: &mut PgConnection,
     c: &Scope<'_>,
@@ -430,9 +431,11 @@ async fn dashboards(
 ) -> EngineResult<()> {
     let rows: Vec<(Uuid, String, i32)> = sqlx::query_as(
         "SELECT id, key, current_version FROM dashboards \
-          WHERE org_id = $1 AND owner_user_id IS NULL AND current_version IS NOT NULL ORDER BY key",
+          WHERE org_id = $1 AND owner_user_id IS NULL AND current_version IS NOT NULL \
+            AND ($2 OR builtin IS NULL) ORDER BY key",
     )
     .bind(c.org_id)
+    .bind(c.include_system)
     .fetch_all(&mut *conn)
     .await?;
     for (id, key, version) in rows {

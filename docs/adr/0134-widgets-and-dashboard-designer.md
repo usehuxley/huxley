@@ -95,6 +95,20 @@ A **page layout** is the same grid as a dashboard's, set for a place at an organ
 
 Widgets travel as `widgets/<key>.yaml` (`kind: Widget`) in packs, Git sync and `huxley sync`, like report blocks; a widget names the dataset its query reads as a dependency. Dashboards travel as `dashboards/<key>.yaml` (`kind: Dashboard`), shared ones only and without their audience; a dashboard's library widgets are its dependencies, installed first. *(The last pull request.)*
 
+### Built-in dashboards (sc-165)
+
+The prebuilt dashboards were defined in code, read-only, and only copied to change them. The product owner asked for them to open in the dashboard designer.
+
+**Decision: they're stored items at the root organization, edited there, with Reset to Built-In** (rather than report built-ins' duplicate-to-customise, ADR-133). A report's built-in is a *template* a default points at, so copying it and choosing the copy is natural. A dashboard is the thing people open, so editing it in place keeps everyone's links, workflows (`dashboard_id: service-desk`) and schedules on the same dashboard.
+
+- **What ships:** each prebuilt dashboard (`huxley_analytics::dashboards::builtin`) becomes a shared dashboard placing **built-in library widgets**, one for each of its widgets, keyed `<dashboard>-<widget>` (e.g. `service-desk-open`) with the widget's size (`huxley_analytics::builtin::catalog`).
+- **Installed by Huxley** (`huxley_reports::builtin_dashboards::ensure`) at the root organization: when the API starts, when dashboards are listed or one is asked for by key, and when a workflow sends a built-in one. Widgets go in the widgets' **System → Dashboards** folder (`system`), so Git sync leaves them out unless system items are included, as for built-in packs; built-in dashboards are left out the same way. `dashboards.builtin` / `widgets.builtin` hold the shipped key, `builtin_spec` what Huxley last installed, and a dashboard's `module` hides it while that module is off (Sales, Expenses, Finance), as before. Migration 265 adds the columns; nothing is lost on upgrade: the first start installs them, and keys still find them.
+- **Everyone who can see dashboards sees them**, wherever their access is (read across organizations, like library widgets placed from below). Each widget runs with the viewer's own access, as on any dashboard.
+- **Editing:** they're shared at the root, so `dashboard:manage` there changes them, for everyone: drafts, versions, the designer. Someone who manages dashboards only below the root copies one (**Copy to Change It**). We didn't add per-organization overrides of a built-in: one shared dashboard per key is simpler to find, link and send, and a copy covers a provider that wants its own.
+- **Reset to Built-In** (`POST /api/v1/dashboards/{id}/reset`, `POST /api/v1/widgets/{id}/reset`) publishes what Huxley ships now as the next version (with the shipped name and description); a dashboard's reset leaves its widgets alone. A dashboard is marked `builtinChanged` while its published version differs from what ships. Built-in dashboards can't be deleted (409), and built-in widgets, like built-in pack items, can't be deleted either.
+- **New Huxley versions:** when what ships changes, an item nobody has changed since Huxley installed it (its published version and draft equal `builtin_spec`) gets the new version published ("Updated by Huxley"); a changed one keeps its changes, and Reset to Built-In takes the new one.
+- The advisor and compliance dashboards (ADR-112) are live lists of work (reviews due, exceptions), not analytics queries, so they stay pages of their own; the Grafana dashboards (ADR-091) are for operators, outside the app.
+
 ## Consequences
 
 - One "Open tickets" widget, changed once, changes every dashboard and page that places it. Publishing a widget is the change; the dashboard's approval (ADR-045) covered its layout, not the widgets' later versions.

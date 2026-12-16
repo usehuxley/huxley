@@ -10,6 +10,7 @@
 //! invoice, quote, purchase order and business review PDFs.
 
 pub mod builtin;
+pub mod builtin_dashboards;
 pub mod chart;
 pub mod compile;
 pub mod doc;

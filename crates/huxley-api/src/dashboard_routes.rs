@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
             get(get_dashboard_version),
         )
         .route("/dashboards/{id}/copy", post(copy_dashboard))
+        .route("/dashboards/{id}/reset", post(reset_dashboard))
         .route("/dashboards/{id}/export", get(export_dashboard))
         .route("/dashboards/{id}/submit", post(submit_dashboard))
         .route("/dashboards/{id}/submissions", get(dashboard_submissions))
@@ -103,9 +104,6 @@ async fn read_scope(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
 /// Whether the caller may change a stored dashboard: their own, or shared
 /// where they hold `dashboard:manage`.
 async fn can_change(state: &AppState, authed: &Authed, d: &Dashboard) -> bool {
-    if d.builtin {
-        return false;
-    }
     if d.owner_user_id.is_some() {
         return d.owner_user_id == Some(authed.user.auth.user.id);
     }
@@ -124,17 +122,39 @@ async fn finish(state: &AppState, authed: &Authed, mut d: Dashboard) -> ApiResul
     if !can_change(state, authed, &d).await {
         d.draft = None;
     }
-    if !d.builtin {
-        let mut tx = begin_scoped(&state.db, &OrgScope::System)
-            .await
-            .map_err(db_err)?;
-        dashboards::resolve(&mut tx, &mut d).await.map_err(map)?;
-        tx.commit().await.map_err(db_err)?;
-    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    dashboards::resolve(&mut tx, &mut d).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    mark_changed(&mut d);
     Ok(d)
 }
 
-/// Prebuilt dashboards, then shared ones and your own.
+/// Says whether a built-in dashboard differs from what Huxley ships.
+fn mark_changed(d: &mut Dashboard) {
+    if let Some(key) = &d.builtin_key {
+        d.builtin_changed = huxley_reports::builtin_dashboards::dashboard_changed(key, &d.spec);
+    }
+}
+
+/// Installs or updates the built-in dashboards, if they need it. A
+/// failure is logged: the dashboards already there still show.
+async fn ensure_builtins(state: &AppState) {
+    if let Err(e) = huxley_reports::builtin_dashboards::ensure(&state.db).await {
+        tracing::warn!(error = %e, "couldn't install the built-in dashboards");
+    }
+}
+
+/// Whether a built-in dashboard's module is on (or it needs none).
+async fn module_on(state: &AppState, d: &Dashboard) -> bool {
+    match &d.module {
+        Some(m) => crate::module_routes::require_module(state, m).await.is_ok(),
+        None => true,
+    }
+}
+
+/// Built-in dashboards, then shared ones and your own.
 #[utoipa::path(get, path = "/api/v1/dashboards", operation_id = "list_dashboards", tag = "analytics",
     responses((status = 200, body = Vec<Dashboard>)))]
 pub async fn list_dashboards(
@@ -143,19 +163,19 @@ pub async fn list_dashboards(
 ) -> ApiResult<Json<Vec<Dashboard>>> {
     let scope = read_scope(&state, &authed).await?;
     let viewer = viewer(&state, &authed).await?;
+    ensure_builtins(&state).await;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
     let stored = dashboards::list(&mut tx, &viewer).await.map_err(map)?;
+    let builtins = huxley_analytics::builtin::stored(&mut tx)
+        .await
+        .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     let mut all = Vec::new();
-    // A prebuilt dashboard for a module is listed only while it's on.
-    for d in dashboards::builtin() {
-        let on = match d.module {
-            Some(m) => crate::module_routes::require_module(&state, m)
-                .await
-                .is_ok(),
-            None => true,
-        };
-        if on {
+    // A built-in dashboard for a module is listed only while it's on.
+    for mut d in builtins {
+        if module_on(&state, &d).await {
+            mark_changed(&mut d);
+            d.draft = None;
             all.push(d);
         }
     }
@@ -167,20 +187,36 @@ pub async fn list_dashboards(
     Ok(Json(all))
 }
 
-/// A dashboard the caller can see: a prebuilt one's key, or a uuid.
+/// A dashboard the caller can see: a uuid, or a built-in one's key (e.g.
+/// `service-desk`). Built-in dashboards are for every dashboard reader.
 async fn visible(state: &AppState, authed: &Authed, id: &str) -> ApiResult<Dashboard> {
     let scope = read_scope(state, authed).await?;
-    let Ok(uuid) = id.parse::<Uuid>() else {
-        return dashboards::builtin()
-            .into_iter()
-            .find(|d| d.id == id)
-            .ok_or_else(ApiError::not_found);
+    let stored = if let Ok(uuid) = id.parse::<Uuid>() {
+        let viewer = viewer(state, authed).await?;
+        let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+        let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
+        tx.commit().await.map_err(db_err)?;
+        found
+    } else {
+        ensure_builtins(state).await;
+        None
     };
-    let viewer = viewer(state, authed).await?;
-    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
-    tx.commit().await.map_err(db_err)?;
-    finish(state, authed, found.ok_or_else(ApiError::not_found)?).await
+    // Not one of theirs: a built-in one, by id or key.
+    let found = if stored.is_some() {
+        stored
+    } else {
+        let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+        let found = huxley_analytics::builtin::find(&mut tx, id)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(db_err)?;
+        found
+    };
+    let found = found.ok_or_else(ApiError::not_found)?;
+    if found.builtin && !module_on(state, &found).await {
+        return Err(ApiError::not_found());
+    }
+    finish(state, authed, found).await
 }
 
 /// One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),
@@ -538,6 +574,11 @@ pub async fn delete_dashboard(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let current = changeable(&state, &authed, id).await?;
+    if current.builtin {
+        return Err(ApiError::conflict(
+            "A built-in dashboard can't be deleted. Reset it to what Huxley ships instead.",
+        ));
+    }
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
@@ -547,6 +588,48 @@ pub async fn delete_dashboard(
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Publishes what Huxley ships for a built-in dashboard as its next
+/// version, with the shipped name and description (`dashboard:manage` at
+/// the root organization, where built-in dashboards live). Its widgets are
+/// reset on their own.
+#[utoipa::path(post, path = "/api/v1/dashboards/{id}/reset", operation_id = "reset_dashboard", tag = "analytics",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = Dashboard), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn reset_dashboard(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Dashboard>> {
+    let current = changeable(&state, &authed, id).await?;
+    let Some(key) = current.builtin_key.clone() else {
+        return Err(ApiError::conflict(
+            "Only a built-in dashboard can be reset.",
+        ));
+    };
+    let org = current.org_id.ok_or_else(ApiError::not_found)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let reset =
+        huxley_reports::builtin_dashboards::reset_dashboard(&mut tx, &authed.user.ctx, id, &key)
+            .await
+            .map_err(db_err)?;
+    if !reset {
+        return Err(ApiError::conflict(
+            "Huxley doesn't ship this dashboard any more.",
+        ));
+    }
+    tx.commit().await.map_err(db_err)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let now = dashboards::get_any(&mut tx, id).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(
+        finish(&state, &authed, now.ok_or_else(ApiError::not_found)?).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -559,7 +642,7 @@ pub struct CopyDashboard {
     pub name: Option<String>,
 }
 
-/// Copies a dashboard you can see (prebuilt, shared or yours), as
+/// Copies a dashboard you can see (built-in, shared or yours), as
 /// published, into a new personal one. Its library widgets stay placed by
 /// key: they're found from the copy's organization up.
 #[utoipa::path(post, path = "/api/v1/dashboards/{id}/copy", operation_id = "copy_dashboard", tag = "analytics",

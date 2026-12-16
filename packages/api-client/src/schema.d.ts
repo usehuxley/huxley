@@ -4902,7 +4902,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Prebuilt dashboards, then shared ones and your own. */
+		/** Built-in dashboards, then shared ones and your own. */
 		get: operations['list_dashboards'];
 		put?: never;
 		/**
@@ -4972,7 +4972,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Copies a dashboard you can see (prebuilt, shared or yours), as
+		 * Copies a dashboard you can see (built-in, shared or yours), as
 		 *     published, into a new personal one. Its library widgets stay placed by
 		 *     key: they're found from the copy's organization up.
 		 */
@@ -5034,6 +5034,28 @@ export interface paths {
 		put?: never;
 		/** Publishes the draft as the next version: what people see from then on. */
 		post: operations['publish_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/dashboards/{id}/reset': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Publishes what Huxley ships for a built-in dashboard as its next
+		 *     version, with the shipped name and description (`dashboard:manage` at
+		 *     the root organization, where built-in dashboards live). Its widgets are
+		 *     reset on their own.
+		 */
+		post: operations['reset_dashboard'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -15031,6 +15053,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/widgets/{id}/reset': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Publishes what Huxley ships for a built-in widget (ADR-134) as its next
+		 *     version, with the shipped name (`dashboard:manage` where it lives: the
+		 *     root organization).
+		 */
+		post: operations['reset_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/widgets/{id}/restore': {
 		parameters: {
 			query?: never;
@@ -19916,8 +19959,18 @@ export interface components {
 			 *     these roles (both empty: everyone who can see dashboards there).
 			 */
 			audienceTeams: string[];
-			/** @description Defined in code; copy it to change it. */
+			/**
+			 * @description Shipped with Huxley (stored at the root organization, ADR-134):
+			 *     it can't be deleted, and can be reset to what Huxley ships.
+			 */
 			builtin: boolean;
+			/**
+			 * @description A built-in dashboard's published version differs from what Huxley
+			 *     ships (set by the API).
+			 */
+			builtinChanged: boolean;
+			/** @description A built-in dashboard's key as Huxley ships it (e.g. `service-desk`). */
+			builtinKey?: string | null;
 			/** Format: uuid */
 			createdBy?: string | null;
 			/** Format: int32 */
@@ -19926,7 +19979,7 @@ export interface components {
 			draft?: components['schemas']['DashboardSpec'] | null;
 			/** @description The draft differs from the published version. */
 			draftChanged: boolean;
-			/** @description A uuid, or a prebuilt dashboard's key. */
+			/** @description A uuid (a built-in dashboard in code, before it's stored: its key). */
 			id: string;
 			/** @description How packs and Git sync name it (stored dashboards). */
 			key?: string | null;
@@ -40969,6 +41022,35 @@ export interface operations {
 			};
 		};
 	};
+	reset_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_dashboard_submissions: {
 		parameters: {
 			query?: never;
@@ -61489,6 +61571,35 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reset_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

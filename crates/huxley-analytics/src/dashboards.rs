@@ -165,8 +165,9 @@ pub struct LibraryWidget {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // flags people see
 pub struct Dashboard {
-    /// A uuid, or a prebuilt dashboard's key.
+    /// A uuid (a built-in dashboard in code, before it's stored: its key).
     pub id: String,
     /// How packs and Git sync name it (stored dashboards).
     pub key: Option<String>,
@@ -186,8 +187,14 @@ pub struct Dashboard {
     /// The library widgets the published spec and the draft place, by key
     /// (those not found are left out: their cells show as unavailable).
     pub library: BTreeMap<String, LibraryWidget>,
-    /// Defined in code; copy it to change it.
+    /// Shipped with Huxley (stored at the root organization, ADR-134):
+    /// it can't be deleted, and can be reset to what Huxley ships.
     pub builtin: bool,
+    /// A built-in dashboard's key as Huxley ships it (e.g. `service-desk`).
+    pub builtin_key: Option<String>,
+    /// A built-in dashboard's published version differs from what Huxley
+    /// ships (set by the API).
+    pub builtin_changed: bool,
     /// Shown in the client portal (shared dashboards only).
     pub portal: bool,
     /// Who sees a shared dashboard: members of these teams or holders of
@@ -201,9 +208,9 @@ pub struct Dashboard {
     /// order: what exports and emails run.
     #[serde(skip)]
     pub widgets: Vec<Widget>,
-    /// A prebuilt dashboard's module: it's listed only while that's on.
+    /// A built-in dashboard's module: it's listed only while that's on.
     #[serde(skip)]
-    pub module: Option<&'static str>,
+    pub module: Option<String>,
 }
 
 impl Dashboard {
@@ -432,7 +439,7 @@ pub fn check_portal(
 /// Widens the transaction's scope to every organization, returning the
 /// scope it had: a library at an organization is placed by those below it,
 /// which may not see it (the published versions are read, nothing else).
-async fn widen(conn: &mut PgConnection) -> AnalyticsResult<Option<String>> {
+pub async fn widen(conn: &mut PgConnection) -> AnalyticsResult<Option<String>> {
     let prev: Option<String> =
         sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
             .fetch_one(&mut *conn)
@@ -444,7 +451,7 @@ async fn widen(conn: &mut PgConnection) -> AnalyticsResult<Option<String>> {
 }
 
 /// Puts back the scope [`widen`] returned.
-async fn restore(conn: &mut PgConnection, prev: Option<String>) -> AnalyticsResult<()> {
+pub async fn restore(conn: &mut PgConnection, prev: Option<String>) -> AnalyticsResult<()> {
     sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
         .bind(prev.unwrap_or_default())
         .execute(conn)
@@ -595,6 +602,8 @@ struct Row {
     audience_roles: Vec<Uuid>,
     created_by: Option<Uuid>,
     updated_at: OffsetDateTime,
+    builtin: Option<String>,
+    module: Option<String>,
 }
 
 impl From<Row> for Dashboard {
@@ -613,14 +622,16 @@ impl From<Row> for Dashboard {
             revision: r.revision,
             draft_changed: r.draft_changed,
             library: BTreeMap::new(),
-            builtin: false,
+            builtin: r.builtin.is_some(),
+            builtin_key: r.builtin,
+            builtin_changed: false,
             portal: r.portal,
             audience_teams: r.audience_teams,
             audience_roles: r.audience_roles,
             created_by: r.created_by,
             updated_at: Some(r.updated_at),
             widgets: Vec::new(),
-            module: None,
+            module: r.module,
         }
     }
 }
@@ -628,7 +639,8 @@ impl From<Row> for Dashboard {
 const SELECT: &str = "SELECT d.id, d.key, d.org_id, d.owner_user_id, d.name, d.description, \
        v.spec AS published, d.draft, d.current_version, d.revision, \
        (d.current_version IS NULL OR d.draft IS DISTINCT FROM v.spec) AS draft_changed, \
-       d.portal, d.audience_teams, d.audience_roles, d.created_by, d.updated_at \
+       d.portal, d.audience_teams, d.audience_roles, d.created_by, d.updated_at, \
+       d.builtin, d.module \
   FROM dashboards d \
   LEFT JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version";
 
@@ -669,11 +681,26 @@ const VISIBLE: &str = "(d.owner_user_id = $1 OR (d.owner_user_id IS NULL AND ($2
      OR (cardinality(d.audience_teams) = 0 AND cardinality(d.audience_roles) = 0) \
      OR d.audience_teams && $3 OR d.audience_roles && $4)))";
 
+/// Stored dashboards matching `clause` (over `d`), by name (not
+/// resolved).
+pub(crate) async fn where_(
+    conn: &mut PgConnection,
+    clause: &str,
+) -> AnalyticsResult<Vec<Dashboard>> {
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT} WHERE {clause} ORDER BY lower(d.name), d.id"
+    )))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(Dashboard::from).collect())
+}
+
 /// Shared dashboards in the transaction's scope meant for `viewer`, and
-/// their own, by name (not resolved).
+/// their own, by name (not resolved). Built-in ones aren't here: they're
+/// for everyone ([`crate::builtin::stored`]).
 pub async fn list(conn: &mut PgConnection, viewer: &Viewer) -> AnalyticsResult<Vec<Dashboard>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE {VISIBLE} ORDER BY lower(d.name), d.id"
+        "{SELECT} WHERE {VISIBLE} AND d.builtin IS NULL ORDER BY lower(d.name), d.id"
     )))
     .bind(viewer.user)
     .bind(viewer.manager)
@@ -1212,6 +1239,8 @@ fn prebuilt(key: &str, name: &str, description: &str, widgets: Vec<Widget>) -> D
         draft_changed: false,
         library: BTreeMap::new(),
         builtin: true,
+        builtin_key: Some(key.into()),
+        builtin_changed: false,
         portal: false,
         audience_teams: Vec::new(),
         audience_roles: Vec::new(),
@@ -1609,7 +1638,7 @@ fn expenses() -> Dashboard {
     let filed = json!([{ "field": "status", "op": "neq", "value": "draft" }]);
     let amount = json!([{ "fn": "sum", "field": "amount" }]);
     Dashboard {
-        module: Some("expenses"),
+        module: Some("expenses".into()),
         ..prebuilt(
             "expenses",
             "Expenses",
@@ -1692,7 +1721,7 @@ fn finance() -> Dashboard {
     let owed = json!([{ "fn": "sum", "field": "owed" }]);
     let amount = json!([{ "fn": "sum", "field": "amount" }]);
     Dashboard {
-        module: Some("billing"),
+        module: Some("billing".into()),
         ..prebuilt(
             "finance",
             "Finance",
@@ -1778,7 +1807,7 @@ fn finance() -> Dashboard {
 /// was won (and lost) in the range.
 fn sales() -> Dashboard {
     Dashboard {
-        module: Some("sales"),
+        module: Some("sales".into()),
         ..sales_widgets()
     }
 }

@@ -1,5 +1,6 @@
-import { error } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
+import { problemMessage } from '#lib/server/problems.ts';
 import { loadFolders } from '#lib/server/folders.ts';
 import { reportItemActions } from '#lib/server/reports.ts';
 import { loadItemTags } from '#lib/server/tags.ts';
@@ -43,4 +44,20 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-export const actions: Actions = reportItemActions('widgets', '/widgets');
+export const actions: Actions = {
+	...reportItemActions('widgets', '/widgets'),
+	/** A built-in widget back to what Huxley ships, as its next version. */
+	reset: async (event) => {
+		const {
+			data,
+			response,
+			error: problem
+		} = await api(event).POST('/api/v1/widgets/{id}/reset', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not reset it.') });
+		}
+		return { message: `Reset to the built-in widget: version ${data.currentVersion} published.` };
+	}
+};

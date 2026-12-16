@@ -35,6 +35,8 @@ mod costs;
 pub mod crm_routes;
 pub mod csat_routes;
 pub mod csrf;
+/// Huxley's built-in dashboards (ADR-134), installed when the API starts.
+pub use huxley_reports::builtin_dashboards;
 pub mod dashboard_routes;
 mod dataset_routes;
 pub mod desk_routes;

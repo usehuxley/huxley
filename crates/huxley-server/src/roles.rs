@@ -219,6 +219,10 @@ async fn spawn_api(
         .await
         .with_context(|| format!("object storage ({}) isn't writable", storage.describe()))?;
     tracing::info!(store = storage.describe(), "object storage ready");
+    // Huxley's built-in dashboards and widgets (ADR-134), at the root.
+    if let Err(e) = huxley_api::builtin_dashboards::ensure(db).await {
+        tracing::warn!(error = %e, "couldn't install the built-in dashboards");
+    }
     let state =
         huxley_api::AppState::new(db.clone(), auth, crypto.clone(), config.http.api.clone())
             .with_storage(storage.clone());
