@@ -104,7 +104,7 @@ test.describe('dashboard publishing', () => {
 
 		// The owner reviews it from the dashboards list and approves it.
 		const ownerPage = await signIn(browser, ownerEmail!, ownerPassword!);
-		await ownerPage.goto('/dashboards');
+		await ownerPage.goto('/engine/dashboards');
 		await ownerPage
 			.getByRole('list', { name: 'Waiting for your approval' })
 			.getByRole('link', { name: `Ops board ${stamp}` })
@@ -117,9 +117,11 @@ test.describe('dashboard publishing', () => {
 
 		// The teammate sees it among the shared dashboards.
 		const matePage = await signIn(browser, mate.email, PASSWORD);
-		await matePage.goto('/dashboards');
+		await matePage.goto('/analytics');
 		await expect(
-			matePage.getByRole('list', { name: 'Shared dashboards' }).getByText(`Ops board ${stamp}`)
-		).toBeVisible();
+			matePage
+				.getByRole('table', { name: 'Reports & Dashboards' })
+				.getByRole('row', { name: new RegExp(`Ops board ${stamp}`) })
+		).toContainText('Shared Dashboard');
 	});
 });

@@ -134,9 +134,11 @@
 		let bestLen = -1;
 		for (const i of items) {
 			if (i.href.includes('?')) continue;
-			if (within(currentPath, i.href) && i.href.length > bestLen) {
-				best = i.href;
-				bestLen = i.href.length;
+			for (const p of [i.href, ...(i.paths ?? [])]) {
+				if (within(currentPath, p) && p.length > bestLen) {
+					best = i.href;
+					bestLen = p.length;
+				}
 			}
 		}
 		return best;

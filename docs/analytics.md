@@ -108,7 +108,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 ## Dashboards
 
-**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text.
+**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets.
 
 - **Prebuilt:**
   - **Service desk overview**
@@ -160,7 +160,7 @@ Widgets also show outside dashboards (ADR-134), laid out on the same grid. Each 
 Anyone with `dashboard:read` can build a personal dashboard and ask for it to be shared (ADR-045):
 
 1. **Submit:** on your dashboard, **Submit for Sharing** asks who should see it: teams, roles (neither: everyone who sees dashboards there), and the client portal (its widgets must use tickets, time or assets). Add a note for the reviewer. What's submitted is the dashboard's draft as it is then; later changes aren't part of it.
-2. **Review:** people with `dashboard:manage` there find it under **Waiting for your approval** on the Dashboards page. The review page shows it as submitted, with their own numbers. Someone else has to decide your own submission.
+2. **Review:** people with `dashboard:manage` there find it under **Waiting for your approval** on Engine → Dashboards. The review page shows it as submitted, with their own numbers. Someone else has to decide your own submission.
 3. **Decide:**
    - **Approve and Publish** shares it, as submitted, with that audience (and the portal), as publication 1, 2, ….
    - **Send Back** needs a comment; it stays personal and you see the comment on it. Change it and submit again.

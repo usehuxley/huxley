@@ -227,7 +227,7 @@
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
 	<EditorHeader
 		section="Dashboards"
-		sectionHref={resolve('/(app)/dashboards')}
+		sectionHref={resolve('/(app)/engine/dashboards')}
 		crumbs={[]}
 		name={dashboard.name}
 		itemKey={dashboard.key ?? ''}
