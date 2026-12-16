@@ -269,13 +269,13 @@ Each risk has a review interval (90 days by default). **Mark Reviewed** sets the
 
 ## Vendor risk
 
-**Advisory → Vendor Risk** lists the third parties you and your clients depend on, most critical first (ADR-106). These are separate from purchasing vendors: a client's vendors are listed here too.
-- Each vendor has a **criticality** (low to critical), what they provide, the **data they handle**, an owner, and a review interval (a year by default). **Mark Reviewed** sets the next review. Offboarded vendors drop out of the list.
+**Advisory → Vendor Risk** (the **Vendor Risk Register**) lists the third parties you and your clients depend on, most critical first (ADR-106). Each entry is one organization's assessment of a vendor in the shared [vendors directory](vendors.md) (ADR-132): pick the vendor from the directory, or type a new name to add it there. A client's assessment marks the vendor as used by that client. Each vendor's assessments are on its **Risk** tab, one per organization.
+- Each assessment has a **criticality** (low to critical), what they provide, the **data they handle**, an owner, and a review interval (a year by default). **Mark Reviewed** sets the next review. Offboarded vendors drop out of the list. The vendor's name, website and contact details are kept in the directory.
 - Keep their **documents** (SOC 2 reports, ISO and insurance certificates, DPAs, pen test reports, completed security questionnaires) with a **valid until** date. Uploads are scanned like other files. Expired documents are flagged on the vendor and in the list.
 - **Risks about a vendor:** a risk can name a vendor of the same organization. The vendor shows its risks, with a link to add one.
 - The **Compliance reminders** pack's weekly vendor workflow (the **Find vendor reviews due** step, `core.grc.vendor_reviews`) tells each vendor's owner when a review is due or a document expires within 30 days, once each (`vendor.review_due`, `vendor_document.expiring`).
 
-Reading vendors needs `grc:read` at the organization, and keeping them needs `risk:manage`.
+Reading vendor risk needs `grc:read` at the organization, and keeping it needs `risk:manage`. Picking a vendor from the directory needs `vendor:read` (or the vendor already being used by the organization).
 
 ## Permissions
 

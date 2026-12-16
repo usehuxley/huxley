@@ -489,7 +489,7 @@ pub async fn purchase(
         }
         let vendor: Option<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT pv.id, i.org_id FROM inventory_items i JOIN catalog_products p ON p.id = i.product_id \
-               JOIN procurement_vendors pv ON pv.org_id = i.org_id AND pv.active AND lower(pv.name) = lower(p.vendor) \
+               JOIN vendors pv ON pv.org_id = huxley_provider_of(i.org_id) AND pv.active AND lower(pv.name) = lower(p.vendor) \
               WHERE i.id = $1",
         )
         .bind(item)

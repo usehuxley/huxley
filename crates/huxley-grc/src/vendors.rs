@@ -1,5 +1,8 @@
-//! Vendor risk (ADR-106): an organization's third parties, their
-//! documents with expiry, and the risks about them.
+//! Vendor risk (ADR-106, ADR-132): an organization's assessments of the
+//! directory vendors it depends on, their documents with expiry, and the
+//! risks about them. The vendor itself (name, website, contact details) is
+//! in the vendors directory (`vendors`); a vendor here is one
+//! organization's assessment of it.
 
 use bytes::Bytes;
 use huxley_core::RequestContext;
@@ -55,9 +58,13 @@ pub enum DocumentKind {
 #[serde(rename_all = "camelCase")]
 #[schema(as = GrcVendor)]
 pub struct Vendor {
+    /// The assessment.
     pub id: Uuid,
+    /// The directory vendor assessed.
+    pub vendor_id: Uuid,
     pub org_id: Uuid,
     pub org_name: String,
+    /// The directory vendor's name and website.
     pub name: String,
     pub website: Option<String>,
     pub service: Option<String>,
@@ -80,20 +87,23 @@ pub struct Vendor {
     pub version_marker: OffsetDateTime,
 }
 
-const SELECT: &str = "SELECT v.id, v.org_id, o.name AS org_name, v.name, v.website, v.service, v.criticality, \
+const SELECT: &str = "SELECT v.id, v.vendor_id, v.org_id, o.name AS org_name, dv.name, dv.website, v.service, v.criticality, \
         v.data_handled, v.owner_id, u.display_name AS owner_name, v.status, v.review_interval_days, v.next_review_on, \
         (v.status = 'active' AND v.next_review_on <= current_date) AS review_due, v.notes, \
         (SELECT count(*) FROM grc_vendor_documents d WHERE d.vendor_id = v.id) AS documents, \
         (SELECT count(*) FROM grc_vendor_documents d WHERE d.vendor_id = v.id AND d.valid_until < current_date) AS expired_documents, \
         (SELECT count(*) FROM grc_risks r WHERE r.vendor_id = v.id AND r.status <> 'closed') AS open_risks, \
         v.updated_at AS version_marker \
-     FROM grc_vendors v JOIN organizations o ON o.id = v.org_id LEFT JOIN users u ON u.id = v.owner_id";
+     FROM grc_vendors v JOIN vendors dv ON dv.id = v.vendor_id JOIN organizations o ON o.id = v.org_id \
+     LEFT JOIN users u ON u.id = v.owner_id";
 
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct VendorFilter {
     pub org_id: Option<Uuid>,
+    /// Assessments of this directory vendor.
+    pub vendor_id: Option<Uuid>,
     /// Offboarded vendors are left out unless asked for.
     #[serde(default)]
     pub offboarded: bool,
@@ -102,11 +112,14 @@ pub struct VendorFilter {
 pub async fn list(conn: &mut PgConnection, f: &VendorFilter) -> GrcResult<Vec<Vendor>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE ($1::uuid IS NULL OR v.org_id = $1) AND ($2 OR v.status = 'active') \
-         ORDER BY CASE v.criticality WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, lower(v.name) \
+           AND ($3::uuid IS NULL OR v.vendor_id = $3) \
+         ORDER BY CASE v.criticality WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, \
+           lower(dv.name), lower(o.name) \
          LIMIT 1000"
     )))
     .bind(f.org_id)
     .bind(f.offboarded)
+    .bind(f.vendor_id)
     .fetch_all(conn)
     .await?)
 }
@@ -133,9 +146,17 @@ pub async fn org_of(conn: &mut PgConnection, id: Uuid) -> GrcResult<Option<Uuid>
 #[schema(as = GrcVendorInput)]
 pub struct VendorInput {
     pub org_id: Uuid,
-    pub name: String,
+    /// The directory vendor to assess (when adding one).
+    #[serde(default)]
+    pub vendor_id: Option<Uuid>,
+    /// Or, when adding one, the vendor's name: the provider's directory
+    /// vendor by that name, added to the directory (with `website`) if
+    /// there's none. Change the name and website in the directory.
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub website: Option<String>,
+    /// What they provide to this organization.
     #[serde(default)]
     pub service: Option<String>,
     pub criticality: Criticality,
@@ -152,15 +173,15 @@ pub struct VendorInput {
 }
 
 struct Clean {
-    name: String,
-    website: Option<String>,
     service: Option<String>,
     data: Option<String>,
     notes: Option<String>,
     interval: i32,
 }
 
-fn clean(input: &VendorInput) -> GrcResult<Clean> {
+/// The name and website given to add a vendor by name: checked, before
+/// the directory is searched or added to.
+pub fn named(input: &VendorInput) -> GrcResult<(String, Option<String>)> {
     let website = text("website", input.website.as_deref(), 500)?;
     if website
         .as_deref()
@@ -168,13 +189,16 @@ fn clean(input: &VendorInput) -> GrcResult<Clean> {
     {
         return Err(GrcError::invalid("website", "an http(s) address"));
     }
+    let name = required("name", input.name.as_deref().unwrap_or_default(), 200)?;
+    Ok((name, website))
+}
+
+fn clean(input: &VendorInput) -> GrcResult<Clean> {
     let interval = input.review_interval_days.unwrap_or(365);
     if !(30..=1095).contains(&interval) {
         return Err(GrcError::invalid("reviewIntervalDays", "30 to 1,095 days"));
     }
     Ok(Clean {
-        name: required("name", &input.name, 200)?,
-        website,
         service: text("service", input.service.as_deref(), 500)?,
         data: text("dataHandled", input.data_handled.as_deref(), 2_000)?,
         notes: text("notes", input.notes.as_deref(), 10_000)?,
@@ -182,22 +206,57 @@ fn clean(input: &VendorInput) -> GrcResult<Clean> {
     })
 }
 
+/// Adds the organization's assessment of directory vendor `vendor` (of
+/// the organization's provider), marking the vendor as used by it when it's
+/// a client. Run in system scope.
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
+    vendor: Uuid,
     input: &VendorInput,
 ) -> GrcResult<Vendor> {
     let c = clean(input)?;
+    let found: Option<(String, bool)> = sqlx::query_as(
+        "SELECT name, EXISTS (SELECT 1 FROM grc_vendors g WHERE g.vendor_id = v.id AND g.org_id = $2) \
+           FROM vendors v WHERE v.id = $1 AND v.org_id = huxley_provider_of($2)",
+    )
+    .bind(vendor)
+    .bind(input.org_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let name = match found {
+        None => {
+            return Err(GrcError::invalid(
+                "vendorId",
+                "a vendor in the organization's provider's directory",
+            ));
+        }
+        Some((_, true)) => {
+            return Err(GrcError::invalid(
+                "vendorId",
+                "the organization already has this vendor in its register",
+            ));
+        }
+        Some((name, false)) => name,
+    };
+    sqlx::query(
+        "INSERT INTO vendor_clients (vendor_id, org_id, created_by) \
+         SELECT v.id, $2, $3 FROM vendors v WHERE v.id = $1 AND v.org_id <> $2 ON CONFLICT DO NOTHING",
+    )
+    .bind(vendor)
+    .bind(input.org_id)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
     let id = huxley_core::new_id();
     sqlx::query(
-        "INSERT INTO grc_vendors (id, org_id, name, website, service, criticality, data_handled, owner_id, \
+        "INSERT INTO grc_vendors (id, org_id, vendor_id, service, criticality, data_handled, owner_id, \
             review_interval_days, next_review_on, notes, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, current_date + $9, $10, $11)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, current_date + $8, $9, $10)",
     )
     .bind(id)
     .bind(input.org_id)
-    .bind(&c.name)
-    .bind(&c.website)
+    .bind(vendor)
     .bind(&c.service)
     .bind(input.criticality)
     .bind(&c.data)
@@ -213,7 +272,7 @@ pub async fn create(
         AuditRecord::new("grc_vendor.created")
             .org(input.org_id)
             .target("grc_vendor", id)
-            .details(json!({ "name": c.name, "criticality": input.criticality })),
+            .details(json!({ "name": name, "vendorId": vendor, "criticality": input.criticality })),
     )
     .await?;
     get(conn, id).await
@@ -225,22 +284,33 @@ pub async fn update(
     id: Uuid,
     input: &VendorInput,
 ) -> GrcResult<Vendor> {
-    let org = org_of(&mut *conn, id).await?.ok_or(GrcError::NotFound)?;
-    if org != input.org_id {
+    let current = get(&mut *conn, id).await?;
+    if current.org_id != input.org_id {
         return Err(GrcError::invalid(
             "orgId",
             "a vendor stays with its organization",
         ));
     }
+    if input.vendor_id.is_some_and(|v| v != current.vendor_id) {
+        return Err(GrcError::invalid(
+            "vendorId",
+            "an assessment stays with its vendor",
+        ));
+    }
+    if input.name.is_some() || input.website.is_some() {
+        return Err(GrcError::invalid(
+            "name",
+            "change the name and website in the vendors directory",
+        ));
+    }
+    let org = current.org_id;
     let c = clean(input)?;
     sqlx::query(
-        "UPDATE grc_vendors SET name = $2, website = $3, service = $4, criticality = $5, data_handled = $6, \
-            owner_id = $7, status = coalesce($8, status), review_interval_days = $9, notes = $10, updated_at = now() \
+        "UPDATE grc_vendors SET service = $2, criticality = $3, data_handled = $4, \
+            owner_id = $5, status = coalesce($6, status), review_interval_days = $7, notes = $8, updated_at = now() \
          WHERE id = $1",
     )
     .bind(id)
-    .bind(&c.name)
-    .bind(&c.website)
     .bind(&c.service)
     .bind(input.criticality)
     .bind(&c.data)
@@ -257,7 +327,7 @@ pub async fn update(
             .org(org)
             .target("grc_vendor", id)
             .details(
-                json!({ "name": c.name, "criticality": input.criticality, "status": input.status }),
+                json!({ "name": current.name, "criticality": input.criticality, "status": input.status }),
             ),
     )
     .await?;
@@ -461,7 +531,10 @@ pub async fn delete_document(
 #[serde(rename_all = "camelCase")]
 #[schema(as = GrcVendorReminder)]
 pub struct VendorReminder {
+    /// The assessment.
     pub vendor_id: Uuid,
+    /// Where to look: the vendor's Risk tab, at this organization.
+    pub link: String,
     pub vendor: String,
     pub org_name: String,
     /// `review_due` or `document_expiring`.
@@ -497,6 +570,7 @@ pub async fn reminders(conn: &mut PgConnection, days: i32) -> GrcResult<Vec<Vend
         .await?;
         out.push(VendorReminder {
             vendor_id: id,
+            link: link(&v),
             vendor: v.name.clone(),
             org_name: v.org_name.clone(),
             kind: "review_due".into(),
@@ -525,6 +599,7 @@ pub async fn reminders(conn: &mut PgConnection, days: i32) -> GrcResult<Vec<Vend
         .await?;
         out.push(VendorReminder {
             vendor_id: vendor,
+            link: link(&v),
             vendor: v.name.clone(),
             org_name: v.org_name.clone(),
             kind: "document_expiring".into(),
@@ -542,8 +617,8 @@ async fn emit(
     v: &Vendor,
     extra: serde_json::Value,
 ) -> GrcResult<()> {
-    let mut payload = json!({ "vendorId": v.id, "vendor": v.name, "ownerId": v.owner_id,
-        "link": format!("/compliance/vendors/{}", v.id) });
+    let mut payload = json!({ "vendorId": v.id, "directoryVendorId": v.vendor_id, "vendor": v.name,
+        "ownerId": v.owner_id, "link": link(v) });
     if let (Some(p), serde_json::Value::Object(e)) = (payload.as_object_mut(), extra) {
         p.extend(e);
     }
@@ -559,4 +634,9 @@ async fn emit(
     )
     .await?;
     Ok(())
+}
+
+/// The assessment on its vendor's page: the Risk tab, at its organization.
+fn link(v: &Vendor) -> String {
+    format!("/vendors/{}?tab=risk&org={}", v.vendor_id, v.org_id)
 }

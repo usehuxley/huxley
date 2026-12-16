@@ -1,6 +1,6 @@
 # ADR-106: Vendor risk is kept per organization, apart from purchasing vendors
 
-- **Status:** Accepted (implementer's design)
+- **Status:** Accepted (implementer's design; amended by ADR-132: vendors are now assessments of a directory vendor)
 - **Date:** 2026-11-29
 
 ## Context

@@ -20761,6 +20761,16 @@
 						}
 					},
 					{
+						"name": "vendorId",
+						"in": "query",
+						"description": "Assessments of this directory vendor.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
 						"name": "offboarded",
 						"in": "query",
 						"description": "Offboarded vendors are left out unless asked for.",
@@ -20787,6 +20797,7 @@
 			},
 			"post": {
 				"tags": ["compliance"],
+				"summary": "Adds a vendor to an organization's register: its assessment of a\ndirectory vendor, given as `vendorId` (one you can see in the\ndirectory, or one the organization already uses) or by `name` (the\nprovider's vendor by that name, added to the directory if there's\nnone). A client's vendor is marked as used by it.",
 				"operationId": "create_grc_vendor",
 				"requestBody": {
 					"content": {
@@ -39878,7 +39889,8 @@
 		},
 		"/api/v1/vendors": {
 			"get": {
-				"tags": ["purchasing"],
+				"tags": ["vendors"],
+				"summary": "Vendors you can see, by name.",
 				"operationId": "list_vendors",
 				"parameters": [
 					{
@@ -39898,6 +39910,16 @@
 						"schema": {
 							"type": "boolean"
 						}
+					},
+					{
+						"name": "clientId",
+						"in": "query",
+						"description": "Only vendors this client uses.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {
@@ -39916,7 +39938,7 @@
 				}
 			},
 			"post": {
-				"tags": ["purchasing"],
+				"tags": ["vendors"],
 				"operationId": "create_vendor",
 				"requestBody": {
 					"content": {
@@ -39952,7 +39974,7 @@
 		},
 		"/api/v1/vendors/{id}": {
 			"get": {
-				"tags": ["purchasing"],
+				"tags": ["vendors"],
 				"operationId": "get_vendor",
 				"parameters": [
 					{
@@ -39978,7 +40000,7 @@
 				}
 			},
 			"put": {
-				"tags": ["purchasing"],
+				"tags": ["vendors"],
 				"operationId": "update_vendor",
 				"parameters": [
 					{
@@ -40014,12 +40036,132 @@
 				}
 			},
 			"delete": {
-				"tags": ["purchasing"],
-				"summary": "Removes a vendor with no orders; turn others off instead.",
+				"tags": ["vendors"],
+				"summary": "Removes a vendor with no purchase orders or risk assessments; turn\nothers off instead.",
 				"operationId": "delete_vendor",
 				"parameters": [
 					{
 						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/vendors/{id}/clients": {
+			"get": {
+				"tags": ["vendors"],
+				"summary": "The clients using a vendor (that you can see).",
+				"operationId": "list_vendor_clients",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/VendorClient"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["vendors"],
+				"summary": "Marks a client as using the vendor. Returns the vendor's clients.",
+				"operationId": "add_vendor_client",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AddVendorClient"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/VendorClient"
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/vendors/{id}/clients/{org_id}": {
+			"delete": {
+				"tags": ["vendors"],
+				"summary": "No longer marks a client as using the vendor; refused while the client\nhas a risk assessment of it or purchase orders to it.",
+				"operationId": "remove_vendor_client",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "org_id",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -42966,6 +43108,18 @@
 						}
 					}
 				]
+			},
+			"AddVendorClient": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A client below the vendor's provider."
+					}
+				},
+				"additionalProperties": false
 			},
 			"Added": {
 				"type": "object",
@@ -51761,7 +51915,8 @@
 				"properties": {
 					"orgId": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"description": "The provider organization whose directory it joins."
 					},
 					"vendor": {
 						"$ref": "#/components/schemas/VendorInput"
@@ -56685,6 +56840,7 @@
 				"type": "object",
 				"required": [
 					"id",
+					"vendorId",
 					"orgId",
 					"orgName",
 					"name",
@@ -56716,10 +56872,12 @@
 					},
 					"id": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"description": "The assessment."
 					},
 					"name": {
-						"type": "string"
+						"type": "string",
+						"description": "The directory vendor's name and website."
 					},
 					"nextReviewOn": {
 						"type": "string",
@@ -56759,6 +56917,11 @@
 					},
 					"status": {
 						"$ref": "#/components/schemas/GrcVendorStatus"
+					},
+					"vendorId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The directory vendor assessed."
 					},
 					"versionMarker": {
 						"type": "string",
@@ -56828,7 +56991,7 @@
 			},
 			"GrcVendorInput": {
 				"type": "object",
-				"required": ["orgId", "name", "criticality"],
+				"required": ["orgId", "criticality"],
 				"properties": {
 					"criticality": {
 						"$ref": "#/components/schemas/GrcVendorCriticality"
@@ -56837,7 +57000,8 @@
 						"type": ["string", "null"]
 					},
 					"name": {
-						"type": "string"
+						"type": ["string", "null"],
+						"description": "Or, when adding one, the vendor's name: the provider's directory\nvendor by that name, added to the directory (with `website`) if\nthere's none. Change the name and website in the directory."
 					},
 					"notes": {
 						"type": ["string", "null"]
@@ -56855,7 +57019,8 @@
 						"format": "int32"
 					},
 					"service": {
-						"type": ["string", "null"]
+						"type": ["string", "null"],
+						"description": "What they provide to this organization."
 					},
 					"status": {
 						"oneOf": [
@@ -56866,6 +57031,11 @@
 								"type": "null"
 							}
 						]
+					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The directory vendor to assess (when adding one)."
 					},
 					"website": {
 						"type": ["string", "null"]
@@ -78326,7 +78496,17 @@
 			},
 			"Vendor": {
 				"type": "object",
-				"required": ["id", "orgId", "name", "currency", "active", "openOrders", "createdAt"],
+				"required": [
+					"id",
+					"orgId",
+					"name",
+					"currency",
+					"active",
+					"openOrders",
+					"clients",
+					"assessments",
+					"createdAt"
+				],
 				"properties": {
 					"accountNumber": {
 						"type": ["string", "null"]
@@ -78337,9 +78517,23 @@
 					"address": {
 						"type": ["string", "null"]
 					},
+					"assessments": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Vendor risk assessments of it (that you can see)."
+					},
+					"clients": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Clients marked as using it (that you can see)."
+					},
 					"createdAt": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"criticality": {
+						"type": ["string", "null"],
+						"description": "The highest criticality among its active risk assessments: `low`,\n`medium`, `high` or `critical`."
 					},
 					"currency": {
 						"type": "string"
@@ -78364,7 +78558,8 @@
 					},
 					"orgId": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"description": "The provider organization it belongs to."
 					},
 					"paymentTerms": {
 						"type": ["string", "null"]
@@ -78374,6 +78569,34 @@
 					},
 					"website": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"VendorClient": {
+				"type": "object",
+				"description": "A client marked as using a vendor.",
+				"required": ["orgId", "orgName", "orders", "createdAt"],
+				"properties": {
+					"assessmentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The client's vendor risk assessment of it, if there is one."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"orders": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The client's purchase orders to it."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
 					}
 				}
 			},
@@ -79116,8 +79339,12 @@
 			"description": "Locations, stocked items, serial numbers, movements and allocations (the inventory module)"
 		},
 		{
+			"name": "vendors",
+			"description": "The vendors directory (ADR-132): the companies you buy from and that you and your clients depend on, and which clients use each"
+		},
+		{
 			"name": "purchasing",
-			"description": "Vendors and purchase orders: approval, ordering and receiving into inventory (the inventory module)"
+			"description": "Purchase orders to directory vendors: approval, ordering and receiving into inventory (the inventory module)"
 		},
 		{
 			"name": "billing",
