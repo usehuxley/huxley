@@ -10342,6 +10342,64 @@ export interface paths {
 		patch: operations['update_project_phase'];
 		trace?: never;
 	};
+	'/api/v1/projects/{id}/qc': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an item to a project's QC/QA checklist, for the project as a whole
+		 *     or one phase.
+		 */
+		post: operations['add_project_qc_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/qc/{item}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a QC item. */
+		delete: operations['delete_project_qc_item'];
+		options?: never;
+		head?: never;
+		/** Rewords a QC item or moves it to another phase. */
+		patch: operations['update_project_qc_item'];
+		trace?: never;
+	};
+	'/api/v1/projects/{id}/qc/{item}/check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Checks a QC item off as confirmed by you (now, with an optional note),
+		 *     or undoes that. Audited.
+		 */
+		post: operations['check_project_qc_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/projects/{id}/scope-changes': {
 		parameters: {
 			query?: never;
@@ -22548,6 +22606,15 @@ export interface components {
 			templateId?: string | null;
 			thresholds?: number[] | null;
 		};
+		/** @description An item to add to a project's QC/QA checklist. */
+		NewProjectQcItem: {
+			/**
+			 * Format: uuid
+			 * @description The phase it checks (none: the project as a whole).
+			 */
+			phaseId?: string | null;
+			title: string;
+		};
 		NewQuestion: {
 			question: string;
 			sectionKey?: string | null;
@@ -24402,6 +24469,12 @@ export interface components {
 			phases: components['schemas']['ProjectPhase'][];
 			portalVisible: boolean;
 			progress: components['schemas']['Progress'];
+			/** @description Its QC/QA checklist, project-wide items first, then by phase. */
+			qcItems: components['schemas']['ProjectQcItem'][];
+			/** @description QC items checked off of all. */
+			qcProgress: components['schemas']['Progress'];
+			/** @description It can't be marked completed until every QC item is checked. */
+			qcRequired: boolean;
 			scopeChanges: components['schemas']['ScopeChange'][];
 			startOn: string;
 			status: string;
@@ -24448,6 +24521,8 @@ export interface components {
 			managerUserId?: string | null;
 			name?: string | null;
 			portalVisible?: boolean | null;
+			/** @description Whether it can be completed only once every QC item is checked. */
+			qcRequired?: boolean | null;
 			status?: string | null;
 			thresholds?: number[] | null;
 			/** Format: int32 */
@@ -24472,6 +24547,36 @@ export interface components {
 			position: number;
 			/** Format: double */
 			usedHours: number;
+		};
+		/** @description Checking an item off (or undoing that), with an optional note. */
+		ProjectQcCheck: {
+			checked: boolean;
+			note?: string | null;
+		};
+		/** @description An item on a project's QC/QA checklist, and who confirmed it. */
+		ProjectQcItem: {
+			/** Format: date-time */
+			checkedAt?: string | null;
+			/** Format: uuid */
+			checkedBy?: string | null;
+			checkedByName?: string | null;
+			/** Format: uuid */
+			id: string;
+			note?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The phase it checks (none: the project as a whole).
+			 */
+			phaseId?: string | null;
+			title: string;
+		};
+		/** @description Changes to a QC item (send what changes). */
+		ProjectQcItemChanges: {
+			/** @description Make it about the project as a whole. */
+			clearPhase?: boolean;
+			/** Format: uuid */
+			phaseId?: string | null;
+			title?: string | null;
 		};
 		ProjectTask: {
 			assigneeName?: string | null;
@@ -27778,6 +27883,8 @@ export interface components {
 		Structure: {
 			milestones?: components['schemas']['TemplateMilestone'][];
 			phases?: components['schemas']['TemplatePhase'][];
+			/** @description QC/QA checklist items for the project as a whole. */
+			qc?: string[];
 		};
 		/** @enum {string} */
 		SubmissionStatus: 'pending' | 'approved' | 'rejected' | 'withdrawn';
@@ -28083,6 +28190,8 @@ export interface components {
 			/** Format: double */
 			budgetHours?: number | null;
 			name: string;
+			/** @description QC/QA checklist items for the phase. */
+			qc?: string[];
 			tasks?: components['schemas']['TemplateTask'][];
 		};
 		/** @description A skill a template task needs, at a level (1 learning … 4 expert). */
@@ -49814,6 +49923,129 @@ export interface operations {
 		requestBody: {
 			content: {
 				'application/json': components['schemas']['PhaseChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProjectQcItem'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+		};
+	};
+	update_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProjectQcItemChanges'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Project'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	check_project_qc_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				item: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProjectQcCheck'];
 			};
 		};
 		responses: {

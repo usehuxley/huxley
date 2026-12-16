@@ -3619,6 +3619,190 @@ async fn project_phases_are_added_renamed_reordered_and_removed() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn project_qc_is_checked_off_before_completion() {
+    let Some(s) = setup().await else { return };
+    onboarding_template(&s).await; // turns projects on
+    let template = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/project-templates",
+            Some(json!({
+                "orgId": s.provider, "name": unique("Firewall swap"),
+                "structure": {
+                    "phases": [ { "name": "Cutover", "tasks": [ { "key": "swap", "title": "Swap it" } ],
+                                  "qc": ["Rules match the old firewall"] } ],
+                    "qc": ["Client signed off"]
+                }
+            })),
+        )
+        .await;
+    let project = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/projects",
+            Some(json!({ "orgId": s.acme, "name": "Acme firewall", "startOn": "2026-12-01", "templateId": template["id"] })),
+        )
+        .await;
+    let id = project["id"].as_str().unwrap().to_owned();
+    let url = format!("/api/v1/projects/{id}");
+    assert_eq!(project["qcRequired"], true);
+    assert_eq!(project["qcProgress"], json!({ "done": 0, "total": 2 }));
+    let items = project["qcItems"].as_array().unwrap();
+    assert_eq!(items[0]["title"], "Client signed off");
+    assert_eq!(items[0]["phaseId"], Value::Null);
+    assert_eq!(items[1]["phaseId"], project["phases"][0]["id"]);
+    // The manager adds one; a technician can't, but checks them off.
+    let p = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("{url}/qc"),
+            Some(json!({ "title": "Labels on the cables", "phaseId": project["phases"][0]["id"] })),
+        )
+        .await;
+    let item = |p: &Value, title: &str| {
+        p["qcItems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["title"] == title)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let labels = item(&p, "Labels on the cables");
+    let (ada, ada_email) = user(&s.pools, Some(("technician", s.provider))).await;
+    let ada_cookie = login(&s.app, &ada_email).await;
+    let (status, _) = s
+        .call(
+            &ada_cookie,
+            "POST",
+            &format!("{url}/qc"),
+            Some(json!({ "title": "Nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let p = s
+        .ok(
+            &ada_cookie,
+            "POST",
+            &format!("{url}/qc/{labels}/check"),
+            Some(json!({ "checked": true, "note": " Photo in the ticket " })),
+        )
+        .await;
+    let checked = p["qcItems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == labels.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&checked["checkedBy"], &checked["note"]),
+        (&json!(ada), &json!("Photo in the ticket"))
+    );
+    assert!(checked["checkedAt"].is_string());
+    // Completing it waits on the other two.
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "PATCH",
+            &url,
+            Some(json!({ "status": "completed", "version": p["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(problem.to_string().contains("2 QC items"), "{problem}");
+    for title in ["Client signed off", "Rules match the old firewall"] {
+        s.ok(
+            &ada_cookie,
+            "POST",
+            &format!("{url}/qc/{}/check", item(&p, title)),
+            Some(json!({ "checked": true })),
+        )
+        .await;
+    }
+    // Undone, it blocks again; then removed, it doesn't.
+    let p = s
+        .ok(
+            &ada_cookie,
+            "POST",
+            &format!("{url}/qc/{labels}/check"),
+            Some(json!({ "checked": false })),
+        )
+        .await;
+    assert_eq!(p["qcProgress"], json!({ "done": 2, "total": 3 }));
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PATCH",
+            &url,
+            Some(json!({ "status": "completed", "version": p["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let p = s
+        .ok(&s.owner, "DELETE", &format!("{url}/qc/{labels}"), None)
+        .await;
+    let p = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &url,
+            Some(json!({ "status": "completed", "version": p["version"] })),
+        )
+        .await;
+    assert_eq!(p["status"], "completed");
+    // A project that doesn't require it completes with items open.
+    let other = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/projects",
+            Some(json!({ "orgId": s.acme, "name": "Acme firewall 2", "startOn": "2026-12-01", "templateId": template["id"] })),
+        )
+        .await;
+    let other_url = format!("/api/v1/projects/{}", other["id"].as_str().unwrap());
+    let other = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &other_url,
+            Some(json!({ "qcRequired": false, "version": other["version"] })),
+        )
+        .await;
+    s.ok(
+        &s.owner,
+        "PATCH",
+        &other_url,
+        Some(json!({ "status": "completed", "version": other["version"] })),
+    )
+    .await;
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE target_id = $1 AND action LIKE 'project.qc%' ORDER BY action",
+    )
+    .bind(Uuid::parse_str(&id).unwrap())
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "project.qc_checked",
+            "project.qc_checked",
+            "project.qc_checked",
+            "project.qc_item_added",
+            "project.qc_item_deleted",
+            "project.qc_unchecked"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn scope_changes_are_submitted_decided_and_grow_the_budget() {
     let Some(s) = setup().await else { return };
     let template = onboarding_template(&s).await;

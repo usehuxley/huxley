@@ -8,6 +8,7 @@
 	import Board from '#lib/projects/Board.svelte';
 	import MonthCalendar from '#lib/projects/MonthCalendar.svelte';
 	import ScopeChanges from '#lib/projects/ScopeChanges.svelte';
+	import QcChecklist from '#lib/projects/QcChecklist.svelte';
 	import StatusReports from '#lib/projects/StatusReports.svelte';
 	import Timeline from '#lib/projects/Timeline.svelte';
 	import type { PageProps } from './$types';
@@ -493,6 +494,7 @@
 		</div>
 	</Card>
 
+	<QcChecklist project={p} canWrite={data.canWrite} canManage={data.canManage} />
 	<StatusReports reports={p.statusReports} canManage={data.canManage} />
 	<ScopeChanges changes={p.scopeChanges} canManage={data.canManage} />
 </div>
