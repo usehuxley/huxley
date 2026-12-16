@@ -18,7 +18,14 @@
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
-	import { cleanSpec, recordLabel, sourcesFor, type Mode, type ReportSpec } from './blocks.ts';
+	import {
+		cleanSpec,
+		recordLabel,
+		sourcesFor,
+		type Block,
+		type Mode,
+		type ReportSpec
+	} from './blocks.ts';
 	import ReportDesigner from './designer/ReportDesigner.svelte';
 	import ReportSettings from './designer/ReportSettings.svelte';
 
