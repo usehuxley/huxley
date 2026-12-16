@@ -1,4 +1,5 @@
 import { api } from '#lib/server/api.ts';
+import { homeOrg } from '#lib/dashboards/server.ts';
 import { toPlatformStatus } from '#lib/status.ts';
 import { isApiProblem } from '@usehuxley/api-client';
 import type { PageServerLoad } from './$types';
@@ -24,7 +25,10 @@ export const load: PageServerLoad = async (event) => {
 	const can = (p: string) => user.grantedPermissions.includes(p);
 	const desk = user.activeModules.includes('servicedesk') && can('ticket:read');
 	const client = api(event);
-	const [status, work, approvals, runs] = await Promise.all([
+	// The home page's widgets (ADR-134): the layout set at your top
+	// organization or above, each widget with your own numbers.
+	const home = can('dashboard:read') ? await homeOrg(event) : null;
+	const [status, work, approvals, runs, widgets] = await Promise.all([
 		platformStatus(event),
 		desk
 			? client
@@ -41,6 +45,14 @@ export const load: PageServerLoad = async (event) => {
 					.GET('/api/v1/runs', { params: { query: { limit: 30 } } })
 					.then((r) => (r.data ?? []).filter((run) => run.actorId === user.id).slice(0, 5))
 					.catch(() => [])
+			: [],
+		home
+			? client
+					.GET('/api/v1/widget-layouts/{place}/view', {
+						params: { path: { place: 'home' }, query: { orgId: home } }
+					})
+					.then((r) => r.data?.cells ?? [])
+					.catch(() => [])
 			: []
 	]);
 	// The workflows' names, for the runs.
@@ -55,6 +67,8 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		status,
 		work,
+		widgets,
+		homeOrg: home,
 		approvals,
 		runs: runs.map((run) => ({
 			...run,

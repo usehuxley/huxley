@@ -18,6 +18,7 @@
 		tray
 	} from '@usehuxley/ui';
 	import VaultPanel from '#lib/vault/VaultPanel.svelte';
+	import { WidgetGrid } from '@usehuxley/widgets';
 	import AgreementsPanel from '#lib/agreements/AgreementsPanel.svelte';
 	import PortalPanel from '#lib/portal/PortalPanel.svelte';
 	import AccountTeamCard from '#lib/crm/AccountTeamCard.svelte';
@@ -173,6 +174,21 @@
 	>
 		{#snippet panel(value)}
 			{#if value === 'overview'}
+				{#if data.widgets.length > 0}
+					<WidgetGrid cells={data.widgets} label="Client widgets" />
+				{/if}
+				{#if isClient && data.user.grantedPermissions.includes('dashboard:manage')}
+					<p class="text-right text-[12.5px]">
+						<a
+							href="{resolve('/(app)/widget-layouts/[place]', {
+								place: 'company'
+							})}?org={data.org.id}"
+							class="font-semibold text-accent hover:underline"
+						>
+							{data.widgets.length > 0 ? 'Edit Client Widgets' : 'Add Widgets to Client Pages'}
+						</a>
+					</p>
+				{/if}
 				{#if data.health}<HealthCard health={data.health} />{/if}
 				<ActionsCard actions={data.actions} orgId={data.org.id} />
 				<Card title="Company details">

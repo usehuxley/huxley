@@ -2809,6 +2809,40 @@
 				]
 			}
 		},
+		"/api/portal/v1/widgets": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The widgets on your portal's home page, with your company's numbers\n(client admins). Only library widgets published for the portal show,\nover the portal's sources, for your company alone.",
+				"operationId": "portal_widgets",
+				"parameters": [
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range, e.g. `last_30_days` (default: the layout's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LayoutView"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/v1/account-team-roles": {
 			"get": {
 				"tags": ["crm"],
@@ -40445,6 +40479,172 @@
 				}
 			}
 		},
+		"/api/v1/widget-layouts/{place}": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "A place's layout (`home`, `company` or `portal`) for an organization:\nits own, or the nearest above it.",
+				"operationId": "get_widget_layout",
+				"parameters": [
+					{
+						"name": "place",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization the page is for (its layout, or the nearest above).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range (default: the layout's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LayoutFound"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Sets a place's layout at an organization (for it and those below that\nset none). The portal's places only library widgets published for it.",
+				"operationId": "set_widget_layout",
+				"parameters": [
+					{
+						"name": "place",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetLayoutRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LayoutFound"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["analytics"],
+				"summary": "Takes a place's layout at an organization away: the one above applies.",
+				"operationId": "clear_widget_layout",
+				"parameters": [
+					{
+						"name": "place",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/widget-layouts/{place}/view": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "A place's page for an organization, rendered for you.",
+				"operationId": "view_widget_layout",
+				"parameters": [
+					{
+						"name": "place",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization the page is for (its layout, or the nearest above).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range (default: the layout's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LayoutView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/widgets": {
 			"get": {
 				"tags": ["analytics"],
@@ -61145,6 +61345,58 @@
 					}
 				}
 			},
+			"LayoutFound": {
+				"type": "object",
+				"description": "A place's layout for an organization, with the library widgets it places.",
+				"required": ["here", "library"],
+				"properties": {
+					"here": {
+						"type": "boolean",
+						"description": "Set at the organization asked about (not inherited)."
+					},
+					"layout": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/WidgetLayout",
+								"description": "None: no layout here or above."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"library": {
+						"type": "object",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/LibraryWidget"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"LayoutView": {
+				"type": "object",
+				"description": "A page as it shows: the layout's cells, each widget run with your own\naccess (on a client's page or the portal's, limited to that company).",
+				"required": ["range", "cells"],
+				"properties": {
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RenderedCell"
+						}
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where the layout is set (none: no layout)."
+					},
+					"range": {
+						"type": "string"
+					}
+				}
+			},
 			"Lead": {
 				"type": "object",
 				"required": [
@@ -64340,6 +64592,10 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PlaceText": {
+				"$ref": "#/components/schemas/WidgetPlace",
+				"description": "A place read from its column."
 			},
 			"PlanHidden": {
 				"type": "object",
@@ -74837,6 +75093,20 @@
 				},
 				"additionalProperties": false
 			},
+			"SetLayoutRequest": {
+				"type": "object",
+				"required": ["orgId", "spec"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec"
+					}
+				},
+				"additionalProperties": false
+			},
 			"SetModuleRequest": {
 				"type": "object",
 				"required": ["enabled"],
@@ -80094,6 +80364,40 @@
 				"type": "string",
 				"description": "How a widget shows its answer.",
 				"enum": ["number", "table", "bar", "line", "area", "pie", "code"]
+			},
+			"WidgetLayout": {
+				"type": "object",
+				"description": "A place's layout at an organization.",
+				"required": ["orgId", "orgName", "place", "spec", "updatedAt"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where it's set (the organization asked about, or one above it)."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"place": {
+						"$ref": "#/components/schemas/PlaceText"
+					},
+					"spec": {
+						"$ref": "#/components/schemas/DashboardSpec"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"updatedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				}
+			},
+			"WidgetPlace": {
+				"type": "string",
+				"description": "Where a layout shows.",
+				"enum": ["home", "company", "portal"]
 			},
 			"WidgetResult": {
 				"type": "object",

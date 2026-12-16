@@ -4,7 +4,7 @@ import { scoreFrom } from '#lib/server/csat.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const [tickets, approvals, nps] = await Promise.all([
+	const [tickets, approvals, nps, widgets] = await Promise.all([
 		api(event)
 			.GET('/api/portal/v1/tickets', { params: { query: { status: 'open' } } })
 			.catch(() => ({ data: undefined })),
@@ -13,12 +13,17 @@ export const load: PageServerLoad = async (event) => {
 			.catch(() => ({ data: undefined })),
 		api(event)
 			.GET('/api/portal/v1/me/nps')
+			.catch(() => ({ data: undefined })),
+		// Widgets published to the portal (ADR-134), for client admins.
+		api(event)
+			.GET('/api/portal/v1/widgets')
 			.catch(() => ({ data: undefined }))
 	]);
 	return {
 		open: (tickets.data ?? []).slice(0, 5),
 		waiting: (approvals.data ?? []).filter((a) => a.status === 'pending').length,
-		nps: nps.data ?? null
+		nps: nps.data ?? null,
+		widgets: widgets.data?.cells ?? []
 	};
 };
 

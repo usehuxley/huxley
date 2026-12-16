@@ -10,6 +10,7 @@
 		'/(app)/report-blocks/[id]',
 		'/(app)/widgets/[id]',
 		'/(app)/dashboards/[id]/edit',
+		'/(app)/widget-layouts/[place]',
 		'/(app)/tickets/[id]',
 		'/(app)/engine/studio/[id]'
 	];

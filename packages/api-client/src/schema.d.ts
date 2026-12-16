@@ -1237,6 +1237,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/widgets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The widgets on your portal's home page, with your company's numbers
+		 *     (client admins). Only library widgets published for the portal show,
+		 *     over the portal's sources, for your company alone.
+		 */
+		get: operations['portal_widgets'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/account-team-roles': {
 		parameters: {
 			query?: never;
@@ -14837,6 +14858,48 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/widget-layouts/{place}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A place's layout (`home`, `company` or `portal`) for an organization:
+		 *     its own, or the nearest above it.
+		 */
+		get: operations['get_widget_layout'];
+		/**
+		 * Sets a place's layout at an organization (for it and those below that
+		 *     set none). The portal's places only library widgets published for it.
+		 */
+		put: operations['set_widget_layout'];
+		post?: never;
+		/** Takes a place's layout at an organization away: the one above applies. */
+		delete: operations['clear_widget_layout'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widget-layouts/{place}/view': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A place's page for an organization, rendered for you. */
+		get: operations['view_widget_layout'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/widgets': {
 		parameters: {
 			query?: never;
@@ -23295,6 +23358,28 @@ export interface components {
 			/** @description `queued`, `running`, `succeeded`, `failed` or `cancelled`. */
 			status: string;
 		};
+		/** @description A place's layout for an organization, with the library widgets it places. */
+		LayoutFound: {
+			/** @description Set at the organization asked about (not inherited). */
+			here: boolean;
+			layout?: components['schemas']['WidgetLayout'] | null;
+			library: {
+				[key: string]: components['schemas']['LibraryWidget'];
+			};
+		};
+		/**
+		 * @description A page as it shows: the layout's cells, each widget run with your own
+		 *     access (on a client's page or the portal's, limited to that company).
+		 */
+		LayoutView: {
+			cells: components['schemas']['RenderedCell'][];
+			/**
+			 * Format: uuid
+			 * @description Where the layout is set (none: no layout).
+			 */
+			orgId?: string | null;
+			range: string;
+		};
 		Lead: {
 			companyName: string;
 			/** Format: date-time */
@@ -24722,6 +24807,8 @@ export interface components {
 			/** @description Every entry's id, in the new order. */
 			ids: string[];
 		};
+		/** @description A place read from its column. */
+		PlaceText: components['schemas']['WidgetPlace'];
 		/** @description Items needed of a kind the caller can't view: only how many. */
 		PlanHidden: {
 			count: number;
@@ -28907,6 +28994,11 @@ export interface components {
 			/** @description Tag names (matched ignoring case). Up to 50. */
 			names: string[];
 		};
+		SetLayoutRequest: {
+			/** Format: uuid */
+			orgId: string;
+			spec: components['schemas']['DashboardSpec'];
+		};
 		SetModuleRequest: {
 			enabled: boolean;
 			/**
@@ -31209,6 +31301,26 @@ export interface components {
 		 * @enum {string}
 		 */
 		WidgetChart: 'number' | 'table' | 'bar' | 'line' | 'area' | 'pie' | 'code';
+		/** @description A place's layout at an organization. */
+		WidgetLayout: {
+			/**
+			 * Format: uuid
+			 * @description Where it's set (the organization asked about, or one above it).
+			 */
+			orgId: string;
+			orgName: string;
+			place: components['schemas']['PlaceText'];
+			spec: components['schemas']['DashboardSpec'];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: uuid */
+			updatedBy?: string | null;
+		};
+		/**
+		 * @description Where a layout shows.
+		 * @enum {string}
+		 */
+		WidgetPlace: 'home' | 'company' | 'portal';
 		/** @description A widget's answer, or why there's none. */
 		WidgetResult: {
 			answer?: components['schemas']['AnalyticsResult'] | null;
@@ -33384,6 +33496,28 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_widgets: {
+		parameters: {
+			query?: {
+				/** @description A named range, e.g. `last_30_days` (default: the layout's). */
+				range?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LayoutView'];
 				};
 			};
 		};
@@ -60922,6 +61056,112 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_widget_layout: {
+		parameters: {
+			query: {
+				/** @description The organization the page is for (its layout, or the nearest above). */
+				orgId: string;
+				/** @description A named range (default: the layout's). */
+				range?: string;
+			};
+			header?: never;
+			path: {
+				place: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LayoutFound'];
+				};
+			};
+		};
+	};
+	set_widget_layout: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				place: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetLayoutRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LayoutFound'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	clear_widget_layout: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path: {
+				place: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	view_widget_layout: {
+		parameters: {
+			query: {
+				/** @description The organization the page is for (its layout, or the nearest above). */
+				orgId: string;
+				/** @description A named range (default: the layout's). */
+				range?: string;
+			};
+			header?: never;
+			path: {
+				place: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LayoutView'];
 				};
 			};
 		};
