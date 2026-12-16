@@ -78,6 +78,18 @@ test.describe('settings (as the bootstrap owner)', () => {
 		expect(rows.filter((r) => !r.includes(',role.assigned,'))).toEqual([]);
 	});
 
+	test('the platform status is in Settings, not on the home page', async ({ page }) => {
+		await signIn(page);
+		await expect(page.getByText('Operational')).toHaveCount(0);
+
+		await page.goto('/settings/modules');
+		const menu = page.getByRole('complementary', { name: 'Settings menu' });
+		await menu.getByRole('link', { name: 'Platform Status' }).click();
+		await expect(page).toHaveURL(/\/settings\/status$/);
+		await expect(page.getByText('Operational')).toBeVisible();
+		await expect(page.getByText(/^API version .+ is ready\.$/)).toBeVisible();
+	});
+
 	test('owner turns a module on with its dependencies, then off', async ({ page }) => {
 		// Starts from an install with every module off, and changes the
 		// instance's modules: only in that run of the suite.
