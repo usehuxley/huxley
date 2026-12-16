@@ -1237,6 +1237,65 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account-team-roles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The roles people can hold on account teams, in order. Needs `crm:read`
+		 *     somewhere, or `crm:configure`.
+		 */
+		get: operations['list_team_roles'];
+		put?: never;
+		/** Adds an account team role. Needs `crm:configure`. */
+		post: operations['create_team_role'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/account-team-roles/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames an account team role; send back the `version` you read. */
+		put: operations['update_team_role'];
+		post?: never;
+		/**
+		 * Archives an account team role: no longer offered; the people holding
+		 *     it keep it until they're taken off.
+		 */
+		delete: operations['archive_team_role'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/account-team/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Takes someone off a client's account team in one role. */
+		delete: operations['remove_from_account_team'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/activities': {
 		parameters: {
 			query?: never;
@@ -9335,6 +9394,30 @@ export interface paths {
 		patch: operations['update_org'];
 		trace?: never;
 	};
+	'/api/v1/orgs/{id}/account-team': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A client's account team: who looks after it, and as what. One person
+		 *     may hold several roles, and a role may have several people.
+		 */
+		get: operations['list_account_team'];
+		put?: never;
+		/**
+		 * Puts someone on a client's account team in a role (a role they hold
+		 *     already comes back unchanged).
+		 */
+		post: operations['add_to_account_team'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/orgs/{id}/archive': {
 		parameters: {
 			query?: never;
@@ -15052,6 +15135,51 @@ export interface components {
 			 *     business terms: what the contact reads and accepts.
 			 */
 			statement: string;
+		};
+		AccountTeamInput: {
+			/**
+			 * Format: uuid
+			 * @description A role from the list, not archived.
+			 */
+			roleId: string;
+			/**
+			 * Format: uuid
+			 * @description A person (not a service account), active.
+			 */
+			userId: string;
+		};
+		/** @description Someone on a client's account team, in one role. */
+		AccountTeamMember: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			roleId: string;
+			roleName: string;
+			userEmail: string;
+			/** Format: uuid */
+			userId: string;
+			userName: string;
+		};
+		/** @description A role on an account team. */
+		AccountTeamRole: {
+			archived: boolean;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			version: number;
+		};
+		AccountTeamRoleInput: {
+			name: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
 		};
 		AccountingMapping: {
 			/** Format: uuid */
@@ -31802,6 +31930,138 @@ export interface operations {
 			};
 		};
 	};
+	list_team_roles: {
+		parameters: {
+			query?: {
+				/** @description Include archived ones. */
+				archived?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'][];
+				};
+			};
+		};
+	};
+	create_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamRoleInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamRoleInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamRole'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_team_role: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	remove_from_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_activities: {
 		parameters: {
 			query?: {
@@ -48249,6 +48509,68 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamMember'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_to_account_team: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccountTeamInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountTeamMember'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

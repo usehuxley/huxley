@@ -620,3 +620,130 @@ async fn an_organizations_users_are_its_role_assignments() {
     let (status, _) = s.call(&other, "GET", &at_acme, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn account_teams_put_people_on_clients_in_roles() {
+    let Some(s) = setup().await else { return };
+    let (tech_id, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+    let (other_id, _) = user(&s.pools, Some(("technician", s.acme))).await;
+
+    // The seeded roles, readable with crm:read; kept with crm:configure.
+    let (status, roles) = s
+        .call(&tech, "GET", "/api/v1/account-team-roles", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{roles}");
+    let named = |name: &str| {
+        roles
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {roles}"))["id"]
+            .clone()
+    };
+    let manager = named("Account Manager");
+    let primary = named("Primary Technician");
+    named("Backup Technician");
+    named("vCIO");
+    let extra = new_team_role(&s, &tech).await;
+
+    // One person in two roles, and a role with two people.
+    let team = format!("/api/v1/orgs/{}/account-team", s.acme);
+    let add = async |user: Uuid, role: &Value| {
+        s.call(
+            &tech,
+            "POST",
+            &team,
+            Some(json!({ "userId": user, "roleId": role })),
+        )
+        .await
+    };
+    let (status, first) = add(tech_id, &manager).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(first["roleName"], "Account Manager");
+    assert_eq!(first["userName"], "Crm User");
+    let (_, again) = add(tech_id, &manager).await;
+    assert_eq!(again["id"], first["id"], "holding it already is fine");
+    add(tech_id, &primary).await;
+    add(other_id, &primary).await;
+    let (status, listed) = s.call(&tech, "GET", &team, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let roles_held: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["roleName"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        roles_held,
+        [
+            "Account Manager",
+            "Primary Technician",
+            "Primary Technician"
+        ]
+    );
+
+    // Not a person, or not a client they can see.
+    let (status, _) = add(Uuid::now_v7(), &manager).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &tech,
+            "POST",
+            &format!("/api/v1/orgs/{}/account-team", s.globex),
+            Some(json!({ "userId": tech_id, "roleId": manager })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Taken off one role; an archived role is no longer offered.
+    let (status, _) = s
+        .call(
+            &tech,
+            "DELETE",
+            &format!("/api/v1/account-team/{}", first["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, listed) = s.call(&tech, "GET", &team, None).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    let extra_path = format!(
+        "/api/v1/account-team-roles/{}",
+        extra["id"].as_str().unwrap()
+    );
+    let (status, _) = s.call(&s.owner, "DELETE", &extra_path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = add(tech_id, &extra["id"]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A new account team role, made by the owner (`crm:configure`), not
+/// `tech`; names are unique.
+async fn new_team_role(s: &Setup, tech: &str) -> Value {
+    let made = json!({ "name": unique("Escalations") });
+    let (status, _) = s
+        .call(
+            tech,
+            "POST",
+            "/api/v1/account-team-roles",
+            Some(made.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, extra) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/account-team-roles",
+            Some(made.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{extra}");
+    let (status, _) = s
+        .call(&s.owner, "POST", "/api/v1/account-team-roles", Some(made))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "names are unique");
+    extra
+}

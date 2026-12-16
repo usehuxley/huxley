@@ -2809,6 +2809,170 @@
 				]
 			}
 		},
+		"/api/v1/account-team-roles": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "The roles people can hold on account teams, in order. Needs `crm:read`\nsomewhere, or `crm:configure`.",
+				"operationId": "list_team_roles",
+				"parameters": [
+					{
+						"name": "archived",
+						"in": "query",
+						"description": "Include archived ones.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AccountTeamRole"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["crm"],
+				"summary": "Adds an account team role. Needs `crm:configure`.",
+				"operationId": "create_team_role",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamRoleInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamRole"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/account-team-roles/{id}": {
+			"put": {
+				"tags": ["crm"],
+				"summary": "Renames an account team role; send back the `version` you read.",
+				"operationId": "update_team_role",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamRoleInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamRole"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["crm"],
+				"summary": "Archives an account team role: no longer offered; the people holding\nit keep it until they're taken off.",
+				"operationId": "archive_team_role",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/account-team/{id}": {
+			"delete": {
+				"tags": ["crm"],
+				"summary": "Takes someone off a client's account team in one role.",
+				"operationId": "remove_from_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/activities": {
 			"get": {
 				"tags": ["sales"],
@@ -25309,6 +25473,93 @@
 				}
 			}
 		},
+		"/api/v1/orgs/{id}/account-team": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "A client's account team: who looks after it, and as what. One person\nmay hold several roles, and a role may have several people.",
+				"operationId": "list_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AccountTeamMember"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["crm"],
+				"summary": "Puts someone on a client's account team in a role (a role they hold\nalready comes back unchanged).",
+				"operationId": "add_to_account_team",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccountTeamInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccountTeamMember"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/orgs/{id}/archive": {
 			"post": {
 				"tags": ["orgs"],
@@ -41056,6 +41307,104 @@
 					"statement": {
 						"type": "string",
 						"description": "The risk, what it could cost, and what not fixing it means, in\nbusiness terms: what the contact reads and accepts."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccountTeamInput": {
+				"type": "object",
+				"required": ["userId", "roleId"],
+				"properties": {
+					"roleId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A role from the list, not archived."
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A person (not a service account), active."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccountTeamMember": {
+				"type": "object",
+				"description": "Someone on a client's account team, in one role.",
+				"required": [
+					"id",
+					"orgId",
+					"userId",
+					"userName",
+					"userEmail",
+					"roleId",
+					"roleName",
+					"createdAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"roleId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"roleName": {
+						"type": "string"
+					},
+					"userEmail": {
+						"type": "string"
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"userName": {
+						"type": "string"
+					}
+				}
+			},
+			"AccountTeamRole": {
+				"type": "object",
+				"description": "A role on an account team.",
+				"required": ["id", "name", "archived", "version"],
+				"properties": {
+					"archived": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"AccountTeamRoleInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
 					}
 				},
 				"additionalProperties": false

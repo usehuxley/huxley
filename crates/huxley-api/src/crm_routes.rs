@@ -5,12 +5,13 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_crm::companies::{self, Company, CompanyInput, CompanySummary, Listing};
 use huxley_crm::contacts::{self, Contact, ContactCompany, ContactInput, ContactPage};
 use huxley_crm::sites::{self, Site, SiteInput};
+use huxley_crm::team::{self, AccountTeamInput, AccountTeamMember, TeamRole, TeamRoleInput};
 use huxley_crm::{CrmError, MODULE};
 use huxley_db::{OrgScope, begin_scoped};
 use serde::Deserialize;
@@ -27,6 +28,10 @@ pub fn org_routes() -> Router<AppState> {
         .route("/{id}/company", get(get_company).put(update_company))
         .route("/{id}/sites", get(list_sites).post(create_site))
         .route("/{id}/contacts", get(list_contacts).post(create_contact))
+        .route(
+            "/{id}/account-team",
+            get(list_account_team).post(add_to_account_team),
+        )
 }
 
 /// `/api/v1/companies`, `/api/v1/sites` and `/api/v1/contacts`.
@@ -42,6 +47,15 @@ pub fn record_routes() -> Router<AppState> {
             get(get_contact).put(update_contact).delete(archive_contact),
         )
         .route("/contacts/{id}/companies", put(set_contact_companies))
+        .route("/account-team/{id}", delete(remove_from_account_team))
+        .route(
+            "/account-team-roles",
+            get(list_team_roles).post(create_team_role),
+        )
+        .route(
+            "/account-team-roles/{id}",
+            put(update_team_role).delete(archive_team_role),
+        )
 }
 
 fn map(e: CrmError) -> ApiError {
@@ -436,4 +450,151 @@ pub async fn set_contact_companies(
         })
         .await?,
     ))
+}
+
+/// A client's account team: who looks after it, and as what. One person
+/// may hold several roles, and a role may have several people.
+#[utoipa::path(get, path = "/api/v1/orgs/{id}/account-team", tag = "crm",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = Vec<AccountTeamMember>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_account_team(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<AccountTeamMember>>> {
+    allow(&state, &authed, permissions::CRM_READ, id).await?;
+    Ok(Json(
+        scoped(&state, &authed, async |tx| team::members(tx, id).await).await?,
+    ))
+}
+
+/// Puts someone on a client's account team in a role (a role they hold
+/// already comes back unchanged).
+#[utoipa::path(post, path = "/api/v1/orgs/{id}/account-team", tag = "crm",
+    params(("id" = Uuid, Path)), request_body = AccountTeamInput,
+    responses((status = 201, body = AccountTeamMember), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn add_to_account_team(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<AccountTeamInput>,
+) -> ApiResult<(StatusCode, Json<AccountTeamMember>)> {
+    allow(&state, &authed, permissions::CRM_MANAGE, id).await?;
+    let ctx = authed.user.ctx.clone();
+    let added = scoped(&state, &authed, async |tx| {
+        team::add(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(added)))
+}
+
+/// Takes someone off a client's account team in one role.
+#[utoipa::path(delete, path = "/api/v1/account-team/{id}", tag = "crm",
+    params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove_from_account_team(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let org = owner(&state, "crm_account_team", id).await?;
+    allow(&state, &authed, permissions::CRM_MANAGE, org).await?;
+    let ctx = authed.user.ctx.clone();
+    scoped(&state, &authed, async |tx| team::remove(tx, &ctx, id).await).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamRoleParams {
+    /// Include archived ones.
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// The roles people can hold on account teams, in order. Needs `crm:read`
+/// somewhere, or `crm:configure`.
+#[utoipa::path(get, path = "/api/v1/account-team-roles", tag = "crm", params(TeamRoleParams),
+    responses((status = 200, body = Vec<TeamRole>)))]
+pub async fn list_team_roles(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<TeamRoleParams>,
+) -> ApiResult<Json<Vec<TeamRole>>> {
+    crate::module_routes::require_module(&state, MODULE).await?;
+    let granted = authed.principal.granted_anywhere();
+    if !granted.contains(&permissions::CRM_READ) && !granted.contains(&permissions::CRM_CONFIGURE) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(Json(
+        system(&state, async |tx| team::roles(tx, params.archived).await).await?,
+    ))
+}
+
+/// Adds an account team role. Needs `crm:configure`.
+#[utoipa::path(post, path = "/api/v1/account-team-roles", tag = "crm", request_body = TeamRoleInput,
+    responses((status = 201, body = TeamRole), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_team_role(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<TeamRoleInput>,
+) -> ApiResult<(StatusCode, Json<TeamRole>)> {
+    configure(&state, &authed).await?;
+    let ctx = authed.user.ctx.clone();
+    let made = system(&state, async |tx| team::create_role(tx, &ctx, &body).await).await?;
+    Ok((StatusCode::CREATED, Json(made)))
+}
+
+/// Renames an account team role; send back the `version` you read.
+#[utoipa::path(put, path = "/api/v1/account-team-roles/{id}", tag = "crm",
+    params(("id" = Uuid, Path)), request_body = TeamRoleInput,
+    responses((status = 200, body = TeamRole), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update_team_role(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TeamRoleInput>,
+) -> ApiResult<Json<TeamRole>> {
+    configure(&state, &authed).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            team::update_role(tx, &ctx, id, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Archives an account team role: no longer offered; the people holding
+/// it keep it until they're taken off.
+#[utoipa::path(delete, path = "/api/v1/account-team-roles/{id}", tag = "crm",
+    params(("id" = Uuid, Path)), responses((status = 204)))]
+pub async fn archive_team_role(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    configure(&state, &authed).await?;
+    let ctx = authed.user.ctx.clone();
+    system(&state, async |tx| team::archive_role(tx, &ctx, id).await).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The module is on and the caller holds `crm:configure`.
+async fn configure(state: &AppState, authed: &Authed) -> ApiResult<()> {
+    crate::module_routes::require_module(state, MODULE).await?;
+    authed.require_instance(permissions::CRM_CONFIGURE)
+}
+
+/// Runs `f` in a system-scoped transaction (the instance's role list).
+async fn system<T>(
+    state: &AppState,
+    f: impl AsyncFnOnce(&mut sqlx::PgConnection) -> Result<T, CrmError>,
+) -> ApiResult<T> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let value = f(&mut tx).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(value)
 }
