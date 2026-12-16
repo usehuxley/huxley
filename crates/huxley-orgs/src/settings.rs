@@ -103,6 +103,8 @@ settings! {
         "Quote numbers look like Q-1042.";
     INVOICE_PREFIX = "numbering.invoice_prefix", "Numbering", Prefix, Some("INV"), "Invoice prefix",
         "Invoice numbers look like INV-1042.";
+    ASSET_TAG_PREFIX = "numbering.asset_tag_prefix", "Numbering", Prefix, Some("ASSET"), "Asset tag prefix",
+        "Generated asset tags look like ASSET-00042. Each organization counts its own.";
 }
 
 pub fn def(key: &str) -> Option<&'static SettingDef> {

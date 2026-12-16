@@ -61,6 +61,7 @@ fn manual_desk(acme: Uuid, ws: Uuid) -> AssetInput {
         type_id: ws,
         name: "Bob's desk".into(),
         status: None,
+        asset_tag: None,
         serial_number: Some("sn-2".into()),
         hostname: None,
         manufacturer: None,

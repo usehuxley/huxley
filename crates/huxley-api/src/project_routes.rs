@@ -14,7 +14,8 @@ use huxley_servicedesk::DeskError;
 use huxley_servicedesk::project_scope::{self, ScopeChange, ScopeChangeInput};
 use huxley_servicedesk::project_templates::{self, Template, TemplateInput};
 use huxley_servicedesk::projects::{
-    self, NewProject, NewTask, Project, ProjectChanges, TaskChanges,
+    self, NewPhase, NewProject, NewQcItem, NewTask, PhaseChanges, Project, ProjectChanges, QcCheck,
+    QcItemChanges, TaskChanges,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -34,6 +35,18 @@ pub fn routes() -> Router<AppState> {
         .route("/projects/{id}", get(detail).patch(update))
         .route("/projects/{id}/tasks", post(add_task))
         .route("/projects/{id}/tasks/{ticket}", patch(update_task))
+        .route("/projects/{id}/phases", post(add_phase))
+        .route("/projects/{id}/phases/order", put(reorder_phases))
+        .route("/projects/{id}/qc", post(add_qc_item))
+        .route(
+            "/projects/{id}/qc/{item}",
+            patch(update_qc_item).delete(delete_qc_item),
+        )
+        .route("/projects/{id}/qc/{item}/check", post(check_qc_item))
+        .route(
+            "/projects/{id}/phases/{phase}",
+            patch(update_phase).delete(delete_phase),
+        )
         .route("/projects/{id}/scope-changes", post(create_scope_change))
         .route("/projects/{id}/status-reports", post(create_report))
         .route(
@@ -219,6 +232,177 @@ pub async fn add_task(
     })
     .await?;
     Ok((StatusCode::CREATED, Json(p)))
+}
+
+/// Adds a phase at the end of a project.
+#[utoipa::path(post, path = "/api/v1/projects/{id}/phases", operation_id = "add_project_phase", tag = "projects",
+    params(("id" = Uuid, Path)), request_body = NewPhase,
+    responses((status = 201, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn add_phase(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewPhase>,
+) -> ApiResult<(StatusCode, Json<Project>)> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    let p = system(&state, async |tx| {
+        projects::add_phase(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(p)))
+}
+
+/// Renames a phase or changes its budget.
+#[utoipa::path(patch, path = "/api/v1/projects/{id}/phases/{phase}", operation_id = "update_project_phase", tag = "projects",
+    params(("id" = Uuid, Path), ("phase" = Uuid, Path)), request_body = PhaseChanges,
+    responses((status = 200, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update_phase(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, phase)): Path<(Uuid, Uuid)>,
+    Json(body): Json<PhaseChanges>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::update_phase(tx, &ctx, id, phase, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Removes a phase; its tasks stay in the project, in no phase.
+#[utoipa::path(delete, path = "/api/v1/projects/{id}/phases/{phase}", operation_id = "delete_project_phase", tag = "projects",
+    params(("id" = Uuid, Path), ("phase" = Uuid, Path)), responses((status = 200, body = Project)))]
+pub async fn delete_phase(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, phase)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::delete_phase(tx, &ctx, id, phase).await
+        })
+        .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhaseOrder {
+    /// Every phase of the project, in the new order.
+    pub phase_ids: Vec<Uuid>,
+}
+
+/// Puts a project's phases in a new order.
+#[utoipa::path(put, path = "/api/v1/projects/{id}/phases/order", operation_id = "reorder_project_phases", tag = "projects",
+    params(("id" = Uuid, Path)), request_body = PhaseOrder,
+    responses((status = 200, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn reorder_phases(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PhaseOrder>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::reorder_phases(tx, &ctx, id, &body.phase_ids).await
+        })
+        .await?,
+    ))
+}
+
+/// Adds an item to a project's QC/QA checklist, for the project as a whole
+/// or one phase.
+#[utoipa::path(post, path = "/api/v1/projects/{id}/qc", operation_id = "add_project_qc_item", tag = "projects",
+    params(("id" = Uuid, Path)), request_body = NewQcItem,
+    responses((status = 201, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn add_qc_item(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewQcItem>,
+) -> ApiResult<(StatusCode, Json<Project>)> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    let p = system(&state, async |tx| {
+        projects::add_qc_item(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(p)))
+}
+
+/// Rewords a QC item or moves it to another phase.
+#[utoipa::path(patch, path = "/api/v1/projects/{id}/qc/{item}", operation_id = "update_project_qc_item", tag = "projects",
+    params(("id" = Uuid, Path), ("item" = Uuid, Path)), request_body = QcItemChanges,
+    responses((status = 200, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update_qc_item(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, item)): Path<(Uuid, Uuid)>,
+    Json(body): Json<QcItemChanges>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::update_qc_item(tx, &ctx, id, item, &body).await
+        })
+        .await?,
+    ))
+}
+
+/// Removes a QC item.
+#[utoipa::path(delete, path = "/api/v1/projects/{id}/qc/{item}", operation_id = "delete_project_qc_item", tag = "projects",
+    params(("id" = Uuid, Path), ("item" = Uuid, Path)), responses((status = 200, body = Project)))]
+pub async fn delete_qc_item(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, item)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::delete_qc_item(tx, &ctx, id, item).await
+        })
+        .await?,
+    ))
+}
+
+/// Checks a QC item off as confirmed by you (now, with an optional note),
+/// or undoes that. Audited.
+#[utoipa::path(post, path = "/api/v1/projects/{id}/qc/{item}/check", operation_id = "check_project_qc_item", tag = "projects",
+    params(("id" = Uuid, Path), ("item" = Uuid, Path)), request_body = QcCheck,
+    responses((status = 200, body = Project), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn check_qc_item(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, item)): Path<(Uuid, Uuid)>,
+    Json(body): Json<QcCheck>,
+) -> ApiResult<Json<Project>> {
+    let org = org_of(&state, "prj_projects", id).await?;
+    allowed(&state, &authed, org, permissions::PROJECT_WRITE).await?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        system(&state, async |tx| {
+            projects::check_qc_item(tx, &ctx, id, item, &body).await
+        })
+        .await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

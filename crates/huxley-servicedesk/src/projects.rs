@@ -119,6 +119,9 @@ pub struct ProjectChanges {
     /// Remove the expense budget.
     #[serde(default)]
     pub clear_cost_budget: bool,
+    /// Whether it can be completed only once every QC item is checked.
+    #[serde(default)]
+    pub qc_required: Option<bool>,
     pub version: i32,
 }
 
@@ -206,6 +209,7 @@ struct Row {
     template_id: Option<Uuid>,
     agreement_id: Option<Uuid>,
     agreement_name: Option<String>,
+    qc_required: bool,
     version: i32,
 }
 
@@ -250,7 +254,29 @@ pub struct Project {
     pub scope_changes: Vec<ScopeChange>,
     /// The latest status reports, newest first.
     pub status_reports: Vec<StatusReport>,
+    /// Its QC/QA checklist, project-wide items first, then by phase.
+    pub qc_items: Vec<QcItem>,
+    /// QC items checked off of all.
+    pub qc_progress: Progress,
+    /// It can't be marked completed until every QC item is checked.
+    pub qc_required: bool,
     pub version: i32,
+}
+
+/// An item on a project's QC/QA checklist, and who confirmed it.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProjectQcItem)]
+pub struct QcItem {
+    pub id: Uuid,
+    /// The phase it checks (none: the project as a whole).
+    pub phase_id: Option<Uuid>,
+    pub title: String,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub checked_at: Option<OffsetDateTime>,
+    pub checked_by: Option<Uuid>,
+    pub checked_by_name: Option<String>,
+    pub note: Option<String>,
 }
 
 const SELECT: &str = "SELECT p.id, p.org_id, o.name AS org_name, p.name, p.description, p.manager_user_id, \
@@ -261,7 +287,7 @@ const SELECT: &str = "SELECT p.id, p.org_id, o.name AS org_name, p.name, p.descr
      p.billing_method, p.fee_amount::float8 AS fee_amount, p.cost_budget::float8 AS cost_budget, \
      coalesce((SELECT sum(x.amount) FROM exp_entries x WHERE x.project_id = p.id \
                AND x.status IN ('submitted', 'approved', 'reimbursed')), 0)::float8 AS expense_cost, p.thresholds, p.thresholds_fired, p.portal_visible, p.template_id, \
-     p.agreement_id, a.name AS agreement_name, p.version \
+     p.agreement_id, a.name AS agreement_name, p.qc_required, p.version \
      FROM prj_projects p JOIN organizations o ON o.id = p.org_id LEFT JOIN users u ON u.id = p.manager_user_id \
      LEFT JOIN contract_agreements a ON a.id = p.agreement_id";
 
@@ -325,10 +351,15 @@ fn health(row: &Row, milestones: &[Milestone], progress: &Progress, today: Date)
     }
 }
 
-async fn details(
-    conn: &mut PgConnection,
-    id: Uuid,
-) -> DeskResult<(Vec<ProjectPhase>, Vec<Milestone>, Vec<ProjectTask>)> {
+/// A project's phases, milestones, tasks and QC items.
+type Parts = (
+    Vec<ProjectPhase>,
+    Vec<Milestone>,
+    Vec<ProjectTask>,
+    Vec<QcItem>,
+);
+
+async fn details(conn: &mut PgConnection, id: Uuid) -> DeskResult<Parts> {
     let phases: Vec<ProjectPhase> = sqlx::query_as(
         "SELECT ph.id, ph.name, ph.position, ph.budget_hours::float8 AS budget_hours, \
                 coalesce((SELECT sum(e.minutes) FROM sd_time_entries e JOIN prj_tasks k ON k.ticket_id = e.ticket_id \
@@ -360,14 +391,22 @@ async fn details(
           WHERE k.project_id = $1 ORDER BY k.position, t.number",
     )
     .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let qc: Vec<QcItem> = sqlx::query_as(
+        "SELECT q.id, q.phase_id, q.title, q.checked_at, q.checked_by, u.display_name AS checked_by_name, q.note \
+           FROM prj_qc_items q LEFT JOIN prj_phases ph ON ph.id = q.phase_id LEFT JOIN users u ON u.id = q.checked_by \
+          WHERE q.project_id = $1 ORDER BY ph.position NULLS FIRST, q.position, q.created_at",
+    )
+    .bind(id)
     .fetch_all(conn)
     .await?;
-    Ok((phases, milestones, tasks))
+    Ok((phases, milestones, tasks, qc))
 }
 
 fn assemble(
     row: Row,
-    (phases, milestones, tasks): (Vec<ProjectPhase>, Vec<Milestone>, Vec<ProjectTask>),
+    (phases, milestones, tasks, qc_items): Parts,
     scope_changes: Vec<ScopeChange>,
     status_reports: Vec<StatusReport>,
 ) -> Project {
@@ -419,6 +458,13 @@ fn assemble(
         tasks,
         scope_changes,
         status_reports,
+        qc_progress: Progress {
+            done: i64::try_from(qc_items.iter().filter(|q| q.checked_at.is_some()).count())
+                .unwrap_or(0),
+            total: i64::try_from(qc_items.len()).unwrap_or(0),
+        },
+        qc_items,
+        qc_required: row.qc_required,
         version: row.version,
     }
 }
@@ -689,6 +735,56 @@ async fn check_agreement(conn: &mut PgConnection, agreement: Uuid, org: Uuid) ->
     }
 }
 
+/// A template's QC items: the project's, then each phase's.
+async fn lay_out_qc(
+    conn: &mut PgConnection,
+    (id, org): (Uuid, Uuid),
+    structure: &project_templates::Structure,
+    phase_ids: &[Uuid],
+) -> DeskResult<()> {
+    let qc: Vec<(Option<Uuid>, &String)> = structure
+        .qc
+        .iter()
+        .map(|q| (None, q))
+        .chain(
+            structure
+                .phases
+                .iter()
+                .zip(phase_ids)
+                .flat_map(|(p, pid)| p.qc.iter().map(move |q| (Some(*pid), q))),
+        )
+        .collect();
+    for (i, (phase, title)) in qc.into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO prj_qc_items (id, project_id, org_id, phase_id, title, position) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(id)
+        .bind(org)
+        .bind(phase)
+        .bind(title.trim())
+        .bind(i32::try_from(i).unwrap_or(0))
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Completing a project that requires QC needs every item checked.
+fn qc_done(current: &Project, status: &str, required: bool) -> DeskResult<()> {
+    let open = current.qc_progress.total - current.qc_progress.done;
+    if status == "completed" && current.status != "completed" && required && open > 0 {
+        return Err(DeskError::invalid(
+            "status",
+            format!(
+                "{open} QC item{} still to check before it's completed",
+                if open == 1 { "" } else { "s" }
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Phases, milestones and tasks from a template.
 async fn lay_out(
     conn: &mut PgConnection,
@@ -713,6 +809,7 @@ async fn lay_out(
             .await?;
         phase_ids.push(pid);
     }
+    lay_out_qc(&mut *conn, (id, org), structure, &phase_ids).await?;
     for (i, m) in structure.milestones.iter().enumerate() {
         sqlx::query(
             "INSERT INTO prj_milestones (id, project_id, org_id, name, due_on, client_visible, position) \
@@ -827,6 +924,8 @@ pub async fn update(
     if c.cost_budget.is_some_and(|f| !f.is_finite() || f < 0.0) {
         return Err(DeskError::invalid("costBudget", "zero or more"));
     }
+    let qc_required = c.qc_required.unwrap_or(current.qc_required);
+    qc_done(&current, &status, qc_required)?;
     let agreement = if c.clear_agreement {
         None
     } else if let Some(a) = c.agreement_id {
@@ -838,7 +937,7 @@ pub async fn update(
     sqlx::query(
         "UPDATE prj_projects SET name = $2, description = $3, manager_user_id = $4, status = $5, end_on = $6, \
                 budget_hours = $7, billing_method = $8, thresholds = $9, portal_visible = $10, agreement_id = $11, \
-                fee_amount = $12::float8::numeric, cost_budget = $13::float8::numeric, \
+                fee_amount = $12::float8::numeric, cost_budget = $13::float8::numeric, qc_required = $14, \
                 thresholds_fired = (SELECT coalesce(array_agg(f), '{}') FROM unnest(thresholds_fired) f WHERE f = ANY($9)), \
                 version = version + 1, updated_at = now() WHERE id = $1",
     )
@@ -855,6 +954,7 @@ pub async fn update(
     .bind(agreement)
     .bind(if c.clear_fee { None } else { c.fee_amount.or(current.fee_amount) })
     .bind(if c.clear_cost_budget { None } else { c.cost_budget.or(current.cost_budget) })
+    .bind(qc_required)
     .execute(&mut *conn)
     .await?;
     if status != current.status {
@@ -910,6 +1010,9 @@ pub struct NewTask {
 pub struct TaskChanges {
     #[serde(default)]
     pub phase_id: Option<Uuid>,
+    /// Take the task out of its phase.
+    #[serde(default)]
+    pub clear_phase: bool,
     #[serde(default)]
     pub estimate_hours: Option<f64>,
     #[serde(default)]
@@ -985,7 +1088,11 @@ pub async fn update_task(
                 client_visible = $7 WHERE ticket_id = $1",
     )
     .bind(ticket)
-    .bind(c.phase_id.or(task.phase_id))
+    .bind(if c.clear_phase {
+        None
+    } else {
+        c.phase_id.or(task.phase_id)
+    })
     .bind(c.estimate_hours.or(task.estimate_hours))
     .bind(start)
     .bind(due)
@@ -1041,6 +1148,416 @@ pub async fn add_task(
         .bind(&input.depends_on)
         .execute(&mut *conn)
         .await?;
+    get(conn, id).await
+}
+
+/// A phase to add to a project (at the end).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewPhase {
+    pub name: String,
+    #[serde(default)]
+    pub budget_hours: Option<f64>,
+}
+
+/// Changes to a phase (send what changes).
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhaseChanges {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub budget_hours: Option<f64>,
+    /// Remove the phase's budget.
+    #[serde(default)]
+    pub clear_budget: bool,
+}
+
+fn phase_name(name: &str) -> DeskResult<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 200 {
+        return Err(DeskError::invalid("name", "1 to 200 characters"));
+    }
+    Ok(name.to_owned())
+}
+
+fn phase_budget(hours: Option<f64>) -> DeskResult<Option<f64>> {
+    if hours.is_some_and(|h| !h.is_finite() || !(0.0..=100_000.0).contains(&h)) {
+        return Err(DeskError::invalid("budgetHours", "0 to 100,000"));
+    }
+    Ok(hours)
+}
+
+async fn plan_audit(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    action: &'static str,
+    project: &Project,
+    details: Json,
+) -> DeskResult<()> {
+    audit::record(
+        conn,
+        ctx,
+        AuditRecord::new(action)
+            .org(project.org_id)
+            .target("project", project.id)
+            .details(details),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds a phase at the end of a project.
+pub async fn add_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &NewPhase,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let name = phase_name(&input.name)?;
+    let budget = phase_budget(input.budget_hours)?;
+    if project.phases.len() >= 100 {
+        return Err(DeskError::invalid("name", "up to 100 phases"));
+    }
+    let phase = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO prj_phases (id, project_id, org_id, name, position, budget_hours) \
+         VALUES ($1, $2, $3, $4, (SELECT coalesce(max(position), -1) + 1 FROM prj_phases WHERE project_id = $2), $5)",
+    )
+    .bind(phase)
+    .bind(id)
+    .bind(project.org_id)
+    .bind(&name)
+    .bind(budget)
+    .execute(&mut *conn)
+    .await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_added",
+        &project,
+        json!({ "phaseId": phase, "name": name }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Renames a phase or changes its budget.
+pub async fn update_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    phase: Uuid,
+    c: &PhaseChanges,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = project
+        .phases
+        .iter()
+        .find(|p| p.id == phase)
+        .ok_or(DeskError::NotFound)?;
+    let name = phase_name(c.name.as_deref().unwrap_or(&current.name))?;
+    let budget = if c.clear_budget {
+        None
+    } else {
+        phase_budget(c.budget_hours.or(current.budget_hours))?
+    };
+    sqlx::query("UPDATE prj_phases SET name = $2, budget_hours = $3 WHERE id = $1")
+        .bind(phase)
+        .bind(&name)
+        .bind(budget)
+        .execute(&mut *conn)
+        .await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_updated",
+        &project,
+        json!({ "phaseId": phase, "from": current.name, "name": name, "budgetHours": budget }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Removes a phase; its tasks (and expenses) stay in the project with no
+/// phase.
+pub async fn delete_phase(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    phase: Uuid,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = project
+        .phases
+        .iter()
+        .find(|p| p.id == phase)
+        .ok_or(DeskError::NotFound)?;
+    sqlx::query("DELETE FROM prj_phases WHERE id = $1")
+        .bind(phase)
+        .execute(&mut *conn)
+        .await?;
+    let order: Vec<Uuid> = project
+        .phases
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| *p != phase)
+        .collect();
+    renumber(&mut *conn, &order).await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.phase_deleted",
+        &project,
+        json!({ "phaseId": phase, "name": current.name }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+async fn renumber(conn: &mut PgConnection, order: &[Uuid]) -> DeskResult<()> {
+    sqlx::query(
+        "UPDATE prj_phases ph SET position = o.n - 1 \
+           FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n) WHERE ph.id = o.id",
+    )
+    .bind(order)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Puts a project's phases in this order (every phase, once).
+pub async fn reorder_phases(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    order: &[Uuid],
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let mut want: Vec<Uuid> = order.to_vec();
+    want.sort_unstable();
+    want.dedup();
+    let mut have: Vec<Uuid> = project.phases.iter().map(|p| p.id).collect();
+    have.sort_unstable();
+    if want != have || order.len() != have.len() {
+        return Err(DeskError::invalid(
+            "phaseIds",
+            "every phase of this project, once",
+        ));
+    }
+    renumber(&mut *conn, order).await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.phases_reordered",
+        &project,
+        json!({ "phaseIds": order }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// An item to add to a project's QC/QA checklist.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = NewProjectQcItem)]
+pub struct NewQcItem {
+    pub title: String,
+    /// The phase it checks (none: the project as a whole).
+    #[serde(default)]
+    pub phase_id: Option<Uuid>,
+}
+
+/// Changes to a QC item (send what changes).
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = ProjectQcItemChanges)]
+pub struct QcItemChanges {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub phase_id: Option<Uuid>,
+    /// Make it about the project as a whole.
+    #[serde(default)]
+    pub clear_phase: bool,
+}
+
+/// Checking an item off (or undoing that), with an optional note.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = ProjectQcCheck)]
+pub struct QcCheck {
+    pub checked: bool,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+fn qc_title(title: &str) -> DeskResult<String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 300 {
+        return Err(DeskError::invalid("title", "1 to 300 characters"));
+    }
+    Ok(title.to_owned())
+}
+
+fn qc_phase(project: &Project, phase: Option<Uuid>) -> DeskResult<()> {
+    if phase.is_some_and(|p| !project.phases.iter().any(|x| x.id == p)) {
+        return Err(DeskError::invalid("phaseId", "not a phase of this project"));
+    }
+    Ok(())
+}
+
+fn qc_item(project: &Project, item: Uuid) -> DeskResult<&QcItem> {
+    project
+        .qc_items
+        .iter()
+        .find(|q| q.id == item)
+        .ok_or(DeskError::NotFound)
+}
+
+/// Adds an item to a project's QC/QA checklist.
+pub async fn add_qc_item(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &NewQcItem,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let title = qc_title(&input.title)?;
+    qc_phase(&project, input.phase_id)?;
+    if project.qc_items.len() >= 500 {
+        return Err(DeskError::invalid("title", "up to 500 QC items a project"));
+    }
+    let item = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO prj_qc_items (id, project_id, org_id, phase_id, title, position) \
+         VALUES ($1, $2, $3, $4, $5, (SELECT coalesce(max(position), -1) + 1 FROM prj_qc_items WHERE project_id = $2))",
+    )
+    .bind(item)
+    .bind(id)
+    .bind(project.org_id)
+    .bind(input.phase_id)
+    .bind(&title)
+    .execute(&mut *conn)
+    .await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.qc_item_added",
+        &project,
+        json!({ "itemId": item, "title": title, "phaseId": input.phase_id }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Rewords a QC item or moves it to another phase.
+pub async fn update_qc_item(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    item: Uuid,
+    c: &QcItemChanges,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = qc_item(&project, item)?;
+    let title = qc_title(c.title.as_deref().unwrap_or(&current.title))?;
+    let phase = if c.clear_phase {
+        None
+    } else {
+        c.phase_id.or(current.phase_id)
+    };
+    qc_phase(&project, phase)?;
+    sqlx::query("UPDATE prj_qc_items SET title = $2, phase_id = $3 WHERE id = $1")
+        .bind(item)
+        .bind(&title)
+        .bind(phase)
+        .execute(&mut *conn)
+        .await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.qc_item_updated",
+        &project,
+        json!({ "itemId": item, "from": current.title, "title": title, "phaseId": phase }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Removes a QC item.
+pub async fn delete_qc_item(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    item: Uuid,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = qc_item(&project, item)?;
+    sqlx::query("DELETE FROM prj_qc_items WHERE id = $1")
+        .bind(item)
+        .execute(&mut *conn)
+        .await?;
+    plan_audit(
+        &mut *conn,
+        ctx,
+        "project.qc_item_deleted",
+        &project,
+        json!({ "itemId": item, "title": current.title }),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// Checks a QC item off as confirmed by whoever's acting (now, with an
+/// optional note), or undoes that.
+pub async fn check_qc_item(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    item: Uuid,
+    check: &QcCheck,
+) -> DeskResult<Project> {
+    let project = get(&mut *conn, id).await?;
+    let current = qc_item(&project, item)?;
+    let note = check
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
+    if note.is_some_and(|n| n.chars().count() > 2000) {
+        return Err(DeskError::invalid("note", "up to 2,000 characters"));
+    }
+    if check.checked {
+        sqlx::query(
+            "UPDATE prj_qc_items SET checked_at = now(), checked_by = $2, note = $3 WHERE id = $1",
+        )
+        .bind(item)
+        .bind(ctx.actor.id())
+        .bind(note)
+        .execute(&mut *conn)
+        .await?;
+    } else {
+        sqlx::query(
+            "UPDATE prj_qc_items SET checked_at = NULL, checked_by = NULL, note = NULL WHERE id = $1",
+        )
+        .bind(item)
+        .execute(&mut *conn)
+        .await?;
+    }
+    plan_audit(
+        &mut *conn,
+        ctx,
+        if check.checked {
+            "project.qc_checked"
+        } else {
+            "project.qc_unchecked"
+        },
+        &project,
+        json!({ "itemId": item, "title": current.title, "phaseId": current.phase_id, "note": note }),
+    )
+    .await?;
     get(conn, id).await
 }
 

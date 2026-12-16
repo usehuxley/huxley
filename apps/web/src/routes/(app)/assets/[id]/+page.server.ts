@@ -7,13 +7,14 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const path = { params: { path: { id: event.params.id } } };
-	const [asset, impact, types, map, tickets, warranties] = await Promise.all([
+	const [asset, impact, types, map, tickets, warranties, formats] = await Promise.all([
 		client.GET('/api/v1/assets/{id}', path),
 		client.GET('/api/v1/assets/{id}/impact', path),
 		client.GET('/api/v1/asset-types'),
 		client.GET('/api/v1/assets/{id}/map', path),
 		client.GET('/api/v1/assets/{id}/tickets', path),
-		client.GET('/api/v1/assets/{id}/warranties', path)
+		client.GET('/api/v1/assets/{id}/warranties', path),
+		client.GET('/api/v1/asset-labels/formats')
 	]);
 	if (!asset.data) error(asset.response.status === 404 ? 404 : 503, 'Could not load the asset.');
 	// Assets it can relate to: those of its organization (search narrows).
@@ -37,12 +38,21 @@ export const load: PageServerLoad = async (event) => {
 		map: map.data ?? null,
 		tickets: tickets.data ?? [],
 		warranties: warranties.data ?? [],
+		labelFormats: formats.data ?? [],
 		type: (types.data ?? []).find((t) => t.id === asset.data.typeId) ?? null,
 		candidates
 	};
 };
 
 export const actions: Actions = {
+	tag: async (event) => {
+		const { error: problem, response } = await api(event).POST('/api/v1/assets/{id}/tag', {
+			params: { path: { id: event.params.id } }
+		});
+		if (response.status !== 200)
+			return fail(response.status, { message: problemMessage(problem, 'Could not tag it.') });
+		return { message: 'Asset tag added.' };
+	},
 	addWarranty: async (event) => {
 		const form = await event.request.formData();
 		const optional = (name: string) => formString(form, name).trim() || null;

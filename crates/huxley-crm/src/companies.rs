@@ -171,13 +171,29 @@ pub struct CompanySummary {
     pub sites: i64,
 }
 
+/// Which organizations [`list`] lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// Client organizations.
+    Clients,
+    /// Clients and the providers below the root.
+    ClientsAndProviders,
+    /// Provider organizations, the root among them.
+    Providers,
+}
+
 /// Organizations visible in the caller's transaction (its scope), as
-/// companies, by name: clients only unless `providers`, matching `search`.
+/// companies, by name: those `listing` asks for, matching `search`.
 pub async fn list(
     conn: &mut PgConnection,
     search: Option<&str>,
-    providers: bool,
+    listing: Listing,
 ) -> CrmResult<Vec<CompanySummary>> {
+    let (providers, clients, root) = match listing {
+        Listing::Clients => (false, true, false),
+        Listing::ClientsAndProviders => (true, true, false),
+        Listing::Providers => (true, false, true),
+    };
     let pattern = search.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
         format!(
             "%{}%",
@@ -194,13 +210,15 @@ pub async fn list(
                   WHERE l.org_id = o.id AND k.archived_at IS NULL) AS contacts, \
                 (SELECT count(*) FROM crm_sites s WHERE s.org_id = o.id AND s.archived_at IS NULL) AS sites \
            FROM organizations o LEFT JOIN crm_companies c ON c.org_id = o.id \
-          WHERE o.status = 'active' AND o.parent_id IS NOT NULL \
-            AND ($1 OR o.kind = 'client') \
+          WHERE o.status = 'active' AND ($4 OR o.parent_id IS NOT NULL) \
+            AND (($1 AND o.kind = 'provider') OR ($3 AND o.kind = 'client')) \
             AND ($2::text IS NULL OR o.name ILIKE $2) \
-          ORDER BY lower(o.name) LIMIT 500",
+          ORDER BY o.parent_id IS NOT NULL, lower(o.name) LIMIT 500",
     )
     .bind(providers)
     .bind(&pattern)
+    .bind(clients)
+    .bind(root)
     .fetch_all(conn)
     .await?)
 }

@@ -72,7 +72,7 @@ fn map_unique(e: sqlx::Error) -> EntityError {
     }
 }
 
-fn db_err(e: huxley_db::DbError) -> EntityError {
+pub(crate) fn db_err(e: huxley_db::DbError) -> EntityError {
     match e {
         huxley_db::DbError::Sqlx(e) => EntityError::Db(e),
         other => EntityError::Db(sqlx::Error::Protocol(other.to_string())),

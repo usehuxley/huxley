@@ -2,9 +2,10 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { Boxes, Plus, Search } from '@lucide/svelte';
+	import { Boxes, Plus, Printer, Search } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, Input, Select } from '@usehuxley/ui';
 	import { STATUSES, statusLabel, statusTone } from '#lib/assets/form.ts';
+	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -16,6 +17,14 @@
 		}
 		const query = params.toString();
 		return `${resolve('/(app)/assets')}${query ? `?${query}` : ''}`;
+	};
+	// Assets picked for printing tags (on this page).
+	let picked = $state<string[]>([]);
+	let printing = $state(false);
+	let pickedAssets = $derived(data.assets.filter((a) => picked.includes(a.id)));
+	let allPicked = $derived(data.assets.length > 0 && pickedAssets.length === data.assets.length);
+	const pick = (id: string, on: boolean) => {
+		picked = on ? [...picked, id] : picked.filter((p) => p !== id);
 	};
 	let newHref = $derived(
 		data.orgId ? `${resolve('/(app)/assets/new')}?org=${data.orgId}` : resolve('/(app)/assets/new')
@@ -34,10 +43,21 @@
 				Your clients' devices, tenants, licenses and domains, and how they depend on each other.
 			</p>
 		</div>
-		{#if data.canWrite}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with ?org= -->
-			<Button href={newHref} variant="primary"><Plus size={16} /> New Asset</Button>
-		{/if}
+		<div class="flex flex-wrap gap-2">
+			<Button
+				variant="secondary"
+				disabled={pickedAssets.length === 0}
+				onclick={() => (printing = true)}
+				title={pickedAssets.length === 0 ? 'Pick the assets to print tags for' : undefined}
+			>
+				<Printer size={16} />
+				{pickedAssets.length ? `Print Tags (${pickedAssets.length})` : 'Print Tags'}
+			</Button>
+			{#if data.canWrite}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with ?org= -->
+				<Button href={newHref} variant="primary"><Plus size={16} /> New Asset</Button>
+			{/if}
+		</div>
 	</header>
 
 	<form method="GET" class="flex flex-wrap items-end gap-2" role="search">
@@ -46,7 +66,7 @@
 			id="asset-q"
 			name="q"
 			value={data.q}
-			placeholder="Name, serial, hostname, model"
+			placeholder="Name, tag, serial, hostname, model"
 			class="w-64"
 		/>
 		<div class="w-44">
@@ -107,7 +127,17 @@
 			<table class="w-full text-sm" aria-label="Assets">
 				<thead class="text-left text-xs text-fg-muted">
 					<tr>
+						<th class="w-8 py-2">
+							<input
+								type="checkbox"
+								aria-label="Pick all assets on this page"
+								checked={allPicked}
+								onchange={(e) =>
+									(picked = e.currentTarget.checked ? data.assets.map((a) => a.id) : [])}
+							/>
+						</th>
 						<th class="py-2 font-medium">Name</th>
+						<th class="hidden py-2 font-medium sm:table-cell">Tag</th>
 						<th class="py-2 font-medium">Type</th>
 						<th class="py-2 font-medium">Client</th>
 						<th class="py-2 font-medium">Status</th>
@@ -120,12 +150,23 @@
 					{#each data.assets as a (a.id)}
 						<tr>
 							<td class="py-2">
+								<input
+									type="checkbox"
+									aria-label="Pick {a.name}"
+									checked={picked.includes(a.id)}
+									onchange={(e) => pick(a.id, e.currentTarget.checked)}
+								/>
+							</td>
+							<td class="py-2">
 								<a
 									class="font-medium text-fg hover:underline"
 									href={resolve('/(app)/assets/[id]', { id: a.id })}
 								>
 									{a.name}
 								</a>
+							</td>
+							<td class="hidden py-2 font-mono text-xs text-fg-muted sm:table-cell">
+								{a.assetTag}
 							</td>
 							<td class="py-2 text-fg-muted">{a.typeName}</td>
 							<td class="py-2 text-fg-muted">{a.orgName}</td>
@@ -160,3 +201,11 @@
 		</div>
 	{/if}
 </div>
+
+<PrintTagsDialog
+	bind:open={printing}
+	assetIds={pickedAssets.map((a) => a.id)}
+	untagged={pickedAssets.filter((a) => !a.assetTag).length}
+	formats={data.labelFormats}
+	canWrite={data.canWrite}
+/>

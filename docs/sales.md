@@ -128,6 +128,8 @@ When every line is delivered, the order is **fulfilled**, and `sales_order.fulfi
 
 **Settings → Sales Pipeline** (`sales:configure`) keeps the stages (order, kind and chance of winning), the reasons deals are won and lost, and the **quote review** rules with who reviews each (`role:<key>`, `team:<id>` or `user:<id>`). A stage with open opportunities can't be removed until they move.
 
+The same page keeps the **Lead and Opportunity Sources** list: the choices offered for a lead's or an opportunity's source. Renaming one renames it on the leads and opportunities that use it; removing one leaves their value alone (it shows as *not on the list*). The API is `/api/v1/picklists/sales-sources`.
+
 ## Events
 
 `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`, `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`, `sales.activity.created`, `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed` and `sales_order.cancelled`, for workflows: tell the account manager when a deal is won, start onboarding, post to a channel.
