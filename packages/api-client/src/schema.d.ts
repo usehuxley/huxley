@@ -14712,6 +14712,167 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/widgets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_widgets'];
+		put?: never;
+		post: operations['create_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/run': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Runs a widget with your own access (as a dashboard does): its answer,
+		 *     and a code visual's SVG. A source you can't read is a `problem`, not an
+		 *     error, so a page shows the rest; a spec that's wrong is a 422.
+		 */
+		post: operations['run_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_widget'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes it with its versions. Refused (409, with `usedBy`) while
+		 *     something uses it, and for built-in ones.
+		 */
+		delete: operations['delete_widget'];
+		options?: never;
+		head?: never;
+		/** Renames it or changes its description (not a new version). */
+		patch: operations['update_widget'];
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/archive': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['archive_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Saves the draft (nothing is published). A draft saved meanwhile
+		 *     (another `revision`) is a 409.
+		 */
+		put: operations['save_widget_draft'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/publish': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Publishes the draft as the next version. */
+		post: operations['publish_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['restore_widget'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every version, newest first. */
+		get: operations['list_widget_versions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/widgets/{id}/versions/{version}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One version's spec. */
+		get: operations['get_widget_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/work-types': {
 		parameters: {
 			query?: never;
@@ -18999,6 +19160,11 @@ export interface components {
 			 */
 			standards?: string[];
 			templates?: string[];
+			/**
+			 * @description Dashboard widgets (`widgets/<key>.yaml`, ADR-134: a `kind: Widget`
+			 *     document).
+			 */
+			widgets?: string[];
 			workflows?: string[];
 		};
 		/** @description A ticket, client or engine project a conversation is about. */
@@ -19742,7 +19908,8 @@ export interface components {
 			| 'integrations'
 			| 'kbTemplates'
 			| 'reports'
-			| 'reportBlocks';
+			| 'reportBlocks'
+			| 'widgets';
 		/** @description The neighborhood of an asset, for its dependency map. */
 		DependencyMap: {
 			edges: components['schemas']['MapEdge'][];
@@ -20261,6 +20428,7 @@ export interface components {
 			reports?: components['schemas']['ProjectItem'][] | null;
 			scripts?: components['schemas']['ProjectItem'][] | null;
 			snippets?: components['schemas']['ProjectItem'][] | null;
+			widgets?: components['schemas']['ProjectItem'][] | null;
 			workflows?: components['schemas']['ProjectItem'][] | null;
 		};
 		/** @description A page, with its markdown body. */
@@ -20834,6 +21002,8 @@ export interface components {
 			snippets?: string[];
 			/** @description Semver, e.g. `1.0.0`. */
 			version: string;
+			/** @description Dashboard widgets (ADR-134): their published versions. */
+			widgets?: string[];
 			workflows?: string[];
 		};
 		ExpressionPreviewRequest: {
@@ -21156,7 +21326,8 @@ export interface components {
 		 * @description What a folder holds.
 		 * @enum {string}
 		 */
-		FolderKind: 'workflow' | 'form' | 'script' | 'dataset' | 'snippet' | 'report' | 'report_block';
+		FolderKind:
+			'workflow' | 'form' | 'script' | 'dataset' | 'snippet' | 'report' | 'report_block' | 'widget';
 		/**
 		 * @description Which forecast an open opportunity counts in.
 		 * @enum {string}
@@ -21473,7 +21644,7 @@ export interface components {
 			content: string;
 			key: string;
 			/**
-			 * @description workflow, form, script, snippet, report, `report_block`,
+			 * @description workflow, form, script, snippet, report, `report_block`, widget,
 			 *     integration, `kb_template` or
 			 *     `engine_project`.
 			 */
@@ -22539,6 +22710,8 @@ export interface components {
 			scripts: number;
 			/** Format: int64 */
 			snippets: number;
+			/** Format: int64 */
+			widgets: number;
 			/** Format: int64 */
 			workflows: number;
 		};
@@ -23800,6 +23973,21 @@ export interface components {
 			/** Format: date-time */
 			sentAt: string;
 		};
+		NumberFormat: {
+			/** @description For money, e.g. `USD`. */
+			currency?: string | null;
+			/**
+			 * Format: int32
+			 * @description Decimal places (default: as many as needed, up to two).
+			 */
+			places?: number | null;
+			style?: components['schemas']['NumberStyle'];
+		};
+		/**
+		 * @description How numbers are written.
+		 * @enum {string}
+		 */
+		NumberStyle: 'number' | 'money' | 'percent';
 		/** @enum {string} */
 		Op:
 			| 'eq'
@@ -27536,6 +27724,22 @@ export interface components {
 			 */
 			workflowVersion?: number | null;
 		};
+		RunWidgetRequest: {
+			/**
+			 * Format: uuid
+			 * @description Only this organization and those below it.
+			 */
+			orgId?: string | null;
+			/** @description A named range, e.g. `last_30_days` (the default). */
+			range?: string | null;
+			/**
+			 * @description The widget: a library widget's published spec, a draft, or a
+			 *     dashboard's one-off widget.
+			 */
+			spec: components['schemas']['WidgetSpec'];
+			/** @description Its title (a code visual's template sees it). */
+			title?: string | null;
+		};
 		RunnerNameRequest: {
 			/** @description Lowercase letters, digits, dots and hyphens. */
 			name: string;
@@ -29536,6 +29740,16 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/**
+		 * @description A value from `from` up shows in `color` (the highest threshold reached
+		 *     wins).
+		 */
+		Threshold: {
+			/** @description `#rrggbb`. */
+			color: string;
+			/** Format: double */
+			from: number;
+		};
 		Ticket: {
 			/** Format: uuid */
 			assigneeTeamId?: string | null;
@@ -30713,6 +30927,57 @@ export interface components {
 			 * @description Grid columns, 1 to 12.
 			 */
 			width?: number;
+		};
+		/**
+		 * @description How a widget shows its answer.
+		 * @enum {string}
+		 */
+		WidgetChart: 'number' | 'table' | 'bar' | 'line' | 'area' | 'pie' | 'code';
+		/** @description A widget's answer, or why there's none. */
+		WidgetResult: {
+			answer?: components['schemas']['AnalyticsResult'] | null;
+			/** @description Why there's no answer (or no drawing), for people. */
+			problem?: string | null;
+			/**
+			 * @description A code visual's drawing: an SVG cleaned of anything but drawing
+			 *     (show it as an image).
+			 */
+			svg?: string | null;
+		};
+		/** @description The size a widget takes when it's placed: grid columns (of 12) and rows. */
+		WidgetSize: {
+			/** Format: int32 */
+			h: number;
+			/** Format: int32 */
+			w: number;
+		};
+		/** @description A widget's spec: its question and how it's shown. */
+		WidgetSpec: {
+			/** @description Ignore the page's range (e.g. "open now"). */
+			fixedRange?: boolean;
+			/**
+			 * @description It may be shown in the client portal (its source must be one the
+			 *     portal shows: tickets, time entries or assets).
+			 */
+			portal?: boolean;
+			/** @description The question: an analytics query over a source (or `dataset:<key>`). */
+			query: components['schemas']['QuerySpec'];
+			size?: components['schemas']['WidgetSize'] | null;
+			visual: components['schemas']['WidgetVisual'];
+		};
+		/** @description How a widget looks. */
+		WidgetVisual: {
+			/** @description Series colors (`#rrggbb`), in order; the default palette otherwise. */
+			colors?: string[];
+			format?: components['schemas']['NumberFormat'] | null;
+			/**
+			 * @description A code visual's template: minijinja that writes one `<svg>` (see
+			 *     ADR-134 for the elements and attributes it may use).
+			 */
+			template?: string | null;
+			/** @description Colors by value: a number's color, a table's measure cells, a bar. */
+			thresholds?: components['schemas']['Threshold'][];
+			type: components['schemas']['WidgetChart'];
 		};
 		/** @description One thing on the advisor's list. */
 		WorkItem: {
@@ -60207,6 +60472,367 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_widgets: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemSummary'][];
+				};
+			};
+		};
+	};
+	create_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateReportItemRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	run_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RunWidgetRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WidgetResult'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDetails'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	archive_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	save_widget_draft: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ItemDraft'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	publish_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PublishRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	restore_widget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+		};
+	};
+	list_widget_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ItemVersion'][];
+				};
+			};
+		};
+	};
+	get_widget_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+				version: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReportVersionSpec'];
 				};
 			};
 		};

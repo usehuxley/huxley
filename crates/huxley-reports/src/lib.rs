@@ -23,6 +23,7 @@ pub mod review;
 pub mod run;
 pub mod store;
 pub mod svg;
+pub mod svgcode;
 pub mod template;
 
 /// The bundled fonts and their metrics (shared with dashboard exports and

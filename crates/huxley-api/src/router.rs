@@ -159,6 +159,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/snippets", snippet_routes::routes())
         .nest("/reports", crate::report_routes::routes())
         .nest("/report-blocks", crate::report_routes::block_routes())
+        .nest("/widgets", crate::report_routes::widget_routes())
         .nest("/runners", runner_routes::routes())
         .nest("/templates", template_routes::routes())
         .nest("/packs", pack_routes::routes())

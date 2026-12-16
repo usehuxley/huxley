@@ -8,6 +8,7 @@
 		'/(app)/snippets/[id]',
 		'/(app)/reports/[id]',
 		'/(app)/report-blocks/[id]',
+		'/(app)/widgets/[id]',
 		'/(app)/tickets/[id]',
 		'/(app)/engine/studio/[id]'
 	];
@@ -294,6 +295,7 @@
 					'/snippets',
 					'/reports',
 					'/report-blocks',
+					'/widgets',
 					'/integrations',
 					'/datasets',
 					'/variables',
@@ -314,6 +316,7 @@
 							...item(can('snippet:read'), '/snippets', 'Snippets'),
 							...item(can('report:read'), '/reports', 'Reports'),
 							...item(can('report:read'), '/report-blocks', 'Report Blocks'),
+							...item(can('dashboard:read'), '/widgets', 'Widgets'),
 							...item(can('dataset:read'), '/datasets', 'Datasets'),
 							...item(can('workflow:read'), '/variables', 'Variables')
 						]

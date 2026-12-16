@@ -238,6 +238,7 @@ impl Setup {
                 kb_templates: vec!["widget-fix".into()],
                 reports: Vec::new(),
                 report_blocks: Vec::new(),
+                widgets: Vec::new(),
             },
             project: None,
             files: BTreeMap::new(),

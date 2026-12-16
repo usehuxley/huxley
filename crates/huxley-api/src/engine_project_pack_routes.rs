@@ -307,6 +307,7 @@ pub(crate) const fn read_permission(kind: Kind) -> &'static str {
         // Writers read templates to start articles.
         Kind::KbTemplates => permissions::KB_WRITE,
         Kind::Reports | Kind::ReportBlocks => permissions::REPORT_READ,
+        Kind::Widgets => permissions::DASHBOARD_READ,
     }
 }
 
@@ -370,6 +371,14 @@ fn query(kind: Kind) -> &'static str {
                LEFT JOIN report_block_versions v ON v.block_id = x.id AND v.version = x.current_version \
               WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
         }
+        Kind::Widgets => {
+            "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
+                    nlevel(o.path) AS depth, \
+                    CASE WHEN x.org_id = $1 THEN jsonb_build_array(x.draft, v.spec) END AS content \
+               FROM widgets x JOIN organizations o ON o.id = x.org_id \
+               LEFT JOIN widget_versions v ON v.widget_id = x.id AND v.version = x.current_version \
+              WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
+        }
         Kind::Scripts => {
             "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, x.archived, \
                     nlevel(o.path) AS depth, NULL::jsonb AS content \
@@ -417,6 +426,10 @@ fn refs_of(kind: Kind, content: &JsonValue) -> Option<Refs> {
         Kind::Reports | Kind::ReportBlocks => {
             let specs: Vec<&JsonValue> = content.as_array()?.iter().collect();
             Some(dependencies::report_refs(&specs))
+        }
+        Kind::Widgets => {
+            let specs: Vec<&JsonValue> = content.as_array()?.iter().collect();
+            Some(dependencies::widget_refs(&specs))
         }
         _ => None,
     }

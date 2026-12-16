@@ -6,11 +6,18 @@ import { loadFolders } from '#lib/server/folders.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 
-/** Reports or report blocks (ADR-133): their API paths and names. */
-export type ReportKind = 'reports' | 'report-blocks';
+/**
+ * Reports or report blocks (ADR-133), or widgets (ADR-134, stored the same
+ * way): their API paths and names.
+ */
+export type ReportKind = 'reports' | 'report-blocks' | 'widgets';
 
-const ONE: Record<ReportKind, string> = { reports: 'Report', 'report-blocks': 'Report block' };
-const ENTITY = { reports: 'report', 'report-blocks': 'report_block' } as const;
+const ONE: Record<ReportKind, string> = {
+	reports: 'Report',
+	'report-blocks': 'Report block',
+	widgets: 'Widget'
+};
+const ENTITY = { reports: 'report', 'report-blocks': 'report_block', widgets: 'widget' } as const;
 
 // Every kind has the same paths; the typed client knows them by the
 // reports' names.

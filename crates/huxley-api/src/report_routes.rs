@@ -68,6 +68,23 @@ pub fn block_routes() -> Router<AppState> {
         .route("/{id}/restore", post(restore_report_block))
 }
 
+/// `/api/v1/widgets` (ADR-134): the widget library, and running widgets.
+pub fn widget_routes() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list_widgets).post(create_widget))
+        .route("/run", post(crate::widget_routes::run_widget))
+        .route(
+            "/{id}",
+            get(get_widget).patch(update_widget).delete(delete_widget),
+        )
+        .route("/{id}/draft", put(save_widget_draft))
+        .route("/{id}/publish", post(publish_widget))
+        .route("/{id}/versions", get(list_widget_versions))
+        .route("/{id}/versions/{version}", get(get_widget_version))
+        .route("/{id}/archive", post(archive_widget))
+        .route("/{id}/restore", post(restore_widget))
+}
+
 fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
@@ -89,10 +106,27 @@ pub(crate) fn map_store(e: StoreError) -> ApiError {
     }
 }
 
-const fn folder_kind(kind: Kind) -> FolderKind {
+pub(crate) const fn folder_kind(kind: Kind) -> FolderKind {
     match kind {
         Kind::Report => FolderKind::Report,
         Kind::Block => FolderKind::ReportBlock,
+        Kind::Widget => FolderKind::Widget,
+    }
+}
+
+/// Who sees a kind's items (and renders them), and who changes them:
+/// reports' own permissions, and dashboards' for widgets (ADR-134).
+pub(crate) const fn read_permission(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Report | Kind::Block => permissions::REPORT_READ,
+        Kind::Widget => permissions::DASHBOARD_READ,
+    }
+}
+
+pub(crate) const fn manage_permission(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Report | Kind::Block => permissions::REPORT_MANAGE,
+        Kind::Widget => permissions::DASHBOARD_MANAGE,
     }
 }
 
@@ -129,7 +163,7 @@ async fn list(state: &AppState, authed: &Authed, kind: Kind) -> ApiResult<Vec<It
                 .fetch_optional(&mut *paths)
                 .await
                 .map_err(db_err)?;
-        if path.is_some_and(|p| authed.principal.can_at_path(permissions::REPORT_READ, &p)) {
+        if path.is_some_and(|p| authed.principal.can_at_path(read_permission(kind), &p)) {
             visible.push(item);
         }
     }
@@ -166,7 +200,7 @@ async fn create(
     body: CreateReportItemRequest,
 ) -> ApiResult<(StatusCode, Json<Item>)> {
     authed
-        .require_at(state, permissions::REPORT_MANAGE, body.org_id)
+        .require_at(state, manage_permission(kind), body.org_id)
         .await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
@@ -203,7 +237,7 @@ async fn create(
 }
 
 async fn get_item(state: &AppState, authed: &Authed, kind: Kind, id: Uuid) -> ApiResult<Item> {
-    authorize(state, authed, kind, permissions::REPORT_READ, id).await?;
+    authorize(state, authed, kind, read_permission(kind), id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;
@@ -216,7 +250,7 @@ async fn change<F>(state: &AppState, authed: &Authed, kind: Kind, id: Uuid, f: F
 where
     F: AsyncFnOnce(&mut sqlx::PgConnection) -> Result<Item, StoreError>,
 {
-    authorize(state, authed, kind, permissions::REPORT_MANAGE, id).await?;
+    authorize(state, authed, kind, manage_permission(kind), id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;
@@ -226,10 +260,11 @@ where
 }
 
 async fn delete(state: &AppState, authed: &Authed, kind: Kind, id: Uuid) -> ApiResult<StatusCode> {
-    let item = authorize(state, authed, kind, permissions::REPORT_MANAGE, id).await?;
+    let item = authorize(state, authed, kind, manage_permission(kind), id).await?;
     let noun = match kind {
         Kind::Report => "report",
         Kind::Block => "report block",
+        Kind::Widget => "widget",
     };
     if item.system {
         return Err(ApiError::conflict(format!(
@@ -271,6 +306,7 @@ async fn delete(state: &AppState, authed: &Authed, kind: Kind, id: Uuid) -> ApiR
         match kind {
             Kind::Report => "reports",
             Kind::Block => "report_blocks",
+            Kind::Widget => "widgets",
         },
         &item.key,
         item.id,
@@ -295,7 +331,7 @@ async fn version(
     id: Uuid,
     version: i32,
 ) -> ApiResult<ReportVersionSpec> {
-    authorize(state, authed, kind, permissions::REPORT_READ, id).await?;
+    authorize(state, authed, kind, read_permission(kind), id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;
@@ -312,7 +348,7 @@ async fn versions(
     kind: Kind,
     id: Uuid,
 ) -> ApiResult<Vec<ItemVersion>> {
-    authorize(state, authed, kind, permissions::REPORT_READ, id).await?;
+    authorize(state, authed, kind, read_permission(kind), id).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(state).await?)
         .await
         .map_err(db_err)?;
@@ -504,6 +540,23 @@ item_handlers!(
     get_report_version,
     archive_report,
     restore_report
+);
+
+item_handlers!(
+    Kind::Widget,
+    "analytics",
+    "/api/v1/widgets",
+    list_widgets,
+    create_widget,
+    get_widget,
+    update_widget,
+    delete_widget,
+    save_widget_draft,
+    publish_widget,
+    list_widget_versions,
+    get_widget_version,
+    archive_widget,
+    restore_widget
 );
 
 item_handlers!(

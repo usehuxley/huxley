@@ -6,7 +6,42 @@ export interface Answer {
 	cached?: boolean;
 }
 
-export type Viz = 'number' | 'table' | 'bar' | 'line' | 'area' | 'pie';
+export type Viz = 'number' | 'table' | 'bar' | 'line' | 'area' | 'pie' | 'code';
+
+/** How a widget writes its numbers (ADR-134). */
+export interface NumberFormat {
+	style?: 'number' | 'money' | 'percent';
+	places?: number | null;
+	currency?: string | null;
+}
+
+/** A value from `from` up shows in `color` (the highest reached wins). */
+export interface Threshold {
+	from: number;
+	color: string;
+}
+
+/** A number written with a widget's format (default: grouped, up to two decimals). */
+export function formatNumber(value: number, format?: NumberFormat | null): string {
+	const places = format?.places ?? null;
+	const text = new Intl.NumberFormat(undefined, {
+		minimumFractionDigits: places ?? 0,
+		maximumFractionDigits: places ?? 2
+	}).format(value);
+	if (format?.style === 'percent') return `${text}%`;
+	if (format?.style === 'money') return format.currency ? `${format.currency} ${text}` : text;
+	return text;
+}
+
+/** The color a value takes from thresholds, if it reaches one. */
+export function thresholdColor(value: unknown, thresholds?: Threshold[] | null): string | null {
+	if (typeof value !== 'number' || !thresholds?.length) return null;
+	let best: Threshold | null = null;
+	for (const t of thresholds) {
+		if (value >= t.from && (best === null || t.from >= best.from)) best = t;
+	}
+	return best?.color ?? null;
+}
 
 export interface Series {
 	key: string;

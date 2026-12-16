@@ -14,11 +14,13 @@ use uuid::Uuid;
 
 use crate::doc::{self, RecordKind, ReportBlockSpec, ReportSpec};
 
-/// Which of the two item kinds.
+/// Which item kind: a report, a report block, or a dashboard widget
+/// (ADR-134), which is stored the same way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Report,
     Block,
+    Widget,
 }
 
 impl Kind {
@@ -26,6 +28,7 @@ impl Kind {
         match self {
             Self::Report => "reports",
             Self::Block => "report_blocks",
+            Self::Widget => "widgets",
         }
     }
 
@@ -33,6 +36,7 @@ impl Kind {
         match self {
             Self::Report => "report_versions",
             Self::Block => "report_block_versions",
+            Self::Widget => "widget_versions",
         }
     }
 
@@ -40,14 +44,16 @@ impl Kind {
         match self {
             Self::Report => "report_id",
             Self::Block => "block_id",
+            Self::Widget => "widget_id",
         }
     }
 
-    /// For audit actions and messages: `report`, `report_block`.
+    /// For audit actions and messages: `report`, `report_block`, `widget`.
     pub const fn noun(self) -> &'static str {
         match self {
             Self::Report => "report",
             Self::Block => "report_block",
+            Self::Widget => "widget",
         }
     }
 }
@@ -215,6 +221,21 @@ pub fn check(kind: Kind, spec: &Json) -> StoreResult<Option<RecordKind>> {
                 .map_err(|p| invalid(&format!("/spec{}", p.at), p.message))?;
             (s.template(), None)
         }
+        Kind::Widget => {
+            let s: huxley_analytics::widgets::WidgetSpec = serde_json::from_value(spec.clone())
+                .map_err(|e| invalid("/spec", e.to_string()))?;
+            huxley_analytics::widgets::check(&s).map_err(|e| match e {
+                huxley_analytics::AnalyticsError::Invalid(at, message) => {
+                    invalid(&format!("/spec/{at}"), message)
+                }
+                other => invalid("/spec", other.to_string()),
+            })?;
+            if let Some(t) = &s.visual.template {
+                crate::svgcode::check(t)
+                    .map_err(|e| invalid("/spec/visual/template", e.to_string()))?;
+            }
+            return Ok(None);
+        }
     };
     crate::template::check(&template).map_err(|e| invalid("/spec/template", e.to_string()))?;
     Ok(record)
@@ -285,10 +306,11 @@ pub async fn create(
         .execute(&mut *conn)
         .await?
     } else {
-        sqlx::query(
-            "INSERT INTO report_blocks (id, org_id, key, name, description, draft, created_by) \
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {} (id, org_id, key, name, description, draft, created_by) \
              VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id, key) DO NOTHING",
-        )
+            kind.table()
+        )))
         .bind(id)
         .bind(org_id)
         .bind(&input.key)
@@ -695,7 +717,8 @@ pub async fn included_blocks(
 /// What uses the `kind` item `key` of `org_id` (apart from `except`): for
 /// a block, the reports and blocks at its organization or below whose
 /// draft or published spec includes it; for a report, the organizations
-/// whose record PDFs use it.
+/// whose record PDFs use it; for a widget, the dashboards and pages that
+/// place it.
 pub async fn uses(
     conn: &mut PgConnection,
     kind: Kind,
@@ -729,6 +752,8 @@ pub async fn uses(
             }
             found.extend(workflow_uses(&mut *conn, org_id, key).await?);
         }
+        // Dashboards and pages that place it (ADR-134).
+        Kind::Widget => {}
         Kind::Block => {
             for k in [Kind::Report, Kind::Block] {
                 #[derive(sqlx::FromRow)]

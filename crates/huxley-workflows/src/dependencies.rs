@@ -26,10 +26,11 @@ pub enum Kind {
     KbTemplates,
     Reports,
     ReportBlocks,
+    Widgets,
 }
 
 impl Kind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Workflows,
         Self::Forms,
         Self::Scripts,
@@ -39,6 +40,7 @@ impl Kind {
         Self::KbTemplates,
         Self::Reports,
         Self::ReportBlocks,
+        Self::Widgets,
     ];
 
     /// As a pack's contents name it (`kb_templates`).
@@ -53,6 +55,7 @@ impl Kind {
             Self::KbTemplates => "kb_templates",
             Self::Reports => "reports",
             Self::ReportBlocks => "report_blocks",
+            Self::Widgets => "widgets",
         }
     }
 }
@@ -278,6 +281,23 @@ pub fn report_refs(specs: &[&Json]) -> Refs {
     let mut refs = Refs::default();
     for spec in specs {
         walk(spec, &mut refs);
+    }
+    refs
+}
+
+/// What a widget's specs (draft and published) name: the dataset its query
+/// reads (`dataset:<key>`).
+pub fn widget_refs(specs: &[&Json]) -> Refs {
+    let mut refs = Refs::default();
+    for spec in specs {
+        if let Some(key) = spec
+            .pointer("/query/source")
+            .and_then(Json::as_str)
+            .and_then(|s| s.strip_prefix("dataset:"))
+            .filter(|k| !k.is_empty())
+        {
+            refs.items.insert((Kind::Datasets, key.to_owned()));
+        }
     }
     refs
 }

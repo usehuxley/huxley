@@ -4,9 +4,16 @@
  */
 
 export type ProjectKind =
-	'workflow' | 'form' | 'script' | 'snippet' | 'dataset' | 'report' | 'report_block';
+	'workflow' | 'form' | 'script' | 'snippet' | 'dataset' | 'report' | 'report_block' | 'widget';
 export type ProjectPlural =
-	'workflows' | 'forms' | 'scripts' | 'snippets' | 'datasets' | 'reports' | 'reportBlocks';
+	| 'workflows'
+	| 'forms'
+	| 'scripts'
+	| 'snippets'
+	| 'datasets'
+	| 'reports'
+	| 'reportBlocks'
+	| 'widgets';
 
 export interface KindInfo {
 	kind: ProjectKind;
@@ -54,7 +61,8 @@ export const KINDS: readonly KindInfo[] = [
 		one: 'report block',
 		many: 'report blocks',
 		write: 'report:manage'
-	}
+	},
+	{ kind: 'widget', plural: 'widgets', title: 'Widgets', one: 'widget', write: 'dashboard:manage' }
 ];
 
 export const kindInfo = (kind: string): KindInfo | undefined => KINDS.find((k) => k.kind === kind);

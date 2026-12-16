@@ -597,7 +597,7 @@ impl Engine {
 #[serde(rename_all = "camelCase")]
 #[schema(as = GitSyncFile)]
 pub struct RepoFile {
-    /// workflow, form, script, snippet, report, `report_block`,
+    /// workflow, form, script, snippet, report, `report_block`, widget,
     /// integration, `kb_template` or
     /// `engine_project`.
     pub kind: String,
@@ -615,6 +615,7 @@ pub const KINDS: &[&str] = &[
     "snippet",
     "report",
     "report_block",
+    "widget",
     "integration",
     "kb_template",
     "engine_project",

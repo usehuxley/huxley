@@ -1,0 +1,440 @@
+//! Widgets over HTTP (ADR-134): the library (drafts, versions, who may
+//! change it), running a widget with the reader's own access, code visuals
+//! drawn and cleaned on the server, and widgets in packs.
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, isolated, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "widget api passphrase";
+
+fn app_for(pools: &TestPools) -> axum::Router {
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    router(AppState::new(pools.app.clone(), auth, crypto(), config))
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(&mut tx, &ctx, parent, kind, name)
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A user: the root owner, or a built-in role at an organization.
+async fn user(pools: &TestPools, role_at: Option<(&str, Uuid)>) -> String {
+    let email = format!("{}@example.com", unique("widgets").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Widget User", PASSWORD)
+        .await
+        .unwrap();
+    match role_at {
+        None => huxley_authz::grant_root_owner(&mut tx, &ctx, u.id)
+            .await
+            .unwrap(),
+        Some((role, org)) => {
+            sqlx::query(
+                "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+                 SELECT $1, $2, id, $3 FROM roles WHERE key = $4 AND is_system",
+            )
+            .bind(Uuid::now_v7())
+            .bind(u.id)
+            .bind(org)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    email
+}
+
+async fn call(
+    app: &axum::Router,
+    cookie: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let (status, bytes) = raw(
+        app,
+        cookie,
+        method,
+        uri,
+        "application/json",
+        body.to_string(),
+    )
+    .await;
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn raw(
+    app: &axum::Router,
+    cookie: &str,
+    method: &str,
+    uri: &str,
+    content_type: &str,
+    body: impl Into<Body>,
+) -> (StatusCode, Vec<u8>) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-requested-with", "huxley")
+        .header("cookie", cookie)
+        .header("content-type", content_type)
+        .body(body.into())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
+}
+
+struct World {
+    pools: TestPools,
+    app: axum::Router,
+    root: Uuid,
+    acme: Uuid,
+    owner: String,
+}
+
+/// Service desk on, two clients (Acme with 2 open tickets, Globex with 3).
+async fn world(pools: TestPools) -> World {
+    let app = app_for(&pools);
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "servicedesk"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let acme = org(&pools, root, huxley_orgs::OrgKind::Client, "Acme").await;
+    let globex = org(&pools, root, huxley_orgs::OrgKind::Client, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, None).await, PASSWORD).await;
+    for (org, n) in [(acme, 2), (globex, 3)] {
+        for i in 0..n {
+            let (status, t) = call(
+                &app,
+                &owner,
+                "POST",
+                "/api/v1/tickets",
+                json!({ "orgId": org, "title": format!("Ticket {i}") }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{t}");
+        }
+    }
+    World {
+        pools,
+        app,
+        root,
+        acme,
+        owner,
+    }
+}
+
+fn open_tickets() -> Value {
+    json!({
+        "query": { "source": "tickets", "measures": [{ "fn": "count" }],
+                   "filters": [{ "field": "open", "op": "eq", "value": true }] },
+        "fixedRange": true,
+        "visual": { "type": "number", "thresholds": [{ "from": 3, "color": "#ef4444" }] },
+        "portal": true
+    })
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the library, then running, then code visuals
+async fn widgets_are_library_items_that_run_with_your_own_access() {
+    let Some(db) = isolated("widgets_api").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+
+    // Made as a draft, then published.
+    let (status, made) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets",
+        json!({ "orgId": w.root, "key": "open-tickets", "name": "Open tickets", "spec": open_tickets() }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert!(made["currentVersion"].is_null());
+    let id = made["id"].as_str().unwrap().to_owned();
+    let (status, published) = call(
+        app,
+        owner,
+        "POST",
+        &format!("/api/v1/widgets/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["currentVersion"], 1);
+    assert_eq!(published["spec"]["visual"]["type"], "number");
+
+    // A spec that's wrong says where.
+    let (status, problem) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/widgets/{id}/draft"),
+        json!({ "revision": published["revision"], "spec": {
+            "query": { "source": "invoices", "measures": [{ "fn": "count" }] },
+            "visual": { "type": "number" }, "portal": true } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/spec/portal", "{problem}");
+    let (status, problem) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/widgets/{id}/draft"),
+        json!({ "revision": published["revision"], "spec": {
+            "query": { "source": "tickets", "measures": [{ "fn": "count" }] },
+            "visual": { "type": "code", "template": "<svg>{% if %}</svg>" } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(
+        problem["errors"][0]["pointer"], "/spec/visual/template",
+        "{problem}"
+    );
+
+    // A read-only user at Acme sees dashboards, can't change widgets, and
+    // runs widgets over Acme's tickets only.
+    let reader = huxley_testkit::sign_in(
+        app,
+        &user(&w.pools, Some(("read_only", w.acme))).await,
+        PASSWORD,
+    )
+    .await;
+    let (status, _) = call(app, &reader, "GET", "/api/v1/widgets", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        app,
+        &reader,
+        "POST",
+        "/api/v1/widgets",
+        json!({ "orgId": w.acme, "key": "mine", "name": "Mine", "spec": open_tickets() }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        app,
+        &reader,
+        "POST",
+        &format!("/api/v1/widgets/{id}/archive"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the root's widget isn't in reach"
+    );
+
+    let run = json!({ "spec": open_tickets(), "range": "last_7_days" });
+    let (status, result) = call(app, owner, "POST", "/api/v1/widgets/run", run.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["answer"]["rows"], json!([[5]]), "{result}");
+    let (_, result) = call(app, &reader, "POST", "/api/v1/widgets/run", run.clone()).await;
+    assert_eq!(result["answer"]["rows"], json!([[2]]), "{result}");
+    // Asking for another organization doesn't widen it.
+    let mut elsewhere = run.clone();
+    elsewhere["orgId"] = json!(w.root);
+    let (_, result) = call(app, &reader, "POST", "/api/v1/widgets/run", elsewhere).await;
+    assert_eq!(result["answer"]["rows"], json!([[2]]), "{result}");
+    // A source the reader can't see is a problem, not an error.
+    let (status, result) = call(
+        app,
+        &reader,
+        "POST",
+        "/api/v1/widgets/run",
+        json!({ "spec": { "query": { "source": "invoices", "measures": [{ "fn": "count" }] },
+                          "visual": { "type": "number" } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert!(result["answer"].is_null());
+    assert_eq!(result["problem"], "Not available to you.");
+
+    // A code visual: drawn on the server, cleaned of anything but drawing.
+    let code = |template: &str| {
+        json!({ "spec": {
+            "query": { "source": "tickets", "measures": [{ "fn": "count" }],
+                       "dimensions": [{ "field": "client" }] },
+            "visual": { "type": "code", "template": template } }, "title": "By client" })
+    };
+    let (status, result) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets/run",
+        code(
+            "<svg>{% for r in rows %}<rect x=\"{{ loop.index0 * 20 }}\" width=\"10\" \
+             height=\"{{ r.count / maxima.count * height }}\" fill=\"{{ colors[0] }}\"/>\
+             <text x=\"0\" y=\"10\">{{ r.client }}</text>{% endfor %}<title>{{ title }}</title></svg>",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let svg = result["svg"].as_str().expect("a drawing");
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(
+        svg.contains("Globex") && svg.contains("<title>By client</title>"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("height=\"240.0\""),
+        "the biggest fills it: {svg}"
+    );
+    let (status, result) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets/run",
+        code("<svg><script>alert('{{ rows[0].client }}')</script></svg>"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert!(result["svg"].is_null(), "{result}");
+    assert!(
+        result["problem"].as_str().unwrap().contains("<script>"),
+        "{result}"
+    );
+    // Values can't break out of an attribute either.
+    let (_, result) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets/run",
+        code("<svg><text x=\"0\" y=\"1\" aria-label=\"{{ title }}\">a</text></svg>"),
+    )
+    .await;
+    assert!(result["svg"].as_str().is_some(), "{result}");
+    let mut evil = code("<svg><text x=\"0\" y=\"1\" aria-label=\"{{ title }}\">a</text></svg>");
+    evil["title"] = json!("\" onload=\"alert(1)");
+    let (_, result) = call(app, owner, "POST", "/api/v1/widgets/run", evil).await;
+    let svg = result["svg"].as_str().unwrap();
+    assert!(
+        !svg.contains("onload=\"") && svg.contains("&quot; onload="),
+        "{svg}"
+    );
+}
+
+#[tokio::test]
+async fn widgets_travel_in_packs() {
+    let Some(db) = isolated("widgets_packs").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+    let (status, made) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/widgets",
+        json!({ "orgId": w.root, "key": "open-tickets", "name": "Open tickets",
+                "description": "Right now", "spec": open_tickets(), "publish": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let body = json!({ "orgId": w.root, "key": "contoso/widgets", "name": "Widgets",
+                       "version": "1.0.0", "publisher": "Contoso", "widgets": [made["id"]] });
+    let (status, bytes) = raw(
+        app,
+        owner,
+        "POST",
+        "/api/v1/packs/export",
+        "application/json",
+        body.to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    assert_eq!(pack.manifest.contents.widgets, ["open-tickets"]);
+    let file: Value =
+        serde_saphyr::from_str(pack.text("widgets/open-tickets.yaml").unwrap()).unwrap();
+    assert_eq!(file["kind"], "Widget");
+    assert_eq!(file["metadata"]["description"], "Right now");
+    assert_eq!(file["spec"]["visual"]["type"], "number");
+    assert_eq!(file["spec"]["fixedRange"], true);
+
+    // Installed at a provider: published there, from the pack.
+    let other = org(
+        &w.pools,
+        w.root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Wp"),
+    )
+    .await;
+    let (status, review) = raw(
+        app,
+        owner,
+        "POST",
+        &format!("/api/v1/packs/uploads?orgId={other}"),
+        "application/octet-stream",
+        bytes,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let review: Value = serde_json::from_slice(&review).unwrap();
+    let (status, installed) = call(
+        app,
+        owner,
+        "POST",
+        &format!(
+            "/api/v1/packs/uploads/{}/install",
+            review["uploadId"].as_str().unwrap()
+        ),
+        json!({ "orgId": other, "version": "1.0.0" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let (_, list) = call(app, owner, "GET", "/api/v1/widgets", Value::Null).await;
+    let here = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["orgId"] == other.to_string().as_str())
+        .expect("installed");
+    assert_eq!(here["currentVersion"], 1);
+    let (_, versions) = call(
+        app,
+        owner,
+        "GET",
+        &format!("/api/v1/widgets/{}/versions", here["id"].as_str().unwrap()),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(versions[0]["pack"]["key"], "contoso/widgets", "{versions}");
+}

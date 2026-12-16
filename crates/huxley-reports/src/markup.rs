@@ -68,7 +68,7 @@ pub struct MarkupError {
     pub message: String,
 }
 
-fn line_at(source: &str, pos: u64) -> usize {
+pub(crate) fn line_at(source: &str, pos: u64) -> usize {
     let end = usize::try_from(pos)
         .unwrap_or(source.len())
         .min(source.len());
@@ -95,7 +95,7 @@ fn entity(name: &str) -> Option<&'static str> {
 }
 
 /// Unescapes an attribute's value (`&amp;`, `&#39;`, `&#x27;` …).
-fn unescape(raw: &str) -> Result<String, String> {
+pub(crate) fn unescape(raw: &str) -> Result<String, String> {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
     while let Some(at) = rest.find('&') {
@@ -111,7 +111,7 @@ fn unescape(raw: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn reference(name: &str) -> Result<String, String> {
+pub(crate) fn reference(name: &str) -> Result<String, String> {
     if let Some(num) = name.strip_prefix('#') {
         let code = match num.strip_prefix(['x', 'X']) {
             Some(hex) => u32::from_str_radix(hex, 16),

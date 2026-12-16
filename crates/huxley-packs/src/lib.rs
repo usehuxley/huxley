@@ -34,6 +34,7 @@ pub const FOLDERS: &[&str] = &[
     "snippets/",
     "reports/",
     "report-blocks/",
+    "widgets/",
     "kb-templates/",
     "templates/",
     "datasets/",
@@ -98,6 +99,10 @@ pub struct Contents {
     /// document), which the pack's reports include.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub report_blocks: Vec<String>,
+    /// Dashboard widgets (`widgets/<key>.yaml`, ADR-134: a `kind: Widget`
+    /// document).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<String>,
     /// Knowledge templates (`kb-templates/<key>.yaml`: `name`,
     /// `description`, `title`, `body`, `visibility` and `tags`). Installing
     /// adds them, or updates the pack's own.
@@ -361,6 +366,12 @@ impl Manifest {
                 .report_blocks
                 .iter()
                 .map(|k| format!("report-blocks/{k}.yaml")),
+        );
+        out.extend(
+            self.contents
+                .widgets
+                .iter()
+                .map(|k| format!("widgets/{k}.yaml")),
         );
         out.extend(
             self.contents

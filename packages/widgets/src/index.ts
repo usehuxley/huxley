@@ -5,8 +5,12 @@ export { default as PieChart } from './charts/PieChart.svelte';
 export { default as TableView } from './charts/TableView.svelte';
 export {
 	color,
+	formatNumber,
 	formatValue,
 	maxOf,
+	thresholdColor,
+	type NumberFormat,
+	type Threshold,
 	MAX_SERIES,
 	shape,
 	ticks,

@@ -750,7 +750,7 @@ async fn items_can_be_made_in_a_project() {
         .unwrap();
     assert_eq!(
         row["counts"],
-        json!({ "workflows": 2, "forms": 2, "scripts": 2, "snippets": 2, "datasets": 2, "reports": 0, "reportBlocks": 0 })
+        json!({ "workflows": 2, "forms": 2, "scripts": 2, "snippets": 2, "datasets": 2, "reports": 0, "reportBlocks": 0, "widgets": 0 })
     );
     assert_eq!(row["tagIds"], json!([]));
 }
