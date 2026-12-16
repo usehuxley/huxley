@@ -291,7 +291,7 @@
 						</div>
 					{/if}
 				</div>
-			{:else}
+			{:else if value === 'sites'}
 				<div class="flex flex-col gap-4">
 					{#if canManage}
 						<div>
