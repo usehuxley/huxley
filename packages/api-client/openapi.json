@@ -16742,6 +16742,43 @@
 						}
 					}
 				}
+			},
+			"delete": {
+				"tags": ["forms"],
+				"summary": "Deletes a form with its versions, links and submissions. Refused (409,\nwith `usedBy`) while an active workflow has a form trigger on it, and\nfor built-in forms.",
+				"operationId": "delete_form",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/v1/forms/{id}/archive": {
@@ -32126,6 +32163,43 @@
 					}
 				}
 			},
+			"delete": {
+				"tags": ["scripts"],
+				"summary": "Deletes a script with its versions. Refused (409, with `usedBy`) while\nan active workflow runs it, and for built-in scripts.",
+				"operationId": "delete_script",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
 			"patch": {
 				"tags": ["scripts"],
 				"summary": "Renames a script, or changes its description (not a new version: the\nsource and parameters stay as they are).",
@@ -33765,6 +33839,43 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["snippets"],
+				"summary": "Deletes a snippet with its versions. Refused (409, with `usedBy`) while\nan active workflow or snippet reads it, and for built-in snippets.",
+				"operationId": "delete_snippet",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -38352,6 +38463,43 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["workflows"],
+				"summary": "Deletes a workflow with its versions and triggers; its runs stay.\nRefused (409, with `usedBy`) while an active form trigger starts it or\nanother active workflow calls it as a sub-workflow, while a run of it is\nstill going, and for built-in workflows.",
+				"operationId": "delete_workflow",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -42953,7 +43101,7 @@
 				"properties": {
 					"currentRevision": {
 						"type": ["integer", "null"],
-						"format": "int64",
+						"format": "int32",
 						"description": "For a revision conflict (409): the thing's current revision, to\nreload it at."
 					},
 					"detail": {
@@ -42975,6 +43123,13 @@
 					},
 					"type": {
 						"type": "string"
+					},
+					"usedBy": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ItemUse"
+						},
+						"description": "For an item that can't be deleted (409): what uses it.\n(Boxed: errors are returned everywhere, so they stay small.)"
 					}
 				}
 			},
@@ -56739,6 +56894,38 @@
 					"tagId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				}
+			},
+			"ItemUse": {
+				"type": "object",
+				"description": "Something that uses the item being deleted.",
+				"required": ["kind", "id", "key", "name", "orgName", "how", "draft"],
+				"properties": {
+					"draft": {
+						"type": "boolean",
+						"description": "Only its unpublished draft uses it."
+					},
+					"how": {
+						"type": "string",
+						"description": "How it uses the item, e.g. \"calls it as a sub-workflow\"."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"description": "`workflow`, `form` or `snippet`."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgName": {
+						"type": "string"
 					}
 				}
 			},

@@ -65,7 +65,10 @@ test.describe('sales pipeline', () => {
 		const convert = page.getByRole('dialog', { name: `Convert ${company}` });
 		await convert.getByLabel('Name', { exact: true }).fill(`Managed services ${stamp}`);
 		await convert.getByLabel('Monthly recurring').fill('2400');
-		await convert.getByLabel('One-time value').fill('5000');
+		// Money fields take grouped amounts and show them grouped once left.
+		await convert.getByLabel('One-time value').fill('5,000');
+		await expect(convert.getByLabel('Monthly recurring')).toHaveValue('2,400');
+		await expect(convert.getByLabel('Currency')).toHaveValue('USD');
 		await convert.getByRole('button', { name: 'Convert' }).click();
 		// Converting goes on to the new opportunity, which can take a moment.
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Managed services ${stamp}`, {

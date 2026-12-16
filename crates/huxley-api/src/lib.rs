@@ -64,6 +64,7 @@ pub mod idempotency;
 mod integration_event_routes;
 mod integration_routes;
 pub mod inventory_routes;
+mod item_delete;
 pub mod kb_routes;
 pub mod link_routes;
 pub mod mcp;

@@ -284,7 +284,8 @@ test.describe('git linking', () => {
 
 		// Add a GitHub source: its URL and (once) its secret.
 		await signIn(page);
-		await openFromMenu(page, 'Development Settings');
+		await openFromMenu(page, 'Development');
+		await expect(page).toHaveURL(/\/settings\/development$/);
 		await page.getByLabel("New source's name").fill(`GitHub ${stamp}`);
 		await page.getByRole('button', { name: 'Add Source' }).click();
 		const source = page

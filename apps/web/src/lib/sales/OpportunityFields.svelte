@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Field, Input, Select } from '@usehuxley/ui';
+	import { CurrencySelect, Field, Input, MoneyInput, Select } from '@usehuxley/ui';
 	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { FORECASTS } from './labels.ts';
 
@@ -25,7 +25,8 @@
 		sources = [],
 		contacts = [],
 		errors = {},
-		stageProbability
+		stageProbability,
+		defaultCurrency = 'USD'
 	}: {
 		values?: Values;
 		people: SelectOption[];
@@ -35,7 +36,12 @@
 		errors?: Record<string, string>;
 		/** The stage's chance of winning, shown as the default. */
 		stageProbability?: number;
+		/** The org's default currency, preselected and listed first. */
+		defaultCurrency?: string;
 	} = $props();
+	// The money fields follow the picked currency's symbol and decimals.
+	// svelte-ignore state_referenced_locally
+	let currency = $state(values.currency ?? defaultCurrency);
 	const textarea =
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg';
 </script>
@@ -45,25 +51,32 @@
 </Field>
 <div class="grid gap-4 sm:grid-cols-3">
 	<Field label="One-time value" for="amount" error={errors.amount}>
-		<Input
+		<MoneyInput
 			id="amount"
 			name="amount"
-			inputmode="decimal"
+			{currency}
 			value={values.amount ?? ''}
 			placeholder="0"
+			invalid={!!errors.amount}
 		/>
 	</Field>
 	<Field label="Monthly recurring" for="recurring" error={errors.recurring}>
-		<Input
+		<MoneyInput
 			id="recurring"
 			name="recurring"
-			inputmode="decimal"
+			{currency}
 			value={values.recurring ?? ''}
 			placeholder="0"
+			invalid={!!errors.recurring}
 		/>
 	</Field>
 	<Field label="Currency" for="currency" error={errors.currency}>
-		<Input id="currency" name="currency" maxlength={3} value={values.currency ?? 'USD'} />
+		<CurrencySelect
+			id="currency"
+			name="currency"
+			bind:value={currency}
+			preferred={defaultCurrency}
+		/>
 	</Field>
 </div>
 <div class="grid gap-4 sm:grid-cols-3">

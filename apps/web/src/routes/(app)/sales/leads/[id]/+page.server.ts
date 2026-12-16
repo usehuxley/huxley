@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { defaultCurrency } from '#lib/server/currency.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { picklist } from '#lib/picklists/server.ts';
@@ -10,12 +11,13 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [found, orgs, people, activities, sources] = await Promise.all([
+	const [found, orgs, people, activities, sources, currency] = await Promise.all([
 		client.GET('/api/v1/leads/{id}', { params: { path: { id: event.params.id } } }),
 		client.GET('/api/v1/orgs'),
 		assignees(event),
 		client.GET('/api/v1/activities', { params: { query: { leadId: event.params.id } } }),
-		picklist(event, 'sales-sources')
+		picklist(event, 'sales-sources'),
+		defaultCurrency(event)
 	]);
 	if (found.response.status === 404) error(404, 'Lead not found.');
 	if (!found.data) error(503, 'Could not load the lead.');
@@ -28,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 		people: people.people,
 		activities: activities.data ?? [],
 		sources,
+		defaultCurrency: currency,
 		canWrite: user.grantedPermissions.includes('sales:write')
 	};
 };

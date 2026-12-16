@@ -35,7 +35,7 @@ Commenting, tasks, links and files need `dev:write`; anyone with `dev:read` sees
 
 Huxley links branches, pull requests (GitLab: merge requests) and commits to the stories they mention. A story is mentioned by `dev-<n>`, in any case, anywhere in a branch name (`dev-42/sign-in`), a pull request's title, description or branch, or a commit message (`Fix the loop [DEV-42]`). A story's page shows them under **Git**, with each pull request's state (open, merged, closed), and suggests a branch name (**Branch**, with a copy button).
 
-**Set it up** in **Development Settings → Git Sources** (`dev:configure`): add a source for each GitHub organization or repository, or GitLab group or project. Each has its own **webhook URL** (`https://<your Huxley>/hooks/dev/<token>`) and a **secret**, shown once when it's made (**New Secret** makes another and retires the old one). Then add the webhook at the Git host:
+**Set it up** in **Settings → Development → Git Sources** (`dev:configure`): add a source for each GitHub organization or repository, or GitLab group or project. Each has its own **webhook URL** (`https://<your Huxley>/hooks/dev/<token>`) and a **secret**, shown once when it's made (**New Secret** makes another and retires the old one). Then add the webhook at the Git host:
 
 - **GitHub:** Settings → Webhooks → Add webhook. Payload URL: the URL; content type `application/json`; secret: the secret. Events: pushes, branch or tag creation, and pull requests.
 - **GitLab:** Settings → Webhooks. URL: the URL; secret token: the secret. Triggers: push events and merge request events.
@@ -69,7 +69,7 @@ An **iteration** is a period of work (a sprint), with start and end dates. Itera
 
 ## Setup
 
-**Development → Development Settings** (needs `dev:configure`) sets up:
+**Settings → Development** (needs `dev:configure`) sets up:
 
 - **Workflow states:** the board's columns, in order. Each is *not started*, *started* or *done*. A story that enters a done state is finished (`completedAt`); one that leaves it isn't any more. There must always be at least one not-started and one done state, and a state can only be deleted when no story is in it. New instances start with Backlog, Ready, In Progress, In Review and Done.
 - **Labels**, each with a colour. Deleting a label takes it off every story.

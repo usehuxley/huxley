@@ -105,7 +105,10 @@ test.describe('service desk', () => {
 		await expect(page.getByText(/changed the status from New to Resolved/)).toBeVisible();
 
 		// It's under Resolved now, not open.
-		await page.getByRole('link', { name: '← Tickets' }).click();
+		await page
+			.getByRole('navigation', { name: 'Breadcrumb' })
+			.getByRole('link', { name: 'Tickets' })
+			.click();
 		await page.getByRole('link', { name: 'All Open' }).click();
 		await expect(page).toHaveURL(/view=open/);
 		await page.getByLabel('Search tickets').fill(stamp);

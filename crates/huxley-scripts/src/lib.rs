@@ -465,6 +465,27 @@ pub async fn set_archived(
     get(conn, id).await
 }
 
+/// Deletes a script with its versions. The caller checks first that no
+/// workflow runs it.
+pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> ScriptResult<()> {
+    let script = summary(&mut *conn, id).await?;
+    sqlx::query("DELETE FROM scripts WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("script.deleted")
+            .org(script.org_id)
+            .target("script", id)
+            .details(json!({ "key": script.key, "name": script.name })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 pub async fn summary(conn: &mut PgConnection, id: Uuid) -> ScriptResult<ScriptSummary> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY} FROM scripts WHERE id = $1"

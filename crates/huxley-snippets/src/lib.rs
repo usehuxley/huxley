@@ -468,6 +468,27 @@ pub async fn set_archived(
     get(conn, id).await
 }
 
+/// Deletes a snippet with its versions. The caller checks first that
+/// nothing reads it.
+pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> SnippetResult<()> {
+    let snippet = summary(&mut *conn, id).await?;
+    sqlx::query("DELETE FROM snippets WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("snippet.deleted")
+            .org(snippet.org_id)
+            .target("snippet", id)
+            .details(json!({ "key": snippet.key, "name": snippet.name })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 pub async fn summary(conn: &mut PgConnection, id: Uuid) -> SnippetResult<SnippetSummary> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY} FROM snippets WHERE id = $1"

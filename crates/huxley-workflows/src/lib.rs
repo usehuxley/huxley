@@ -11,6 +11,7 @@ pub mod integration_usage;
 pub mod interface;
 pub mod overview;
 pub mod triggers;
+pub mod usage;
 pub mod variable_usage;
 
 use huxley_core::RequestContext;
@@ -508,6 +509,38 @@ pub async fn impact_of(
         breaking,
         callers,
     })
+}
+
+/// Deletes a workflow with its versions and triggers. Its runs stay, no
+/// longer linked to it. The caller checks first that nothing uses it
+/// (`usage`) and that no run of it is still going (`unfinished_runs`).
+pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> WorkflowResult<()> {
+    let workflow = summary(&mut *conn, id).await?;
+    sqlx::query("DELETE FROM workflows WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        conn,
+        ctx,
+        AuditRecord::new("workflow.deleted")
+            .org(workflow.org_id)
+            .target("workflow", id)
+            .details(json!({ "key": workflow.key, "name": workflow.name })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// How many of the workflow's runs are queued or running.
+pub async fn unfinished_runs(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM runs WHERE workflow_id = $1 AND status IN ('queued', 'running')",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
 }
 
 pub async fn versions(conn: &mut PgConnection, id: Uuid) -> WorkflowResult<Vec<VersionSummary>> {

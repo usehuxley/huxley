@@ -35,7 +35,12 @@
 					<Select id="stageId" name="stageId" options={data.stages} />
 				</Field>
 			</div>
-			<OpportunityFields people={data.people} sources={data.sources} {errors} />
+			<OpportunityFields
+				people={data.people}
+				sources={data.sources}
+				{errors}
+				defaultCurrency={data.defaultCurrency}
+			/>
 			{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 			<div><Button type="submit" variant="primary">Create Opportunity</Button></div>
 		</form>

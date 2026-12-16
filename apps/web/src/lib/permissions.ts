@@ -87,6 +87,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Service desk'
 	},
 	{
+		key: 'development',
+		label: 'Development',
+		permission: 'dev:configure',
+		module: 'development',
+		group: 'Development'
+	},
+	{
 		key: 'skills',
 		label: 'Skills & Certifications',
 		permission: 'workforce:manage',
@@ -165,6 +172,7 @@ export const SETTINGS_GROUPS = [
 	'Organization',
 	'Security',
 	'Service desk',
+	'Development',
 	'Workforce',
 	'Assets',
 	'Business',
