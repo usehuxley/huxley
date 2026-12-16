@@ -5,8 +5,8 @@
 	them) selecting items to move or tag together, "+ Tag" on each row, and
 	dragging items onto a folder row or the breadcrumb to file them. Each
 	row ends in a ⋮ menu: open it (here or in a new tab), copy its link,
-	move, tag, add to an engine project, and archive or restore it where the
-	page allows.
+	move, tag, add to an engine project, archive or restore it, and delete it
+	where the page allows.
 
 	When the person sees more than one organization, folder rows name
 	theirs, items get an Organization column, and an Organization filter
@@ -24,7 +24,8 @@
 	lists every match below it, with where each one is. The page gives its
 	own columns (`columns` and `cells`), filters, summary line and buttons.
 	Its actions come from `folderActions` (#lib/server/folders.ts), and
-	`archiveActions` (#lib/server/archive.ts) when it passes `archiving`.
+	`archiveActions` (#lib/server/archive.ts) when it passes `archiving` or
+	`deleting`.
 -->
 <script lang="ts" module>
 	/** A column after the name: its heading, and how it's aligned. */
@@ -78,6 +79,7 @@
 	import { projectChoices, type ProjectRef } from './projects.ts';
 	import { folderRank, isPacks, isPlaceholder, placeholders } from './specialFolders.ts';
 	import { keyFromName } from '#lib/workflows/yaml.ts';
+	import DeleteItemDialog from './DeleteItemDialog.svelte';
 
 	type Folder = components['schemas']['Folder'];
 	type Tag = components['schemas']['Tag'];
@@ -120,6 +122,12 @@
 		 * archived, and what archiving one does (for the confirmation).
 		 */
 		archiving?: { can: boolean; archived: (item: T) => boolean; consequence: string };
+		/**
+		 * Delete… in each row's menu, through the page's `delete` action:
+		 * whether the person may, and what else goes with an item (for the
+		 * confirmation). Built-in items can't be deleted.
+		 */
+		deleting?: { can: boolean; consequence?: string };
 		/** The line under the title, for the items in the folder and below it. */
 		summary: Snippet<[T[]]>;
 		/** Buttons by the title, e.g. "New workflow". */
@@ -152,6 +160,7 @@
 		badges,
 		muted = () => false,
 		archiving,
+		deleting,
 		summary,
 		actions,
 		bulk,
@@ -606,6 +615,13 @@
 		await act('archive', [['itemId', item.id]]);
 	}
 
+	let deletingItem: T | undefined = $state();
+	let deleteOpen = $state(false);
+	function startDelete(item: T) {
+		deletingItem = item;
+		deleteOpen = true;
+	}
+
 	function rowClick(e: MouseEvent, item: T) {
 		const target = e.target as HTMLElement;
 		if (target.closest('a, button, input, label')) return;
@@ -666,6 +682,7 @@
 
 {#snippet rowMenu(item: T)}
 	{@const canArchive = archiving?.can && !item.system}
+	{@const canDelete = deleting?.can && !item.system}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="grid size-8 place-items-center rounded-control text-fg-subtle hover:bg-surface hover:text-fg data-[state=open]:bg-surface data-[state=open]:text-fg"
@@ -736,6 +753,12 @@
 							<Archive size={15} /> Archive…
 						</DropdownMenu.Item>
 					{/if}
+				{/if}
+				{#if canDelete}
+					{#if !canArchive}<DropdownMenu.Separator class="my-1 h-px bg-border" />{/if}
+					<DropdownMenu.Item class="{MENU_ITEM} text-danger" onSelect={() => startDelete(item)}>
+						<Trash2 size={15} /> Delete…
+					</DropdownMenu.Item>
 				{/if}
 			</DropdownMenu.Content>
 		</DropdownMenu.Portal>
@@ -1335,6 +1358,16 @@
 		</div>
 	</form>
 </Dialog>
+
+{#if deletingItem}
+	<DeleteItemDialog
+		bind:open={deleteOpen}
+		noun={noun.one}
+		id={deletingItem.id}
+		name={deletingItem.name}
+		consequence={deleting?.consequence}
+	/>
+{/if}
 
 <style>
 	.bulk-btn {

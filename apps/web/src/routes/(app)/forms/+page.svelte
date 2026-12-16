@@ -101,6 +101,7 @@
 		archived: (f: Item) => f.archived,
 		consequence: 'It can no longer be filled in.'
 	}}
+	deleting={{ can: canManage, consequence: 'Its links and submissions are deleted too.' }}
 	emptyDescription="Forms collect what a workflow needs: fill one in to start the workflows that listen for it."
 >
 	{#snippet summary(scope: Item[])}

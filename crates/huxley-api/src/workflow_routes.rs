@@ -32,7 +32,7 @@ pub fn workflow_routes() -> Router<AppState> {
         .route("/", get(list).post(create))
         .route("/validate", post(validate))
         .route("/test-runs", post(start_test_case))
-        .route("/{id}", get(get_one))
+        .route("/{id}", get(get_one).delete(remove))
         .route("/{id}/draft", put(save_draft))
         .route("/{id}/publish", post(publish))
         .route("/{id}/template", post(save_as_template))
@@ -699,6 +699,52 @@ pub async fn restore(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<WorkflowSummary>> {
     set_archived(&state, &authed, id, false).await
+}
+
+/// Deletes a workflow with its versions and triggers; its runs stay.
+/// Refused (409, with `usedBy`) while an active form trigger starts it or
+/// another active workflow calls it as a sub-workflow, while a run of it is
+/// still going, and for built-in workflows.
+#[utoipa::path(delete, path = "/api/v1/workflows/{id}", operation_id = "delete_workflow", tag = "workflows",
+    params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let workflow = authorize(&state, &authed, permissions::WORKFLOW_PUBLISH, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let target = crate::item_delete::Target {
+        kind: huxley_workflows::dependencies::Kind::Workflows,
+        noun: "workflow",
+        id,
+        org_id: workflow.org_id,
+        key: &workflow.key,
+        system: workflow.system,
+    };
+    let forms = huxley_workflows::usage::starting_forms(&mut tx, id)
+        .await
+        .map_err(map_workflow)?;
+    crate::item_delete::check(&mut tx, &target, forms).await?;
+    let running = huxley_workflows::unfinished_runs(&mut tx, id)
+        .await
+        .map_err(map_workflow)?;
+    if running > 0 {
+        return Err(ApiError::conflict(format!(
+            "This workflow has {running} run{} still going: cancel them or let them finish first.",
+            if running == 1 { "" } else { "s" }
+        )));
+    }
+    huxley_workflows::delete(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_workflow)?;
+    crate::item_delete::forget(&mut tx, &target).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get, path = "/api/v1/workflows/{id}/versions", operation_id = "list_workflow_versions", tag = "workflows",

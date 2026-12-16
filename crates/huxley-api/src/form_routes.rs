@@ -22,7 +22,7 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/{id}", get(detail).put(update))
+        .route("/{id}", get(detail).put(update).delete(remove))
         .route("/{id}/draft", put(save_draft))
         .route("/{id}/publish", post(publish))
         .route("/{id}/versions", get(versions))
@@ -379,6 +379,42 @@ async fn set_archived(
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(form))
+}
+
+/// Deletes a form with its versions, links and submissions. Refused (409,
+/// with `usedBy`) while an active workflow has a form trigger on it, and
+/// for built-in forms.
+#[utoipa::path(delete, path = "/api/v1/forms/{id}", operation_id = "delete_form", tag = "forms",
+    params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let form = load(&state, &authed, id).await?;
+    authed
+        .require_at(&state, permissions::FORM_MANAGE, form.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let target = crate::item_delete::Target {
+        kind: huxley_workflows::dependencies::Kind::Forms,
+        noun: "form",
+        id,
+        org_id: form.org_id,
+        key: &form.key,
+        system: form.system,
+    };
+    crate::item_delete::check(&mut tx, &target, Vec::new()).await?;
+    huxley_forms::delete(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_err)?;
+    crate::item_delete::forget(&mut tx, &target).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Archives a form: it can't be submitted until restored.

@@ -6144,7 +6144,12 @@ export interface paths {
 		 */
 		put: operations['update_form'];
 		post?: never;
-		delete?: never;
+		/**
+		 * Deletes a form with its versions, links and submissions. Refused (409,
+		 *     with `usedBy`) while an active workflow has a form trigger on it, and
+		 *     for built-in forms.
+		 */
+		delete: operations['delete_form'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -11831,7 +11836,11 @@ export interface paths {
 		get: operations['get_script'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/**
+		 * Deletes a script with its versions. Refused (409, with `usedBy`) while
+		 *     an active workflow runs it, and for built-in scripts.
+		 */
+		delete: operations['delete_script'];
 		options?: never;
 		head?: never;
 		/**
@@ -12404,7 +12413,11 @@ export interface paths {
 		get: operations['get_snippet'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/**
+		 * Deletes a snippet with its versions. Refused (409, with `usedBy`) while
+		 *     an active workflow or snippet reads it, and for built-in snippets.
+		 */
+		delete: operations['delete_snippet'];
 		options?: never;
 		head?: never;
 		/**
@@ -14029,7 +14042,13 @@ export interface paths {
 		get: operations['get_workflow'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/**
+		 * Deletes a workflow with its versions and triggers; its runs stay.
+		 *     Refused (409, with `usedBy`) while an active form trigger starts it or
+		 *     another active workflow calls it as a sub-workflow, while a run of it is
+		 *     still going, and for built-in workflows.
+		 */
+		delete: operations['delete_workflow'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -15807,7 +15826,7 @@ export interface components {
 		/** @description An RFC 9457 problem details response. */
 		ApiError: {
 			/**
-			 * Format: int64
+			 * Format: int32
 			 * @description For a revision conflict (409): the thing's current revision, to
 			 *     reload it at.
 			 */
@@ -15818,6 +15837,11 @@ export interface components {
 			status: number;
 			title: string;
 			type: string;
+			/**
+			 * @description For an item that can't be deleted (409): what uses it.
+			 *     (Boxed: errors are returned everywhere, so they stay small.)
+			 */
+			usedBy?: components['schemas']['ItemUse'][] | null;
 		};
 		ApiTokenView: {
 			/** Format: date-time */
@@ -21522,6 +21546,20 @@ export interface components {
 			itemId: string;
 			/** Format: uuid */
 			tagId: string;
+		};
+		/** @description Something that uses the item being deleted. */
+		ItemUse: {
+			/** @description Only its unpublished draft uses it. */
+			draft: boolean;
+			/** @description How it uses the item, e.g. "calls it as a sub-workflow". */
+			how: string;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			/** @description `workflow`, `form` or `snippet`. */
+			kind: string;
+			name: string;
+			orgName: string;
 		};
 		/** @description Something that happened to an article. */
 		KbActivity: {
@@ -41646,6 +41684,41 @@ export interface operations {
 			};
 		};
 	};
+	delete_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	archive_form: {
 		parameters: {
 			query?: never;
@@ -52541,6 +52614,41 @@ export interface operations {
 			};
 		};
 	};
+	delete_script: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	update_script: {
 		parameters: {
 			query?: never;
@@ -53853,6 +53961,41 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_snippet: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -57246,6 +57389,41 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_workflow: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

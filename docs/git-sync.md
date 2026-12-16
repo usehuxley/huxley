@@ -50,7 +50,7 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 - Forms, scripts and snippets are written as documents like a workflow's ([ADR-130](adr/0130-item-documents.md)): `apiVersion`, `kind`, `metadata` (key, name, description, tags, project) and `spec`.
 - For kinds with versions, only the newest published version is written, never a workflow's draft.
 - Text with line breaks, such as a snippet's text or a template's, is written as a YAML block, so changes diff line by line.
-- When an item moves to another folder, its files move. When it's archived, they're removed.
+- When an item moves to another folder, its files move. When it's archived or deleted, they're removed.
 - Built-in items are left out unless **Include built-in items** is on. These are the ones in a System folder, and integrations installed by a built-in pack.
 - Only an organization's own items are written, not those of organizations below it. A client organization can have its own connection.
 - A workflow, form, script or snippet in an engine project says so by the project's key: `project: new-starters` (a workflow's `metadata.project`), next to its tags. Like tags, it isn't versioned, so joining or leaving a project commits the file again.

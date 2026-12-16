@@ -16,7 +16,7 @@ Each field has a **name in workflows**, which a workflow reads as `inputs.<name>
 
 **YAML** shows the definition behind the fields (`schema` and `ui`, as in the form's [file](adr/0130-item-documents.md)), with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back.
 
-**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive** and **Restore**.
+**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive**, **Restore** and **Delete…**. Deleting a form removes its versions, links and submissions too. It's refused while an active workflow has a form trigger on it: the confirmation lists which, and archiving them first lets it go (`DELETE /api/v1/forms/{id}`, 409 with `usedBy`).
 
 ### Drafts and versions
 
@@ -147,6 +147,6 @@ When someone submits the form:
 | Permission | Allows |
 |---|---|
 | `form:submit` | Filling in forms (technicians have it) |
-| `form:manage` | Creating, editing, publishing, archiving and restoring forms |
+| `form:manage` | Creating, editing, publishing, archiving, restoring and deleting forms |
 
 Choices can also come from a [dataset](datasets.md): `options_from: { dataset, filters, value, label }`.
