@@ -38,7 +38,7 @@ The markup:
 | `<header>`, `<footer>` | On every page. `<page-number/>` and `<page-count/>` inside them. |
 | `<h1>`…`<h3>`, `<p>` | Headings and paragraphs; inline `<b>`, `<i>`, `<br/>`, `<span>`. |
 | `<table widths="3,1,1">`, `<tr header="true">`, `<th>`, `<td colspan>` | Tables; header rows repeat on each page. |
-| `<chart type="bar\|line\|pie">` with `<point label value/>` or `<series name>` | Charts. |
+| `<chart type="bar\|line\|area\|pie">` with `<point label value/>` or `<series name>` | Charts (`stacked`, `orientation="horizontal"`, `donut`, `legend`; since sc-162). |
 | `<img src="data:image/png;base64,…">` | PNG or JPEG images (`data:` URLs only: no fetching). |
 | `<columns>` / `<column width>` | Side by side, e.g. addresses on an invoice. |
 | `<div>` | A box: `background`, `border`, `padding`, `keep-together`. |
@@ -129,5 +129,5 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 - No browser and few dependencies (`subsetter` for fonts, small and pure Rust): rendering is fast and runs in the API process, bounded by the limits above.
 - Typography is simpler than a browser's: two bundled families, no shaping (so no Arabic, Indic or other complex scripts), no kerning, no hyphenation.
 - The API binary carries about 830 KB of fonts.
-- Dashboards' "Export as PDF" keeps its own small writer for now; a dashboard could later be exported through a built-in report.
+- Dashboards' "Export as PDF" kept its own small writer at first; since sc-162 it's drawn by this crate's layout pieces (`huxley_reports::dashboard`, ADR-052).
 - `huxley-analytics::export::pdf` is no longer used for records.

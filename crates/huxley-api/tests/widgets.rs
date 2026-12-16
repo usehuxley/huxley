@@ -724,3 +724,99 @@ async fn dashboards_place_library_widgets_by_key() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+/// Every content stream of a PDF with drawing in it, decompressed.
+fn drawing(pdf: &[u8]) -> String {
+    huxley_pdf_fonts::testing::objects(pdf)
+        .values()
+        .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+        .filter(|s| s.contains(" re ") || s.contains(" m "))
+        .collect()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a board of each kind of cell, then its PDFs
+async fn dashboard_pdfs_draw_the_grid_as_it_shows() {
+    let Some(db) = isolated("widgets_dashboard_pdf").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+    let by_client = json!({ "source": "tickets", "measures": [{ "fn": "count" }],
+                            "dimensions": [{ "field": "client" }] });
+    let (status, board) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        json!({ "orgId": w.root, "shared": true, "dashboard": { "name": "Desk – Łódź", "spec": { "cells": [
+            { "id": "t", "x": 0, "y": 0, "w": 12, "h": 1, "text": { "heading": "Τιμολόγια", "body": "Open work by client." } },
+            { "id": "n", "x": 0, "y": 1, "w": 3, "h": 2, "title": "Open", "inline": open_tickets() },
+            { "id": "b", "x": 3, "y": 1, "w": 9, "h": 4, "title": "By client",
+              "inline": { "query": by_client, "visual": { "type": "bar", "colors": ["#123456"] } } },
+            { "id": "c", "x": 0, "y": 5, "w": 6, "h": 4, "title": "Drawn",
+              "inline": { "query": by_client, "visual": { "type": "code", "template":
+                "<svg viewBox=\"0 0 {{ width }} {{ height }}\">{% for r in rows %}<circle cx=\"{{ 40 + loop.index0 * 80 }}\" cy=\"100\" r=\"30\" fill=\"#abcdef\"/>\
+                 <text x=\"{{ 40 + loop.index0 * 80 }}\" y=\"160\" text-anchor=\"middle\">{{ r.client }} drawn</text>{% endfor %}</svg>" } } },
+            { "id": "s", "x": 6, "y": 5, "w": 6, "h": 4, "title": "Ledger",
+              "inline": { "query": { "source": "dataset:nothing-here", "measures": [{ "fn": "count" }] },
+                          "visual": { "type": "table" } } }
+        ] } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{board}");
+    let id = board["id"].as_str().unwrap().to_owned();
+    let export = |query: String| {
+        let uri = format!("/api/v1/dashboards/{id}/export?format=pdf{query}");
+        async move {
+            let (status, bytes) =
+                raw(app, owner, "GET", &uri, "application/json", Body::empty()).await;
+            (status, bytes)
+        }
+    };
+    let (status, pdf) = export(String::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    let (lines, _) = huxley_pdf_fonts::testing::extract(&pdf);
+    let all = lines.join("\n");
+    for want in [
+        "Desk – Łódź",
+        "Τιμολόγια",
+        "Open work by client.",
+        "Open",
+        // All five open tickets, as the viewer sees them.
+        "5",
+        "By client",
+        // Bars carry their labels and values.
+        "Acme",
+        "Globex",
+        // The code visual's own text.
+        "Acme drawn",
+        "Globex drawn",
+        "Ledger",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want:?} not in {all}");
+    }
+    // Charts aren't tables: no column header.
+    assert!(!lines.iter().any(|l| l == "Client"), "{all}");
+    let ops = drawing(&pdf);
+    // The bars in the widget's color, the code visual's circles in theirs.
+    assert!(ops.contains("0.071 0.204 0.337 rg"), "{ops}");
+    assert!(ops.contains("0.671 0.804 0.937 rg"), "{ops}");
+    // The number past its threshold, in the threshold's color.
+    assert!(ops.contains("BT 0.937 0.267 0.267 rg"), "{ops}");
+    assert!(
+        ops.contains(" re W n"),
+        "widgets are clipped to their cards"
+    );
+    assert!(String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 842 595]"));
+
+    // Narrowed to Acme, on Letter.
+    let (status, pdf) = export(format!("&orgId={}&paper=letter", w.acme)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (lines, _) = huxley_pdf_fonts::testing::extract(&pdf);
+    assert!(lines.iter().any(|l| l == "Acme drawn"), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("Globex")), "{lines:?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 792 612]"));
+    let (status, _) = export("&paper=a3".into()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

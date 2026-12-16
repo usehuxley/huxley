@@ -2177,7 +2177,7 @@ pub struct TimeSuggest {
 /// the run's organization, above or below it) or a prebuilt one by key,
 /// with the numbers of the run's organization and below over `range`
 /// (default: the dashboard's), as `format` (`csv`, `xlsx` or `pdf`, the
-/// default); or a report (ADR-133) by key, found from the run's
+/// default; a PDF on landscape `paper`, `a4` or `letter`); or a report (ADR-133) by key, found from the run's
 /// organization up, rendered as a PDF with `params`, or for the record
 /// `record_id` (a record kind's name, e.g. `invoice`, renders that kind's
 /// PDF as its downloads do). It's attached to an email to `to` (`user:<id>`,
@@ -2204,6 +2204,9 @@ pub struct ReportSend {
     pub format: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<Value>,
+    /// A dashboard PDF's paper: `a4` (the default) or `letter`, landscape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
