@@ -89,7 +89,7 @@
 </script>
 
 <svelte:head>
-	<title>{device.hostname} · Agents · Huxley</title>
+	<title>{device.hostname} · Endpoints · Huxley</title>
 </svelte:head>
 
 {#snippet heading(text: string)}
@@ -98,7 +98,7 @@
 
 <div class="flex flex-col gap-5">
 	<nav class="flex items-center gap-1 text-[13px] text-fg-subtle" aria-label="Breadcrumb">
-		<a href={resolve('/(app)/agents')} class="hover:text-fg hover:underline">Agents</a>
+		<a href={resolve('/(app)/endpoints')} class="hover:text-fg hover:underline">Endpoints</a>
 		<ChevronRight size={14} aria-hidden="true" />
 		<span class="text-fg">{device.hostname}</span>
 	</nav>
