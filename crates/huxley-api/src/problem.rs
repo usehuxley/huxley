@@ -39,8 +39,18 @@ pub struct ApiError {
     /// For a revision conflict (409): the thing's current revision, to
     /// reload it at.
     #[serde(skip_serializing_if = "Option::is_none", rename = "currentRevision")]
-    pub current_revision: Option<i64>,
+    pub current_revision: Option<i32>,
+    /// For an item that can't be deleted (409): what uses it.
+    /// (Boxed: errors are returned everywhere, so they stay small.)
+    #[serde(skip_serializing_if = "Option::is_none", rename = "usedBy")]
+    #[schema(value_type = Option<Vec<huxley_workflows::usage::ItemUse>>)]
+    pub used_by: Option<Box<UsedBy>>,
 }
+
+/// What uses an item that can't be deleted.
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub struct UsedBy(pub Vec<huxley_workflows::usage::ItemUse>);
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // signature required by serde
 fn serialize_status<S: serde::Serializer>(status: &StatusCode, s: S) -> Result<S::Ok, S::Error> {
@@ -56,6 +66,7 @@ impl ApiError {
             detail: None,
             errors: Vec::new(),
             current_revision: None,
+            used_by: None,
         }
     }
 
@@ -67,8 +78,15 @@ impl ApiError {
 
     /// A revision conflict's current revision.
     #[must_use]
-    pub fn with_current_revision(mut self, revision: i64) -> Self {
+    pub fn with_current_revision(mut self, revision: i32) -> Self {
         self.current_revision = Some(revision);
+        self
+    }
+
+    /// What uses an item that can't be deleted.
+    #[must_use]
+    pub fn with_used_by(mut self, used_by: Vec<huxley_workflows::usage::ItemUse>) -> Self {
+        self.used_by = Some(Box::new(UsedBy(used_by)));
         self
     }
 

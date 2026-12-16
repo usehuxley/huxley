@@ -42,7 +42,7 @@ A workflow's page is its editor. The canvas fills the page, with a side panel be
 - **Runs** and **Versions** open the recent runs and the published versions (with **Compare Versions**) in a drawer.
 - **Run** asks for the inputs and starts the published version, or a test run of the saved draft.
 - **Publish** shows what the saved draft changes in the workflow's inputs and outputs, and who that breaks, before it publishes the next version.
-- **⋯** holds **Runs As…**, **Save as Template…** and **Archive…** (or **Restore**).
+- **⋯** holds **Runs As…**, **Save as Template…**, **Archive…** (or **Restore**) and **Delete…**.
 
 With nothing selected, the side panel is the workflow's overview: its problems (each one goes to its step), who triggered runs act as, the published version's triggers (a webhook's address, the next run or check, the last failure), recent runs and versions.
 
@@ -68,6 +68,7 @@ Connections follow from the order and nesting of the steps, so the canvas can't 
 - **Publish:** makes the draft the next immutable version, after checking its structure, every expression (unknown names, references to steps that can't have run yet), and every `integration.action` step (the integration exists for the workflow's organization and has the action). Runs always pin to a version, and to the integration versions current when they start.
 - **Test run:** runs the draft without publishing it (needs edit rights).
 - **Archive:** stops triggers and runs; history stays. Restore brings the published version's triggers back.
+- **Delete:** removes the workflow with its draft, versions and triggers; its past runs stay in **Runs**. It's refused while something still relies on it, and the confirmation lists what: an active form trigger on it, another active workflow calling it as a subworkflow (in its published version or its draft, in its organization or below), or a run still going. Archived workflows don't count, so archive a caller (or this workflow, which switches its triggers off) first. Built-in workflows can't be deleted. A pack that installed it forgets it, so installing the pack again makes it anew. **Delete…** is in the editor's **⋯** menu and each row's ⋮ menu, with `workflow:publish`. The API is `DELETE /api/v1/workflows/{id}` (409 with `usedBy`). The same goes for [forms](forms.md), scripts and [snippets](snippets.md), each with its own manage permission.
 - **Compare** any two versions, or a version and the draft.
 - **Interface changes:** a workflow's inputs and outputs are what other workflows rely on when they call it. Next to **Publish**, the page lists what the saved draft changes in them since the published version. A change is **breaking** when a caller that worked could now fail or miss what it reads:
   - a new required input (without a default), or an input made required
@@ -309,13 +310,15 @@ A script's editor is laid out like the workflow editor. The code editor is where
 
 The `script` step runs them on [runners](runners.md), each script in a fresh rootless Podman container (design doc §6.9). A PowerShell script gets its parameters as `param(...)` arguments. A Python script gets them as the `inputs` dict and sets `result`. A JavaScript script (run with Node.js, as an ES module) can `export default` its result, or an `async` function of the inputs (`export default async ({ name }) => ({ greeting: `Hi ${name}` })`), or set `globalThis.result`. `fetch` works through the egress policy. Viewing scripts needs `script:read`, and changing them needs `script:manage`.
 
+**Delete…** (in a script's **⋯** menu or its row's ⋮ menu) deletes it with its versions, unless an active workflow runs it: then the confirmation lists which (`DELETE /api/v1/scripts/{id}`, 409 with `usedBy`).
+
 ## Permissions
 
 | Permission | Allows |
 |---|---|
 | `workflow:read` | Viewing workflows, runs and variables |
 | `workflow:write` | Creating and editing drafts, test runs |
-| `workflow:publish` | Publishing, archiving, restoring |
+| `workflow:publish` | Publishing, archiving, restoring, deleting |
 | `workflow:run` | Starting, cancelling and resuming runs of published versions |
 | `variable:manage` | Setting variables and secrets |
 

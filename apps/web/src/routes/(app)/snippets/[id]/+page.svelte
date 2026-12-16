@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Archive, ArchiveRestore, History } from '@lucide/svelte';
+	import { Archive, ArchiveRestore, History, Trash2 } from '@lucide/svelte';
+	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import { Badge, Button, CodeEditor, Field, Select, tray } from '@usehuxley/ui';
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
@@ -53,6 +54,7 @@
 
 	let versionsOpen = $state(false);
 	let renameOpen = $state(false);
+	let deleteOpen = $state(false);
 	let saveForm = $state<HTMLFormElement>();
 	let draftHref = $derived(resolve('/(app)/snippets/[id]', { id: snippet.id }));
 
@@ -154,6 +156,18 @@
 						{/if}
 					</button>
 				</form>
+				{#if !snippet.system}
+					<button
+						type="button"
+						class="{menuItem} text-danger"
+						onclick={() => {
+							close();
+							deleteOpen = true;
+						}}
+					>
+						<Trash2 size={15} /> Delete…
+					</button>
+				{/if}
 			{:else}
 				<p class="px-2 py-1.5 text-[13px] text-fg-muted">Nothing more here.</p>
 			{/if}
@@ -302,3 +316,5 @@
 		<input type="hidden" name="format" value={snippet.format} />
 	{/snippet}
 </RenameDialog>
+
+<DeleteItemDialog bind:open={deleteOpen} noun="snippet" id={snippet.id} name={snippet.name} />
