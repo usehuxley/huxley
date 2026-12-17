@@ -1471,6 +1471,7 @@ pub async fn install(
                 "reports" => Some(FolderKind::Report),
                 "report_blocks" => Some(FolderKind::ReportBlock),
                 "widgets" => Some(FolderKind::Widget),
+                "dashboards" => Some(FolderKind::Dashboard),
                 "datasets" => Some(FolderKind::Dataset),
                 "workflows" => Some(FolderKind::Workflow),
                 _ => None,
@@ -2774,7 +2775,7 @@ async fn review_project(
 }
 
 /// The kinds of items that go in a project, and their folder kinds.
-const PROJECT_KINDS: [(&str, FolderKind); 8] = [
+const PROJECT_KINDS: [(&str, FolderKind); 9] = [
     ("workflows", FolderKind::Workflow),
     ("forms", FolderKind::Form),
     ("scripts", FolderKind::Script),
@@ -2782,6 +2783,7 @@ const PROJECT_KINDS: [(&str, FolderKind); 8] = [
     ("reports", FolderKind::Report),
     ("report_blocks", FolderKind::ReportBlock),
     ("widgets", FolderKind::Widget),
+    ("dashboards", FolderKind::Dashboard),
     ("datasets", FolderKind::Dataset),
 ];
 

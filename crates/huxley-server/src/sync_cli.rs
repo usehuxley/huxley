@@ -550,11 +550,13 @@ async fn push(
         saved_count += 1;
         if matches!(
             kind,
-            "form" | "script" | "snippet" | "report" | "report_block" | "widget"
+            "form" | "script" | "snippet" | "report" | "report_block" | "widget" | "dashboard"
         ) {
-            // Tags, by name, when the file's differ from the server's.
+            // Tags, by name, when the file's differ from the server's
+            // (dashboards have none).
             let here = item.main().and_then(|m| load(&m.file));
             if let Ok(here) = here
+                && kind != "dashboard"
                 && differs(&here, item.there(".yaml"), &["tags"])
             {
                 let wanted = tag_names(&here["tags"]);

@@ -1,6 +1,6 @@
 # Engine projects
 
-An engine project groups the workflows, forms, scripts, snippets and datasets you work on together. For example, a project for "New starters" could hold the onboarding workflow, its form, the scripts it runs and the snippets it sends. They aren't the service desk's [projects](projects.md). Those are client work with phases and budgets.
+An engine project groups the workflows, forms, scripts, snippets, datasets, reports, report blocks, widgets and shared dashboards you work on together. For example, a project for "New starters" could hold the onboarding workflow, its form, the scripts it runs and the snippets it sends. They aren't the service desk's [projects](projects.md). Those are client work with phases and budgets.
 
 Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
 
@@ -18,10 +18,10 @@ With `engine_project:manage`, **+ Tag** on a row adds or removes its tags (or ma
 
 The header has the breadcrumb back to **Studio**, the project's name and key, and **Tags**. The pencil renames it and changes its description. The ⋮ menu has **Archive** (or **Restore**) and **Delete…**. Deleting a project keeps its items: they just leave the project, in their own folders.
 
-**Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets and Datasets, leaving out kinds you can't see. Each row has the item's name (open it in its editor), key, published version and draft, and when it last changed. With `engine_project:manage` and the permission to change that kind:
+**Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets, Datasets, Reports, Report Blocks, Widgets and Dashboards, leaving out kinds you can't see. Each row has the item's name (open it in its editor), key, published version and draft, and when it last changed. With `engine_project:manage` and the permission to change that kind:
 
 - **Add Existing…** opens a picker of the organization's items of that kind that aren't in a project yet (built-in and archived ones are left out). Tick the ones you want and **Add to Project**.
-- **New Workflow** (or Form, Script, Snippet, Dataset) opens that kind's list with its **New** dialog, the project already chosen. The new item is made in the project.
+- **New Workflow** (or Form, Script, Snippet, Dataset, …) opens that kind's list with its **New** dialog, the project already chosen. The new item is made in the project. **New Dashboard** makes a shared dashboard of the project's organization and opens it in the designer.
 - **Remove from Project** in a row's ⋮ menu takes it out. It stays in its folder.
 
 An archived project's page says so, and takes no new items until it's restored.
@@ -120,7 +120,8 @@ Each list's **New** dialog has a **Project** field when the organization has pro
 ## In the lists
 
 - **A project belongs to an organization.** It has a name, a **key** (lowercase letters, digits and dashes, unique in its organization) and an optional description.
-- **An item is in at most one project,** and only a project of its own organization. Built-in items (from Huxley's built-in packs) can't join.
+- **An item is in at most one project,** and only a project of its own organization. Built-in items (from Huxley's built-in packs, and the built-in dashboards) can't join.
+- **Only shared dashboards join.** A personal dashboard is its owner's alone, so it stays out of projects (and folders); share it first. A dashboard in a project is exported directly from the Pack tab, and brings the library widgets it places and the datasets they read, as any dashboard export does.
 - **Each row shows its project** on the list pages (workflows, forms, scripts, snippets and datasets). Click the project's name to open the project's page, which lists its items of every kind, wherever they're filed. The lists have no folder for projects.
 - **Add to Project…** in a row's ⋮ menu, or in the bar that appears when you tick several rows, puts items in a project. **New Project…** makes one there and then: give it a name, and the key is made from the name (change it before you create the project if you like). **Remove from Project** takes items out.
 - **Archiving** a project hides it from lists and pickers. Its items stay in it. Archive and restore it from its page's ⋮ menu.
@@ -168,6 +169,6 @@ Knowledge pages, under `/api/v1/engine-projects/{id}`:
 
 Reading needs `engine_project:read` and writing `engine_project:manage`, at the project's organization. Writing to an archived project's pages gets `409`. `order` can't be a slug. Changes are audited (`engine_project.page_created`, `page_updated`, `page_deleted` and `pages_reordered`) with the body's length, not its text.
 
-Each workflow, form, script, snippet and dataset has `projectId`. It's `null` when the item isn't in a project. A built-in item, an item of another organization or an archived project gets `409`.
+Each workflow, form, script, snippet, dataset, report, report block, widget and dashboard has `projectId`. It's `null` when the item isn't in a project. A built-in item, a personal dashboard, an item of another organization or an archived project gets `409`.
 
 `POST /api/v1/workflows`, `/forms`, `/scripts`, `/snippets` and `/datasets` take an optional `projectId` to make the item in that project at once. It's checked as `POST /engine-projects/items` checks it: you need `engine_project:manage` at the item's organization (`403` without it), and a project of another organization or an archived one gets `409`. Nothing is made when it's refused.

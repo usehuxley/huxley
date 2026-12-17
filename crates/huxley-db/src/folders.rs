@@ -1,6 +1,7 @@
-//! Folders to organize workflows, forms, scripts, datasets and snippets: per
-//! organization and kind, nestable. An item is in one folder of its kind and
-//! organization, or none (unfiled).
+//! Folders to organize workflows, forms, scripts, datasets, snippets,
+//! reports, report blocks, widgets and dashboards: per organization and
+//! kind, nestable. An item is in one folder of its kind and organization,
+//! or none (unfiled). Personal dashboards stay unfiled.
 //!
 //! An organization's **System folder** (one per kind) holds the items
 //! installed from Huxley's built-in packs (the item's `system` column), each
@@ -35,10 +36,11 @@ pub enum FolderKind {
     #[serde(rename = "report_block")]
     ReportBlock,
     Widget,
+    Dashboard,
 }
 
 impl FolderKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Workflow,
         Self::Form,
         Self::Script,
@@ -47,6 +49,7 @@ impl FolderKind {
         Self::Report,
         Self::ReportBlock,
         Self::Widget,
+        Self::Dashboard,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -59,6 +62,7 @@ impl FolderKind {
             Self::Report => "report",
             Self::ReportBlock => "report_block",
             Self::Widget => "widget",
+            Self::Dashboard => "dashboard",
         }
     }
 
@@ -74,6 +78,7 @@ impl FolderKind {
             Self::Report => "reports",
             Self::ReportBlock => "report_blocks",
             Self::Widget => "widgets",
+            Self::Dashboard => "dashboards",
         }
     }
 
@@ -166,6 +171,7 @@ const SELECT: &str = "SELECT f.id, f.org_id, f.kind, f.parent_id, f.name, f.syst
             WHEN 'report' THEN (SELECT count(*) FROM reports i WHERE i.folder_id = f.id) \
             WHEN 'report_block' THEN (SELECT count(*) FROM report_blocks i WHERE i.folder_id = f.id) \
             WHEN 'widget' THEN (SELECT count(*) FROM widgets i WHERE i.folder_id = f.id) \
+            WHEN 'dashboard' THEN (SELECT count(*) FROM dashboards i WHERE i.folder_id = f.id) \
             ELSE (SELECT count(*) FROM datasets i WHERE i.folder_id = f.id) END) AS items, \
         f.created_at \
    FROM folders f";
@@ -429,6 +435,20 @@ pub async fn placement(
     .ok_or(FolderError::ItemNotFound)
 }
 
+/// Whether item `id` of `kind` is a personal dashboard (its owner's alone:
+/// it stays out of folders and engine projects).
+pub async fn personal(conn: &mut PgConnection, kind: FolderKind, id: Uuid) -> FolderResult<bool> {
+    if kind != FolderKind::Dashboard {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM dashboards WHERE id = $1 AND owner_user_id IS NOT NULL)",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Moves an item into `folder` (none: unfiled). Built-in items stay in
 /// their System folder, which holds nothing else.
 pub async fn move_item(
@@ -451,6 +471,11 @@ pub async fn move_item(
     }
     if target.as_ref().is_some_and(|f| f.system) {
         return Err(system_only(kind));
+    }
+    if personal(&mut *conn, kind, id).await? {
+        return Err(rule(
+            "personal dashboards stay out of folders: share one first",
+        ));
     }
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {} SET folder_id = $2 WHERE id = $1",

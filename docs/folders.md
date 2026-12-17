@@ -1,6 +1,6 @@
 # Folders
 
-Workflows, forms, scripts, datasets and [snippets](snippets.md) can each be organized into folders. Each kind has its own folders. On its list page, a folder's subfolders are the first rows of the table: click one to open it, and use the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`). **Folders / Flat list** switches between browsing folders and one list of everything below the folder (remembered in your browser, per list).
+Workflows, forms, scripts, datasets, [snippets](snippets.md), reports, report blocks, widgets and shared dashboards can each be organized into folders (personal dashboards stay out of them). Each kind has its own folders. On its list page, a folder's subfolders are the first rows of the table: click one to open it, and use the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`). **Folders / Flat list** switches between browsing folders and one list of everything below the folder (remembered in your browser, per list).
 
 - **Folders belong to an organization** and can be nested. An item is in one folder of its kind and organization, or none.
 - **Permissions** are those of the items they hold, at the folder's organization:
@@ -38,7 +38,7 @@ Workflows, forms, scripts, datasets and snippets can also carry **tags**: the sa
 
 |                                        |                                                                                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/folders?kind=form`        | Folders of a kind (`workflow`, `form`, `script`, `dataset` or `snippet`), with how many items each holds directly                              |
+| `GET /api/v1/folders?kind=form`        | Folders of a kind (`workflow`, `form`, `script`, `dataset`, `snippet`, `report`, `report_block`, `widget` or `dashboard`), with how many items each holds directly                              |
 | `POST /api/v1/folders`                 | `{ "kind": "form", "orgId": ..., "folder": { "name": "HR", "parentId": null } }`                                                               |
 | `PATCH /api/v1/folders/{id}`           | `{ "name": ..., "parentId": ... }`: rename or move                                                                                             |
 | `DELETE /api/v1/folders/{id}`          | Delete; what was in it moves up                                                                                                                |

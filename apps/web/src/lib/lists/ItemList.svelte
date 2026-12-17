@@ -129,6 +129,11 @@
 		 * confirmation). Built-in items can't be deleted.
 		 */
 		deleting?: { can: boolean; consequence?: string };
+		/**
+		 * Items that, besides built-in ones, stay out of folders and projects
+		 * (e.g. personal dashboards), and why (said when someone tries).
+		 */
+		fixed?: { is: (item: T) => boolean; why: string };
 		/** The line under the title, for the items in the folder and below it. */
 		summary: Snippet<[T[]]>;
 		/** Buttons by the title, e.g. "New workflow". */
@@ -162,6 +167,7 @@
 		muted = () => false,
 		archiving,
 		deleting,
+		fixed,
 		summary,
 		actions,
 		bulk,
@@ -170,6 +176,13 @@
 	}: Props = $props();
 
 	const Title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+	/** Whether an item may be filed in folders and join projects. */
+	const loose = (item: T) => !item.system && !fixed?.is(item);
+	/** Why none of `ids` may move or join a project. */
+	const stuck = (ids: string[], builtIn: string) =>
+		fixed && items.some((i) => ids.includes(i.id) && !i.system && fixed.is(i))
+			? fixed.why
+			: builtIn;
 	let orgName = $derived(new Map(orgs.map((o) => [o.id, o.name])));
 
 	// ---------- folders ----------
@@ -360,9 +373,12 @@
 			toast.push({ title: `The System folder only holds built-in ${noun.many}.`, tone: 'danger' });
 			return;
 		}
-		const movable = items.filter((i) => ids.includes(i.id) && !i.system);
+		const movable = items.filter((i) => ids.includes(i.id) && loose(i));
 		if (!movable.length) {
-			toast.push({ title: `Built-in ${noun.many} stay in their System folder.`, tone: 'danger' });
+			toast.push({
+				title: stuck(ids, `Built-in ${noun.many} stay in their System folder.`),
+				tone: 'danger'
+			});
 			return;
 		}
 		if (folder && movable.some((i) => i.orgId !== folder.orgId)) {
@@ -486,9 +502,12 @@
 	const inProject = (id: string) =>
 		projectTargets.every((t) => items.find((i) => i.id === t)?.projectId === id);
 	function startProject(ids: string[]) {
-		const joinable = items.filter((i) => ids.includes(i.id) && !i.system).map((i) => i.id);
+		const joinable = items.filter((i) => ids.includes(i.id) && loose(i)).map((i) => i.id);
 		if (!joinable.length) {
-			toast.push({ title: `Built-in ${noun.many} can’t join projects.`, tone: 'danger' });
+			toast.push({
+				title: stuck(ids, `Built-in ${noun.many} can’t join projects.`),
+				tone: 'danger'
+			});
 			return;
 		}
 		projectTargets = joinable;
@@ -717,9 +736,9 @@
 				<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => copyLink(item)}>
 					<Link size={15} class="text-fg-subtle" /> Copy Link
 				</DropdownMenu.Item>
-				{#if canWrite && (!item.system || tagging)}
+				{#if canWrite && (loose(item) || tagging)}
 					<DropdownMenu.Separator class="my-1 h-px bg-border" />
-					{#if !item.system}
+					{#if loose(item)}
 						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startMove([item.id])}>
 							<FolderInput size={15} class="text-fg-subtle" /> Move To…
 						</DropdownMenu.Item>
@@ -729,7 +748,7 @@
 							<TagIcon size={15} class="text-fg-subtle" /> Tags…
 						</DropdownMenu.Item>
 					{/if}
-					{#if projects && canManageProjects && !item.system}
+					{#if projects && canManageProjects && loose(item)}
 						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startProject([item.id])}>
 							<FolderKanban size={15} class="text-fg-subtle" /> Add to Project…
 						</DropdownMenu.Item>
@@ -1012,7 +1031,7 @@
 						)
 							? 'bg-accent-soft'
 							: ''}"
-						draggable={canWrite && !item.system}
+						draggable={canWrite && loose(item)}
 						ondragstart={(e) => dragStart(e, item)}
 						ondragend={dragEnd}
 						onclick={(e) => rowClick(e, item)}

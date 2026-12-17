@@ -4,7 +4,8 @@
 //!
 //! A project belongs to an organization. An item is in at most one project,
 //! of its own organization, beside its folder: joining or leaving a project
-//! never moves it between folders. Built-in (system) items don't join.
+//! never moves it between folders. Built-in (system) items don't join, nor
+//! do personal dashboards.
 //! Archiving a project hides it from lists and pickers; its items stay in
 //! it. Deleting one takes its items out of it (the foreign keys set
 //! `project_id` to null).
@@ -102,6 +103,7 @@ pub struct ItemCounts {
     pub reports: i64,
     pub report_blocks: i64,
     pub widgets: i64,
+    pub dashboards: i64,
 }
 
 /// An item in a project.
@@ -246,6 +248,13 @@ pub async fn create(
     get(conn, id).await
 }
 
+fn folder_err(e: crate::folders::FolderError) -> EngineProjectError {
+    match e {
+        crate::folders::FolderError::Db(e) => EngineProjectError::Db(e),
+        other => EngineProjectError::Db(sqlx::Error::Protocol(other.to_string())),
+    }
+}
+
 fn db(e: crate::DbError) -> EngineProjectError {
     match e {
         crate::DbError::Sqlx(e) => EngineProjectError::Db(e),
@@ -352,7 +361,8 @@ pub async fn counts(conn: &mut PgConnection, id: Uuid) -> EngineProjectResult<It
                 (SELECT count(*) FROM datasets WHERE project_id = $1) AS datasets, \
                 (SELECT count(*) FROM reports WHERE project_id = $1) AS reports, \
                 (SELECT count(*) FROM report_blocks WHERE project_id = $1) AS report_blocks, \
-                (SELECT count(*) FROM widgets WHERE project_id = $1) AS widgets",
+                (SELECT count(*) FROM widgets WHERE project_id = $1) AS widgets, \
+                (SELECT count(*) FROM dashboards WHERE project_id = $1) AS dashboards",
     )
     .bind(id)
     .fetch_one(conn)
@@ -380,7 +390,8 @@ pub async fn counts_of(
                 (SELECT count(*) FROM datasets WHERE project_id = p.id) AS datasets, \
                 (SELECT count(*) FROM reports WHERE project_id = p.id) AS reports, \
                 (SELECT count(*) FROM report_blocks WHERE project_id = p.id) AS report_blocks, \
-                (SELECT count(*) FROM widgets WHERE project_id = p.id) AS widgets \
+                (SELECT count(*) FROM widgets WHERE project_id = p.id) AS widgets, \
+                (SELECT count(*) FROM dashboards WHERE project_id = p.id) AS dashboards \
            FROM engine_projects p WHERE p.id = ANY($1)",
     )
     .bind(ids)
@@ -455,6 +466,15 @@ pub async fn set_items(
                 "built-in {} can't join projects",
                 kind.plural()
             )));
+        }
+        if project.is_some()
+            && crate::folders::personal(&mut *conn, kind, id)
+                .await
+                .map_err(folder_err)?
+        {
+            return Err(rule(
+                "personal dashboards can't join projects: share it first",
+            ));
         }
         if let Some(p) = &target
             && p.org_id != item.org_id

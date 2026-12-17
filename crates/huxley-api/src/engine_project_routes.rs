@@ -321,6 +321,9 @@ pub struct EngineProjectItems {
     pub report_blocks: Option<Vec<ProjectItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub widgets: Option<Vec<ProjectItem>>,
+    /// Shared dashboards (personal ones don't join projects).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dashboards: Option<Vec<ProjectItem>>,
 }
 
 /// What's in a project, grouped by kind: only the kinds the caller can view.
@@ -360,6 +363,7 @@ pub async fn list_project_items(
             FolderKind::Report => out.reports = items,
             FolderKind::ReportBlock => out.report_blocks = items,
             FolderKind::Widget => out.widgets = items,
+            FolderKind::Dashboard => out.dashboards = items,
         }
     }
     tx.commit().await.map_err(db_err)?;
@@ -380,14 +384,14 @@ pub struct SetProjectItemsRequest {
 }
 
 /// Puts items in an engine project, or takes them out of theirs. Their
-/// folders stay as they are. Built-in items can't join (409), nor items of
-/// another organization, nor an archived project.
+/// folders stay as they are. Built-in items can't join (409), nor personal
+/// dashboards, nor items of another organization, nor an archived project.
 #[utoipa::path(post, path = "/api/v1/engine-projects/items", operation_id = "set_engine_project_items",
     tag = "engine-projects", request_body = SetProjectItemsRequest,
     responses(
         (status = 204),
         (status = 404, body = ApiError, content_type = "application/problem+json"),
-        (status = 409, description = "A built-in item, an item of another organization, or an archived project", body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "A built-in item, a personal dashboard, an item of another organization, or an archived project", body = ApiError, content_type = "application/problem+json"),
         (status = 422, body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn set_project_items(

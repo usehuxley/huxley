@@ -108,7 +108,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 ## Dashboards
 
-**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets.
+**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets. Shared dashboards are filed in folders there and can be added to [engine projects](engine-projects.md) (Move To…, Add to Project… in a row's ⋮ menu; filter by **Project**); personal ones stay out of both, and the built-in ones are in **System → Dashboards**.
 
 - **Built in:**
   - **Service desk overview**
@@ -134,7 +134,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
   - On a phone, cells stack in reading order.
 - **The client portal:** a shared dashboard can be shown there (**Show in the Client Portal** in the designer), to client admins with their company's numbers. Only widgets the portal may show can be on it: library widgets marked **May show in the client portal**, and one-off widgets over tickets, time entries or assets. See [Client portal: Reports](portal.md#reports).
 - **API:**
-  - `GET`/`POST /api/v1/dashboards` (`{ orgId, shared, dashboard: { name, description?, spec? } }`, published as version 1); `GET`/`PATCH`/`DELETE /api/v1/dashboards/{id}` (a uuid, or a prebuilt dashboard's key such as `service-desk`; `PATCH` takes `name`, `description`, `portal` and `shared`).
+  - `GET`/`POST /api/v1/dashboards` (`{ orgId, shared, projectId?, dashboard: { name, description?, spec? } }`, published as version 1; `projectId` only for a shared one); `GET`/`PATCH`/`DELETE /api/v1/dashboards/{id}` (a uuid, or a prebuilt dashboard's key such as `service-desk`; `PATCH` takes `name`, `description`, `portal` and `shared`).
   - `PUT /api/v1/dashboards/{id}/draft` `{ revision, spec }`, `POST …/publish` `{ notes }`, `GET …/versions`, `…/versions/{version}`.
   - `GET /api/v1/dashboards/{id}/view?range=…&orgId=…`: the published grid with each widget's result. `POST /api/v1/dashboards/preview` `{ orgId, spec, range?, numbersFor? }` renders a grid that isn't published.
   - `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`.

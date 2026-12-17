@@ -168,7 +168,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
     scripts(conn, c, &folders, &mut out).await?;
     snippets(conn, c, &folders, &mut out).await?;
     reports(conn, c, &folders, &mut out).await?;
-    dashboards(conn, c, &mut out).await?;
+    dashboards(conn, c, &folders, &mut out).await?;
     integrations(conn, c, &folders, &mut out).await?;
     kb_templates(conn, c, &folders, &mut out).await?;
     engine_projects(conn, c, &mut out).await?;
@@ -220,6 +220,8 @@ async fn with_projects(
          UNION ALL SELECT 'report_block', i.id, p.key FROM report_blocks i \
            JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1 \
          UNION ALL SELECT 'widget', i.id, p.key FROM widgets i \
+           JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1 \
+         UNION ALL SELECT 'dashboard', i.id, p.key FROM dashboards i \
            JOIN engine_projects p ON p.id = i.project_id WHERE i.org_id = $1",
     )
     .bind(c.org_id)
@@ -421,25 +423,26 @@ async fn reports(
     Ok(())
 }
 
-/// Shared dashboards (ADR-134): their published versions (personal ones
-/// stay out of the repository, and built-in ones unless system items are
-/// included, like built-in packs' items).
+/// Shared dashboards (ADR-134): their published versions, in their folders
+/// (personal ones stay out of the repository, and built-in ones unless
+/// system items are included, like built-in packs' items).
 async fn dashboards(
     conn: &mut PgConnection,
     c: &Scope<'_>,
+    folders: &Folders,
     out: &mut Vec<Item>,
 ) -> EngineResult<()> {
-    let rows: Vec<(Uuid, String, i32)> = sqlx::query_as(
-        "SELECT id, key, current_version FROM dashboards \
+    let rows: Vec<(Uuid, String, Option<Uuid>, i32)> = sqlx::query_as(
+        "SELECT id, key, folder_id, current_version FROM dashboards \
           WHERE org_id = $1 AND owner_user_id IS NULL AND current_version IS NOT NULL \
-            AND ($2 OR builtin IS NULL) ORDER BY key",
+            AND ($2 OR (builtin IS NULL AND NOT system)) ORDER BY key",
     )
     .bind(c.org_id)
     .bind(c.include_system)
     .fetch_all(&mut *conn)
     .await?;
-    for (id, key, version) in rows {
-        let path = format!("dashboards/{key}.yaml");
+    for (id, key, folder, version) in rows {
+        let path = format!("dashboards/{}{key}.yaml", folder_path(folders, folder));
         out.push(versioned(c, "dashboard", id, key, &path, version));
     }
     Ok(())

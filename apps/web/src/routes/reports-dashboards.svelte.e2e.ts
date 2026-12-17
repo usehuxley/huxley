@@ -121,6 +121,8 @@ test.describe('reports and dashboards', () => {
 		await expect(page).toHaveURL(/\/engine\/dashboards$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards');
 		await expect(page.getByRole('button', { name: 'New Dashboard' })).toBeVisible();
+		// Built-in ones are in the System folder: search finds them from the top.
+		await page.getByLabel('Search dashboards').fill('Service desk overview');
 		await expect(
 			page.getByRole('table', { name: 'Dashboards' }).getByRole('row').filter({ has: builtIn })
 		).toContainText('Built-In');

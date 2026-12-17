@@ -71,6 +71,10 @@
 				return resolve('/(app)/report-blocks/[id]', { id });
 			case 'widget':
 				return resolve('/(app)/widgets/[id]', { id });
+			case 'dashboard':
+				return can('dashboard:manage')
+					? resolve('/(app)/dashboards/[id]/edit', { id })
+					: resolve('/(app)/dashboards/[id]', { id });
 		}
 	}
 	/** The kind's list, with its New … dialog open for this project. */
@@ -83,7 +87,8 @@
 			dataset: resolve('/(app)/datasets'),
 			report: resolve('/(app)/reports'),
 			report_block: resolve('/(app)/report-blocks'),
-			widget: resolve('/(app)/widgets')
+			widget: resolve('/(app)/widgets'),
+			dashboard: resolve('/(app)/engine/dashboards')
 		}[kind];
 		return newInProject(list, project.id);
 	}

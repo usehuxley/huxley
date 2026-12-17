@@ -5968,8 +5968,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Puts items in an engine project, or takes them out of theirs. Their
-		 *     folders stay as they are. Built-in items can't join (409), nor items of
-		 *     another organization, nor an archived project.
+		 *     folders stay as they are. Built-in items can't join (409), nor personal
+		 *     dashboards, nor items of another organization, nor an archived project.
 		 */
 		post: operations['set_engine_project_items'];
 		delete?: never;
@@ -19883,6 +19883,12 @@ export interface components {
 			 * @description Where it lives: shared there (and below), or personal.
 			 */
 			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description An engine project to put it in at once (a shared dashboard only;
+			 *     needs `engine_project:manage` there).
+			 */
+			projectId?: string | null;
 			/** @description Share it (needs `dashboard:manage` there); otherwise it's yours. */
 			shared?: boolean;
 		};
@@ -20226,6 +20232,11 @@ export interface components {
 			draft?: components['schemas']['DashboardSpec'] | null;
 			/** @description The draft differs from the published version. */
 			draftChanged: boolean;
+			/**
+			 * Format: uuid
+			 * @description The folder it's in (shared dashboards only).
+			 */
+			folderId?: string | null;
 			/** @description A uuid (a built-in dashboard in code, before it's stored: its key). */
 			id: string;
 			/** @description How packs and Git sync name it (stored dashboards). */
@@ -20245,12 +20256,22 @@ export interface components {
 			/** @description Shown in the client portal (shared dashboards only). */
 			portal: boolean;
 			/**
+			 * Format: uuid
+			 * @description The engine project it's in (shared dashboards only).
+			 */
+			projectId?: string | null;
+			/**
 			 * Format: int32
 			 * @description The draft's revision (send it back when saving the draft).
 			 */
 			revision: number;
 			/** @description What people see: the published version. */
 			spec: components['schemas']['DashboardSpec'];
+			/**
+			 * @description Kept in its System folder: a built-in dashboard, or one from a
+			 *     built-in pack. It doesn't join projects.
+			 */
+			system: boolean;
 			/** Format: date-time */
 			updatedAt?: string | null;
 		};
@@ -21036,6 +21057,8 @@ export interface components {
 		 *     project's organization is left out.
 		 */
 		EngineProjectItems: {
+			/** @description Shared dashboards (personal ones don't join projects). */
+			dashboards?: components['schemas']['ProjectItem'][] | null;
 			datasets?: components['schemas']['ProjectItem'][] | null;
 			forms?: components['schemas']['ProjectItem'][] | null;
 			reportBlocks?: components['schemas']['ProjectItem'][] | null;
@@ -21946,7 +21969,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		FolderKind:
-			'workflow' | 'form' | 'script' | 'dataset' | 'snippet' | 'report' | 'report_block' | 'widget';
+			| 'workflow'
+			| 'form'
+			| 'script'
+			| 'dataset'
+			| 'snippet'
+			| 'report'
+			| 'report_block'
+			| 'widget'
+			| 'dashboard';
 		/**
 		 * @description Which forecast an open opportunity counts in.
 		 * @enum {string}
@@ -23317,6 +23348,8 @@ export interface components {
 		};
 		/** @description How many items of each kind a project holds. */
 		ItemCounts: {
+			/** Format: int64 */
+			dashboards: number;
 			/** Format: int64 */
 			datasets: number;
 			/** Format: int64 */
@@ -43332,7 +43365,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
-			/** @description A built-in item, an item of another organization, or an archived project */
+			/** @description A built-in item, a personal dashboard, an item of another organization, or an archived project */
 			409: {
 				headers: {
 					[name: string]: unknown;

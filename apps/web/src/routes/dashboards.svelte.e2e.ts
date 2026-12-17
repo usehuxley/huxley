@@ -110,10 +110,18 @@ test.describe('dashboards', () => {
 	}) => {
 		await signIn(page);
 		await openFromMenu(page, 'Dashboards');
-		await page
-			.getByRole('table', { name: 'Dashboards' })
-			.getByRole('link', { name: 'SLA performance' })
+		// Built-in dashboards are in System → Dashboards (sc-171).
+		const table = page.getByRole('table', { name: 'Dashboards' });
+		await table
+			.getByRole('button', { name: /^System\b/ })
+			.first()
 			.click();
+		await table
+			.getByRole('button', { name: /^Dashboards\b/ })
+			.first()
+			.click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards');
+		await table.getByRole('link', { name: 'SLA performance' }).click();
 		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
 		await expect(page.getByText('Built-In', { exact: true })).toBeVisible();
 		// Built from library widgets: it opens with a different range now.
