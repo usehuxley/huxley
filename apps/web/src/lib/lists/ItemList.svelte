@@ -131,7 +131,8 @@
 		deleting?: { can: boolean; consequence?: string };
 		/**
 		 * Items that, besides built-in ones, stay out of folders and projects
-		 * (e.g. personal dashboards), and why (said when someone tries).
+		 * and take no tags (e.g. personal dashboards), and why (said when
+		 * someone tries).
 		 */
 		fixed?: { is: (item: T) => boolean; why: string };
 		/** The line under the title, for the items in the folder and below it. */
@@ -178,6 +179,8 @@
 	const Title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 	/** Whether an item may be filed in folders and join projects. */
 	const loose = (item: T) => !item.system && !fixed?.is(item);
+	/** Whether an item takes tags (built-in ones do; fixed ones don't). */
+	const taggable = (item: T) => !!tagging && !fixed?.is(item);
 	/** Why none of `ids` may move or join a project. */
 	const stuck = (ids: string[], builtIn: string) =>
 		fixed && items.some((i) => ids.includes(i.id) && !i.system && fixed.is(i))
@@ -736,14 +739,14 @@
 				<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => copyLink(item)}>
 					<Link size={15} class="text-fg-subtle" /> Copy Link
 				</DropdownMenu.Item>
-				{#if canWrite && (loose(item) || tagging)}
+				{#if canWrite && (loose(item) || taggable(item))}
 					<DropdownMenu.Separator class="my-1 h-px bg-border" />
 					{#if loose(item)}
 						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startMove([item.id])}>
 							<FolderInput size={15} class="text-fg-subtle" /> Move To…
 						</DropdownMenu.Item>
 					{/if}
-					{#if tagging}
+					{#if taggable(item)}
 						<DropdownMenu.Item class="{MENU_ITEM} text-fg" onSelect={() => startTags([item.id])}>
 							<TagIcon size={15} class="text-fg-subtle" /> Tags…
 						</DropdownMenu.Item>
@@ -1079,7 +1082,7 @@
 									</a>
 								{/if}
 								{@render tagChips(item)}
-								{#if canWrite && tagging}
+								{#if canWrite && taggable(item)}
 									<button
 										type="button"
 										class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
@@ -1137,8 +1140,13 @@
 			<button type="button" class="bulk-btn" onclick={() => startMove(chosen.map((i) => i.id))}>
 				<FolderIcon size={14} /> Move To…
 			</button>
-			{#if tagging}
-				<button type="button" class="bulk-btn" onclick={() => startTags(chosen.map((i) => i.id))}>
+			{#if chosen.some(taggable)}
+				<!-- Fixed ones (personal dashboards) take no tags: the rest are tagged. -->
+				<button
+					type="button"
+					class="bulk-btn"
+					onclick={() => startTags(chosen.filter(taggable).map((i) => i.id))}
+				>
 					<TagIcon size={14} /> Tags…
 				</button>
 			{/if}

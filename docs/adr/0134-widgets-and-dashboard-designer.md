@@ -109,6 +109,8 @@ The prebuilt dashboards were defined in code, read-only, and only copied to chan
 - **Editing:** they're shared at the root, so `dashboard:manage` there changes them, for everyone: drafts, versions, the designer. Someone who manages dashboards only below the root copies one (**Copy to Change It**). We didn't add per-organization overrides of a built-in: one shared dashboard per key is simpler to find, link and send, and a copy covers a provider that wants its own.
 - **Reset to Built-In** (`POST /api/v1/dashboards/{id}/reset`, `POST /api/v1/widgets/{id}/reset`) publishes what Huxley ships now as the next version (with the shipped name and description); a dashboard's reset leaves its widgets alone. A dashboard is marked `builtinChanged` while its published version differs from what ships. Built-in dashboards can't be deleted (409), and built-in widgets, like built-in pack items, can't be deleted either.
 - **New Huxley versions:** when what ships changes, an item nobody has changed since Huxley installed it (its published version and draft equal `builtin_spec`) gets the new version published ("Updated by Huxley"); a changed one keeps its changes, and Reset to Built-In takes the new one.
+- The advisor and compliance dashboards (ADR-112) are live lists of work (reviews due, exceptions), not analytics queries, so they stay pages of their own; the Grafana dashboards (ADR-091) are for operators, outside the app.
+
 ### Dashboards in folders and engine projects (sc-171)
 
 Dashboards had no folder or project, so a Studio project's Pack tab only picked them up as something an item needed. The product owner asked for dashboards to be added to projects like the other library items.
@@ -116,9 +118,16 @@ Dashboards had no folder or project, so a Studio project's Pack tab only picked 
 - **Shared dashboards get folders and a project** (`dashboards.folder_id`, `project_id`, migration 273), like widgets and reports: **Engine → Dashboards** is the folder list the other library items use (Move To…, Add to Project…, Remove from Project, a **Project** filter beside **Kind**), and a project's page lists, adds and makes them (**New Dashboard** there makes a shared one in the project). The project's Pack tab exports a dashboard in it directly, with its library widgets and their datasets as dependencies (sc-164).
 - **Personal dashboards stay out of both** (`dashboards_personal_unfiled`): they're their owner's alone, and filing one in a shared folder or project would show it to no one else while counting it there. Share one first. They still list at the top, beside the folders.
 - **Built-in dashboards are kept in System → Dashboards** (`system`), as the built-in widgets are, and can't join projects, like built-in pack items. They're shared at the root for everyone; putting one in a project of the root would make the project's pack carry what every installation already has. Huxley files those installed before this when it next makes sure they're installed. Dashboards from a built-in pack are filed in its System folder the same way, and others from packs in **Packs → <pack>**.
-- Git sync writes a dashboard in its folder (`dashboards/<folder>/<key>.yaml`) with its project, and `huxley sync push` files it and puts it in its project from there. Dashboards still have no tags.
+- Git sync writes a dashboard in its folder (`dashboards/<folder>/<key>.yaml`) with its project, and `huxley sync push` files it and puts it in its project from there.
 
-- The advisor and compliance dashboards (ADR-112) are live lists of work (reviews due, exceptions), not analytics queries, so they stay pages of their own; the Grafana dashboards (ADR-091) are for operators, outside the app.
+### Tags on dashboards (sc-172)
+
+The product owner asked for dashboards to take tags, like the other library items.
+
+- **Shared dashboards take the shared engine item tags** (entity type `dashboard` in `huxley_entity::TAG_ONLY`; migration 275 drops them with the dashboard). They're edited as on widgets and reports: **Tags…** in a row's ⋮ menu, **+ Tag** and the bulk **Tags…** on **Engine → Dashboards**, and a **Tags** button in the designer's header. The list has a **Tags** filter, and a Studio project's overview shows its items' tags with a **Tags** filter across every kind.
+- **Personal dashboards take none**, consistent with folders and projects: they're their owner's alone, and shared tags are for finding and grouping what a team works on. Tagging one is refused (`409` from `/folders/tags`, and `/entities/dashboard/{id}/tags` doesn't find it); the list hides tagging for them, and tagging several at once tags only the shared ones. Sharing is one-way (a shared dashboard never becomes personal again), so no tags need dropping on the way.
+- **Built-in dashboards can be tagged**, as built-in widgets and pack items can: tags aren't part of what Huxley ships, so Reset to Built-In and Huxley's updates leave them alone.
+- **Tags travel by name** like the other items: a pack's `dashboards/<key>.yaml` carries `metadata.tags` (installing adds them, an upgrade takes off those the previous version gave), Git sync writes them (and the dashboard's project, which the file was missing) and commits the file again when they change, and `huxley sync push` sets them from the files.
 
 ## Consequences
 

@@ -18,7 +18,7 @@ With `engine_project:manage`, **+ Tag** on a row adds or removes its tags (or ma
 
 The header has the breadcrumb back to **Studio**, the project's name and key, and **Tags**. The pencil renames it and changes its description. The ⋮ menu has **Archive** (or **Restore**) and **Delete…**. Deleting a project keeps its items: they just leave the project, in their own folders.
 
-**Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets, Datasets, Reports, Report Blocks, Widgets and Dashboards, leaving out kinds you can't see. Each row has the item's name (open it in its editor), key, published version and draft, and when it last changed. With `engine_project:manage` and the permission to change that kind:
+**Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets, Datasets, Reports, Report Blocks, Widgets and Dashboards, leaving out kinds you can't see. Each row has the item's name (open it in its editor), its tags, key, published version and draft, and when it last changed. The **Tags** filter (or a click on a tag) shows only the items, of every kind, that carry the tags chosen. With `engine_project:manage` and the permission to change that kind:
 
 - **Add Existing…** opens a picker of the organization's items of that kind that aren't in a project yet (built-in and archived ones are left out). Tick the ones you want and **Add to Project**.
 - **New Workflow** (or Form, Script, Snippet, Dataset, …) opens that kind's list with its **New** dialog, the project already chosen. The new item is made in the project. **New Dashboard** makes a shared dashboard of the project's organization and opens it in the designer.

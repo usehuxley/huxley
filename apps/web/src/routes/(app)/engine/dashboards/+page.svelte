@@ -101,6 +101,8 @@
 	folders={data.folders}
 	orgs={data.orgs}
 	canWrite={data.canManage}
+	tagging={data.tagging}
+	canManageTags={data.user.grantedPermissions.includes('tag:manage')}
 	projects={data.projects}
 	{canManageProjects}
 	{href}
@@ -114,7 +116,7 @@
 	columns={[{ label: 'Key' }, { label: 'Kind' }, { label: 'Version' }, { label: 'Updated' }]}
 	fixed={{
 		is: (d: Item) => !!d.ownerUserId,
-		why: 'Personal dashboards stay out of folders and projects: share one first.'
+		why: 'Personal dashboards stay out of folders and projects and take no tags: share one first.'
 	}}
 	emptyDescription="Grids of widgets: numbers across tickets, time, assets and workflows."
 >

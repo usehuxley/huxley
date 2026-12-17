@@ -22,6 +22,8 @@ export interface ProjectRow {
 	archived: boolean;
 	/** Versioned kinds: the published version and whether the draft differs. */
 	version?: { current: number | null; draftChanged: boolean };
+	/** The ids of its (shared) tags. */
+	tagIds: string[];
 }
 
 interface Listed {
@@ -77,7 +79,7 @@ async function dashboards(event: RequestEvent): Promise<{ data?: Listed[] }> {
 	};
 }
 
-const rowOf = (item: Listed): ProjectRow => ({
+const rowOf = (item: Listed, tagIds: string[] = []): ProjectRow => ({
 	id: item.id,
 	key: item.key,
 	name: item.name,
@@ -86,8 +88,17 @@ const rowOf = (item: Listed): ProjectRow => ({
 	version:
 		item.draftChanged === undefined
 			? undefined
-			: { current: item.currentVersion ?? null, draftChanged: item.draftChanged }
+			: { current: item.currentVersion ?? null, draftChanged: item.draftChanged },
+	tagIds
 });
+
+/** Which tags each item of a kind carries (for the Tags filter). */
+async function tagsOf(event: RequestEvent, kind: ProjectKind): Promise<Map<string, string[]>> {
+	const { data } = await api(event).GET('/api/v1/folders/tags', { params: { query: { kind } } });
+	const of = new Map<string, string[]>();
+	for (const { itemId, tagId } of data ?? []) of.set(itemId, [...(of.get(itemId) ?? []), tagId]);
+	return of;
+}
 
 export const load: PageServerLoad = async (event) => {
 	const id = event.params.id;
@@ -105,14 +116,15 @@ export const load: PageServerLoad = async (event) => {
 	// The kinds the caller can see here, with their items and what could join.
 	const groups = await Promise.all(
 		KINDS.filter((k) => members[k.plural] !== undefined).map(async (k) => {
-			const all = await listOf(event, k.kind);
+			const [all, tagged] = await Promise.all([listOf(event, k.kind), tagsOf(event, k.kind)]);
 			const inProject = new Set((members[k.plural] ?? []).map((i) => i.id));
 			const listed = new Map(all.map((i) => [i.id, i]));
 			return {
 				kind: k.kind,
-				rows: (members[k.plural] ?? []).map((i) => {
+				rows: (members[k.plural] ?? []).map((i): ProjectRow => {
 					const full = listed.get(i.id);
-					return full ? rowOf(full) : { ...i, updatedAt: null, archived: false };
+					const tagIds = tagged.get(i.id) ?? [];
+					return full ? rowOf(full, tagIds) : { ...i, updatedAt: null, archived: false, tagIds };
 				}),
 				candidates: all
 					.filter(
@@ -124,7 +136,7 @@ export const load: PageServerLoad = async (event) => {
 							!inProject.has(i.id) &&
 							!(i.archived ?? i.status === 'archived')
 					)
-					.map(rowOf)
+					.map((i) => rowOf(i))
 					.toSorted((a, b) => a.name.localeCompare(b.name))
 			};
 		})

@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 import { formString } from '#lib/forms.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The sources a widget may show in the client portal (ADR-134). */
@@ -16,11 +17,13 @@ export const load: PageServerLoad = async (event) => {
 	if (!dashboard.draft || !dashboard.orgId) {
 		redirect(303, `/dashboards/${encodeURIComponent(dashboard.id)}`);
 	}
-	const [versions, available, catalog, orgs] = await Promise.all([
+	const [versions, available, catalog, orgs, tagging] = await Promise.all([
 		client.GET('/api/v1/dashboards/{id}/versions', { params }),
 		client.GET('/api/v1/widgets/available', { params: { query: { orgId: dashboard.orgId } } }),
 		client.GET('/api/v1/analytics/sources'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		// Personal dashboards take no tags.
+		dashboard.ownerUserId ? null : loadItemTags(event, 'dashboard', dashboard.id)
 	]);
 	const { user } = await event.parent();
 	return {
@@ -30,13 +33,17 @@ export const load: PageServerLoad = async (event) => {
 		sources: catalog.data?.sources ?? [],
 		portalSources: PORTAL_SOURCES,
 		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
-		canShare: user.grantedPermissions.includes('dashboard:manage')
+		canShare: user.grantedPermissions.includes('dashboard:manage'),
+		tagging,
+		canManageTags: user.grantedPermissions.includes('tag:manage')
 	};
 };
 
 const id = (event: { params: { id?: string } }) => ({ path: { id: event.params.id ?? '' } });
 
 export const actions: Actions = {
+	// The Tags button (shared dashboards).
+	tag: itemTagAction('dashboard'),
 	save: async (event) => {
 		const form = await event.request.formData();
 		const raw = formString(form, 'spec');

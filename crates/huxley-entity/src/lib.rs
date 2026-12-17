@@ -8,8 +8,9 @@
 //! owning org, which decides RLS and permissions. Organizations come first;
 //! modules add theirs.
 //!
-//! The workflow engine's items (workflows, forms, scripts, snippets and
-//! datasets) and engine projects take tags only: they're listed in
+//! The workflow engine's items (workflows, forms, scripts, snippets,
+//! datasets, reports, widgets, shared dashboards…) and engine projects take
+//! tags only: they're listed in
 //! [`TAG_ONLY`], not [`TYPES`].
 
 pub mod attachments;
@@ -60,6 +61,8 @@ pub const REPORT: &str = "report";
 pub const REPORT_BLOCK: &str = "report_block";
 /// A dashboard widget (tags only).
 pub const WIDGET: &str = "widget";
+/// A shared dashboard (tags only; personal dashboards take none).
+pub const DASHBOARD: &str = "dashboard";
 /// An engine project, grouping engine items (tags only).
 pub const ENGINE_PROJECT: &str = "engine_project";
 
@@ -138,6 +141,11 @@ pub const TAG_ONLY: &[EntityType] = &[
         key: WIDGET,
         label: "Widget",
         table: "widgets",
+    },
+    EntityType {
+        key: DASHBOARD,
+        label: "Dashboard",
+        table: "dashboards",
     },
     EntityType {
         key: ENGINE_PROJECT,
@@ -230,6 +238,14 @@ pub async fn owning_org(
             .fetch_optional(conn)
             .await?
         }
+        // A personal dashboard is its owner's alone: it takes no tags.
+        DASHBOARD => sqlx::query_as(
+            "SELECT o.id, o.path::text FROM dashboards r JOIN organizations o ON o.id = r.org_id \
+                  WHERE r.id = $1 AND r.owner_user_id IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(conn)
+        .await?,
         other => return Err(EntityError::UnknownEntityType(other.to_owned())),
     };
     row.ok_or(EntityError::NotFound)

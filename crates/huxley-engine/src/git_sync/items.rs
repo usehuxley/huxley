@@ -181,7 +181,7 @@ pub(super) async fn items(conn: &mut PgConnection, c: &Scope<'_>) -> EngineResul
 async fn with_tags(conn: &mut PgConnection, c: &Scope<'_>, out: &mut [Item]) -> EngineResult<()> {
     let rows: Vec<(String, Uuid, Vec<String>, String)> = sqlx::query_as(
         "SELECT e.entity_type, e.entity_id, array_agg(t.name ORDER BY lower(t.name), t.name),                 md5(string_agg(t.name, ',' ORDER BY lower(t.name), t.name))            FROM entity_tags e JOIN tags t ON t.id = e.tag_id           WHERE e.org_id = $1 \
-            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'report', 'report_block', 'widget', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
+            AND e.entity_type IN ('workflow', 'form', 'script', 'snippet', 'report', 'report_block', 'widget', 'dashboard', 'engine_project')           GROUP BY e.entity_type, e.entity_id",
     )
     .bind(c.org_id)
     .fetch_all(conn)
@@ -692,7 +692,8 @@ async fn render_dashboard(conn: &mut PgConnection, item: &Item) -> EngineResult<
     .bind(item.version)
     .fetch_one(conn)
     .await?;
-    let file = json!({ "name": name, "description": description,
+    let file = json!({ "name": name, "description": description, "tags": tags_field(item),
+                       "project": project_field(item),
                        "range": spec["range"], "cells": spec["cells"] });
     Ok(File {
         contents: vec![document(item, ItemKind::Dashboard, &file)?],

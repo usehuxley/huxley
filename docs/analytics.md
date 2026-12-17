@@ -108,7 +108,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 ## Dashboards
 
-**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets. Shared dashboards are filed in folders there and can be added to [engine projects](engine-projects.md) (Move To…, Add to Project… in a row's ⋮ menu; filter by **Project**); personal ones stay out of both, and the built-in ones are in **System → Dashboards**.
+**Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets. Shared dashboards are filed in folders there, carry [tags](folders.md#tags) and can be added to [engine projects](engine-projects.md) (Move To…, Tags…, Add to Project… in a row's ⋮ menu; filter by **Tags** or **Project**; the designer has a **Tags** button too); personal ones stay out of all three, and the built-in ones are in **System → Dashboards** (they can be tagged).
 
 - **Built in:**
   - **Service desk overview**

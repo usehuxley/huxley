@@ -552,11 +552,9 @@ async fn push(
             kind,
             "form" | "script" | "snippet" | "report" | "report_block" | "widget" | "dashboard"
         ) {
-            // Tags, by name, when the file's differ from the server's
-            // (dashboards have none).
+            // Tags, by name, when the file's differ from the server's.
             let here = item.main().and_then(|m| load(&m.file));
             if let Ok(here) = here
-                && kind != "dashboard"
                 && differs(&here, item.there(".yaml"), &["tags"])
             {
                 let wanted = tag_names(&here["tags"]);
@@ -1453,6 +1451,52 @@ mod tests {
         let folders = client.folders_of("form").await.unwrap();
         let leavers = folders.iter().find(|f| f["name"] == "Leavers").unwrap();
         assert_eq!(forms["new-starter"]["folderId"], leavers["id"]);
+    }
+
+    /// A shared dashboard's tags travel by name: pushed from its file,
+    /// pulled into it, and taken off when the file drops them (sc-172).
+    #[tokio::test]
+    async fn dashboard_tags_round_trip_through_files() {
+        let Some((_db, connection)) = crate::workflow_cli::folder_tests::server().await else {
+            return;
+        };
+        let client = Client::new(&connection).await.unwrap();
+        let here = std::env::temp_dir().join(format!("huxley-sync-{}", uuid::Uuid::now_v7()));
+        let board = |tags: &str| {
+            doc(
+                ItemKind::Dashboard,
+                "desk",
+                &format!(
+                    "name: Desk\ntags: {tags}\nrange: last_7_days\ncells:\n  - {{ id: t, x: 0, y: 0, w: 9, h: 1, text: {{ heading: Hello }} }}\n"
+                ),
+            )
+        };
+        write(&here, "dashboards/Ops/desk.yaml", &board("[Nightly, Desk]"));
+        push(&client, &here, true, None).await.unwrap();
+        let boards = listed(&client, "/api/v1/dashboards").await.unwrap();
+        let desk = boards["desk"]["id"].as_str().unwrap().to_owned();
+        let folders = client.folders_of("dashboard").await.unwrap();
+        let ops = folders.iter().find(|f| f["name"] == "Ops").unwrap();
+        assert_eq!(boards["desk"]["folderId"], ops["id"]);
+        let tags = client.tags_of("dashboard").await.unwrap();
+        assert_eq!(tags[&desk], ["Desk", "Nightly"]);
+
+        // Pulled elsewhere, the file has them; nothing differs.
+        let there = std::env::temp_dir().join(format!("huxley-sync-{}", uuid::Uuid::now_v7()));
+        pull(&client, &there, false).await.unwrap();
+        let pulled = load(&there.join("dashboards/Ops/desk.yaml")).unwrap();
+        assert_eq!(pulled["tags"], json!(["Desk", "Nightly"]));
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
+
+        // A tag taken off in the file comes off, without a new version.
+        write(&there, "dashboards/Ops/desk.yaml", &board("[Desk]"));
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 1);
+        push(&client, &there, false, None).await.unwrap();
+        let tags = client.tags_of("dashboard").await.unwrap();
+        assert_eq!(tags[&desk], ["Desk"]);
+        let boards = listed(&client, "/api/v1/dashboards").await.unwrap();
+        assert_eq!(boards["desk"]["currentVersion"], 1);
+        assert_eq!(diff(&client, &there, false).await.unwrap(), 0);
     }
 
     /// The organization's project with `key`, archived ones too.
