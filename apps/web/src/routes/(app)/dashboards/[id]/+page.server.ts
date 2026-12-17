@@ -37,7 +37,7 @@ export const load: PageServerLoad = async (event) => {
 	const orgs = await client.GET('/api/v1/orgs');
 	const { user } = await event.parent();
 	// Those who may change it get its draft.
-	const canEdit = !dashboard.builtin && !!dashboard.draft;
+	const canEdit = !!dashboard.draft;
 	// Its author follows its publishing; shared ones name their audience.
 	const mine =
 		!dashboard.builtin && (dashboard.ownerUserId === user.id || dashboard.createdBy === user.id);

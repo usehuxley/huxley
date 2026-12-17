@@ -101,7 +101,7 @@
 		</td>
 		{#if manyOrgs}
 			<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
-				{e.orgId ? (orgName.get(e.orgId) ?? '') : 'Built in'}
+				{e.orgId ? (orgName.get(e.orgId) ?? '') : ''}
 			</td>
 		{/if}
 		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">

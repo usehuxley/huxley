@@ -394,17 +394,23 @@ async fn recipient_emails(
     Ok(emails)
 }
 
-/// The dashboard a report is of: prebuilt by key, or shared at the run's
-/// organization, above it or below it.
+/// The dashboard a report is of: a built-in one by its key (e.g.
+/// `service-desk`, ADR-134), or shared at the run's organization, above it
+/// or below it.
 async fn report_dashboard(
     tx: &mut sqlx::PgConnection,
     key: &str,
     org_id: Uuid,
 ) -> Result<huxley_analytics::dashboards::Dashboard, Json> {
     let found = match key.parse::<Uuid>() {
-        Err(_) => huxley_analytics::dashboards::builtin()
-            .into_iter()
-            .find(|d| d.id == key),
+        Err(_) => {
+            huxley_reports::builtin_dashboards::ensure_in(&mut *tx)
+                .await
+                .map_err(internal)?;
+            huxley_analytics::builtin::find(&mut *tx, key)
+                .await
+                .map_err(internal)?
+        }
         Ok(id) => {
             // Shared at the run's organization, above it or below it.
             let related: bool = sqlx::query_scalar(
@@ -435,11 +441,9 @@ async fn report_dashboard(
     };
     let mut found = found.ok_or_else(|| error("not_found", "No such shared dashboard here"))?;
     // Its library widgets, found from its organization up (ADR-134).
-    if !found.builtin {
-        huxley_analytics::dashboards::resolve(&mut *tx, &mut found)
-            .await
-            .map_err(internal)?;
-    }
+    huxley_analytics::dashboards::resolve(&mut *tx, &mut found)
+        .await
+        .map_err(internal)?;
     Ok(found)
 }
 

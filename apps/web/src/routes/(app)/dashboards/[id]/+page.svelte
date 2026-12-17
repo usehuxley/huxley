@@ -115,6 +115,11 @@
 				<Button href={resolve('/(app)/dashboards/[id]/edit', { id: data.dashboard.id })}>
 					<Pencil size={16} /> Edit
 				</Button>
+				{#if data.dashboard.builtin}
+					<form method="POST" action="?/copy" use:enhance>
+						<Button type="submit"><Copy size={16} /> Copy</Button>
+					</form>
+				{/if}
 			{:else}
 				<form method="POST" action="?/copy" use:enhance>
 					<Button type="submit"><Copy size={16} /> Copy to Change It</Button>

@@ -110,7 +110,7 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
 
 **Dashboards** in the staff app lay widgets out on a grid: library widgets, one-off widgets saved with the dashboard, and text. People open them from **Home → Reports & Dashboards**, which lists every dashboard they can see with the published data reports they can download as PDFs, searchable and filtered by kind. They're designed from **Engine → Dashboards**, next to Reports and Widgets.
 
-- **Prebuilt:**
+- **Built in:**
   - **Service desk overview**
   - **SLA performance**
   - **Technician utilization**
@@ -123,7 +123,8 @@ It's drawn on the server and cleaned: only shapes, paths, text and groups surviv
     - what's still owed and overdue now, by age;
     - billable hours, billed or not.
 
-  They're read-only: **Copy to Change It** makes a personal copy.
+  They're designer dashboards at the root organization, made of built-in library widgets (`service-desk-open`, `csat-score`, …, in the widgets' **System → Dashboards** folder). Everyone who can see dashboards sees them. Those with `dashboard:manage` at the root **Edit** them like any shared dashboard (drafts, versions); a changed one is marked **Changed From Built-In**, and **Reset to Built-In** (the designer's ⋮ menu, and a built-in widget's) publishes what Huxley ships as the next version. They can't be deleted. Anyone else uses **Copy to Change It** for a personal copy. When Huxley ships a new version of one, it's updated only if nobody here has changed it.
+  Workflows and the API still find them by key (`service-desk`, `finance`, …), as well as by id.
 - **Shared** dashboards live at an organization. People with `dashboard:read` there see them (or only the teams and roles it's published to), and `dashboard:manage` changes them. **Personal** dashboards are yours alone; `dashboard:read` is enough to keep them.
 - **Range and organization:** pick a range (it's applied to each widget's source time field, unless the widget ignores the dashboard's range) and an organization (that client and those below it). Everyone sees the numbers their own access allows, so the same dashboard can show different numbers to different people.
 - **The designer** (**Edit** on a dashboard you may change) shows the draft on a 12-column grid with each widget's numbers:

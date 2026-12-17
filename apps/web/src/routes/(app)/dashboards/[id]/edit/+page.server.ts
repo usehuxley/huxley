@@ -13,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
 	const { data: dashboard } = await client.GET('/api/v1/dashboards/{id}', { params });
 	if (!dashboard) error(404, 'There’s no such dashboard.');
 	// Only those who may change it get its draft: the rest see it.
-	if (dashboard.builtin || !dashboard.draft || !dashboard.orgId) {
+	if (!dashboard.draft || !dashboard.orgId) {
 		redirect(303, `/dashboards/${encodeURIComponent(dashboard.id)}`);
 	}
 	const [versions, available, catalog, orgs] = await Promise.all([
@@ -96,6 +96,17 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
 		}
 		return { message: 'Saved.' };
+	},
+	reset: async (event) => {
+		const {
+			data,
+			response,
+			error: problem
+		} = await api(event).POST('/api/v1/dashboards/{id}/reset', { params: id(event) });
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not reset it.') });
+		}
+		redirect(303, `/dashboards/${data.id}/edit`);
 	},
 	delete: async (event) => {
 		const { response, error: problem } = await api(event).DELETE('/api/v1/dashboards/{id}', {

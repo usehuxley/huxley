@@ -12,6 +12,7 @@
 //! widgets as charts, and code visuals' SVG as shapes ([`svgdraw`]).
 
 pub mod builtin;
+pub mod builtin_dashboards;
 pub mod chart;
 pub mod compile;
 pub mod dashboard;

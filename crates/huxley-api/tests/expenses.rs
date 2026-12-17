@@ -680,7 +680,7 @@ async fn the_expenses_dashboard_answers_every_widget() {
                 &s.owner,
                 "POST",
                 "/api/v1/analytics/query",
-                Some(w["inline"]["query"].clone()),
+                Some(dash["library"][w["widget"].as_str().unwrap()]["spec"]["query"].clone()),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{}: {answer}", w["id"]);
