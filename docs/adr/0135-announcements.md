@@ -28,11 +28,19 @@ Notifications (design doc §8.3) were only ever sent by Huxley itself or by work
 - One place to tell staff and clients about an outage or change, with a record of who was told and who has read it.
 - Recipients are a snapshot: someone who joins a team, or a contact given portal access, after it was sent doesn't get it.
 - There's no scheduling yet (send later), no editing after sending, and no workflow step for client announcements; workflows keep `core.notify` for staff. A `core.announce` step can come later on the same module, if it's wanted, with the run's organization bounding which clients it reaches.
-- Portal contacts can't turn announcement emails off themselves; a per-contact preference can come with portal notification settings (since added: see the addendum).
+- Portal contacts can't turn announcement emails off themselves; a per-contact preference can come with portal notification settings (since added: see the sc-166 addendum).
+
+## Addendum: the `core.announce` step (sc-167)
+
+Workflows can send announcements with a `core.announce` step (title, markdown body, severity, link, expiry, also email; clients `all` or chosen organizations, optionally only client admins; staff `everyone`, users, teams or roles). It calls the same `announcements::send_from_run` as the API, so recipients, delivery, read counts and row-level security are the same; it runs in the transaction that records the step's result, so it's sent exactly once.
+
+**Reach.** The client organizations it may reach are the run's organization and those below it where the portal is on, the same bound every other step has; `all` means those, and a chosen organization outside them fails the step (`kind: scope`). So a run at a client reaches that client and its sites, a run at a provider reaches its clients, and no run reaches another provider's. Staff belong to the instance, so only a workflow at the top organization may announce to staff, matching `notification:send` being needed at the top to send to staff by hand.
+
+**No `notification:send` check on the run.** Steps act for the workflow's organization, not for a person: a run's identity (the starter, or the run-as service account, or no one) only fills `actor.id`, and no other step that reaches clients (`core.email`, public ticket notes and replies, portal-visible project reports) checks its permissions. What authorises the step is putting it in a workflow at that organization: `workflow:publish` there (or `workflow:write` for a test run). Checking the run-as account would make scheduled and event runs (which mostly act as no one) unable to announce, without stopping anyone who can publish workflows there. An announcement sent by a workflow has no sending person; it records the workflow and run (`workflow_id`, `run_id`, migration 269), and the sent history shows the workflow's name.
 
 ## Addendum: portal email preferences (sc-166)
 
-Client contacts can now turn announcement emails off.
+Client contacts can now turn announcement emails off. This applies to every announcement, whether sent by hand or by a `core.announce` step: both go through the same delivery and dispatcher.
 
 - **Preferences.** `portal_email_preferences` holds a contact's choice per kind of portal email; kinds are registered in `huxley_notify::portal_email::KINDS` (only `announcement` so far, on by default), so more can be added without a schema change. The portal's **Profile → Notification Settings** page (`GET`/`PUT /api/portal/v1/me/email-preferences`) lists every kind with a checkbox. Turning email off never hides anything in the portal: the banner and the bell stay.
 - **Critical overrides it**, as for staff: a critical announcement is emailed to every active contact when the sender asks for email. Otherwise opted-out contacts' copies are recorded with email `skipped`, and the dispatcher checks again before sending, so opting out after an announcement was queued still stops its email.

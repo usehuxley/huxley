@@ -46820,6 +46820,10 @@
 					"link": {
 						"type": ["string", "null"]
 					},
+					"runId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
 					"sentBy": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -46840,6 +46844,14 @@
 					},
 					"title": {
 						"type": "string"
+					},
+					"workflowId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The workflow whose `core.announce` step sent it."
+					},
+					"workflowName": {
+						"type": ["string", "null"]
 					}
 				}
 			},

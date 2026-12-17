@@ -13,6 +13,7 @@ mod action;
 mod advisory;
 mod agent;
 mod ai;
+mod announce;
 pub use ai::{fence, with_note};
 pub mod approval;
 pub mod audit_stream;

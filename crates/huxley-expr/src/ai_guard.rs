@@ -75,6 +75,8 @@ fn acts(step: &Step, json: &Json) -> bool {
             !matches!(json["with"].get("kind"), None | Some(Json::Null))
                 && json["with"]["kind"] != "internal"
         }
+        // Announcements to staff are notifications; to clients they act.
+        "core.announce" => !matches!(json["with"].get("clients"), None | Some(Json::Null)),
         // Reports are staff-only unless shown in the portal.
         "core.project.report" => !matches!(
             json["with"].get("client_visible"),
@@ -428,6 +430,14 @@ mod tests {
         assert_eq!(problems(&note("")), NONE);
         assert_eq!(problems(&note(", kind: internal")), NONE);
         assert_eq!(problems(&note(", kind: public")), ["spec.steps[1]"]);
+        // Announcements to staff are notifications; to clients they act.
+        let announce = |to: &str| {
+            format!(
+                "{DRAFT}    - id: tell\n      type: core.announce\n      with: {{ title: Update, body: \"{{{{ steps.draft.output.text }}}}\", {to} }}\n"
+            )
+        };
+        assert_eq!(problems(&announce("staff: everyone")), NONE);
+        assert_eq!(problems(&announce("clients: all")), ["spec.steps[1]"]);
     }
 
     #[test]

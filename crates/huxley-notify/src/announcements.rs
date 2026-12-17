@@ -167,8 +167,19 @@ pub struct Announcement {
     pub expires_at: Option<OffsetDateTime>,
     pub sent_by: Option<Uuid>,
     pub sent_by_name: Option<String>,
+    /// The workflow whose `core.announce` step sent it.
+    pub workflow_id: Option<Uuid>,
+    pub workflow_name: Option<String>,
+    pub run_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+}
+
+/// The workflow run sending an announcement (`core.announce`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentByRun {
+    pub workflow_id: Option<Uuid>,
+    pub run_id: Uuid,
 }
 
 #[derive(sqlx::FromRow)]
@@ -187,6 +198,9 @@ struct Row {
     expires_at: Option<OffsetDateTime>,
     sent_by: Option<Uuid>,
     sent_by_name: Option<String>,
+    workflow_id: Option<Uuid>,
+    workflow_name: Option<String>,
+    run_id: Option<Uuid>,
     created_at: OffsetDateTime,
 }
 
@@ -207,6 +221,9 @@ impl From<Row> for Announcement {
             expires_at: r.expires_at,
             sent_by: r.sent_by,
             sent_by_name: r.sent_by_name,
+            workflow_id: r.workflow_id,
+            workflow_name: r.workflow_name,
+            run_id: r.run_id,
             created_at: r.created_at,
         }
     }
@@ -214,8 +231,10 @@ impl From<Row> for Announcement {
 
 const SELECT: &str = "SELECT a.id, a.title, a.body, a.link, a.severity, a.email, a.audience, \
         a.staff_recipients, a.client_recipients, a.staff_reads, a.client_reads, a.expires_at, \
-        a.sent_by, u.display_name AS sent_by_name, a.created_at \
-   FROM announcements a LEFT JOIN users u ON u.id = a.sent_by";
+        a.sent_by, u.display_name AS sent_by_name, a.workflow_id, w.name AS workflow_name, \
+        a.run_id, a.created_at \
+   FROM announcements a LEFT JOIN users u ON u.id = a.sent_by \
+   LEFT JOIN workflows w ON w.id = a.workflow_id";
 
 fn invalid(field: &'static str, message: impl Into<String>) -> NotifyError {
     NotifyError::Invalid {
@@ -337,6 +356,29 @@ pub async fn send(
     new: &NewAnnouncement,
     allowed_client_orgs: &[Uuid],
 ) -> NotifyResult<Announcement> {
+    send_as(conn, ctx, new, allowed_client_orgs, None).await
+}
+
+/// Sends an announcement for a workflow run (`core.announce`), as
+/// [`send`] does. `allowed_client_orgs` are the client organizations the
+/// run may reach (its organization and those below it).
+pub async fn send_from_run(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    new: &NewAnnouncement,
+    allowed_client_orgs: &[Uuid],
+    run: SentByRun,
+) -> NotifyResult<Announcement> {
+    send_as(conn, ctx, new, allowed_client_orgs, Some(run)).await
+}
+
+async fn send_as(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    new: &NewAnnouncement,
+    allowed_client_orgs: &[Uuid],
+    run: Option<SentByRun>,
+) -> NotifyResult<Announcement> {
     validate(new)?;
     let staff = match new.audience.staff() {
         Some(a) => staff_recipients(&mut *conn, a).await?,
@@ -359,8 +401,8 @@ pub async fn send(
     let audience = serde_json::to_value(&new.audience).unwrap_or_default();
     sqlx::query(
         "INSERT INTO announcements (id, title, body, link, severity, email, audience, client_org_ids, \
-                                    expires_at, sent_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                                    expires_at, sent_by, workflow_id, run_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(title)
@@ -372,6 +414,8 @@ pub async fn send(
     .bind(&client_orgs)
     .bind(new.expires_at)
     .bind(ctx.actor.id())
+    .bind(run.and_then(|r| r.workflow_id))
+    .bind(run.map(|r| r.run_id))
     .execute(&mut *conn)
     .await?;
 
@@ -398,6 +442,7 @@ pub async fn send(
                 "audience": audience,
                 "staffRecipients": staff_sent,
                 "clientRecipients": client_sent,
+                "runId": run.map(|r| r.run_id),
             })),
     )
     .await

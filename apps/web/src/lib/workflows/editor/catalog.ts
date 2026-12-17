@@ -1402,6 +1402,49 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.announce',
+		label: 'Announce',
+		description: 'Show clients an announcement in the portal, and tell staff.',
+		group: 'Actions',
+		template: { with: { title: '', body: '', clients: 'all' } },
+		fields: [
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{ path: 'with.body', label: 'Body (Markdown)', kind: 'expression', lines: 4 },
+			{
+				path: 'with.severity',
+				label: 'Severity',
+				kind: 'select',
+				options: [
+					{ value: 'info', label: 'Info' },
+					{ value: 'warning', label: 'Warning' },
+					{ value: 'critical', label: 'Critical' }
+				]
+			},
+			{
+				path: 'with.clients',
+				label: 'Clients',
+				kind: 'json',
+				hint: 'all, or a list of client organization ids (this organization and those below it)'
+			},
+			{ path: 'with.admins_only', label: 'Client admins only', kind: 'boolean' },
+			{
+				path: 'with.staff',
+				label: 'Staff',
+				kind: 'json',
+				hint: 'everyone, user:<id>, team:<id> or role:<key>; workflows at the top organization only'
+			},
+			{
+				path: 'with.link',
+				label: 'Link',
+				kind: 'text',
+				hint: 'A path in the app or portal, or an https:// address'
+			},
+			{ path: 'with.expires_in', label: 'Expires in', kind: 'text', hint: 'e.g. 3d' },
+			{ path: 'with.expires_at', label: 'Expires at', kind: 'expression', hint: 'A timestamp' },
+			{ path: 'with.email', label: 'Also email', kind: 'boolean' }
+		]
+	},
+	{
 		type: 'integration.action',
 		label: 'Integration action',
 		description: 'Call an action of an imported integration.',
@@ -1732,6 +1775,8 @@ export function summary(step: Step): string {
 			return text(getField(step, 'with.url'));
 		case 'core.notify':
 			return `${text(getField(step, 'with.to'))}: ${text(getField(step, 'with.title'))}`;
+		case 'core.announce':
+			return text(getField(step, 'with.title'));
 		case 'subworkflow':
 			return text(step.workflow);
 		case 'integration.action':

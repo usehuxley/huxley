@@ -11,13 +11,13 @@ use crate::{EngineError, EngineResult};
 /// Most people one step may notify.
 const MAX_RECIPIENTS: usize = 500;
 
-enum Target {
+pub(crate) enum Target {
     User(Uuid),
     Team(Uuid),
     Role(String),
 }
 
-fn targets(to: &Json) -> Result<Vec<Target>, Json> {
+pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
     let entries: Vec<&str> = match to {
         Json::String(s) => vec![s.as_str()],
         Json::Array(items) => items

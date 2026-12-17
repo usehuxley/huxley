@@ -37,6 +37,7 @@
 		</h1>
 		<p class="mt-1 text-sm text-fg-muted">
 			{#if a.sentByName}From {a.sentByName} ·
+			{:else if a.workflowName}From the workflow {a.workflowName} ·
 			{/if}{timeFormat.format(new Date(a.createdAt))}
 		</p>
 	</div>
