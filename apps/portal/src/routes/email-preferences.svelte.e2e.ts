@@ -26,9 +26,10 @@ async function emailTo(to: string, pattern: RegExp): Promise<Found & { match: st
 				};
 				const match = message.Text.match(pattern);
 				if (match) {
-					const headers = (await (
-						await api.get(`/api/v1/message/${ID}/headers`)
-					).json()) as Record<string, string[]>;
+					const headers = (await (await api.get(`/api/v1/message/${ID}/headers`)).json()) as Record<
+						string,
+						string[]
+					>;
 					return { text: message.Text, headers, match: match[0] };
 				}
 			}
