@@ -227,6 +227,7 @@ impl Engine {
                 references: reply.references.clone(),
             }),
             attachments: Vec::new(),
+            list_unsubscribe: None,
         };
         let failure = match (mailer, &through_graph) {
             (Some(mailer), _) => mailer.send(email).await.err().map(|e| e.to_string()),

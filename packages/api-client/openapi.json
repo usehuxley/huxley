@@ -1272,6 +1272,74 @@
 				]
 			}
 		},
+		"/api/portal/v1/email-preferences/{token}": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The kind of email a manage link is for (no sign-in: the link is the\nkey). Any link that isn't valid, or has expired, is not found.",
+				"operationId": "get_email_link",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalEmailLink"
+								}
+							}
+						}
+					},
+					"404": {}
+				},
+				"security": []
+			},
+			"put": {
+				"tags": ["portal"],
+				"summary": "Turns a manage link's kind of email off (or back on) for its recipient.",
+				"operationId": "set_email_link",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetPortalEmailLink"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalEmailLink"
+								}
+							}
+						}
+					},
+					"404": {}
+				},
+				"security": []
+			}
+		},
 		"/api/portal/v1/invoices": {
 			"get": {
 				"tags": ["portal"],
@@ -1344,6 +1412,70 @@
 						}
 					},
 					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/me/email-preferences": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Which kinds of portal email you get. Turning one off doesn't hide\nanything in the portal.",
+				"operationId": "portal_email_preferences",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalEmailPreferences"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"put": {
+				"tags": ["portal"],
+				"summary": "Turns kinds of portal email on or off.",
+				"operationId": "portal_set_email_preferences",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetPortalEmailPreferences"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalEmailPreferences"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "An unknown kind",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -43678,6 +43810,30 @@
 				"security": []
 			}
 		},
+		"/hooks/email/unsubscribe/{token}": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "One-click unsubscribe (RFC 8058) from an email's `List-Unsubscribe`\nheader: turns that kind of email off for its recipient. No sign-in or\nanti-forgery header: the link is the key, and it can only turn email\noff.",
+				"operationId": "email_one_click_unsubscribe",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Unsubscribed"
+					},
+					"404": {}
+				},
+				"security": []
+			}
+		},
 		"/public/audit/{token}": {
 			"get": {
 				"tags": ["compliance"],
@@ -66472,6 +66628,92 @@
 					}
 				}
 			},
+			"PortalEmailChoice": {
+				"type": "object",
+				"required": ["kind", "email"],
+				"properties": {
+					"email": {
+						"type": "boolean"
+					},
+					"kind": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"PortalEmailKind": {
+				"type": "object",
+				"description": "A kind of portal email.",
+				"required": ["key", "label", "description", "default"],
+				"properties": {
+					"alwaysSent": {
+						"type": ["string", "null"],
+						"description": "What's sent even when it's off, if anything."
+					},
+					"default": {
+						"type": "boolean",
+						"description": "Sent unless the contact turned it off."
+					},
+					"description": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					}
+				}
+			},
+			"PortalEmailLink": {
+				"type": "object",
+				"description": "A manage link's page: the one kind of email it's for, and whether its\nrecipient gets it.",
+				"required": ["preference", "maskedEmail", "company", "branding"],
+				"properties": {
+					"branding": {
+						"$ref": "#/components/schemas/PortalBranding"
+					},
+					"company": {
+						"type": "string"
+					},
+					"maskedEmail": {
+						"type": "string",
+						"description": "The recipient's address, mostly hidden."
+					},
+					"preference": {
+						"$ref": "#/components/schemas/PortalEmailPreference"
+					}
+				}
+			},
+			"PortalEmailPreference": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/PortalEmailKind"
+					},
+					{
+						"type": "object",
+						"required": ["email"],
+						"properties": {
+							"email": {
+								"type": "boolean"
+							}
+						}
+					}
+				],
+				"description": "A kind and whether the contact gets it by email."
+			},
+			"PortalEmailPreferences": {
+				"type": "object",
+				"required": ["items"],
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalEmailPreference"
+						}
+					}
+				}
+			},
 			"PortalEnrolmentChallenge": {
 				"type": "object",
 				"description": "What the browser needs to enrol a company approver.",
@@ -75944,6 +76186,30 @@
 						"description": "`false` turns it off here and below; `true` removes that."
 					}
 				}
+			},
+			"SetPortalEmailLink": {
+				"type": "object",
+				"required": ["email"],
+				"properties": {
+					"email": {
+						"type": "boolean"
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetPortalEmailPreferences": {
+				"type": "object",
+				"required": ["preferences"],
+				"properties": {
+					"preferences": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalEmailChoice"
+						},
+						"description": "The kinds to change; others stay as they are."
+					}
+				},
+				"additionalProperties": false
 			},
 			"SetProjectItemsRequest": {
 				"type": "object",

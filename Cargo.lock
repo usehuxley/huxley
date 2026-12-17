@@ -3289,6 +3289,8 @@ dependencies = [
 name = "huxley-notify"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
  "huxley-auth",
  "huxley-core",
  "huxley-db",
@@ -3296,6 +3298,7 @@ dependencies = [
  "huxley-orgs",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
  "thiserror 2.0.21",
  "time",

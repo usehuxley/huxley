@@ -469,6 +469,7 @@ async fn send_all(
                     content_type: content_type.to_owned(),
                     bytes: bytes.to_vec(),
                 }],
+                list_unsubscribe: None,
             })
             .await
             .map_err(|e| error("email", e.to_string()))?;

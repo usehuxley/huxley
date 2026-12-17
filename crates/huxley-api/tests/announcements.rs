@@ -37,6 +37,7 @@ async fn setup(pools: &TestPools) -> Setup {
     let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
         login_attempts_per_minute: 1000,
+        portal_public_url: Some("https://portal.example.com".into()),
         ..ApiConfig::default()
     };
     let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
@@ -719,6 +720,7 @@ async fn client_announcements_stay_within_the_senders_scope() {
         &s.pools.app,
         &mailer,
         Some("https://portal.example.com"),
+        None,
     )
     .await
     .unwrap();
@@ -732,4 +734,317 @@ async fn client_announcements_stay_within_the_senders_scope() {
         "{}",
         mails[0].text
     );
+    // Without the API's public address, List-Unsubscribe is the manage
+    // page (no one-click).
+    let token = manage_token(&mails[0]);
+    assert_eq!(
+        mails[0].list_unsubscribe,
+        Some(huxley_email::ListUnsubscribe {
+            url: format!("https://portal.example.com/email-preferences/{token}"),
+            one_click: false,
+        })
+    );
+}
+
+/// Sends queued portal emails; returns them.
+async fn send_portal_emails(s: &Setup) -> Vec<huxley_email::Email> {
+    let (mailer, outbox) = huxley_email::Mailer::memory();
+    huxley_notify::announcements::send_portal_batch(
+        &s.pools.app,
+        &mailer,
+        Some("https://portal.example.com"),
+        Some("https://huxley.example.com/"),
+    )
+    .await
+    .unwrap();
+    outbox.lock().unwrap().clone()
+}
+
+/// The manage link's token in a portal email.
+fn manage_token(mail: &huxley_email::Email) -> String {
+    let marker = "https://portal.example.com/email-preferences/";
+    let start = mail.text.find(marker).unwrap() + marker.len();
+    mail.text[start..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+/// The address `portal_user` gives a contact.
+fn contact_email(org: Uuid, first: &str) -> String {
+    format!("{}@{}.example", first.to_lowercase(), org.simple())
+}
+
+impl Setup {
+    /// Whom an announcement's portal copies are queued to email, and whom
+    /// not.
+    async fn email_statuses(&self, id: &str) -> Vec<(String, String)> {
+        sqlx::query_as(
+            "SELECT pa.email, p.email_status::text FROM portal_announcements p \
+               JOIN portal_accounts pa ON pa.id = p.account_id \
+              WHERE p.announcement_id = $1 ORDER BY pa.email",
+        )
+        .bind(id.parse::<Uuid>().unwrap())
+        .fetch_all(&self.pools.owner)
+        .await
+        .unwrap()
+    }
+
+    async fn wants_announcements(&self, cookie: &str) -> bool {
+        let v = self
+            .ok(
+                cookie,
+                "GET",
+                "/api/portal/v1/me/email-preferences",
+                Value::Null,
+                StatusCode::OK,
+            )
+            .await;
+        let item = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == "announcement")
+            .unwrap()
+            .clone();
+        assert_eq!(item["label"], "Announcements");
+        item["email"].as_bool().unwrap()
+    }
+
+    async fn set_announcements(&self, cookie: &str, email: bool) {
+        self.ok(
+            cookie,
+            "PUT",
+            "/api/portal/v1/me/email-preferences",
+            json!({ "preferences": [{ "kind": "announcement", "email": email }] }),
+            StatusCode::OK,
+        )
+        .await;
+    }
+
+    /// A request with no session or anti-forgery header, as a mail
+    /// provider sends it.
+    async fn bare(&self, method: &str, uri: &str) -> (StatusCode, Option<String>) {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("List-Unsubscribe=One-Click"))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let location = res
+            .headers()
+            .get("location")
+            .map(|l| l.to_str().unwrap().to_owned());
+        (res.status(), location)
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
+async fn client_contacts_can_opt_out_of_announcement_emails() {
+    let Some(db) = isolated("announce_optout").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ada = s.portal_user(s.acme, "Ada", "client_user").await;
+    let bo = s.portal_user(s.acme, "Bo", "client_user").await;
+    let ada_email = contact_email(s.acme, "Ada");
+    let bo_email = contact_email(s.acme, "Bo");
+
+    // Emails are on by default; Bo turns announcement emails off. An
+    // unknown kind is refused.
+    assert!(s.wants_announcements(&bo).await);
+    s.set_announcements(&bo, false).await;
+    assert!(!s.wants_announcements(&bo).await);
+    assert!(s.wants_announcements(&ada).await);
+    s.ok(
+        &bo,
+        "PUT",
+        "/api/portal/v1/me/email-preferences",
+        json!({ "preferences": [{ "kind": "nope", "email": false }] }),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+
+    // An emailed announcement skips Bo's email, but Bo still gets the
+    // banner.
+    let routine = s
+        .send(
+            &s.owner,
+            json!({ "title": "Patch night", "email": true,
+                    "audience": { "clients": { "orgs": [s.acme] } } }),
+        )
+        .await;
+    assert_eq!(
+        s.email_statuses(routine["id"].as_str().unwrap()).await,
+        [
+            (ada_email.clone(), "pending".to_owned()),
+            (bo_email.clone(), "skipped".to_owned())
+        ]
+    );
+    assert_eq!(
+        s.portal_titles(&bo).await,
+        [("Patch night".to_owned(), true)]
+    );
+    let mails = send_portal_emails(&s).await;
+    assert_eq!(mails.len(), 1);
+    let mail = &mails[0];
+    assert_eq!(mail.to, ada_email);
+    // A manage link, and a one-click List-Unsubscribe on the API.
+    let token = manage_token(mail);
+    assert!(mail.html.contains(&format!(
+        "https://portal.example.com/email-preferences/{token}"
+    )));
+    assert_eq!(
+        mail.list_unsubscribe,
+        Some(huxley_email::ListUnsubscribe {
+            url: format!("https://huxley.example.com/hooks/email/unsubscribe/{token}"),
+            one_click: true,
+        })
+    );
+
+    // A critical announcement emails Bo regardless.
+    let critical = s
+        .send(
+            &s.owner,
+            json!({ "title": "Outage", "email": true, "severity": "critical",
+                    "audience": { "clients": { "orgs": [s.acme] } } }),
+        )
+        .await;
+    assert_eq!(
+        s.email_statuses(critical["id"].as_str().unwrap()).await,
+        [
+            (ada_email.clone(), "pending".to_owned()),
+            (bo_email.clone(), "pending".to_owned())
+        ]
+    );
+    let mails = send_portal_emails(&s).await;
+    assert_eq!(mails.len(), 2);
+    assert!(mails.iter().all(|m| m.text.contains("always emailed")));
+
+    // Ada's manage link works without signing in, for Ada and announcements
+    // only: Bo turned emails back on, and Ada's link leaves Bo's alone.
+    s.set_announcements(&bo, true).await;
+    let uri = format!("/api/portal/v1/email-preferences/{token}");
+    let page = s.ok("", "GET", &uri, Value::Null, StatusCode::OK).await;
+    assert_eq!(page["preference"]["key"], "announcement");
+    assert_eq!(page["preference"]["email"], true);
+    assert_eq!(page["company"], "Acme");
+    let masked = page["maskedEmail"].as_str().unwrap();
+    assert!(masked.starts_with("a•••@"), "{masked}");
+    let off = s
+        .ok("", "PUT", &uri, json!({ "email": false }), StatusCode::OK)
+        .await;
+    assert_eq!(off["preference"]["email"], false);
+    assert!(!s.wants_announcements(&ada).await);
+    assert!(s.wants_announcements(&bo).await);
+    // And back on.
+    s.ok("", "PUT", &uri, json!({ "email": true }), StatusCode::OK)
+        .await;
+    assert!(s.wants_announcements(&ada).await);
+
+    // A tampered or made-up token is not found.
+    let mut tampered = token.clone();
+    let last = tampered.pop().unwrap();
+    tampered.push(if last == 'A' { 'B' } else { 'A' });
+    let other_prefix = format!("hxs_{}", &token[4..]);
+    for bad in [tampered.as_str(), "hxu_short", other_prefix.as_str()] {
+        s.ok(
+            "",
+            "GET",
+            &format!("/api/portal/v1/email-preferences/{bad}"),
+            Value::Null,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+        let (status, _) = s
+            .bare("POST", &format!("/hooks/email/unsubscribe/{bad}"))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    // So is a link for another kind of email (one that's since been
+    // retired), or one that's expired.
+    let ada_account: Uuid = sqlx::query_scalar("SELECT id FROM portal_accounts WHERE email = $1")
+        .bind(&ada_email)
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let retired = huxley_notify::portal_email::issue_link(&mut tx, ada_account, "announcement")
+        .await
+        .unwrap();
+    let expired = huxley_notify::portal_email::issue_link(&mut tx, ada_account, "announcement")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (secret, change) in [
+        (&retired, "kind = 'ticket.reply'"),
+        (&expired, "expires_at = now() - interval '1 second'"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE portal_email_links SET {change} WHERE token_hash = sha256(convert_to($1, 'UTF8'))"
+        )))
+        .bind(secret)
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+        s.ok(
+            "",
+            "PUT",
+            &format!("/api/portal/v1/email-preferences/{secret}"),
+            json!({ "email": false }),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    }
+    assert!(s.wants_announcements(&ada).await);
+
+    // One-click unsubscribe from the header: no session or anti-forgery
+    // header. Opening it instead goes to the manage page.
+    let (status, location) = s
+        .bare("GET", &format!("/hooks/email/unsubscribe/{token}"))
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        location,
+        Some(format!(
+            "https://portal.example.com/email-preferences/{token}"
+        ))
+    );
+    assert!(s.wants_announcements(&ada).await);
+    let (status, _) = s
+        .bare("POST", &format!("/hooks/email/unsubscribe/{token}"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!s.wants_announcements(&ada).await);
+    assert!(s.wants_announcements(&bo).await);
+
+    // Opting out after it was queued still stops the email.
+    let queued = s
+        .send(
+            &s.owner,
+            json!({ "title": "Newsletter", "email": true,
+                    "audience": { "clients": { "orgs": [s.acme] } } }),
+        )
+        .await;
+    s.set_announcements(&bo, false).await;
+    assert_eq!(send_portal_emails(&s).await, []);
+    assert_eq!(
+        s.email_statuses(queued["id"].as_str().unwrap()).await,
+        [
+            (ada_email, "skipped".to_owned()),
+            (bo_email, "skipped".to_owned())
+        ]
+    );
+
+    // Every change is audited.
+    let changes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'portal.email_preferences_changed'",
+    )
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(changes, 6);
 }

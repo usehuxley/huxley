@@ -10,8 +10,10 @@
 //! Channels: staff get it in the app unless they turned announcements off,
 //! and by email when the sender asked for email and they haven't turned
 //! announcement emails off. Critical announcements ignore both preferences.
-//! Portal accounts have no notification preferences yet: they're emailed
-//! when the sender asks (active accounts only).
+//! Portal accounts are emailed when the sender asks (active accounts only)
+//! unless they turned announcement emails off ([`portal_email`]); critical
+//! announcements are emailed regardless. Each email carries a manage link
+//! and a `List-Unsubscribe` header.
 //!
 //! Scope: callers pass the client organizations the sender may reach
 //! (where they hold `notification:send` and the portal is on). Every client
@@ -27,7 +29,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{NotifyError, NotifyResult, kinds};
+use crate::{NotifyError, NotifyResult, kinds, portal_email};
 
 /// Longest staff notification text: the full announcement is a click away.
 const EXCERPT_CHARS: usize = 500;
@@ -374,7 +376,7 @@ pub async fn send(
     .await?;
 
     let staff_sent = deliver_to_staff(&mut *conn, id, new, title, &staff).await?;
-    let client_sent = deliver_to_clients(&mut *conn, id, new.email, &clients).await?;
+    let client_sent = deliver_to_clients(&mut *conn, id, new.email, new.severity, &clients).await?;
     sqlx::query(
         "UPDATE announcements SET staff_recipients = $2, client_recipients = $3 WHERE id = $1",
     )
@@ -473,11 +475,14 @@ async fn deliver_to_staff(
     Ok(ids.len())
 }
 
-/// Records portal copies. Returns how many.
+/// Records portal copies. Returns how many. Active accounts are emailed
+/// when `email` is asked for, unless they turned announcement emails off
+/// (critical ones ignore that, as for staff).
 async fn deliver_to_clients(
     conn: &mut PgConnection,
     id: Uuid,
     email: bool,
+    severity: Severity,
     clients: &[ClientRecipient],
 ) -> NotifyResult<usize> {
     if clients.is_empty() {
@@ -485,7 +490,15 @@ async fn deliver_to_clients(
     }
     let accounts: Vec<Uuid> = clients.iter().map(|c| c.account_id).collect();
     let orgs: Vec<Uuid> = clients.iter().map(|c| c.org_id).collect();
-    let emailed: Vec<bool> = clients.iter().map(|c| email && c.active).collect();
+    let opted_out = if email && severity != Severity::Critical {
+        portal_email::opted_out(&mut *conn, &accounts, portal_email::ANNOUNCEMENTS).await?
+    } else {
+        Vec::new()
+    };
+    let emailed: Vec<bool> = clients
+        .iter()
+        .map(|c| email && c.active && !opted_out.contains(&c.account_id))
+        .collect();
     let done = sqlx::query(
         "INSERT INTO portal_announcements (announcement_id, account_id, org_id, email_status, email_next_at) \
          SELECT $1, c.account_id, c.org_id, \
@@ -679,12 +692,13 @@ struct QueuedPortalEmail {
     name: String,
     title: String,
     body: String,
+    severity: Severity,
     attempts: i32,
 }
 
 /// The portal's address for `org_id`'s contacts: its portal domain (set
 /// there or above), else `fallback` (`http.portal_public_url`).
-async fn portal_base(
+pub async fn portal_base(
     conn: &mut PgConnection,
     org_id: Uuid,
     fallback: Option<&str>,
@@ -700,12 +714,79 @@ async fn portal_base(
     }
 }
 
+/// A portal announcement email: linking to it in the portal at `base`, with
+/// a manage link (`token`) and `List-Unsubscribe` header.
+fn portal_message(
+    q: &QueuedPortalEmail,
+    base: &str,
+    token: &str,
+    public_url: Option<&str>,
+) -> huxley_email::Email {
+    let url = if base.is_empty() {
+        String::new()
+    } else {
+        format!("{base}/notifications/{}", q.announcement_id)
+    };
+    let manage = (!base.is_empty()).then(|| format!("{base}/email-preferences/{token}"));
+    let one_click = public_url.map(|p| huxley_email::ListUnsubscribe {
+        url: format!(
+            "{}/hooks/email/unsubscribe/{token}",
+            p.trim_end_matches('/')
+        ),
+        one_click: true,
+    });
+    let unsubscribe = one_click.or_else(|| {
+        manage.clone().map(|url| huxley_email::ListUnsubscribe {
+            url,
+            one_click: false,
+        })
+    });
+    let email = huxley_email::action_email(
+        &q.recipient,
+        &q.title,
+        &format!("Hi {},", q.name),
+        if q.body.trim().is_empty() {
+            &q.title
+        } else {
+            &q.body
+        },
+        "Open the Portal",
+        &url,
+        if q.severity == Severity::Critical {
+            "You're getting this because your IT provider sent a critical announcement to \
+             your company. Critical announcements are always emailed."
+        } else {
+            "You're getting this because your IT provider sent an announcement to your company."
+        },
+    );
+    match &manage {
+        Some(manage) => huxley_email::with_manage_link(
+            email,
+            "Unsubscribe from announcement emails",
+            manage,
+            unsubscribe,
+        ),
+        None => huxley_email::Email {
+            list_unsubscribe: unsubscribe,
+            ..email
+        },
+    }
+}
+
 /// Sends one batch of queued portal announcement emails. Returns how many
 /// were sent.
+///
+/// A contact who turned announcement emails off since it was queued isn't
+/// emailed (unless it's critical). Each email links to a page in the portal
+/// where its recipient can turn them off without signing in; its
+/// `List-Unsubscribe` header is a one-click address on the API
+/// (`public_url`, whose `/hooks/` paths reach the API directly) when that's
+/// known, else the same page.
 pub async fn send_portal_batch(
     db: &sqlx::PgPool,
     mailer: &huxley_email::Mailer,
     portal_url: Option<&str>,
+    public_url: Option<&str>,
 ) -> NotifyResult<usize> {
     let mut tx = huxley_db::begin_scoped(db, &huxley_db::OrgScope::System)
         .await
@@ -713,7 +794,7 @@ pub async fn send_portal_batch(
     let due: Vec<QueuedPortalEmail> = sqlx::query_as(
         "SELECT p.announcement_id, p.account_id, p.org_id, pa.email AS recipient, \
                 coalesce(nullif(btrim(c.first_name), ''), pa.email) AS name, \
-                a.title, a.body, p.email_attempts AS attempts \
+                a.title, a.body, a.severity, p.email_attempts AS attempts \
            FROM portal_announcements p \
            JOIN announcements a ON a.id = p.announcement_id \
            JOIN portal_accounts pa ON pa.id = p.account_id \
@@ -726,28 +807,27 @@ pub async fn send_portal_batch(
     .await?;
     let mut sent = 0;
     for q in due {
+        if q.severity != Severity::Critical
+            && !portal_email::wants(&mut tx, q.account_id, portal_email::ANNOUNCEMENTS).await?
+        {
+            sqlx::query(
+                "UPDATE portal_announcements SET email_status = 'skipped', email_next_at = NULL \
+                  WHERE announcement_id = $1 AND account_id = $2",
+            )
+            .bind(q.announcement_id)
+            .bind(q.account_id)
+            .execute(&mut *tx)
+            .await?;
+            continue;
+        }
         let base = portal_base(&mut tx, q.org_id, portal_url)
             .await
             .unwrap_or_default();
-        let url = if base.is_empty() {
-            String::new()
-        } else {
-            format!("{base}/notifications/{}", q.announcement_id)
-        };
-        let email = huxley_email::action_email(
-            &q.recipient,
-            &q.title,
-            &format!("Hi {},", q.name),
-            if q.body.trim().is_empty() {
-                &q.title
-            } else {
-                &q.body
-            },
-            "Open the Portal",
-            &url,
-            "You're getting this because your IT provider sent an announcement to your company.",
-        );
-        let result = mailer.send(email).await;
+        let token =
+            portal_email::issue_link(&mut tx, q.account_id, portal_email::ANNOUNCEMENTS).await?;
+        let result = mailer
+            .send(portal_message(&q, &base, &token, public_url))
+            .await;
         let attempts = q.attempts + 1;
         let (status, error, backoff) = match &result {
             Ok(()) => ("sent", None, None),

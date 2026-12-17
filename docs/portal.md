@@ -68,6 +68,8 @@ Client admins manage their own organization's portal access under **People**: no
 
 Your staff can send announcements to all clients or chosen ones (ADR-135, [Sending notifications](accounts.md#sending-notifications)). Unread ones show as a banner at the top of every portal page, coloured by severity, until the contact reads or dismisses it, or it ends. **Notifications** (the bell in the top bar, with the unread count) lists them all. When it's also emailed, active contacts get an email linking to it in the portal.
 
+**Email settings.** Contacts choose what the portal emails them under **Profile → Notification Settings**: turning **Announcements** off stops announcement emails but not the banner or the bell. **Critical** announcements are emailed regardless. Every announcement email ends with an **Unsubscribe** link that works without signing in: it opens a page for that contact and that kind of email only, where a button turns it off (or back on); opening the link changes nothing, because email security scanners open links too. The link lapses after 180 days. Mail apps' own unsubscribe button (the `List-Unsubscribe` header) turns it off in one click.
+
 ## Signing in
 
 - **A sign-in link**, emailed when they enter their address. It works once, for 15 minutes. Opening the link shows a **Sign In** button rather than signing in straight away, because email security scanners open links too.

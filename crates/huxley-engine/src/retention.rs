@@ -190,6 +190,10 @@ impl Engine {
         .execute(&mut *tx)
         .await?
         .rows_affected();
+        // Lapsed portal email manage links (ADR-135 addendum).
+        sqlx::query("DELETE FROM portal_email_links WHERE expires_at <= now()")
+            .execute(&mut *tx)
+            .await?;
         out.ai_calls = sqlx::query(
             "DELETE FROM ai_calls WHERE created_at < now() - make_interval(days => $1)",
         )
