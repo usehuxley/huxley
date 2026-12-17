@@ -17232,6 +17232,8 @@ export interface components {
 			id: string;
 			link?: string | null;
 			/** Format: uuid */
+			runId?: string | null;
+			/** Format: uuid */
 			sentBy?: string | null;
 			sentByName?: string | null;
 			severity: components['schemas']['AnnouncementSeverity'];
@@ -17240,6 +17242,12 @@ export interface components {
 			/** Format: int32 */
 			staffRecipients: number;
 			title: string;
+			/**
+			 * Format: uuid
+			 * @description The workflow whose `core.announce` step sent it.
+			 */
+			workflowId?: string | null;
+			workflowName?: string | null;
 		};
 		/** @description A sent announcement with its text as HTML. */
 		AnnouncementDetail: components['schemas']['Announcement'] & {

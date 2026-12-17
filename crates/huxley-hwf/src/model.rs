@@ -487,6 +487,9 @@ pub enum Step {
     /// Send a notification to people.
     #[serde(rename = "core.notify")]
     Notify(NotifyStep),
+    /// Send an announcement to client contacts in the portal (and staff).
+    #[serde(rename = "core.announce")]
+    Announce(AnnounceStep),
     /// Send an email to any address, through the instance's mail server.
     #[serde(rename = "core.email")]
     Email(EmailStep),
@@ -959,6 +962,11 @@ step!(NotifyStep {
     pub notification: Notification,
 });
 
+step!(AnnounceStep {
+    #[serde(rename = "with")]
+    pub announcement: Announcement,
+});
+
 step!(EmailStep {
     #[serde(rename = "with")]
     pub email: EmailMessage,
@@ -1350,6 +1358,7 @@ impl Step {
             Return,
             Fail,
             Notify,
+            Announce,
             Email,
             DatasetQuery,
             DatasetUpsert,
@@ -1446,6 +1455,7 @@ impl Step {
             Self::Return(_) => "return",
             Self::Fail(_) => "fail",
             Self::Notify(_) => "core.notify",
+            Self::Announce(_) => "core.announce",
             Self::Email(_) => "core.email",
             Self::DatasetQuery(_) => "dataset.query",
             Self::DatasetUpsert(_) => "dataset.upsert",
@@ -2853,6 +2863,52 @@ pub struct EmailMessage {
     /// An HTML body, sent alongside the text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+}
+
+/// An announcement (`core.announce`, ADR-135): shown to client contacts in
+/// the portal (a banner until read or expired) and, optionally, to staff as
+/// a notification. Clients are limited to the run's organization and those
+/// below it where the portal is on; staff only from a workflow at the top
+/// organization. Output: `{ announcement_id, staff_recipients,
+/// client_recipients }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Announcement {
+    /// At most 200 characters.
+    pub title: String,
+    /// Markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// `info` (the default), `warning` or `critical` (critical ignores
+    /// staff's notification preferences).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    /// A path in the app the recipient uses (the portal for clients), or an
+    /// `https://` address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Also email it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub email: bool,
+    /// When the portal banner stops showing: a timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    /// When the portal banner stops showing: a duration from now, such as
+    /// `3d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<String>,
+    /// Client contacts: `all` (every client in the run's organization and
+    /// below), or a client organization id or a list of them (with their
+    /// sub-organizations).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clients: Option<Value>,
+    /// Only the clients' client admins.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub admins_only: bool,
+    /// Staff (only from a workflow at the top organization): `everyone`,
+    /// or `user:<id>`, `team:<id>`, `role:<key>`, or a list of those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

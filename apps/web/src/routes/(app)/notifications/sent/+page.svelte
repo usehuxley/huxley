@@ -51,7 +51,7 @@
 							</p>
 							<p class="mt-0.5 text-xs text-fg-muted">
 								{timeFormat.format(new Date(a.createdAt))}
-								{#if a.sentByName}· {a.sentByName}{/if}
+								{#if a.sentByName}· {a.sentByName}{:else if a.workflowName}· Workflow {a.workflowName}{/if}
 								· {audienceText(a.audience, names)}
 							</p>
 						</div>
