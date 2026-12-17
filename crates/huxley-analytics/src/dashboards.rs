@@ -201,6 +201,13 @@ pub struct Dashboard {
     /// these roles (both empty: everyone who can see dashboards there).
     pub audience_teams: Vec<Uuid>,
     pub audience_roles: Vec<Uuid>,
+    /// The folder it's in (shared dashboards only).
+    pub folder_id: Option<Uuid>,
+    /// The engine project it's in (shared dashboards only).
+    pub project_id: Option<Uuid>,
+    /// Kept in its System folder: a built-in dashboard, or one from a
+    /// built-in pack. It doesn't join projects.
+    pub system: bool,
     pub created_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated_at: Option<OffsetDateTime>,
@@ -600,6 +607,9 @@ struct Row {
     portal: bool,
     audience_teams: Vec<Uuid>,
     audience_roles: Vec<Uuid>,
+    folder_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+    system: bool,
     created_by: Option<Uuid>,
     updated_at: OffsetDateTime,
     builtin: Option<String>,
@@ -628,6 +638,9 @@ impl From<Row> for Dashboard {
             portal: r.portal,
             audience_teams: r.audience_teams,
             audience_roles: r.audience_roles,
+            folder_id: r.folder_id,
+            project_id: r.project_id,
+            system: r.system,
             created_by: r.created_by,
             updated_at: Some(r.updated_at),
             widgets: Vec::new(),
@@ -639,8 +652,8 @@ impl From<Row> for Dashboard {
 const SELECT: &str = "SELECT d.id, d.key, d.org_id, d.owner_user_id, d.name, d.description, \
        v.spec AS published, d.draft, d.current_version, d.revision, \
        (d.current_version IS NULL OR d.draft IS DISTINCT FROM v.spec) AS draft_changed, \
-       d.portal, d.audience_teams, d.audience_roles, d.created_by, d.updated_at, \
-       d.builtin, d.module \
+       d.portal, d.audience_teams, d.audience_roles, d.folder_id, d.project_id, d.system, \
+       d.created_by, d.updated_at, d.builtin, d.module \
   FROM dashboards d \
   LEFT JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version";
 
@@ -1244,6 +1257,9 @@ fn prebuilt(key: &str, name: &str, description: &str, widgets: Vec<Widget>) -> D
         portal: false,
         audience_teams: Vec::new(),
         audience_roles: Vec::new(),
+        folder_id: None,
+        project_id: None,
+        system: true,
         created_by: None,
         updated_at: None,
         widgets,

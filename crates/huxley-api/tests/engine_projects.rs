@@ -750,7 +750,7 @@ async fn items_can_be_made_in_a_project() {
         .unwrap();
     assert_eq!(
         row["counts"],
-        json!({ "workflows": 2, "forms": 2, "scripts": 2, "snippets": 2, "datasets": 2, "reports": 0, "reportBlocks": 0, "widgets": 0 })
+        json!({ "workflows": 2, "forms": 2, "scripts": 2, "snippets": 2, "datasets": 2, "reports": 0, "reportBlocks": 0, "widgets": 0, "dashboards": 0 })
     );
     assert_eq!(row["tagIds"], json!([]));
 }
@@ -992,4 +992,271 @@ async fn pack_plans_show_only_what_the_caller_may_see() {
         .await;
     let (status, _) = s.call(&outsider, "POST", &uri, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario: join, folders, plan, export, leave
+async fn shared_dashboards_join_projects_and_pack_with_their_widgets() {
+    let Some(s) = setup().await else { return };
+    let project = s.project(s.org, "boards").await;
+    let stamp = &Uuid::now_v7().simple().to_string()[20..];
+    let widget_key = format!("runs-{stamp}");
+    let (status, widget) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/widgets",
+            Some(
+                json!({ "orgId": s.org, "key": widget_key, "name": "Runs", "publish": true,
+                         "spec": { "query": { "source": "runs", "measures": [{ "fn": "count" }] },
+                                   "visual": { "type": "number" }, "size": { "w": 3, "h": 2 } } }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{widget}");
+    let spec =
+        json!({ "cells": [{ "id": "a", "x": 0, "y": 0, "w": 3, "h": 2, "widget": widget_key }] });
+    let board = |shared: bool, key: &str, project: Option<&str>| {
+        json!({ "orgId": s.org, "shared": shared, "key": key, "projectId": project,
+                "dashboard": { "name": format!("Board {key}"), "spec": spec } })
+    };
+    let shared_key = format!("ops-{stamp}");
+    let (status, shared) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dashboards",
+            Some(board(true, &shared_key, None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{shared}");
+    assert_eq!(shared["projectId"], Value::Null);
+    assert_eq!(shared["system"], false);
+    let shared_id = shared["id"].as_str().unwrap().to_owned();
+    let (status, personal) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dashboards",
+            Some(board(false, &format!("mine-{stamp}"), None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{personal}");
+    let personal_id = personal["id"].as_str().unwrap().to_owned();
+
+    // A shared dashboard joins; a personal one doesn't, nor is one made in
+    // a project.
+    let (status, body) = s
+        .set(&s.owner, "dashboard", &[&shared_id], Some(&project))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, problem) = s
+        .set(&s.owner, "dashboard", &[&personal_id], Some(&project))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("personal dashboards")),
+        "{problem}"
+    );
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dashboards",
+            Some(board(false, &format!("mine2-{stamp}"), Some(&project))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let (status, made) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dashboards",
+            Some(board(true, &format!("made-{stamp}"), Some(&project))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["projectId"], project.as_str());
+
+    // It shows in the project's items and counts, and in the list.
+    let (status, items) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/engine-projects/{project}/items"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{items}");
+    let keys: Vec<&str> = items["dashboards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 2, "{items}");
+    assert!(keys.contains(&shared_key.as_str()), "{items}");
+    let (_, detail) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/engine-projects/{project}"),
+            None,
+        )
+        .await;
+    assert_eq!(detail["counts"]["dashboards"], 2, "{detail}");
+    let (_, all) = s.call(&s.owner, "GET", "/api/v1/dashboards", None).await;
+    let listed = |id: &str| {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(listed(&shared_id)["projectId"], project.as_str());
+
+    // Folders: a shared dashboard files, a personal one doesn't.
+    let (status, folder) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/folders",
+            Some(json!({ "kind": "dashboard", "orgId": s.org, "folder": { "name": "Ops" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{folder}");
+    let folder_id = folder["id"].as_str().unwrap();
+    let move_to = |id: &str| json!({ "kind": "dashboard", "itemIds": [id], "folderId": folder_id });
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/folders/move",
+            Some(move_to(&shared_id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/folders/move",
+            Some(move_to(&personal_id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, folders) = s
+        .call(&s.owner, "GET", "/api/v1/folders?kind=dashboard", None)
+        .await;
+    let ops = folders
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == folder_id)
+        .unwrap();
+    assert_eq!(ops["items"], 1, "{ops}");
+
+    // The Pack tab's plan: the dashboard is the project's, and brings its
+    // widget; the export holds both.
+    let uri = format!("/api/v1/engine-projects/{project}/pack-plan");
+    let (status, plan) = s.call(&s.owner, "POST", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let item = plan_item(&plan, "dashboards", &shared_key);
+    assert_eq!(item["status"], "project", "{item}");
+    assert_eq!(item["suggested"], true, "{item}");
+    let needed = plan_item(&plan, "widgets", &widget_key);
+    assert_eq!(needed["status"], "no_project", "{needed}");
+    assert_eq!(needed["suggested"], true, "{needed}");
+    assert!(
+        needed["requiredBy"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "kind": "dashboards", "key": shared_key })),
+        "{needed}"
+    );
+    let request = json!({ "orgId": s.org, "key": "contoso/boards", "name": "Boards",
+                          "version": "0.1.0", "dashboards": [shared_id] });
+    let (status, bytes) = s
+        .raw(
+            "POST",
+            "/api/v1/packs/export",
+            "application/json",
+            request.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    assert_eq!(
+        pack.manifest.contents.dashboards,
+        std::slice::from_ref(&shared_key)
+    );
+    assert_eq!(
+        pack.manifest.contents.widgets,
+        std::slice::from_ref(&widget_key)
+    );
+
+    // Taken out, it's in no project; deleting the project leaves the rest
+    // in none either.
+    let (status, body) = s.set(&s.owner, "dashboard", &[&shared_id], None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, items) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/engine-projects/{project}/items"),
+            None,
+        )
+        .await;
+    assert_eq!(items["dashboards"].as_array().unwrap().len(), 1, "{items}");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/engine-projects/{project}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, all) = s.call(&s.owner, "GET", "/api/v1/dashboards", None).await;
+    let made_id = made["id"].as_str().unwrap();
+    let after = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == made_id)
+        .unwrap();
+    assert_eq!(after["projectId"], Value::Null);
+
+    // Built-in dashboards are kept in System → Dashboards and don't join.
+    let builtin = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["builtinKey"] == "service-desk")
+        .expect("the built-in dashboards are installed");
+    assert_eq!(builtin["system"], true, "{builtin}");
+    assert!(builtin["folderId"].is_string(), "{builtin}");
+    let root_project = s
+        .project(
+            builtin["orgId"].as_str().unwrap().parse().unwrap(),
+            &format!("b{stamp}"),
+        )
+        .await;
+    let (status, problem) = s
+        .set(
+            &s.owner,
+            "dashboard",
+            &[builtin["id"].as_str().unwrap()],
+            Some(&root_project),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
 }

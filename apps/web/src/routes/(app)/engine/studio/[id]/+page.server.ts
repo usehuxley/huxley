@@ -36,6 +36,8 @@ interface Listed {
 	status?: string;
 	currentVersion?: number | null;
 	draftChanged?: boolean;
+	/** A personal dashboard: it doesn't join projects. */
+	ownerUserId?: string | null;
 }
 
 /** Every item of a kind the caller can see, through its list. */
@@ -56,8 +58,23 @@ async function listOf(event: RequestEvent, kind: ProjectKind): Promise<Listed[]>
 								? await client.GET('/api/v1/report-blocks')
 								: kind === 'widget'
 									? await client.GET('/api/v1/widgets')
-									: await client.GET('/api/v1/datasets');
+									: kind === 'dashboard'
+										? await dashboards(event)
+										: await client.GET('/api/v1/datasets');
 	return response.data ?? [];
+}
+
+/** The dashboards, as the other kinds' lists have their items. */
+async function dashboards(event: RequestEvent): Promise<{ data?: Listed[] }> {
+	const { data } = await api(event).GET('/api/v1/dashboards');
+	return {
+		data: data?.map((d) => ({
+			...d,
+			key: d.key ?? d.id,
+			orgId: d.orgId ?? '',
+			updatedAt: d.updatedAt ?? undefined
+		}))
+	};
 }
 
 const rowOf = (item: Listed): ProjectRow => ({
@@ -103,6 +120,7 @@ export const load: PageServerLoad = async (event) => {
 							i.orgId === p.orgId &&
 							!i.projectId &&
 							!i.system &&
+							!i.ownerUserId &&
 							!inProject.has(i.id) &&
 							!(i.archived ?? i.status === 'archived')
 					)

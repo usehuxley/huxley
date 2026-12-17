@@ -15555,7 +15555,7 @@
 		"/api/v1/engine-projects/items": {
 			"post": {
 				"tags": ["engine-projects"],
-				"summary": "Puts items in an engine project, or takes them out of theirs. Their\nfolders stay as they are. Built-in items can't join (409), nor items of\nanother organization, nor an archived project.",
+				"summary": "Puts items in an engine project, or takes them out of theirs. Their\nfolders stay as they are. Built-in items can't join (409), nor personal\ndashboards, nor items of another organization, nor an archived project.",
 				"operationId": "set_engine_project_items",
 				"requestBody": {
 					"content": {
@@ -15579,7 +15579,7 @@
 						}
 					},
 					"409": {
-						"description": "A built-in item, an item of another organization, or an archived project",
+						"description": "A built-in item, a personal dashboard, an item of another organization, or an archived project",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -53139,6 +53139,11 @@
 						"format": "uuid",
 						"description": "Where it lives: shared there (and below), or personal."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An engine project to put it in at once (a shared dashboard only;\nneeds `engine_project:manage` there)."
+					},
 					"shared": {
 						"type": "boolean",
 						"description": "Share it (needs `dashboard:manage` there); otherwise it's yours."
@@ -53782,7 +53787,8 @@
 					"builtinChanged",
 					"portal",
 					"audienceTeams",
-					"audienceRoles"
+					"audienceRoles",
+					"system"
 				],
 				"properties": {
 					"audienceRoles": {
@@ -53838,6 +53844,11 @@
 						"type": "boolean",
 						"description": "The draft differs from the published version."
 					},
+					"folderId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The folder it's in (shared dashboards only)."
+					},
 					"id": {
 						"type": "string",
 						"description": "A uuid (a built-in dashboard in code, before it's stored: its key)."
@@ -53871,6 +53882,11 @@
 						"type": "boolean",
 						"description": "Shown in the client portal (shared dashboards only)."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The engine project it's in (shared dashboards only)."
+					},
 					"revision": {
 						"type": "integer",
 						"format": "int32",
@@ -53879,6 +53895,10 @@
 					"spec": {
 						"$ref": "#/components/schemas/DashboardSpec",
 						"description": "What people see: the published version."
+					},
+					"system": {
+						"type": "boolean",
+						"description": "Kept in its System folder: a built-in dashboard, or one from a\nbuilt-in pack. It doesn't join projects."
 					},
 					"updatedAt": {
 						"type": ["string", "null"],
@@ -55809,6 +55829,13 @@
 				"type": "object",
 				"description": "A project's items, by kind. A kind the caller can't view at the\nproject's organization is left out.",
 				"properties": {
+					"dashboards": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ProjectItem"
+						},
+						"description": "Shared dashboards (personal ones don't join projects)."
+					},
 					"datasets": {
 						"type": ["array", "null"],
 						"items": {
@@ -57975,7 +58002,8 @@
 					"snippet",
 					"report",
 					"report_block",
-					"widget"
+					"widget",
+					"dashboard"
 				]
 			},
 			"ForecastCategory": {
@@ -61196,9 +61224,14 @@
 					"datasets",
 					"reports",
 					"reportBlocks",
-					"widgets"
+					"widgets",
+					"dashboards"
 				],
 				"properties": {
+					"dashboards": {
+						"type": "integer",
+						"format": "int64"
+					},
 					"datasets": {
 						"type": "integer",
 						"format": "int64"

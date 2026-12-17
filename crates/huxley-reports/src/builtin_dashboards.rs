@@ -18,7 +18,7 @@ use serde_json::Value as Json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-/// The System folder the built-in widgets are filed in.
+/// The System folder the built-in widgets and dashboards are filed in.
 const FOLDER: &str = "Dashboards";
 
 type Failed = Box<dyn std::error::Error + Send + Sync>;
@@ -74,7 +74,8 @@ async fn install(conn: &mut PgConnection) -> Result<(), Failed> {
     if up_to_date(
         &builtin::installed(&mut *conn, true).await?,
         &builtin::installed(&mut *conn, false).await?,
-    ) {
+    ) && unfiled(&mut *conn).await?.is_empty()
+    {
         return Ok(());
     }
     let root: Option<Uuid> =
@@ -89,7 +90,7 @@ async fn install(conn: &mut PgConnection) -> Result<(), Failed> {
     let installed_widgets = builtin::installed(&mut *conn, true).await?;
     let installed_boards = builtin::installed(&mut *conn, false).await?;
     if up_to_date(&installed_widgets, &installed_boards) {
-        return Ok(());
+        return file_dashboards(&mut *conn).await;
     }
     let ctx = RequestContext::system(Via::System);
     for w in &widgets {
@@ -134,6 +135,34 @@ async fn install(conn: &mut PgConnection) -> Result<(), Failed> {
             }
             Some(_) => {}
         }
+    }
+    file_dashboards(&mut *conn).await
+}
+
+/// The built-in dashboards not yet in their System folder: (id,
+/// organization).
+async fn unfiled(conn: &mut PgConnection) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as("SELECT id, org_id FROM dashboards WHERE builtin IS NOT NULL AND NOT system")
+        .fetch_all(conn)
+        .await
+}
+
+/// Files the built-in dashboards in the dashboards' System → Dashboards
+/// folder, as built-in items (sc-171): they stay there and don't join
+/// engine projects. Those installed before dashboards had folders are
+/// filed the next time this runs.
+async fn file_dashboards(conn: &mut PgConnection) -> Result<(), Failed> {
+    for (id, org) in unfiled(&mut *conn).await? {
+        folders::file_installed(
+            &mut *conn,
+            FolderKind::Dashboard,
+            id,
+            org,
+            true,
+            FOLDER,
+            true,
+        )
+        .await?;
     }
     Ok(())
 }

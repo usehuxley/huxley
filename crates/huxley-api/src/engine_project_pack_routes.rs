@@ -379,9 +379,9 @@ fn query(kind: Kind) -> &'static str {
                LEFT JOIN widget_versions v ON v.widget_id = x.id AND v.version = x.current_version \
               WHERE o.path @> (SELECT path FROM organizations WHERE id = $1)"
         }
-        // Shared dashboards: in no project, never archived.
+        // Shared dashboards: never archived.
         Kind::Dashboards => {
-            "SELECT x.id, x.key, x.name, x.org_id, NULL::uuid AS project_id, false AS system, \
+            "SELECT x.id, x.key, x.name, x.org_id, x.project_id, x.system, \
                     false AS archived, nlevel(o.path) AS depth, \
                     CASE WHEN x.org_id = $1 THEN jsonb_build_array(x.draft, v.spec) END AS content \
                FROM dashboards x JOIN organizations o ON o.id = x.org_id \

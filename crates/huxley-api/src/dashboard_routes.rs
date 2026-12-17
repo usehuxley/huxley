@@ -360,6 +360,10 @@ pub struct CreateDashboard {
     /// Its key (default: made from its name), how packs and Git sync name it.
     #[serde(default)]
     pub key: Option<String>,
+    /// An engine project to put it in at once (a shared dashboard only;
+    /// needs `engine_project:manage` there).
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
     pub dashboard: DashboardInput,
 }
 
@@ -379,11 +383,17 @@ pub async fn create_dashboard(
         permissions::DASHBOARD_READ
     };
     authed.require_at(&state, permission, body.org_id).await?;
+    if body.project_id.is_some() && !body.shared {
+        return Err(ApiError::validation().with_field_error(
+            "projectId",
+            "Only a shared dashboard can be in an engine project.",
+        ));
+    }
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![body.org_id]))
         .await
         .map_err(db_err)?;
     let owner = (!body.shared).then_some(authed.user.auth.user.id);
-    let created = dashboards::create(
+    let mut created = dashboards::create(
         &mut tx,
         &authed.user.ctx,
         body.org_id,
@@ -393,6 +403,20 @@ pub async fn create_dashboard(
     )
     .await
     .map_err(map)?;
+    if let Some(project) = body.project_id {
+        let id = created.id.parse::<Uuid>().map_err(db_err)?;
+        crate::engine_project_routes::join_new(
+            &state,
+            &authed,
+            &mut tx,
+            huxley_db::folders::FolderKind::Dashboard,
+            body.org_id,
+            id,
+            project,
+        )
+        .await?;
+        created.project_id = Some(project);
+    }
     tx.commit().await.map_err(db_err)?;
     Ok((
         StatusCode::CREATED,
