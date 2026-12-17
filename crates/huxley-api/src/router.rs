@@ -244,6 +244,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::portal_advisory_routes::routes())
         .merge(crate::csat_routes::portal_routes())
         .merge(crate::announcement_routes::portal_routes())
+        .merge(crate::portal_email_routes::portal_routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))
 }
@@ -274,6 +275,13 @@ fn hook_routes() -> Router<AppState> {
             "/hooks/c/{connection_id}/{token}",
             axum::routing::post(crate::integration_event_routes::receive)
                 .get(crate::integration_event_routes::receive_get),
+        )
+        // One-click unsubscribe from portal emails' List-Unsubscribe
+        // header (RFC 8058; ADR-135 addendum).
+        .route(
+            "/hooks/email/unsubscribe/{token}",
+            axum::routing::post(crate::portal_email_routes::one_click)
+                .get(crate::portal_email_routes::one_click_page),
         )
         // Forms filled in through public links.
         .route(

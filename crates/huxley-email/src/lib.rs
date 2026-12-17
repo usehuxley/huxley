@@ -12,7 +12,8 @@
 
 use std::sync::{Arc, Mutex, RwLock};
 
-use lettre::message::{Mailbox, MultiPart, header::ContentType};
+use lettre::message::header::{ContentType, HeaderName, HeaderValue};
+use lettre::message::{Mailbox, MultiPart};
 use lettre::{AsyncSmtpTransport, AsyncTransport as _, Message, Tokio1Executor};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,19 @@ pub struct Email {
     pub reply: Option<Reply>,
     /// Files attached to it.
     pub attachments: Vec<Attachment>,
+    /// A `List-Unsubscribe` header (RFC 2369), for email people can turn
+    /// off.
+    pub list_unsubscribe: Option<ListUnsubscribe>,
+}
+
+/// Where a recipient unsubscribes from the kind of email it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListUnsubscribe {
+    /// An `https://` address (or `http://` on a local instance).
+    pub url: String,
+    /// The address takes a one-click `POST` (RFC 8058): adds
+    /// `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+    pub one_click: bool,
 }
 
 /// A file attached to an email.
@@ -594,9 +608,27 @@ fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
         }
         mixed
     };
-    builder
+    let mut message = builder
         .multipart(body)
-        .map_err(|e| EmailError::Send(e.to_string()))
+        .map_err(|e| EmailError::Send(e.to_string()))?;
+    if let Some(unsubscribe) = email.list_unsubscribe {
+        // Angle brackets delimit it; a URL can't hold them or line breaks.
+        if unsubscribe.url.contains(['<', '>', '\r', '\n', ',']) {
+            return Err(EmailError::Send("invalid unsubscribe address".into()));
+        }
+        let headers = message.headers_mut();
+        headers.insert_raw(HeaderValue::new(
+            HeaderName::new_from_ascii_str("List-Unsubscribe"),
+            format!("<{}>", unsubscribe.url),
+        ));
+        if unsubscribe.one_click {
+            headers.insert_raw(HeaderValue::new(
+                HeaderName::new_from_ascii_str("List-Unsubscribe-Post"),
+                "List-Unsubscribe=One-Click".to_owned(),
+            ));
+        }
+    }
+    Ok(message)
 }
 
 /// A reply from a mailbox as MIME (RFC 5322), for sending through an API
@@ -658,7 +690,32 @@ pub fn action_email(
         html,
         reply: None,
         attachments: Vec::new(),
+        list_unsubscribe: None,
     }
+}
+
+/// Adds a "manage these emails" line at the end of `email`, linking to
+/// `url`, and a `List-Unsubscribe` header for `unsubscribe`.
+pub fn with_manage_link(
+    mut email: Email,
+    label: &str,
+    url: &str,
+    unsubscribe: Option<ListUnsubscribe>,
+) -> Email {
+    for part in ["\n", label, ": ", url, "\n"] {
+        email.text.push_str(part);
+    }
+    let line = format!(
+        "<p style=\"color:#57606a;font-size:13px\"><a href=\"{url}\" style=\"color:#57606a\">{label}</a></p>",
+        url = escape_html(url),
+        label = escape_html(label),
+    );
+    match email.html.rfind("</body>") {
+        Some(at) => email.html.insert_str(at, &line),
+        None => email.html.push_str(&line),
+    }
+    email.list_unsubscribe = unsubscribe;
+    email
 }
 
 #[cfg(test)]
@@ -687,6 +744,51 @@ mod tests {
         assert!(e.html.contains("Hi &lt;b&gt;Eve&lt;/b&gt;"));
         assert!(e.html.contains("https://x/?a=1&amp;b=2"));
         assert!(e.text.contains("https://x/?a=1&b=2"));
+    }
+
+    #[test]
+    fn manage_links_and_list_unsubscribe_headers() {
+        let e = with_manage_link(
+            action_email("a@example.com", "S", "Hi", "Body", "Go", "https://x/", "F"),
+            "Unsubscribe",
+            "https://p.example/email-preferences/t?a=1&b=2",
+            Some(ListUnsubscribe {
+                url: "https://h.example/hooks/email/unsubscribe/t".into(),
+                one_click: true,
+            }),
+        );
+        assert!(
+            e.text
+                .ends_with("Unsubscribe: https://p.example/email-preferences/t?a=1&b=2\n")
+        );
+        assert!(
+            e.html
+                .contains("href=\"https://p.example/email-preferences/t?a=1&amp;b=2\"")
+        );
+        assert!(e.html.ends_with("</p></body></html>"));
+        let from = parse_from("Huxley <huxley@example.com>").unwrap();
+        let mime = String::from_utf8(build(&from, e.clone()).unwrap().formatted()).unwrap();
+        assert!(
+            mime.contains("List-Unsubscribe: <https://h.example/hooks/email/unsubscribe/t>"),
+            "{mime}"
+        );
+        assert!(mime.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
+        // Without one-click, only the address.
+        let mut plain = e.clone();
+        plain.list_unsubscribe = Some(ListUnsubscribe {
+            url: "https://p.example/x".into(),
+            one_click: false,
+        });
+        let mime = String::from_utf8(build(&from, plain).unwrap().formatted()).unwrap();
+        assert!(mime.contains("List-Unsubscribe: <https://p.example/x>"));
+        assert!(!mime.contains("List-Unsubscribe-Post"));
+        // A header can't be smuggled in.
+        let mut bad = e;
+        bad.list_unsubscribe = Some(ListUnsubscribe {
+            url: "https://x/\r\nBcc: eve@example.com".into(),
+            one_click: false,
+        });
+        assert!(build(&from, bad).is_err());
     }
 
     // lettre's connection pool needs a runtime to drop in.

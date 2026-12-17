@@ -16,6 +16,7 @@
 //! as system workflows.
 
 pub mod announcements;
+pub mod portal_email;
 
 use std::time::Duration as StdDuration;
 
@@ -533,7 +534,14 @@ pub async fn run_email_dispatcher(
                 Ok(_) => {}
                 Err(error) => tracing::error!(%error, "notification email dispatch failed"),
             }
-            match announcements::send_portal_batch(&db, &mailer, portal_url.as_deref()).await {
+            match announcements::send_portal_batch(
+                &db,
+                &mailer,
+                portal_url.as_deref(),
+                public_url.as_deref(),
+            )
+            .await
+            {
                 Ok(sent) if sent > 0 => tracing::debug!(sent, "sent portal announcement emails"),
                 Ok(_) => {}
                 Err(error) => tracing::error!(%error, "portal announcement email dispatch failed"),

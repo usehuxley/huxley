@@ -618,6 +618,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/email-preferences/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The kind of email a manage link is for (no sign-in: the link is the
+		 *     key). Any link that isn't valid, or has expired, is not found.
+		 */
+		get: operations['get_email_link'];
+		/** Turns a manage link's kind of email off (or back on) for its recipient. */
+		put: operations['set_email_link'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/invoices': {
 		parameters: {
 			query?: never;
@@ -662,6 +683,27 @@ export interface paths {
 		/** Who's signed in to the portal, with their company and permissions. */
 		get: operations['portal_me'];
 		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/me/email-preferences': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Which kinds of portal email you get. Turning one off doesn't hide
+		 *     anything in the portal.
+		 */
+		get: operations['portal_email_preferences'];
+		/** Turns kinds of portal email on or off. */
+		put: operations['portal_set_email_preferences'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -16055,6 +16097,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/hooks/email/unsubscribe/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * One-click unsubscribe (RFC 8058) from an email's `List-Unsubscribe`
+		 *     header: turns that kind of email off for its recipient. No sign-in or
+		 *     anti-forgery header: the link is the key, and it can only turn email
+		 *     off.
+		 */
+		post: operations['email_one_click_unsubscribe'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/public/audit/{token}': {
 		parameters: {
 			query?: never;
@@ -25642,6 +25706,38 @@ export interface components {
 			/** Format: date */
 			warrantyEndsOn?: string | null;
 		};
+		PortalEmailChoice: {
+			email: boolean;
+			kind: string;
+		};
+		/** @description A kind of portal email. */
+		PortalEmailKind: {
+			/** @description What's sent even when it's off, if anything. */
+			alwaysSent?: string | null;
+			/** @description Sent unless the contact turned it off. */
+			default: boolean;
+			description: string;
+			key: string;
+			label: string;
+		};
+		/**
+		 * @description A manage link's page: the one kind of email it's for, and whether its
+		 *     recipient gets it.
+		 */
+		PortalEmailLink: {
+			branding: components['schemas']['PortalBranding'];
+			company: string;
+			/** @description The recipient's address, mostly hidden. */
+			maskedEmail: string;
+			preference: components['schemas']['PortalEmailPreference'];
+		};
+		/** @description A kind and whether the contact gets it by email. */
+		PortalEmailPreference: components['schemas']['PortalEmailKind'] & {
+			email: boolean;
+		};
+		PortalEmailPreferences: {
+			items: components['schemas']['PortalEmailPreference'][];
+		};
 		/** @description What the browser needs to enrol a company approver. */
 		PortalEnrolmentChallenge: {
 			credentialIds: string[];
@@ -29410,6 +29506,13 @@ export interface components {
 			/** @description `false` turns it off here and below; `true` removes that. */
 			enabled: boolean;
 		};
+		SetPortalEmailLink: {
+			email: boolean;
+		};
+		SetPortalEmailPreferences: {
+			/** @description The kinds to change; others stay as they are. */
+			preferences: components['schemas']['PortalEmailChoice'][];
+		};
 		SetProjectItemsRequest: {
 			/** @description 1 to 500 items of that kind, all changed or none. */
 			itemIds: string[];
@@ -32824,6 +32927,64 @@ export interface operations {
 			};
 		};
 	};
+	get_email_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalEmailLink'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	set_email_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetPortalEmailLink'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalEmailLink'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	portal_invoices: {
 		parameters: {
 			query?: never;
@@ -32882,6 +33043,57 @@ export interface operations {
 				};
 			};
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_email_preferences: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalEmailPreferences'];
+				};
+			};
+		};
+	};
+	portal_set_email_preferences: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetPortalEmailPreferences'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalEmailPreferences'];
+				};
+			};
+			/** @description An unknown kind */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -63819,6 +64031,32 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	email_one_click_unsubscribe: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unsubscribed */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

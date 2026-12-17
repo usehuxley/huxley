@@ -300,3 +300,65 @@ async fn only_the_top_organization_announces_to_staff() {
         )
     );
 }
+
+/// Who announcement `out` is queued to email, by first name.
+async fn email_statuses(pools: &TestPools, out: &Json) -> Vec<(String, String)> {
+    let id: Uuid = out["announcement_id"].as_str().unwrap().parse().unwrap();
+    sqlx::query_as(
+        "SELECT c.first_name, p.email_status::text FROM portal_announcements p \
+           JOIN portal_accounts a ON a.id = p.account_id \
+           JOIN crm_contacts c ON c.id = a.contact_id \
+          WHERE p.announcement_id = $1 ORDER BY c.first_name",
+    )
+    .bind(id)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn announcement_emails_from_runs_honour_opt_outs() {
+    let Some(db) = isolated("announce_steps_optout").await else {
+        return;
+    };
+    let w = world(&db.pools).await;
+    // Bo turned announcement emails off in the portal (sc-166).
+    sqlx::query(
+        "INSERT INTO portal_email_preferences (account_id, kind, email) \
+         SELECT id, 'announcement', false FROM portal_accounts WHERE email = 'bo@example.com'",
+    )
+    .execute(&w.pools.owner)
+    .await
+    .unwrap();
+    let pair = |name: &str, status: &str| (name.to_owned(), status.to_owned());
+
+    // Bo still gets it in the portal, but isn't emailed.
+    let (_, status, out, error) =
+        announce(&w, w.acme, "{ title: Patching, clients: all, email: true }").await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        email_statuses(&w.pools, &out).await,
+        [
+            pair("Ada", "pending"),
+            pair("Bo", "skipped"),
+            pair("Lee", "pending")
+        ]
+    );
+
+    // Critical ones are emailed regardless.
+    let (_, status, out, error) = announce(
+        &w,
+        w.acme,
+        "{ title: Outage, severity: critical, clients: all, email: true }",
+    )
+    .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        email_statuses(&w.pools, &out).await,
+        [
+            pair("Ada", "pending"),
+            pair("Bo", "pending"),
+            pair("Lee", "pending")
+        ]
+    );
+}

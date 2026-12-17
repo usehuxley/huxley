@@ -24,6 +24,14 @@
 			Manage Two-Factor Sign-In
 		</a>
 	</Card>
+	<Card title="Notifications" description="Which announcements and updates we email you.">
+		<a
+			href={resolve('/(portal)/profile/notifications')}
+			class="text-sm text-accent hover:underline"
+		>
+			Manage Notification Settings
+		</a>
+	</Card>
 	<Card
 		title="Password"
 		description="Optional: sign in with a password instead of an emailed link. At least 12 characters."
