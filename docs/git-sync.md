@@ -46,7 +46,7 @@ Files go under the connection's folder, one folder per kind, as packs lay them o
 | Reports | `reports/<folder>/<key>.yaml`: a `kind: Report` document ([Reports](reports.md)) | A version is published, or its tags change |
 | Report blocks | `report-blocks/<folder>/<key>.yaml`: a `kind: ReportBlock` document | A version is published, or its tags change |
 | Widgets | `widgets/<folder>/<key>.yaml`: a `kind: Widget` document ([Analytics](analytics.md#widgets)) | A version is published, or its tags change |
-| Dashboards | `dashboards/<key>.yaml`: a shared dashboard as a `kind: Dashboard` document (its range and grid; not its audience or the portal) | A version is published |
+| Dashboards | `dashboards/<folder>/<key>.yaml`: a shared dashboard as a `kind: Dashboard` document (its range and grid; not its audience or the portal) | A version is published, or its tags change |
 | Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
 | Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
 | Engine projects | `engine-projects/<key>/project.yaml` (name, description, tags, archived) and `engine-projects/<key>/knowledge/<NN>-<slug>.md` for each knowledge page | The project or a page changes, or the pages are reordered |

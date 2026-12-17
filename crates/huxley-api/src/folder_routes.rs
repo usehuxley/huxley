@@ -315,6 +315,20 @@ pub async fn list_item_tags(
     ))
 }
 
+/// Refuses (409) a personal dashboard: like folders and projects, tags are
+/// for shared ones.
+async fn no_personal(conn: &mut sqlx::PgConnection, kind: FolderKind, id: Uuid) -> ApiResult<()> {
+    if folders::personal(conn, kind, id)
+        .await
+        .map_err(map_folder)?
+    {
+        return Err(ApiError::conflict(
+            "personal dashboards take no tags: share one first",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TagItemsRequest {
@@ -333,6 +347,7 @@ pub struct TagItemsRequest {
     responses(
         (status = 204),
         (status = 404, description = "An item or the tag doesn't exist", body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "A personal dashboard", body = ApiError, content_type = "application/problem+json"),
         (status = 422, body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn tag_items(
@@ -353,6 +368,7 @@ pub async fn tag_items(
             .await
             .map_err(map_folder)?;
         authed.require_at(&state, permission, item.org_id).await?;
+        no_personal(&mut tx, body.kind, *id).await?;
     }
     tx.commit().await.map_err(db_err)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
@@ -387,6 +403,7 @@ pub struct SetItemTagsRequest {
     responses(
         (status = 204),
         (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "A personal dashboard", body = ApiError, content_type = "application/problem+json"),
         (status = 422, description = "No tag has a name, and the caller can't make tags", body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn set_item_tags(
@@ -404,6 +421,7 @@ pub async fn set_item_tags(
     let item = folders::placement(&mut tx, kind, id)
         .await
         .map_err(map_folder)?;
+    no_personal(&mut tx, kind, id).await?;
     tx.commit().await.map_err(db_err)?;
     authed
         .require_at(&state, write_permission(kind), item.org_id)

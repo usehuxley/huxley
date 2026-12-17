@@ -27,6 +27,7 @@
 	import DraftBar from '#lib/library/DraftBar.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import RenameDialog from '#lib/library/RenameDialog.svelte';
+	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import VersionsDrawer from '#lib/library/VersionsDrawer.svelte';
 	import { toastMessages } from '#lib/library/editor.svelte.ts';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
@@ -45,6 +46,7 @@
 	import GridCanvas from './GridCanvas.svelte';
 
 	type Dashboard = components['schemas']['Dashboard'];
+	type Tag = components['schemas']['Tag'];
 
 	let {
 		dashboard,
@@ -54,6 +56,8 @@
 		portalSources,
 		orgs,
 		canShare,
+		tagging = null,
+		canManageTags = false,
 		form
 	}: {
 		dashboard: Dashboard;
@@ -65,6 +69,10 @@
 		orgs: { value: string; label: string }[];
 		/** May share a personal dashboard with its organization. */
 		canShare: boolean;
+		/** A shared dashboard's tags and every tag (personal ones take none). */
+		tagging?: { tags: Tag[]; allTags: Tag[] } | null;
+		/** May make new tags. */
+		canManageTags?: boolean;
 		form: { message?: string; spec?: string } | null | undefined;
 	} = $props();
 
@@ -266,6 +274,15 @@
 			>
 				<Eye size={15} /> View
 			</Button>
+			{#if tagging}
+				<TagsButton
+					tags={tagging.tags}
+					allTags={tagging.allTags}
+					canEdit
+					{canManageTags}
+					noun="dashboard"
+				/>
+			{/if}
 			<Button variant="secondary" size="sm" onclick={() => (versionsOpen = true)}>
 				<History size={15} /> Versions
 			</Button>

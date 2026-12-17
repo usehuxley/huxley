@@ -17529,6 +17529,16 @@
 							}
 						}
 					},
+					"409": {
+						"description": "A personal dashboard",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
@@ -17578,6 +17588,16 @@
 				"responses": {
 					"204": {},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "A personal dashboard",
 						"content": {
 							"application/problem+json": {
 								"schema": {

@@ -74,7 +74,9 @@ fn guard(entity_type: &str) -> ApiResult<(&'static str, &'static str)> {
         huxley_entity::REPORT | huxley_entity::REPORT_BLOCK => {
             Ok((permissions::REPORT_READ, permissions::REPORT_MANAGE))
         }
-        huxley_entity::WIDGET => Ok((permissions::DASHBOARD_READ, permissions::DASHBOARD_MANAGE)),
+        huxley_entity::WIDGET | huxley_entity::DASHBOARD => {
+            Ok((permissions::DASHBOARD_READ, permissions::DASHBOARD_MANAGE))
+        }
         huxley_entity::DATASET => Ok((permissions::DATASET_READ, permissions::DATASET_MANAGE)),
         huxley_entity::ENGINE_PROJECT => Ok((
             permissions::ENGINE_PROJECT_READ,

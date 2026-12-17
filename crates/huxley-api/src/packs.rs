@@ -507,6 +507,7 @@ fn taggable(kind: &str) -> Option<&'static str> {
         "reports" => Some(huxley_entity::REPORT),
         "report_blocks" => Some(huxley_entity::REPORT_BLOCK),
         "widgets" => Some(huxley_entity::WIDGET),
+        "dashboards" => Some(huxley_entity::DASHBOARD),
         "datasets" => Some(huxley_entity::DATASET),
         "workflows" => Some(huxley_entity::WORKFLOW),
         _ => None,
@@ -1849,7 +1850,8 @@ pub async fn export(
             return Err(elsewhere("dashboard"));
         }
         let key = d.key.clone().unwrap_or_default();
-        let file = json!({ "name": d.name, "description": d.description,
+        let tags = tag_names(&mut *conn, huxley_entity::DASHBOARD, *id).await?;
+        let file = json!({ "name": d.name, "description": d.description, "tags": tags,
                            "range": d.spec.range, "cells": d.spec.cells });
         files.insert(
             format!("dashboards/{key}.yaml"),

@@ -14,6 +14,7 @@ export type TaggedType =
 	| 'report'
 	| 'report_block'
 	| 'widget'
+	| 'dashboard'
 	| 'engine_project';
 
 /** The colors a new tag may be given. */

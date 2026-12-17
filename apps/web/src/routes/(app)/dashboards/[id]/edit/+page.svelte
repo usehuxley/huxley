@@ -15,5 +15,7 @@
 	portalSources={data.portalSources}
 	orgs={data.orgs}
 	canShare={data.canShare}
+	tagging={data.tagging}
+	canManageTags={data.canManageTags}
 	{form}
 />

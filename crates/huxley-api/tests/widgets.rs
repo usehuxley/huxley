@@ -1061,3 +1061,234 @@ async fn dashboard_pdfs_draw_the_grid_as_it_shows() {
     let (status, _) = export("&paper=a3".into()).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// The tag ids on `id` among a kind's listed tags.
+fn tags_on(list: &Value, id: &str) -> Vec<String> {
+    let mut out: Vec<String> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["itemId"] == id)
+        .map(|t| t["tagId"].as_str().unwrap().to_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+/// The names of the tags on a record, sorted.
+async fn tag_names(w: &World, kind: &str, id: &str) -> Vec<String> {
+    let (status, on) = call(
+        &w.app,
+        &w.owner,
+        "GET",
+        &format!("/api/v1/entities/{kind}/{id}/tags"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    let mut names: Vec<String> = on
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one scenario: tag, refuse personal, pack, install, delete
+async fn shared_dashboards_take_tags_that_travel_in_packs() {
+    let Some(db) = isolated("widgets_dashboard_tags").await else {
+        return;
+    };
+    let w = world(db.pools.clone()).await;
+    let (app, owner) = (&w.app, &w.owner);
+    let board = |shared: bool, key: &str| {
+        json!({ "orgId": w.root, "shared": shared, "key": key,
+                "dashboard": { "name": key, "spec": { "cells": [
+                    { "id": "t", "x": 0, "y": 0, "w": 9, "h": 1, "text": { "heading": "Hello" } }
+                ] } } })
+    };
+    let (status, shared) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        board(true, "desk"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{shared}");
+    let shared_id = shared["id"].as_str().unwrap().to_owned();
+    let (status, personal) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/dashboards",
+        board(false, "mine"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{personal}");
+    let personal_id = personal["id"].as_str().unwrap().to_owned();
+    let (status, tag) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/tags",
+        json!({ "name": "Nightly", "color": "info" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tag}");
+    let nightly = tag["id"].as_str().unwrap().to_owned();
+
+    // Tagged like the other library items, and listed for the Tag filter.
+    let tag_body = |id: &str, remove: bool| json!({ "kind": "dashboard", "itemIds": [id], "tagId": nightly, "remove": remove });
+    let (status, body) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/folders/tags",
+        tag_body(&shared_id, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, list) = call(
+        app,
+        owner,
+        "GET",
+        "/api/v1/folders/tags?kind=dashboard",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(tags_on(&list, &shared_id), std::slice::from_ref(&nightly));
+    assert_eq!(tag_names(&w, "dashboard", &shared_id).await, ["Nightly"]);
+
+    // Personal dashboards take none, whichever way it's asked.
+    let (status, problem) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/folders/tags",
+        tag_body(&personal_id, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("personal dashboards")),
+        "{problem}"
+    );
+    let (status, _) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/folders/tags/dashboard/{personal_id}"),
+        json!({ "names": ["Nightly"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/entities/dashboard/{personal_id}/tags/{nightly}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Built-in ones take them, as built-in widgets do.
+    let (_, all) = call(app, owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let builtin = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["builtinKey"] == "service-desk")
+        .expect("the built-in dashboards are installed");
+    let builtin_id = builtin["id"].as_str().unwrap();
+    let (status, body) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/folders/tags",
+        tag_body(builtin_id, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    // Set by name (a new tag made on the way), and exported by name.
+    let (status, body) = call(
+        app,
+        owner,
+        "PUT",
+        &format!("/api/v1/folders/tags/dashboard/{shared_id}"),
+        json!({ "names": ["Nightly", "Desk"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let other = org(
+        &w.pools,
+        w.root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Dt"),
+    )
+    .await;
+    let (bytes, _) = pack_round_trip(&w, w.root, other, &[&shared["id"]], "1.0.0").await;
+    let pack = huxley_packs::Pack::read(&bytes).unwrap();
+    let file: Value = serde_saphyr::from_str(pack.text("dashboards/desk.yaml").unwrap()).unwrap();
+    let mut names: Vec<&str> = file["metadata"]["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Desk", "Nightly"], "{file}");
+
+    // Installed elsewhere, it carries them.
+    let (_, all) = call(app, owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let installed = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["orgId"] == other.to_string().as_str() && d["key"] == "desk")
+        .expect("installed")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        tag_names(&w, "dashboard", &installed).await,
+        ["Desk", "Nightly"]
+    );
+
+    // Untagged here, and the installed one deleted: its tags go with it.
+    let (status, body) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/folders/tags",
+        tag_body(&shared_id, true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(tag_names(&w, "dashboard", &shared_id).await, ["Desk"]);
+    let (status, body) = call(
+        app,
+        owner,
+        "DELETE",
+        &format!("/api/v1/dashboards/{installed}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, list) = call(
+        app,
+        owner,
+        "GET",
+        "/api/v1/folders/tags?kind=dashboard",
+        Value::Null,
+    )
+    .await;
+    assert!(tags_on(&list, &installed).is_empty(), "{list}");
+}

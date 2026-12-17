@@ -2,17 +2,18 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 import { formString } from '#lib/forms.ts';
 import { homeOrg } from '#lib/dashboards/server.ts';
-import { folderActions, loadFolders } from '#lib/server/folders.ts';
+import { folderActions, loadFolders, loadTags } from '#lib/server/folders.ts';
 import { chosenProject, loadProjects, projectActions } from '#lib/server/projects.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [{ data, response }, orgs, folders, projects] = await Promise.all([
+	const [{ data, response }, orgs, folders, tagging, projects] = await Promise.all([
 		client.GET('/api/v1/dashboards'),
 		client.GET('/api/v1/orgs'),
 		loadFolders(event, 'dashboard'),
+		loadTags(event, 'dashboard'),
 		loadProjects(event)
 	]);
 	if (!data) error(response.status, 'You can’t see dashboards.');
@@ -29,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 		waiting,
 		canManage,
 		folders,
+		tagging,
 		projects,
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name }))
 	};

@@ -22,7 +22,7 @@ Workflows, forms, scripts, datasets, [snippets](snippets.md), reports, report bl
 
 ## Tags
 
-Workflows, forms, scripts, datasets and snippets can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & Tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
+Workflows, forms, scripts, datasets, snippets, reports, report blocks, widgets and shared dashboards can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & Tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too. Personal dashboards take no tags, as they stay out of folders and projects (`409`): share one first.
 
 - Each row shows its tags; click one to list just those. The **Tags** filter chooses several, with how many items carry each.
 - **+ Tag** on a row (when you point at it), or tick several and press **Tags…**: tick or untick tags for them. With `tag:manage`, **New tag** makes one as it's applied.

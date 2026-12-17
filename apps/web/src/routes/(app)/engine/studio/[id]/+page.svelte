@@ -6,7 +6,16 @@
 	import { resolve } from '$app/paths';
 	import { DropdownMenu } from 'bits-ui';
 	import { tick } from 'svelte';
-	import { Badge, Button, Dialog, Drawer, Tabs, tray } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		Drawer,
+		FilterMenu,
+		Tabs,
+		tray,
+		type FilterOption
+	} from '@usehuxley/ui';
 	import {
 		Archive,
 		ArchiveRestore,
@@ -14,8 +23,10 @@
 		FolderMinus,
 		Plus,
 		Search,
+		Tag as TagIcon,
 		Trash2
 	} from '@lucide/svelte';
+	import TagChip from '#lib/lists/TagChip.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import RenameDialog from '#lib/library/RenameDialog.svelte';
 	import { toastMessages } from '#lib/library/editor.svelte.ts';
@@ -46,8 +57,33 @@
 	});
 	toastMessages(() => form);
 
+	// The items' tags, and the Tags filter (across every kind).
+	let tagById = $derived(new Map(data.tagging.allTags.map((t) => [t.id, t])));
+	let tagFilter: string[] = $state([]);
+	let tagOptions: FilterOption[] = $derived(
+		data.tagging.allTags
+			.map((t) => ({
+				value: t.id,
+				label: t.name,
+				count: data.groups.flatMap((g) => g.rows).filter((r) => r.tagIds.includes(t.id)).length
+			}))
+			.filter((o) => o.count > 0 || tagFilter.includes(o.value))
+			.toSorted((a, b) => a.label.localeCompare(b.label))
+	);
+	const rowTags = (tagIds: string[]) =>
+		tagIds
+			.map((id) => tagById.get(id))
+			.filter((t) => !!t)
+			.toSorted((a, b) => a.name.localeCompare(b.name));
+
 	let groups = $derived(
-		data.groups.map((g) => ({ ...g, info: KINDS.find((k) => k.kind === g.kind)! }))
+		data.groups.map((g) => ({
+			...g,
+			info: KINDS.find((k) => k.kind === g.kind)!,
+			shown: tagFilter.length
+				? g.rows.filter((r) => r.tagIds.some((t) => tagFilter.includes(t)))
+				: g.rows
+		}))
 	);
 
 	/** Where an item opens: its editor. */
@@ -266,14 +302,30 @@
 					{/key}
 				{:else if value === 'overview'}
 					<div class="flex flex-col gap-4">
-						<p class="text-[13px] text-fg-muted">
-							Knowledge:
-							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own address -->
-							<a href="?tab=knowledge" class="font-semibold text-accent hover:underline">
-								{pageCount}
-								{pageCount === 1 ? 'page' : 'pages'}
-							</a>
-						</p>
+						<div class="flex flex-wrap items-center gap-3">
+							<p class="text-[13px] text-fg-muted">
+								Knowledge:
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own address -->
+								<a href="?tab=knowledge" class="font-semibold text-accent hover:underline">
+									{pageCount}
+									{pageCount === 1 ? 'page' : 'pages'}
+								</a>
+							</p>
+							{#if tagOptions.length}
+								<div class="ml-auto flex items-center gap-2">
+									<FilterMenu
+										label="Tags"
+										icon={TagIcon}
+										options={tagOptions}
+										bind:selected={tagFilter}
+									>
+										{#snippet item(option: { value: string; label: string })}
+											<TagChip name={option.label} tone={tagById.get(option.value)?.color} />
+										{/snippet}
+									</FilterMenu>
+								</div>
+							{/if}
+						</div>
 						{#each groups as g (g.kind)}
 							<section
 								class="rounded-card border border-border bg-surface"
@@ -307,10 +359,10 @@
 										</div>
 									{/if}
 								</div>
-								{#if g.rows.length}
+								{#if g.shown.length}
 									<table class="w-full border-collapse text-sm" aria-label={g.info.title}>
 										<tbody>
-											{#each g.rows as row (row.id)}
+											{#each g.shown as row (row.id)}
 												<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
 													<td class="h-[48px] px-4 py-1.5">
 														<div class="flex items-center gap-2">
@@ -325,6 +377,14 @@
 															</a>
 															<!-- eslint-enable svelte/no-navigation-without-resolve -->
 															{#if row.archived}<Chip>Archived</Chip>{/if}
+															{#each rowTags(row.tagIds) as tag (tag.id)}
+																<TagChip
+																	name={tag.name}
+																	tone={tag.color}
+																	title="Show only {tag.name}"
+																	onclick={() => (tagFilter = [tag.id])}
+																/>
+															{/each}
 														</div>
 													</td>
 													<td class="px-2.5 font-mono text-xs whitespace-nowrap text-fg-muted">
@@ -374,7 +434,9 @@
 									</table>
 								{:else}
 									<p class="px-4 py-5 text-[13px] text-fg-subtle">
-										No {g.info.plural} in this project yet.
+										{g.rows.length
+											? `No ${g.info.plural} here have these tags.`
+											: `No ${g.info.plural} in this project yet.`}
 									</p>
 								{/if}
 							</section>

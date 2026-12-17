@@ -44897,6 +44897,15 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description A personal dashboard */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -44930,6 +44939,15 @@ export interface operations {
 				content?: never;
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description A personal dashboard */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
