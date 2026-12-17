@@ -3,6 +3,7 @@
 //! filters to what the caller may see, run read-only with a timeout, and
 //! cached briefly.
 
+pub mod builtin;
 pub mod catalog;
 pub mod dashboards;
 pub mod datasets;

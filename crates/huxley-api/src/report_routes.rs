@@ -84,6 +84,54 @@ pub fn widget_routes() -> Router<AppState> {
         .route("/{id}/versions/{version}", get(get_widget_version))
         .route("/{id}/archive", post(archive_widget))
         .route("/{id}/restore", post(restore_widget))
+        .route("/{id}/reset", post(reset_widget))
+}
+
+/// Publishes what Huxley ships for a built-in widget (ADR-134) as its next
+/// version, with the shipped name (`dashboard:manage` where it lives: the
+/// root organization).
+#[utoipa::path(post, path = "/api/v1/widgets/{id}/reset", operation_id = "reset_widget", tag = "analytics",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = Item), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn reset_widget(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Item>> {
+    let summary = authorize(
+        &state,
+        &authed,
+        Kind::Widget,
+        permissions::DASHBOARD_MANAGE,
+        id,
+    )
+    .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![summary.org_id]))
+        .await
+        .map_err(db_err)?;
+    let key: Option<String> = sqlx::query_scalar("SELECT builtin FROM widgets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?
+        .flatten();
+    let Some(key) = key else {
+        return Err(ApiError::conflict("Only a built-in widget can be reset."));
+    };
+    let reset =
+        huxley_reports::builtin_dashboards::reset_widget(&mut tx, &authed.user.ctx, id, &key)
+            .await
+            .map_err(db_err)?;
+    if !reset {
+        return Err(ApiError::conflict(
+            "Huxley doesn't ship this widget any more.",
+        ));
+    }
+    let item = store::get(&mut tx, Kind::Widget, id)
+        .await
+        .map_err(map_store)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(item))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {

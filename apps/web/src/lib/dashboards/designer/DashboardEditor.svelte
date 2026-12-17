@@ -10,7 +10,17 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { ChartColumn, Eye, History, Plus, RefreshCw, Search, Trash2, Type } from '@lucide/svelte';
+	import {
+		ChartColumn,
+		Eye,
+		History,
+		Plus,
+		RefreshCw,
+		RotateCcw,
+		Search,
+		Trash2,
+		Type
+	} from '@lucide/svelte';
 	import { Badge, Button, Dialog, Field, Input, Select, tray } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import { RANGES } from '#lib/dashboards/spec.ts';
@@ -195,6 +205,7 @@
 	let versionsOpen = $state(false);
 	let renameOpen = $state(false);
 	let deleteOpen = $state(false);
+	let resetOpen = $state(false);
 	let saveForm = $state<HTMLFormElement>();
 	function onkeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -235,6 +246,10 @@
 	>
 		{#snippet badges()}
 			{#if dashboard.ownerUserId}<Badge tone="neutral">Personal</Badge>{/if}
+			{#if dashboard.builtin}
+				<Badge tone="neutral">Built-In</Badge>
+				{#if dashboard.builtinChanged}<Badge tone="warning">Changed From Built-In</Badge>{/if}
+			{/if}
 			{#if dashboard.portal}<Badge tone="info">In the client portal</Badge>{/if}
 			{#if dashboard.currentVersion}
 				<Badge tone="success">Version {dashboard.currentVersion} published</Badge>
@@ -267,16 +282,30 @@
 			/>
 		{/snippet}
 		{#snippet menu(close: () => void)}
-			<button
-				type="button"
-				class={menuButton('delete')}
-				onclick={() => {
-					close();
-					deleteOpen = true;
-				}}
-			>
-				<Trash2 size={15} /> Delete…
-			</button>
+			{#if dashboard.builtin}
+				<!-- Built-in dashboards can't be deleted: they go back to what Huxley ships. -->
+				<button
+					type="button"
+					class={menuButton()}
+					onclick={() => {
+						close();
+						resetOpen = true;
+					}}
+				>
+					<RotateCcw size={15} /> Reset to Built-In…
+				</button>
+			{:else}
+				<button
+					type="button"
+					class={menuButton('delete')}
+					onclick={() => {
+						close();
+						deleteOpen = true;
+					}}
+				>
+					<Trash2 size={15} /> Delete…
+				</button>
+			{/if}
 		{/snippet}
 	</EditorHeader>
 
@@ -442,6 +471,20 @@
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (deleteOpen = false)}>Cancel</Button>
 			<Button type="submit" variant="danger">Delete</Button>
+		</div>
+	</form>
+</Dialog>
+
+<Dialog bind:open={resetOpen} title="Reset to the built-in dashboard?">
+	<form method="POST" action="?/reset" use:enhance class="flex flex-col gap-4">
+		<p class="text-sm text-fg-muted">
+			What Huxley ships for {dashboard.name} is published as the next version, with its name and description,
+			for everyone who sees it. Earlier versions stay in its history, and its widgets are left as they
+			are (reset each from Widgets).
+		</p>
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (resetOpen = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Reset</Button>
 		</div>
 	</form>
 </Dialog>

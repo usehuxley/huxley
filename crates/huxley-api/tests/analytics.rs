@@ -219,11 +219,12 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
         .unwrap()
         .iter()
         .filter(|d| d["builtin"] == true)
-        .map(|d| d["id"].as_str().unwrap())
+        .map(|d| d["builtinKey"].as_str().unwrap())
         .collect();
+    // Stored at the root (ADR-134), by name; for a reader at a client too.
     assert_eq!(
         builtin.join(","),
-        "service-desk,csat,nps,sla,utilization,clients,time"
+        "clients,csat,nps,service-desk,sla,utilization,time"
     );
     let (status, sd) = call(
         &app,
@@ -235,7 +236,9 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(sd["spec"]["cells"][0]["id"], "open");
-    assert!(sd["draft"].is_null(), "prebuilt: nothing to edit");
+    assert_eq!(sd["spec"]["cells"][0]["widget"], "service-desk-open");
+    assert_eq!(sd["library"]["service-desk-open"]["name"], "Open tickets");
+    assert!(sd["draft"].is_null(), "a reader can't change it");
 
     // The owner's personal dashboard is theirs alone; a shared one at Acme is Acme's people's.
     let create = |org: Uuid, shared: bool, name: &str| json!({ "orgId": org, "shared": shared, "dashboard": { "name": name, "spec": { "cells": [widget] } } });
@@ -879,4 +882,240 @@ async fn dashboards_export_as_csv_xlsx_and_pdf() {
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // installed, edited, reset, kept
+async fn built_in_dashboards_are_designer_dashboards_at_the_root() {
+    let Some(db) = isolated("dashboards_builtin").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let app = app_for(&pools);
+    let root = ensure_root(&pools).await;
+    let provider = org(&pools, root, huxley_orgs::OrgKind::Provider, "Msp").await;
+    let owner = login(&app, &user(&pools, None).await.1).await;
+    // Manages dashboards at a provider, not at the root.
+    let lead = login(&app, &user(&pools, Some(("admin", provider))).await.1).await;
+
+    // Listing installs them: shared at the root, made of built-in widgets.
+    let (_, all) = call(&app, &owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let sd = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["builtinKey"] == "service-desk")
+        .unwrap_or_else(|| panic!("{all}"))
+        .clone();
+    let id = sd["id"].as_str().unwrap().to_owned();
+    assert!(id.parse::<Uuid>().is_ok(), "{sd}");
+    assert_eq!(sd["orgId"], root.to_string().as_str());
+    assert_eq!(sd["ownerUserId"], Value::Null);
+    assert_eq!(sd["builtinChanged"], false);
+    let (_, widgets) = call(&app, &owner, "GET", "/api/v1/widgets", Value::Null).await;
+    let open = widgets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["key"] == "service-desk-open")
+        .unwrap_or_else(|| panic!("{widgets}"))
+        .clone();
+    assert_eq!(open["system"], true, "in the System folder: {open}");
+    assert_eq!(open["currentVersion"], 1);
+    // Listing again adds nothing.
+    call(&app, &owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let (_, again) = call(&app, &owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    assert_eq!(
+        again.as_array().unwrap().len(),
+        all.as_array().unwrap().len()
+    );
+
+    // The owner (dashboard:manage at the root) edits it in the designer.
+    let (_, full) = call(
+        &app,
+        &owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert!(full["draft"].is_object(), "{full}");
+    let mut spec = full["spec"].clone();
+    spec["cells"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|c| c["id"] == "open");
+    let (status, saved) = call(
+        &app,
+        &owner,
+        "PUT",
+        &format!("/api/v1/dashboards/{id}/draft"),
+        json!({ "revision": full["revision"], "spec": spec }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = call(
+        &app,
+        &owner,
+        "POST",
+        &format!("/api/v1/dashboards/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["currentVersion"], 2);
+    assert_eq!(published["builtinChanged"], true);
+    // A key still finds it (workflows send `service-desk`), as changed.
+    let (_, by_key) = call(
+        &app,
+        &lead,
+        "GET",
+        "/api/v1/dashboards/service-desk",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(by_key["id"], id.as_str());
+    assert_eq!(by_key["spec"]["cells"].as_array().unwrap().len(), 1);
+    // Someone who manages dashboards only below can't change it: they copy it.
+    let (status, _) = call(
+        &app,
+        &lead,
+        "POST",
+        &format!("/api/v1/dashboards/{id}/publish"),
+        json!({}),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    assert!(by_key["draft"].is_null());
+    let (status, copy) = call(
+        &app,
+        &lead,
+        "POST",
+        &format!("/api/v1/dashboards/{id}/copy"),
+        json!({ "orgId": provider }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(copy["builtin"], false);
+
+    // It can't be deleted; resetting publishes what ships as version 3.
+    let (status, refused) = call(
+        &app,
+        &owner,
+        "DELETE",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let (status, reset) = call(
+        &app,
+        &owner,
+        "POST",
+        &format!("/api/v1/dashboards/{id}/reset"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reset}");
+    assert_eq!(reset["currentVersion"], 3);
+    assert_eq!(reset["builtinChanged"], false);
+    assert_eq!(reset["spec"], sd["spec"]);
+    let (status, _) = call(
+        &app,
+        &lead,
+        "POST",
+        &format!("/api/v1/dashboards/{}/reset", copy["id"].as_str().unwrap()),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "a copy isn't built in");
+
+    // A built-in widget is reset the same way.
+    let wid = open["id"].as_str().unwrap();
+    let (status, renamed) = call(
+        &app,
+        &owner,
+        "PATCH",
+        &format!("/api/v1/widgets/{wid}"),
+        json!({ "name": "Open now" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    let (status, reset) = call(
+        &app,
+        &owner,
+        "POST",
+        &format!("/api/v1/widgets/{wid}/reset"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reset}");
+    assert_eq!(reset["name"], "Open tickets");
+
+    // Huxley updates one nobody changed since it installed it, and
+    // leaves a changed one alone. Here an older Huxley installed csat
+    // without its last cell, and service desk before its last reset.
+    let (_, csat) = call(&app, &owner, "GET", "/api/v1/dashboards/csat", Value::Null).await;
+    let mut older = csat["spec"].clone();
+    older["cells"].as_array_mut().unwrap().pop();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE dashboards SET builtin_spec = $2, draft = $2 WHERE builtin = $1")
+        .bind("csat")
+        .bind(&older)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE dashboard_versions v SET spec = $2 FROM dashboards d \
+          WHERE d.builtin = $1 AND v.dashboard_id = d.id AND v.version = d.current_version",
+    )
+    .bind("csat")
+    .bind(&older)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE dashboards SET builtin_spec = '{}'::jsonb WHERE builtin = 'service-desk'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, sd_full) = call(
+        &app,
+        &owner,
+        "GET",
+        &format!("/api/v1/dashboards/{id}"),
+        Value::Null,
+    )
+    .await;
+    let mut spec = sd_full["spec"].clone();
+    spec["range"] = json!("last_7_days");
+    let (status, _) = call(
+        &app,
+        &owner,
+        "PUT",
+        &format!("/api/v1/dashboards/{id}/draft"),
+        json!({ "revision": sd_full["revision"], "spec": spec }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    huxley_api::builtin_dashboards::ensure(&pools.app)
+        .await
+        .unwrap();
+    let (_, sd_after) = call(
+        &app,
+        &owner,
+        "GET",
+        "/api/v1/dashboards/service-desk",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        sd_after["currentVersion"], 3,
+        "changed here: kept {sd_after}"
+    );
+    assert_eq!(sd_after["draft"]["range"], "last_7_days");
+    let (_, csat_after) = call(&app, &owner, "GET", "/api/v1/dashboards/csat", Value::Null).await;
+    assert_eq!(csat_after["currentVersion"], 2, "{csat_after}");
+    assert_eq!(csat_after["spec"], csat["spec"]);
+    assert_eq!(csat_after["builtinChanged"], false);
 }

@@ -64,6 +64,10 @@ Client admins manage their own organization's portal access under **People**: no
 - **Notifications:** with the **Service desk notifications** pack (1.1.0), whoever a ticket is assigned to is told when the requester replies in the portal, as they are for email replies.
 - **The service desk module** must be on for the company.
 
+## Announcements
+
+Your staff can send announcements to all clients or chosen ones (ADR-135, [Sending notifications](accounts.md#sending-notifications)). Unread ones show as a banner at the top of every portal page, coloured by severity, until the contact reads or dismisses it, or it ends. **Notifications** (the bell in the top bar, with the unread count) lists them all. When it's also emailed, active contacts get an email linking to it in the portal.
+
 ## Signing in
 
 - **A sign-in link**, emailed when they enter their address. It works once, for 15 minutes. Opening the link shows a **Sign In** button rather than signing in straight away, because email security scanners open links too.

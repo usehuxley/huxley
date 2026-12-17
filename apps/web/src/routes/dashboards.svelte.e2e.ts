@@ -71,7 +71,9 @@ test.describe('dashboards', () => {
 		if (shots) await page.screenshot({ path: `${shots}/service-desk.png`, fullPage: true });
 
 		// A copy can be changed in the designer: add a donut of open tickets by priority.
-		await page.getByRole('button', { name: 'Copy to Change It' }).click();
+		// The owner may change it (it's built in, at the root), and copy it.
+		await expect(page.getByRole('link', { name: 'Edit' })).toBeVisible();
+		await page.getByRole('button', { name: 'Copy', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			'Service desk overview (copy)'
 		);
@@ -101,5 +103,35 @@ test.describe('dashboards', () => {
 			page.getByRole('region', { name: 'Priority mix' }).getByRole('list', { name: 'Legend' })
 		).toContainText('p1');
 		if (shots) await page.screenshot({ path: `${shots}/copy.png`, fullPage: true });
+	});
+
+	test('a built-in dashboard opens in the designer and resets to what Huxley ships', async ({
+		page
+	}) => {
+		await signIn(page);
+		await openFromMenu(page, 'Dashboards');
+		await page
+			.getByRole('table', { name: 'Dashboards' })
+			.getByRole('link', { name: 'SLA performance' })
+			.click();
+		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
+		await expect(page.getByText('Built-In', { exact: true })).toBeVisible();
+		// Built from library widgets: it opens with a different range now.
+		await page.getByLabel('Range it opens with').selectOption('last_7_days');
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await publishVersion(page, 2);
+		await expect(page.getByText('Changed From Built-In')).toBeVisible();
+		// It can't be deleted; it resets instead.
+		await page.getByRole('button', { name: 'More', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Delete…' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Reset to Built-In…' }).click();
+		await page
+			.getByRole('dialog', { name: 'Reset to the built-in dashboard?' })
+			.getByRole('button', { name: 'Reset' })
+			.click();
+		await expect(page.getByText('Version 3 published')).toBeVisible();
+		await expect(page.getByText('Changed From Built-In')).toHaveCount(0);
+		await expect(page.getByLabel('Range it opens with')).toHaveValue('last_30_days');
 	});
 });

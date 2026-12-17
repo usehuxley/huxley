@@ -31,7 +31,7 @@
 	// Those you may change open in the designer; the rest (built-in ones,
 	// shared ones you only see) open as people see them.
 	const href = (d: Item) =>
-		!d.builtin && (d.ownerUserId === data.user.id || (!d.ownerUserId && data.canManage))
+		d.ownerUserId === data.user.id || (!d.ownerUserId && data.canManage)
 			? resolve('/(app)/dashboards/[id]/edit', { id: d.id })
 			: resolve('/(app)/dashboards/[id]', { id: d.id });
 </script>
@@ -111,15 +111,16 @@
 		<td class="px-2.5 whitespace-nowrap"><Chip>{KINDS[kind(d)]}</Chip></td>
 		{#if manyOrgs}
 			<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
-				{d.orgId ? (orgName.get(d.orgId) ?? '') : 'Built in'}
+				{d.orgId ? (orgName.get(d.orgId) ?? '') : ''}
 			</td>
 		{/if}
 		<td class="px-2.5 whitespace-nowrap">
-			{#if d.builtin}
-				<span class="text-[13px] text-fg-subtle">—</span>
-			{:else}
+			<div class="flex items-center gap-1.5">
 				<VersionCell currentVersion={d.currentVersion} draftChanged={d.draftChanged} />
-			{/if}
+				{#if d.builtinChanged}
+					<Chip tone="warning" title="Differs from what Huxley ships">Changed</Chip>
+				{/if}
+			</div>
 		</td>
 		<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
 			{d.updatedAt ? ago(d.updatedAt) : ''}

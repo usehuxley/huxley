@@ -15,6 +15,7 @@
 		History,
 		PencilRuler,
 		RefreshCw,
+		RotateCcw,
 		Trash2
 	} from '@lucide/svelte';
 	import { Badge, Button, CodeEditor, Select, tray } from '@usehuxley/ui';
@@ -300,7 +301,21 @@
 						{/if}
 					</button>
 				</form>
-				{#if !item.system}
+				{#if item.system}
+					<!-- Huxley's built-in widgets (ADR-134) go back to what ships. -->
+					<form
+						method="POST"
+						action="?/reset"
+						use:enhance={() => {
+							close();
+							return keep();
+						}}
+					>
+						<button type="submit" class={menuButton()}>
+							<RotateCcw size={15} /> Reset to Built-In
+						</button>
+					</form>
+				{:else}
 					<button
 						type="button"
 						class={menuButton('delete')}
