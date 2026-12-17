@@ -21,5 +21,19 @@ export const load: LayoutServerLoad = async (event) => {
 	if (me!.data!.mfaSetupRequired && event.url.pathname !== '/profile/security') {
 		redirect(303, '/profile/security');
 	}
-	return { me: me!.data! };
+	// Announcements from the MSP (ADR-135): unread ones show as banners.
+	const notices = me!.data!.mfaSetupRequired
+		? null
+		: await api(event)
+				.GET('/api/portal/v1/notifications')
+				.then((r) => r.data ?? null)
+				.catch(() => null);
+	return {
+		me: me!.data!,
+		// Not the one being read (its page marks it read).
+		banners: (notices?.items ?? [])
+			.filter((n) => n.banner && !event.url.pathname.endsWith(`/notifications/${n.id}`))
+			.slice(0, 3),
+		unreadNotifications: notices?.unreadCount ?? 0
+	};
 };

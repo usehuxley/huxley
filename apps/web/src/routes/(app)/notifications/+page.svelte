@@ -22,6 +22,12 @@
 			<p class="mt-1 text-fg-muted">{data.feed.unreadCount} unread</p>
 		</div>
 		<div class="flex items-center gap-2">
+			{#if data.canSend}
+				<Button href={resolve('/(app)/notifications/sent')} size="sm" variant="ghost">
+					Sent Notifications
+				</Button>
+				<Button href={resolve('/(app)/notifications/send')} size="sm">Send Notification</Button>
+			{/if}
 			<Button href={`${resolve('/(app)/profile')}#notifications`} size="sm" variant="ghost">
 				Notification Settings
 			</Button>
@@ -44,7 +50,12 @@
 							<p class="flex items-center gap-2 text-sm font-medium text-fg">
 								{#if !n.readAt}<span class="size-2 rounded-full bg-accent" aria-label="Unread"
 									></span>{/if}
-								{n.title}
+								{#if n.link}
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the API gives app paths -->
+									<a href={n.link} class="hover:underline">{n.title}</a>
+								{:else}
+									{n.title}
+								{/if}
 							</p>
 							{#if n.body}<p class="mt-0.5 text-sm text-fg-muted">{n.body}</p>{/if}
 							<p class="mt-0.5 text-xs text-fg-subtle">

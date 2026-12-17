@@ -11,7 +11,8 @@ export const load: PageServerLoad = async (event) => {
 		params: { query: { cursor, limit: 50 } }
 	});
 	if (!feed.data) error(503, 'Could not load your notifications.');
-	return { feed: feed.data };
+	const { user } = await event.parent();
+	return { feed: feed.data, canSend: user.grantedPermissions.includes('notification:send') };
 };
 
 export const actions: Actions = {
