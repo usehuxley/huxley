@@ -72,4 +72,4 @@ People with `notification:send` (Owners and Administrators, and any role given i
 - **Clients:** all the clients you can reach, or chosen clients (with their sub-organizations), optionally only client admins. You reach the clients where you hold `notification:send` and the portal is on. Contacts see it as a banner in the portal until they read or dismiss it (or it ends), and under **Notifications** there.
 - **Check Who It Reaches** counts the people before you send. **Sent Notifications** lists what's been sent, with how many it reached and how many have read it; an announcement's page can end its portal banner early.
 
-The API is `POST /api/v1/announcements` (and `GET` for the history); see the API reference.
+The API is `POST /api/v1/announcements` (and `GET` for the history); see the API reference. Workflows can send them too, with the [`core.announce`](workflows.md#steps) step: to the clients of the workflow's organization and below, and to staff from the top organization. The history shows those as from the workflow.
