@@ -57,7 +57,14 @@
 			})
 			.then(
 				(choices) => {
-					if (loaded[name]?.url === url) loaded[name] = { url, choices };
+					if (loaded[name]?.url !== url) return;
+					loaded[name] = { url, choices };
+					// An answer that's no longer a choice (another answer changed) goes.
+					const known = (v: unknown) => choices.some((c) => c.value === v);
+					const answer = values[name];
+					if (Array.isArray(answer)) {
+						if (!answer.every(known)) values[name] = answer.filter(known);
+					} else if (answer !== undefined && !known(answer)) delete values[name];
 				},
 				(e: unknown) => {
 					if (loaded[name]?.url === url) {

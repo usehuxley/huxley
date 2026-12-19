@@ -178,9 +178,12 @@ test.describe('form lookups', () => {
 			const person = page.locator('#preview-person');
 			await expect(person.locator('option')).toHaveText(['Choose…', 'Sales One', 'Sales Two']);
 			expect(calls()).toBe(before + 1);
+			await person.selectOption('Sales-1');
+			// Another department: other people, and the answer that's no longer one goes.
 			await page.locator('#preview-department').selectOption('Support');
 			await expect(person.locator('option')).toHaveText(['Choose…', 'Support One', 'Support Two']);
 			expect(calls()).toBe(before + 2);
+			await expect(person).toHaveValue('');
 			// Sales again: from the cache.
 			await page.locator('#preview-department').selectOption('Sales');
 			await expect(person.locator('option')).toHaveText(['Choose…', 'Sales One', 'Sales Two']);
