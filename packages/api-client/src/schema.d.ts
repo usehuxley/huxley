@@ -6693,7 +6693,8 @@ export interface paths {
 		};
 		/**
 		 * A field's choices, looked up through its `options_from` action for the
-		 *     organization the form is being filled in for.
+		 *     organization the form is being filled in for. A field that caches its
+		 *     choices answers from the cache until they expire (or `refresh`).
 		 */
 		get: operations['form_field_options'];
 		put?: never;
@@ -45264,6 +45265,13 @@ export interface operations {
 			query?: {
 				/** @description The organization it's being filled in for (default: the form's). */
 				orgId?: string | null;
+				/**
+				 * @description The answers so far, as a JSON object: for lookups whose inputs read
+				 *     `answers.<field>`.
+				 */
+				answers?: string | null;
+				/** @description Look the choices up again even if the field keeps them cached. */
+				refresh?: boolean;
 			};
 			header?: never;
 			path: {

@@ -62,6 +62,10 @@ export interface Field {
 	showIf?: ShowIf;
 	/** Its choices are looked up through an integration (`options_from`). */
 	lookup: boolean;
+	/** The other fields whose answers the lookup's inputs read. */
+	lookupReads?: string[];
+	/** The looked-up choices are cached for a while (`options_from.cache`). */
+	lookupCached?: boolean;
 	/** A string field's `pattern`. */
 	pattern?: string;
 	/** A slider's range and step. */
@@ -73,6 +77,24 @@ export interface Field {
 }
 
 type Obj = Record<string, unknown>;
+
+/**
+ * The fields whose answers the strings in `value` read, as
+ * `{{ answers.<field> }}` (a lookup's inputs), in order, each once.
+ */
+export function answersRead(value: unknown): string[] {
+	const out = new Set<string>();
+	const walk = (v: unknown) => {
+		if (typeof v === 'string') {
+			for (const block of v.match(/\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g) ?? []) {
+				for (const m of block.matchAll(/\banswers\.([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]);
+			}
+		} else if (Array.isArray(v)) v.forEach(walk);
+		else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+	};
+	walk(value);
+	return [...out];
+}
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -195,6 +217,12 @@ export function fieldsOf(schema: unknown, ui: unknown): Field[] {
 			options: Array.isArray(choices) ? choices.map(String) : [],
 			showIf: showIfOf(hint.show_if),
 			lookup: isObj(hint.options_from),
+			...(isObj(hint.options_from)
+				? {
+						lookupReads: answersRead(hint.options_from.with),
+						lookupCached: typeof hint.options_from.cache === 'string'
+					}
+				: {}),
 			...(typeof field.pattern === 'string' ? { pattern: field.pattern } : {}),
 			...(kind === 'slider'
 				? {

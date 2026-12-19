@@ -19,7 +19,10 @@ mod hints;
 mod links;
 pub mod portal;
 
-pub use hints::{Choice, OptionsFrom, ShowIf, choices_of, options, shown};
+pub use hints::{
+    Choice, LookupContext, LookupUser, MAX_CACHE_SECONDS, OptionCache, OptionsFrom, ShowIf,
+    cache_seconds, choices_of, options, resolve_inputs, shown,
+};
 pub use links::{LinkView, TOKEN_PREFIX, create_link, links, open, revoke_link};
 
 /// Who submitted answers.
@@ -727,21 +730,26 @@ pub fn check_answers(form: &Form, answers: &Json) -> FormResult<Json> {
 }
 
 /// Checks that answers to fields with looked-up choices are among them
-/// (looking them up again, for `org_id`). Call before [`submit`], outside
-/// a transaction.
+/// (looking them up again for `cx`, whose answers are replaced by these;
+/// cached choices count). Call before [`submit`], outside a transaction.
 pub async fn check_choices(
     engine: &Engine,
+    cache: OptionCache<'_>,
     form: &Form,
     answers: &Json,
-    org_id: Uuid,
+    cx: &LookupContext,
 ) -> FormResult<()> {
     let (kept, _) = hints::shown(form, answers);
+    let cx = LookupContext {
+        answers: kept.clone(),
+        ..cx.clone()
+    };
     let mut problems = Vec::new();
     for (name, answer) in kept.as_object().into_iter().flatten() {
         if hints::options_from(&form.ui, name).is_none() {
             continue;
         }
-        let choices = hints::options(engine, form, name, org_id).await?;
+        let choices = hints::options(engine, cache, form, name, &cx).await?;
         let given: Vec<&Json> = match answer {
             Json::Array(items) => items.iter().collect(),
             one => vec![one],

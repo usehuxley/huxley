@@ -17,11 +17,14 @@
 	} from '@usehuxley/ui';
 	import SidePanel from '#lib/workflows/editor/SidePanel.svelte';
 	import {
+		CACHE_OPTIONS,
 		DISPLAY_KIND_OPTIONS,
+		LOOKUP_CONTEXT,
 		QUESTION_KINDS,
 		hasOptions,
 		nameFrom,
-		type BuilderField
+		type BuilderField,
+		type LookupAction
 	} from '#lib/form-renderer/builder.ts';
 	import { kindInfo } from './kinds.ts';
 
@@ -30,6 +33,7 @@
 		index,
 		problem,
 		readonly = false,
+		actions = null,
 		onclose,
 		onremove
 	}: {
@@ -37,6 +41,8 @@
 		index: number;
 		problem?: string;
 		readonly?: boolean;
+		/** The read-only actions choices can come from; `null`: not known. */
+		actions?: LookupAction[] | null;
 		onclose: () => void;
 		onremove: () => void;
 	} = $props();
@@ -90,6 +96,99 @@
 			.map(({ f }) => ({ value: f.name, label: f.label.trim() || f.name }))
 	);
 	let target = $derived(fields.find((f) => f.name === field.showIf?.field));
+
+	// Choices from an integration: pick the integration, then its action.
+	const integrationOf = (action: string) => action.split('/')[0] ?? '';
+	let picked = $state<string | null>(null);
+	let integration = $derived(picked ?? integrationOf(field.lookup?.action ?? ''));
+	let integrationOptions = $derived.by(() => {
+		const seen: Record<string, string> = {};
+		for (const a of actions ?? []) seen[a.integration] = a.integrationName;
+		const current = integrationOf(field.lookup?.action ?? '');
+		if (current && !(current in seen)) seen[current] = `${current} (Not Available)`;
+		return Object.entries(seen)
+			.map(([value, label]) => ({ value, label }))
+			.sort((a, b) => a.label.localeCompare(b.label));
+	});
+	let actionOptions = $derived.by(() => {
+		const list = (actions ?? [])
+			.filter((a) => a.integration === integration)
+			.map((a) => ({ value: a.action, label: a.group ? `${a.group} · ${a.name}` : a.name }))
+			.sort((a, b) => a.label.localeCompare(b.label));
+		const current = field.lookup?.action ?? '';
+		if (current && integrationOf(current) === integration && !list.some((o) => o.value === current))
+			list.unshift({ value: current, label: `${current} (Not Available)` });
+		return list;
+	});
+	let chosen = $derived(actions?.find((a) => a.action === field.lookup?.action));
+	// The chosen action's inputs, then any others the hint already sets.
+	let inputNames = $derived.by(() => {
+		const known = (chosen?.inputs ?? []).map((i) => ({ ...i, known: true }));
+		const others = Object.keys(field.lookup?.with ?? {})
+			.filter((n) => !known.some((k) => k.name === n))
+			.map((name) => ({
+				name,
+				required: false,
+				type: undefined,
+				description: chosen ? 'Not an input of this action.' : undefined,
+				known: !chosen
+			}));
+		return [...known, ...others];
+	});
+	let answerSources = $derived(
+		others.map((o) => ({ value: `answers.${o.value}`, label: o.label }))
+	);
+	let cacheOptions = $derived(
+		CACHE_OPTIONS.some((o) => o.value === (field.lookup?.cache ?? ''))
+			? CACHE_OPTIONS
+			: [...CACHE_OPTIONS, { value: field.lookup?.cache ?? '', label: field.lookup?.cache ?? '' }]
+	);
+
+	function chooseIntegration(key: string) {
+		picked = key;
+		const lookup = fields[index].lookup;
+		if (lookup && integrationOf(lookup.action) !== key) lookup.action = '';
+	}
+
+	function chooseAction(action: string) {
+		const lookup = fields[index].lookup;
+		if (!lookup) return;
+		lookup.action = action;
+		// Keep the values of inputs the new action has too.
+		const next = actions?.find((a) => a.action === action);
+		if (next) {
+			lookup.with = Object.fromEntries(
+				Object.entries(lookup.with).filter(([k]) => next.inputs.some((i) => i.name === k))
+			);
+		}
+	}
+
+	/** An input's value as typed: text, or JSON for numbers and the like. */
+	const shownInput = (v: unknown) =>
+		v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v);
+
+	/** Sets an input from what was typed, typed for the input when it's plain. */
+	function setInput(name: string, text: string, type: string | undefined) {
+		const lookup = fields[index].lookup;
+		if (!lookup) return;
+		let value: unknown = text;
+		const plain = text.trim();
+		if (plain && !plain.includes('{{') && type && type !== 'string') {
+			try {
+				const parsed: unknown = JSON.parse(plain);
+				const fits =
+					(type === 'integer' && Number.isInteger(parsed)) ||
+					(type === 'number' && typeof parsed === 'number') ||
+					(type === 'boolean' && typeof parsed === 'boolean') ||
+					(type === 'array' && Array.isArray(parsed)) ||
+					(type === 'object' && typeof parsed === 'object' && parsed !== null);
+				if (fits) value = parsed;
+			} catch {
+				// Not JSON: kept as typed.
+			}
+		}
+		lookup.with = { ...lookup.with, [name]: value };
+	}
 </script>
 
 <SidePanel
@@ -231,7 +330,16 @@
 					checked={field.lookup !== null}
 					onchange={(e) =>
 						(fields[index].lookup = e.currentTarget.checked
-							? { action: '', connection: '', items: '', value: '', label: '', extra: {} }
+							? {
+									action: '',
+									connection: '',
+									items: '',
+									value: '',
+									label: '',
+									with: {},
+									cache: '',
+									extra: {}
+								}
 							: null)}
 				/>
 				From an integration
@@ -239,15 +347,111 @@
 			{#if fields[index].lookup}
 				{@const lookup = fields[index].lookup}
 				<fieldset class="flex flex-col gap-3" disabled={readonly}>
-					<Field label="Action (read-only)" for={id('lookup-action')}>
-						<Input
-							id={id('lookup-action')}
-							class="font-mono"
-							placeholder="msgraph/listUsers"
-							spellcheck="false"
-							bind:value={lookup.action}
-						/>
-					</Field>
+					{#if actions}
+						<Field label="Integration" for={id('lookup-integration')}>
+							<Select
+								id={id('lookup-integration')}
+								value={integration}
+								placeholder={integrationOptions.length
+									? 'Choose an integration…'
+									: 'No integrations with read-only actions'}
+								options={integrationOptions}
+								onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
+									chooseIntegration(e.currentTarget.value)}
+							/>
+						</Field>
+						<Field
+							label="Action"
+							for={id('lookup-action')}
+							hint={chosen?.description ?? 'Read-only (GET) actions only.'}
+						>
+							<Select
+								id={id('lookup-action')}
+								value={lookup.action}
+								placeholder="Choose an action…"
+								disabled={!integration}
+								options={actionOptions}
+								onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
+									chooseAction(e.currentTarget.value)}
+							/>
+						</Field>
+					{:else}
+						<Field
+							label="Action (Read-Only)"
+							for={id('lookup-action')}
+							hint="The integration's actions couldn't be listed: type <integration>/<action>."
+						>
+							<Input
+								id={id('lookup-action')}
+								class="font-mono"
+								placeholder="msgraph/listUsers"
+								spellcheck="false"
+								bind:value={lookup.action}
+							/>
+						</Field>
+					{/if}
+					{#if inputNames.length}
+						<div class="flex flex-col gap-3" role="group" aria-label="Action Inputs">
+							<p class="text-xs text-fg-muted">
+								Inputs take a value, or an expression such as
+								<code class="font-mono">{'{{ answers.department }}'}</code> to use another answer.
+							</p>
+							{#each inputNames as input (input.name)}
+								<Field
+									label={input.name}
+									for={id(`lookup-with-${input.name}`)}
+									required={input.required}
+									hint={input.description}
+								>
+									<div class="flex items-center gap-1.5">
+										<Input
+											id={id(`lookup-with-${input.name}`)}
+											class="font-mono"
+											spellcheck="false"
+											placeholder={input.type ? `A ${input.type}` : 'A value'}
+											value={shownInput(lookup.with[input.name])}
+											oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+												setInput(input.name, e.currentTarget.value, input.type)}
+										/>
+										<select
+											class="h-9 w-24 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-xs text-fg"
+											aria-label="Use for {input.name}"
+											value=""
+											onchange={(e) => {
+												const v = e.currentTarget.value;
+												e.currentTarget.value = '';
+												if (v) setInput(input.name, `{{ ${v} }}`, input.type);
+											}}
+										>
+											<option value="">Use…</option>
+											{#if answerSources.length}
+												<optgroup label="Answer To">
+													{#each answerSources as source (source.value)}
+														<option value={source.value}>{source.label}</option>
+													{/each}
+												</optgroup>
+											{/if}
+											<optgroup label="Who's Filling It In">
+												{#each LOOKUP_CONTEXT as source (source.value)}
+													<option value={source.value}>{source.label}</option>
+												{/each}
+											</optgroup>
+										</select>
+										{#if !input.known}
+											<button
+												type="button"
+												class="grid size-8 shrink-0 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-danger"
+												aria-label="Remove input {input.name}"
+												onclick={() => delete lookup.with[input.name]}
+											>
+												<X size={14} />
+											</button>
+										{/if}
+									</div>
+								</Field>
+							{/each}
+						</div>
+					{/if}
 					<Field label="Connection" for={id('lookup-connection')} hint="Optional">
 						<Input id={id('lookup-connection')} class="font-mono" bind:value={lookup.connection} />
 					</Field>
@@ -277,6 +481,13 @@
 							/>
 						</Field>
 					</div>
+					<Field
+						label="Keep Choices For"
+						for={id('lookup-cache')}
+						hint="Cached choices open faster. They're kept per organization (and per person when the inputs use who's filling it in), and looked up again when these settings change."
+					>
+						<Select id={id('lookup-cache')} bind:value={lookup.cache} options={cacheOptions} />
+					</Field>
 				</fieldset>
 			{:else}
 				<ul class="flex flex-col gap-1.5">
