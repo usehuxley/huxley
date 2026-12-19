@@ -31,3 +31,21 @@ test('an unknown address gets the not-found page', async ({ page }) => {
 	await expect(page).toHaveTitle('Page not found · Support portal');
 	await expect(page.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
 });
+
+test('the favicon is the Huxley robot', async ({ page, request }) => {
+	await page.goto('/login');
+	await expect(page.locator('link[rel="icon"][sizes="32x32"]')).toHaveAttribute(
+		'href',
+		/\/favicon-32x32\.png$/
+	);
+	for (const href of [
+		'/favicon-32x32.png',
+		'/icon-192.png',
+		'/apple-touch-icon.png',
+		'/favicon.ico'
+	]) {
+		const response = await request.get(href);
+		expect(response.status(), href).toBe(200);
+		expect(response.headers()['content-type'], href).toMatch(/^image\//);
+	}
+});
