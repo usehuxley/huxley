@@ -28902,8 +28902,29 @@
 		"/api/v1/project-templates": {
 			"get": {
 				"tags": ["projects"],
-				"summary": "Project templates you can see.",
+				"summary": "Project templates you can see that match, by name.",
 				"operationId": "list_project_templates",
+				"parameters": [
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Words in the name or description.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "One organization's templates.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
 				"responses": {
 					"200": {
 						"content": {
@@ -29072,7 +29093,7 @@
 		"/api/v1/projects": {
 			"get": {
 				"tags": ["projects"],
-				"summary": "Projects you can see, newest first.",
+				"summary": "Projects you can see that match, newest first.",
 				"operationId": "list_projects",
 				"parameters": [
 					{
@@ -29083,6 +29104,33 @@
 						"schema": {
 							"type": "string",
 							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Words in the project's or the company's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"description": "`planned`, `active`, `on_hold`, `completed` or `cancelled`.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "health",
+						"in": "query",
+						"description": "`on_track`, `at_risk` or `off_track`.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],
@@ -37441,8 +37489,38 @@
 		"/api/v1/ticket-templates": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "Ticket templates.",
+				"summary": "Ticket templates that match, by name.",
 				"operationId": "list_ticket_templates",
+				"parameters": [
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Words in the name, title or description.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "typeKey",
+						"in": "query",
+						"description": "The ticket type's key, e.g. `service_request`.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "queueId",
+						"in": "query",
+						"description": "The queue new tickets go to.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
 				"responses": {
 					"200": {
 						"content": {

@@ -10741,7 +10741,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Project templates you can see. */
+		/** Project templates you can see that match, by name. */
 		get: operations['list_project_templates'];
 		put?: never;
 		/**
@@ -10799,7 +10799,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Projects you can see, newest first. */
+		/** Projects you can see that match, newest first. */
 		get: operations['list_projects'];
 		put?: never;
 		/**
@@ -13782,7 +13782,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Ticket templates. */
+		/** Ticket templates that match, by name. */
 		get: operations['list_ticket_templates'];
 		put?: never;
 		/** Adds a ticket template. Needs `servicedesk:configure`. */
@@ -53108,7 +53108,12 @@ export interface operations {
 	};
 	list_project_templates: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Words in the name or description. */
+				q?: string;
+				/** @description One organization's templates. */
+				orgId?: string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -53247,6 +53252,12 @@ export interface operations {
 			query?: {
 				/** @description One company's projects. */
 				orgId?: string;
+				/** @description Words in the project's or the company's name. */
+				q?: string;
+				/** @description `planned`, `active`, `on_hold`, `completed` or `cancelled`. */
+				status?: string;
+				/** @description `on_track`, `at_risk` or `off_track`. */
+				health?: string;
 			};
 			header?: never;
 			path?: never;
@@ -59397,7 +59408,14 @@ export interface operations {
 	};
 	list_ticket_templates: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Words in the name, title or description. */
+				q?: string;
+				/** @description The ticket type's key, e.g. `service_request`. */
+				typeKey?: string;
+				/** @description The queue new tickets go to. */
+				queueId?: string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;

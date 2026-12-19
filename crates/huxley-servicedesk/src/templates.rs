@@ -57,10 +57,32 @@ const SELECT: &str = "SELECT t.id, t.name, t.type_key, t.title, t.description, t
     FROM sd_ticket_templates t LEFT JOIN sd_queues q ON q.id = t.queue_id AND q.archived_at IS NULL \
     WHERE t.archived_at IS NULL";
 
-pub async fn list(conn: &mut PgConnection) -> DeskResult<Vec<TicketTemplate>> {
+/// Which templates to list.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct Filter {
+    /// Words in the name, title or description.
+    pub q: Option<String>,
+    /// The ticket type's key, e.g. `service_request`.
+    pub type_key: Option<String>,
+    /// The queue new tickets go to.
+    pub queue_id: Option<Uuid>,
+}
+
+/// Live templates that match, by name.
+pub async fn list(conn: &mut PgConnection, filter: &Filter) -> DeskResult<Vec<TicketTemplate>> {
+    let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} ORDER BY lower(t.name)"
+        "{SELECT} AND ($1::text IS NULL OR t.name ILIKE '%' || $1 || '%' \
+                OR t.title ILIKE '%' || $1 || '%' OR t.description ILIKE '%' || $1 || '%') \
+           AND ($2::text IS NULL OR t.type_key = $2) \
+           AND ($3::uuid IS NULL OR t.queue_id = $3) \
+         ORDER BY lower(t.name)"
     )))
+    .bind(q)
+    .bind(filter.type_key.as_deref().filter(|k| !k.is_empty()))
+    .bind(filter.queue_id)
     .fetch_all(conn)
     .await?)
 }

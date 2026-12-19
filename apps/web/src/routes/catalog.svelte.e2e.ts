@@ -89,6 +89,7 @@ test.describe('product catalog', () => {
 		await expect(page.getByText('Product added.')).toBeVisible();
 
 		await page.getByLabel('Search the catalog').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const table = page.getByRole('table', { name: 'Products' });
 		const kit = table.getByRole('row').filter({ hasText: `Kit ${stamp}` });
 		await expect(kit).toContainText('1 × Laptop');
@@ -101,10 +102,31 @@ test.describe('product catalog', () => {
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Product saved.')).toBeVisible();
 		await expect(table.getByRole('button', { name: `Laptop ${stamp}` })).toHaveCount(0);
-		await page.getByLabel('Show retired').check();
+		// Saving keeps the search.
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await page.getByRole('button', { name: 'Status: Offered' }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Retired' }).click();
+		await expect(page).toHaveURL(/[?&]state=retired/);
 		const retired = table.getByRole('row').filter({
 			has: page.getByRole('button', { name: `Laptop ${stamp}`, exact: true })
 		});
 		await expect(retired).toContainText('Retired');
+		await expect(table.getByRole('button', { name: `Kit ${stamp}` })).toHaveCount(0);
+
+		// The search and filters are in the address, so they survive a reload.
+		await page.getByRole('button', { name: 'Status: Retired' }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'All' }).click();
+		await page.getByRole('button', { name: 'Kind', exact: true }).click();
+		await page.getByLabel('Filter by kind').getByRole('checkbox', { name: 'Bundle' }).click();
+		await expect(page).toHaveURL(/[?&]kind=bundle/);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await page.reload();
+		await expect(page.getByLabel('Search the catalog')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Kind: Bundle' })).toBeVisible();
+		await expect(table.getByRole('row')).toHaveCount(2);
+		await expect(table).toContainText(`Kit ${stamp}`);
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page.getByLabel('Search the catalog')).toHaveValue('');
+		await expect(page.getByRole('button', { name: 'Status: Offered' })).toBeVisible();
 	});
 });

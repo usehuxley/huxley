@@ -481,21 +481,46 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> DeskResult<Project> {
     Ok(assemble(row, parts, scope, reports))
 }
 
-/// Projects in the transaction's scope (optionally one company's), newest
-/// first.
-pub async fn list(conn: &mut PgConnection, org_id: Option<Uuid>) -> DeskResult<Vec<Project>> {
+/// Which projects to list.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct Filter {
+    /// One company's projects.
+    pub org_id: Option<Uuid>,
+    /// Words in the project's or the company's name.
+    pub q: Option<String>,
+    /// `planned`, `active`, `on_hold`, `completed` or `cancelled`.
+    pub status: Option<String>,
+    /// `on_track`, `at_risk` or `off_track`.
+    pub health: Option<String>,
+}
+
+/// Projects in the transaction's scope that match, newest first.
+pub async fn list(conn: &mut PgConnection, filter: &Filter) -> DeskResult<Vec<Project>> {
+    let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE ($1::uuid IS NULL OR p.org_id = $1) ORDER BY p.created_at DESC LIMIT 500"
+        "{SELECT} WHERE ($1::uuid IS NULL OR p.org_id = $1) \
+           AND ($2::text IS NULL OR p.name ILIKE '%' || $2 || '%' OR o.name ILIKE '%' || $2 || '%') \
+           AND ($3::text IS NULL OR p.status = $3) \
+         ORDER BY p.created_at DESC LIMIT 500"
     )))
-    .bind(org_id)
+    .bind(filter.org_id)
+    .bind(q)
+    .bind(filter.status.as_deref().filter(|s| !s.is_empty()))
     .fetch_all(&mut *conn)
     .await?;
+    let health = filter.health.as_deref().filter(|h| !h.is_empty());
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let parts = details(&mut *conn, row.id).await?;
         let scope = project_scope::list(&mut *conn, row.id).await?;
         let reports = project_status::list(&mut *conn, row.id, 1).await?;
-        out.push(assemble(row, parts, scope, reports));
+        let project = assemble(row, parts, scope, reports);
+        // Health is worked out from the parts, not stored.
+        if health.is_none_or(|h| project.health.level == h) {
+            out.push(project);
+        }
     }
     Ok(out)
 }

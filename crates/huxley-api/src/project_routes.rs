@@ -133,27 +133,19 @@ async fn allowed(state: &AppState, authed: &Authed, org: Uuid, permission: &str)
     authed.require_at(state, permission, org).await
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectFilter {
-    /// One company's projects.
-    pub org_id: Option<Uuid>,
-}
-
-/// Projects you can see, newest first.
+/// Projects you can see that match, newest first.
 #[utoipa::path(get, path = "/api/v1/projects", operation_id = "list_projects", tag = "projects",
-    params(ProjectFilter), responses((status = 200, body = Vec<Project>)))]
+    params(projects::Filter), responses((status = 200, body = Vec<Project>)))]
 pub async fn list(
     State(state): State<AppState>,
     authed: Authed,
-    Query(f): Query<ProjectFilter>,
+    Query(f): Query<projects::Filter>,
 ) -> ApiResult<Json<Vec<Project>>> {
     let scope = authed
         .permission_scope(&state, permissions::PROJECT_READ, Some(MODULE))
         .await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let all = projects::list(&mut tx, f.org_id).await.map_err(map)?;
+    let all = projects::list(&mut tx, &f).await.map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(all))
 }
@@ -460,18 +452,19 @@ pub async fn set_milestone_amount(
     ))
 }
 
-/// Project templates you can see.
+/// Project templates you can see that match, by name.
 #[utoipa::path(get, path = "/api/v1/project-templates", operation_id = "list_project_templates", tag = "projects",
-    responses((status = 200, body = Vec<Template>)))]
+    params(project_templates::Filter), responses((status = 200, body = Vec<Template>)))]
 pub async fn list_templates(
     State(state): State<AppState>,
     authed: Authed,
+    Query(f): Query<project_templates::Filter>,
 ) -> ApiResult<Json<Vec<Template>>> {
     let scope = authed
         .permission_scope(&state, permissions::PROJECT_READ, Some(MODULE))
         .await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let all = project_templates::list(&mut tx).await.map_err(map)?;
+    let all = project_templates::list(&mut tx, &f).await.map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(all))
 }

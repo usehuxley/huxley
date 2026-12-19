@@ -525,3 +525,103 @@ test.describe('quotes', () => {
 		await expect(page.getByText('Open pipeline', { exact: true })).toBeVisible();
 	});
 });
+
+test.describe('sales lists', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'the crm module is off in this run');
+
+	test('leads, quotes and orders are searched and filtered, and keep it in the address', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		const json = async <T>(res: Promise<import('@playwright/test').APIResponse>) => {
+			const r = await res;
+			expect(r.ok(), await r.text()).toBeTruthy();
+			return (await r.json()) as T;
+		};
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'sales']) {
+			await api.put(`/api/v1/modules/${module}`, { data: { enabled: true } });
+		}
+		const orgs = await json<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		for (const [name, status] of [
+			['Globex', 'new'],
+			['Umbrella', 'working']
+		]) {
+			await json(
+				api.post('/api/v1/leads', {
+					data: { orgId: root, lead: { companyName: `${name} ${stamp}`, status } }
+				})
+			);
+		}
+		const client = await json<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Vandelay ${stamp}` }
+			})
+		);
+		for (const title of ['Latex', 'Chips']) {
+			await json(
+				api.post('/api/v1/quotes', {
+					data: { orgId: client.id, quote: { title: `${title} ${stamp}`, lines: [] } }
+				})
+			);
+		}
+		await api.dispose();
+
+		await signIn(page);
+		// Leads: typing searches, a filter applies as it's picked, and both
+		// survive a reload.
+		await page.goto('/sales/leads');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const leads = page.getByRole('table', { name: 'Leads' });
+		await page.getByLabel('Search leads').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await expect(leads.getByRole('row')).toHaveCount(3);
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Working' }).click();
+		await expect(page).toHaveURL(/[?&]status=working/);
+		await expect(leads.getByRole('row')).toHaveCount(2);
+		await expect(leads).toContainText(`Umbrella ${stamp}`);
+		await page.reload();
+		await expect(page.getByLabel('Search leads')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Status: Working' })).toBeVisible();
+		await expect(leads).not.toContainText(`Globex ${stamp}`);
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/status=/);
+		await expect(page.getByLabel('Search leads')).toHaveValue('');
+
+		// Quotes: by words, then by client and status.
+		await page.goto('/sales/quotes');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const quotes = page.getByRole('table', { name: 'Quotes' });
+		await page.getByLabel('Search quotes').fill(`Latex ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=Latex/);
+		await expect(quotes.getByRole('row')).toHaveCount(2);
+		await page.getByLabel('Search quotes').fill('');
+		await page.getByRole('button', { name: 'Client', exact: true }).click();
+		await page
+			.getByLabel('Filter by client')
+			.getByRole('checkbox', { name: `Vandelay ${stamp}` })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`[?&]org=${client.id}`));
+		await expect(page).not.toHaveURL(/[?&]q=/);
+		await expect(quotes.getByRole('row')).toHaveCount(3);
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Sent' }).click();
+		await expect(page.getByText('No quotes match')).toBeVisible();
+
+		// Orders: the same search, kept in the address.
+		await page.goto(`/sales/orders?q=${stamp}&status=open`);
+		await expect(page.getByLabel('Search orders')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Status: Open' })).toBeVisible();
+		await expect(page.getByText('No orders match')).toBeVisible();
+	});
+});

@@ -53,6 +53,15 @@ test.describe('projects', () => {
 		await page.getByLabel('Days after start').fill('7');
 		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(page.getByRole('link', { name: `Rollout ${stamp}` })).toBeVisible();
+		// The templates are searched as you type.
+		await page.goto('/projects/templates');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const templates = page.getByRole('list', { name: 'Templates' });
+		await page.getByLabel('Search templates').fill(`Rollout ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=Rollout/);
+		await expect(templates.getByRole('listitem')).toHaveCount(1);
+		await page.getByLabel('Search templates').fill(`Nothing ${stamp}`);
+		await expect(page.getByText('No templates match')).toBeVisible();
 
 		// The project, with the task assigned to the owner.
 		await page.goto('/projects/new');
@@ -166,6 +175,22 @@ test.describe('projects', () => {
 
 		await page.goto('/projects');
 		await expect(page.getByRole('link', { name: `Rollout for ${stamp}` })).toBeVisible();
+		// Searching and filtering, kept in the address.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const projects = page.getByRole('list', { name: 'Projects' });
+		await page.getByLabel('Search projects').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await expect(projects.getByRole('listitem')).toHaveCount(1);
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Completed' }).click();
+		await expect(page.getByText('No projects match')).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Search projects')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Status: Completed' })).toBeVisible();
+		await page.getByRole('button', { name: 'Status: Completed' }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Active' }).click();
+		await expect(page).toHaveURL(/[?&]status=active/);
+		await expect(projects.getByRole('link', { name: `Rollout for ${stamp}` })).toBeVisible();
 
 		// Capacity: the task's 8 hours fall in the week of 7 January 2030.
 		await openFromMenu(page, 'Capacity');
