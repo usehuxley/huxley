@@ -25,6 +25,7 @@ export {
 	type Currency
 } from './currency';
 export { default as Select, type SelectOption } from './components/Select.svelte';
+export { default as Switch } from './components/Switch.svelte';
 export { default as Tabs, type TabItem } from './components/Tabs.svelte';
 export { default as ThemeToggle, type ThemePreference } from './components/ThemeToggle.svelte';
 export { default as Toaster } from './components/Toaster.svelte';

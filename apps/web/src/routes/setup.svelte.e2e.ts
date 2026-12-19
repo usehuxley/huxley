@@ -79,8 +79,18 @@ test.describe('first-run setup', () => {
 		await expect(page.getByText(`Sent a test email to ${email}.`)).toBeVisible();
 		await page.getByRole('button', { name: 'Save and Continue' }).click();
 
-		// Modules: the bootstrap preset's, as they are.
-		await expect(page.getByRole('list', { name: 'Modules' })).toBeVisible();
+		// Modules are switches, named by their labels and toggled with Space.
+		// The bootstrap preset's stay as they are.
+		const modules = page.getByRole('list', { name: 'Modules' });
+		await expect(modules).toBeVisible();
+		await expect(modules.getByRole('checkbox')).toHaveCount(0);
+		const first = modules.getByRole('switch').and(page.locator(':enabled')).first();
+		const wasOn = await first.isChecked();
+		await first.focus();
+		await page.keyboard.press('Space');
+		await expect(first).toBeChecked({ checked: !wasOn });
+		await page.keyboard.press('Space');
+		await expect(first).toBeChecked({ checked: wasOn });
 		await page.getByRole('button', { name: 'Continue' }).click();
 
 		// A built-in pack nothing else uses.

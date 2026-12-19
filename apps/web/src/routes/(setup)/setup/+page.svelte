@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount } from 'svelte';
-	import { Badge, Button, Field, HuxleyMark, Input } from '@usehuxley/ui';
+	import { Badge, Button, Field, HuxleyMark, Input, Switch } from '@usehuxley/ui';
 	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';
 	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
 	import type { EmailFormResult } from '#lib/email/form.ts';
@@ -44,6 +44,9 @@
 	$effect(() => {
 		if (data.modules) picked = data.modules.filter((m) => m.enabled).map((m) => m.key);
 	});
+	function setPicked(key: string, on: boolean) {
+		picked = on ? [...picked.filter((k) => k !== key), key] : picked.filter((k) => k !== key);
+	}
 	function neededBy(key: string): string[] {
 		return (data.modules ?? [])
 			.filter((m) => picked.includes(m.key) && m.requires.includes(key))
@@ -311,14 +314,13 @@
 						{#each data.modules as m (m.key)}
 							{@const needed = neededBy(m.key)}
 							<li class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-								<input
+								<Switch
 									id="module-{m.key}"
-									type="checkbox"
 									name="module"
 									value={m.key}
-									bind:group={picked}
+									bind:checked={() => picked.includes(m.key), (on: boolean) => setPicked(m.key, on)}
 									disabled={!m.released}
-									class="mt-1"
+									class="mt-0.5"
 								/>
 								<label for="module-{m.key}" class="min-w-0 text-sm">
 									<span class="font-medium text-fg">{m.name}</span>
