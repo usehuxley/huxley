@@ -6,7 +6,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { FieldKind } from '@usehuxley/ui';
-	import { newField, type BuilderField } from '#lib/form-renderer/builder.ts';
+	import { newField, type BuilderField, type LookupAction } from '#lib/form-renderer/builder.ts';
 	import FieldPanel from './FieldPanel.svelte';
 	import FieldPicker from './FieldPicker.svelte';
 	import FormCanvas from './FormCanvas.svelte';
@@ -22,6 +22,7 @@
 		schema,
 		ui,
 		optionsUrl,
+		lookupActions = null,
 		overview,
 		preview = false,
 		corner
@@ -36,6 +37,8 @@
 		schema: unknown;
 		ui: unknown;
 		optionsUrl?: (name: string) => string;
+		/** The read-only actions choices can come from; `null`: not known. */
+		lookupActions?: LookupAction[] | null;
 		/** The side panel when nothing is selected. */
 		overview: Snippet;
 		/** Fill the form in instead of designing it. */
@@ -119,6 +122,7 @@
 					bind:fields
 					index={selected}
 					problem={problems.get(selected)}
+					actions={lookupActions}
 					{readonly}
 					onclose={() => (selected = null)}
 					onremove={() => {

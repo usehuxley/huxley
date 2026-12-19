@@ -17986,7 +17986,7 @@
 		"/api/v1/forms/{id}/fields/{name}/options": {
 			"get": {
 				"tags": ["forms"],
-				"summary": "A field's choices, looked up through its `options_from` action for the\norganization the form is being filled in for.",
+				"summary": "A field's choices, looked up through its `options_from` action for the\norganization the form is being filled in for. A field that caches its\nchoices answers from the cache until they expire (or `refresh`).",
 				"operationId": "form_field_options",
 				"parameters": [
 					{
@@ -18014,6 +18014,24 @@
 						"schema": {
 							"type": ["string", "null"],
 							"format": "uuid"
+						}
+					},
+					{
+						"name": "answers",
+						"in": "query",
+						"description": "The answers so far, as a JSON object: for lookups whose inputs read\n`answers.<field>`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"description": "Look the choices up again even if the field keeps them cached.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
 						}
 					}
 				],

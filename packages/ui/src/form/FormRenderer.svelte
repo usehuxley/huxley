@@ -24,41 +24,91 @@
 
 	let fields = $derived(fieldsOf(schema, ui));
 	let shown = $derived(shownFields(fields, values));
-	// Looked-up choices, by field (and the URL they came from).
-	let loaded = $state<Record<string, { url: string; choices: Choice[] | null; problem?: string }>>(
-		{}
-	);
+	// Looked-up choices, by field (and the URL they came from). `waiting`:
+	// the answers the lookup reads that aren't given yet.
+	let loaded = $state<
+		Record<string, { url: string; choices: Choice[] | null; problem?: string; waiting?: string[] }>
+	>({});
+	const timers: Record<string, ReturnType<typeof setTimeout>> = {};
+	const blank = (v: unknown) =>
+		v === undefined ||
+		v === null ||
+		(typeof v === 'string' && !v.trim()) ||
+		(Array.isArray(v) && !v.length);
+
+	/** Where a field's choices come from now, with the answers its lookup reads. */
+	function lookupUrl(field: Field, base: string): string {
+		const reads = field.lookupReads ?? [];
+		if (!reads.length) return base;
+		const given = Object.fromEntries(reads.map((r) => [r, values[r]]));
+		return `${base}${base.includes('?') ? '&' : '?'}answers=${encodeURIComponent(JSON.stringify(given))}`;
+	}
+
+	function load(name: string, url: string, refresh = false) {
+		loaded[name] = { url, choices: null };
+		const target = refresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=true` : url;
+		void fetch(target)
+			.then(async (r) => {
+				if (!r.ok)
+					throw new Error(
+						r.status === 404 ? 'Save the form to load its choices.' : 'Couldn’t load the choices.'
+					);
+				return (await r.json()) as Choice[];
+			})
+			.then(
+				(choices) => {
+					if (loaded[name]?.url !== url) return;
+					loaded[name] = { url, choices };
+					// An answer that's no longer a choice (another answer changed) goes.
+					const known = (v: unknown) => choices.some((c) => c.value === v);
+					const answer = values[name];
+					if (Array.isArray(answer)) {
+						if (!answer.every(known)) values[name] = answer.filter(known);
+					} else if (answer !== undefined && !known(answer)) delete values[name];
+				},
+				(e: unknown) => {
+					if (loaded[name]?.url === url) {
+						loaded[name] = {
+							url,
+							choices: [],
+							problem: e instanceof Error ? e.message : String(e)
+						};
+					}
+				}
+			);
+	}
 
 	$effect(() => {
 		for (const field of fields) {
 			if (!field.lookup || !optionsUrl) continue;
-			const url = optionsUrl(field.name);
+			const reads = field.lookupReads ?? [];
+			const missing = reads.filter((r) => blank(values[r]));
+			if (missing.length) {
+				clearTimeout(timers[field.name]);
+				const key = `waiting:${missing.join(',')}`;
+				if (loaded[field.name]?.url !== key) {
+					loaded[field.name] = { url: key, choices: [], waiting: missing };
+				}
+				continue;
+			}
+			const url = lookupUrl(field, optionsUrl(field.name));
 			if (loaded[field.name]?.url === url) continue;
+			clearTimeout(timers[field.name]);
+			if (!reads.length) {
+				load(field.name, url);
+				continue;
+			}
+			// Wait for typing to pause before looking up with a new answer.
 			loaded[field.name] = { url, choices: null };
-			void fetch(url)
-				.then(async (r) => {
-					if (!r.ok)
-						throw new Error(
-							r.status === 404 ? 'Save the form to load its choices.' : 'Couldn’t load the choices.'
-						);
-					return (await r.json()) as Choice[];
-				})
-				.then(
-					(choices) => {
-						if (loaded[field.name]?.url === url) loaded[field.name] = { url, choices };
-					},
-					(e: unknown) => {
-						if (loaded[field.name]?.url === url) {
-							loaded[field.name] = {
-								url,
-								choices: [],
-								problem: e instanceof Error ? e.message : String(e)
-							};
-						}
-					}
-				);
+			const name = field.name;
+			timers[name] = setTimeout(() => {
+				if (loaded[name]?.url === url) load(name, url);
+			}, 350);
 		}
 	});
+	$effect(() => () => Object.values(timers).forEach(clearTimeout));
+
+	const labelFor = (name: string) => fields.find((f) => f.name === name)?.label || name;
 
 	// A field that's hidden has no answer.
 	$effect(() => {
@@ -235,8 +285,28 @@
 					{/if}
 				{/if}
 				{#if field.help}<p class="text-xs text-fg-muted">{field.help}</p>{/if}
+				{#if loaded[field.name]?.waiting}
+					<p class="text-xs text-fg-muted">
+						Answer {(loaded[field.name]?.waiting ?? [])
+							.map((r) => `“${labelFor(r)}”`)
+							.join(' and ')} first.
+					</p>
+				{/if}
 				{#if loaded[field.name]?.problem}
 					<p class="text-xs text-danger">{loaded[field.name]?.problem}</p>
+				{/if}
+				{#if field.lookup && field.lookupCached && optionsUrl && !loaded[field.name]?.waiting}
+					<button
+						type="button"
+						class="self-start text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+						disabled={loaded[field.name]?.choices === null}
+						onclick={() => {
+							const url = loaded[field.name]?.url;
+							if (url) load(field.name, url, true);
+						}}
+					>
+						Refresh Choices
+					</button>
 				{/if}
 				{#if errors[field.name]}
 					<p class="text-xs text-danger" role="alert">{errors[field.name]}</p>

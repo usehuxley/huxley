@@ -1,12 +1,15 @@
 //! The UI hints that change what a form asks: `show_if` (a field shown only
 //! for certain answers) and `options_from` (choices looked up through an
-//! integration action).
+//! integration action, optionally cached for a while).
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
+use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
+use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -14,6 +17,12 @@ use crate::{Form, FormError, FormResult, invalid};
 
 /// Most choices a lookup returns.
 pub const MAX_CHOICES: usize = 1000;
+/// Longest a lookup's choices may be cached: a day.
+pub const MAX_CACHE_SECONDS: i64 = 86_400;
+/// What a lookup's inputs can read besides other answers: the person
+/// filling the form in, and the organization it's for.
+const USER_KEYS: &[&str] = &["id", "email", "name"];
+const ORG_KEYS: &[&str] = &["id"];
 
 /// When a field is shown: `{ "field": "x", "equals": v }` or
 /// `{ "field": "x", "in": [v, …] }`. A several-choices field matches if
@@ -46,7 +55,10 @@ impl ShowIf {
 /// Choices from an integration action:
 /// `{ "action": "<integration>/<action>", "connection"?: key,
 ///    "with"?: {…}, "items"?: "path.to.list", "value": "id",
-///    "label"?: "displayName" }`,
+///    "label"?: "displayName", "cache"?: "1h" }`,
+/// where `with` values may read `{{ answers.<field> }}`, `{{ user.email }}`
+/// and `{{ org.id }}`, and `cache` keeps the choices for `<n>m`, `<n>h` or
+/// `<n>d` (at most a day),
 /// or from a dataset's rows (the organization's, and those below it):
 /// `{ "dataset": "<key>", "filters"?: { column: value }, "value": "upn",
 ///    "label"?: "name" }`.
@@ -74,10 +86,107 @@ pub struct OptionsFrom {
     /// Each item's label; default: its value.
     #[serde(default)]
     pub label: Option<String>,
+    /// How long to keep an action's choices (`5m`, `1h`, `1d`…); default:
+    /// look them up every time.
+    #[serde(default)]
+    pub cache: Option<String>,
+}
+
+/// Seconds in a cache duration: `<n>m`, `<n>h` or `<n>d`, from a minute to
+/// [`MAX_CACHE_SECONDS`].
+pub fn cache_seconds(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let unit = match text.chars().last()? {
+        'm' => 60,
+        'h' => 3600,
+        'd' => 86_400,
+        _ => return None,
+    };
+    let digits = &text[..text.len() - 1];
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let seconds = digits.parse::<i64>().ok()?.checked_mul(unit)?;
+    (60..=MAX_CACHE_SECONDS)
+        .contains(&seconds)
+        .then_some(seconds)
+}
+
+/// Who a lookup is for and what's been answered so far: what a lookup's
+/// inputs can read.
+#[derive(Debug, Clone)]
+pub struct LookupContext {
+    /// The organization the form is filled in for.
+    pub org_id: Uuid,
+    /// The person filling it in (`user.id`, `user.email`, `user.name`).
+    pub user: Option<LookupUser>,
+    /// The answers so far, by field.
+    pub answers: Json,
+}
+
+#[derive(Debug, Clone)]
+pub struct LookupUser {
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
+}
+
+fn expressions() -> &'static huxley_expr::Engine {
+    static ENGINE: OnceLock<huxley_expr::Engine> = OnceLock::new();
+    ENGINE.get_or_init(huxley_expr::Engine::new)
+}
+
+/// The names the strings in `value` read (`answers.dept`, `user.email`),
+/// without the expression functions.
+fn references_in(value: &Json, out: &mut BTreeSet<String>) -> Result<(), String> {
+    match value {
+        Json::String(text) => {
+            let engine = expressions();
+            for name in engine.references(text).map_err(|e| e.to_string())? {
+                let root = name.split('.').next().unwrap_or_default();
+                if !engine.is_global(root) {
+                    out.insert(name);
+                }
+            }
+        }
+        Json::Array(items) => {
+            for item in items {
+                references_in(item, out)?;
+            }
+        }
+        Json::Object(map) => {
+            for item in map.values() {
+                references_in(item, out)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl OptionsFrom {
+    /// What the inputs read, as dotted names.
+    fn references(&self) -> Result<BTreeSet<String>, String> {
+        let mut out = BTreeSet::new();
+        if let Some(inputs) = &self.inputs {
+            references_in(inputs, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// The fields whose answers the inputs read.
+    pub fn answer_fields(&self) -> BTreeSet<String> {
+        self.references()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r.strip_prefix("answers."))
+            .map(|r| r.split('.').next().unwrap_or_default().to_owned())
+            .collect()
+    }
 }
 
 /// One choice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Choice {
     pub value: String,
     pub label: String,
@@ -227,6 +336,7 @@ pub(crate) fn check(schema: &Json, ui: &Json) -> FormResult<()> {
             let at = format!("ui.{name}.options_from");
             let lookup: OptionsFrom = serde_json::from_value(raw.clone())
                 .map_err(|e| invalid(&at, format!("{{ action, value, label, … }}: {e}")))?;
+            check_lookup_inputs(fields, name, &lookup)?;
             match (&lookup.action, &lookup.dataset) {
                 (Some(action), None) => {
                     if action
@@ -258,6 +368,53 @@ pub(crate) fn check(schema: &Json, ui: &Json) -> FormResult<()> {
         }
     }
     check_cycles(fields, ui)
+}
+
+/// Checks a lookup's `with` (what its expressions read) and `cache`.
+fn check_lookup_inputs(
+    fields: &Map<String, Json>,
+    name: &str,
+    lookup: &OptionsFrom,
+) -> FormResult<()> {
+    let at = |key: &str| format!("ui.{name}.options_from.{key}");
+    if let Some(cache) = &lookup.cache {
+        if lookup.action.is_none() {
+            return Err(invalid(at("cache"), "only an action's choices are cached"));
+        }
+        if cache_seconds(cache).is_none() {
+            return Err(invalid(
+                at("cache"),
+                "a duration such as 5m, 1h or 1d (from a minute to a day)",
+            ));
+        }
+    }
+    if lookup.inputs.as_ref().is_some_and(|w| !w.is_object()) {
+        return Err(invalid(at("with"), "the action's inputs, by name"));
+    }
+    let references = lookup
+        .references()
+        .map_err(|e| invalid(at("with"), format!("an expression doesn't compile: {e}")))?;
+    for reference in references {
+        let mut parts = reference.split('.');
+        let root = parts.next().unwrap_or_default();
+        let key = parts.next();
+        let known = match root {
+            "answers" => key.is_some_and(|k| k != name && fields.contains_key(k)),
+            "user" => key.is_some_and(|k| USER_KEYS.contains(&k)),
+            "org" => key.is_some_and(|k| ORG_KEYS.contains(&k)),
+            _ => false,
+        };
+        if !known {
+            return Err(invalid(
+                at("with"),
+                format!(
+                    "{reference} isn't something a lookup can read: use answers.<another field>, \
+                     user.id, user.email, user.name or org.id"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `show_if` rules mustn't go round in a circle.
@@ -364,16 +521,149 @@ pub fn choices_of(lookup: &OptionsFrom, response: &Json) -> Result<Vec<Choice>, 
     Ok(out)
 }
 
-/// The choices of field `name`, looked up for `org_id`.
-pub async fn options(
-    engine: &Engine,
+/// The action inputs for a lookup, with its expressions evaluated; `None`
+/// while an answer they read is still empty.
+pub fn resolve_inputs(lookup: &OptionsFrom, cx: &LookupContext) -> FormResult<Option<Json>> {
+    let Some(inputs) = &lookup.inputs else {
+        return Ok(Some(json!({})));
+    };
+    let empty = |v: Option<&Json>| match v {
+        None | Some(Json::Null) => true,
+        Some(Json::String(s)) => s.trim().is_empty(),
+        Some(Json::Array(a)) => a.is_empty(),
+        Some(_) => false,
+    };
+    if lookup
+        .answer_fields()
+        .iter()
+        .any(|f| empty(cx.answers.get(f)))
+    {
+        return Ok(None);
+    }
+    let user = cx.user.as_ref().map_or(
+        Json::Null,
+        |u| json!({ "id": u.id, "email": u.email, "name": u.name }),
+    );
+    let scope = huxley_expr::Scope::new()
+        .with("answers", &cx.answers)
+        .with("user", &user)
+        .with("org", &json!({ "id": cx.org_id }));
+    let evaluated = expressions()
+        .eval(inputs, &scope)
+        .map_err(|e| FormError::Lookup(format!("the action's inputs: {e}")))?;
+    Ok(Some(evaluated.value))
+}
+
+/// A cached lookup's key: the field, its whole hint, the inputs as
+/// resolved, and the person when the inputs read `user`.
+fn cache_key(
     form: &Form,
     name: &str,
+    lookup: &OptionsFrom,
+    inputs: &Json,
+    user: Option<Uuid>,
+) -> Vec<u8> {
+    let per_user = lookup
+        .references()
+        .unwrap_or_default()
+        .iter()
+        .any(|r| r.starts_with("user."));
+    let hint = hint(&form.ui, name)
+        .and_then(|h| h.get("options_from"))
+        .cloned()
+        .unwrap_or(Json::Null);
+    // serde_json keeps object keys sorted, so equal hints serialize alike.
+    let material = json!({
+        "field": name,
+        "hint": hint,
+        "inputs": inputs,
+        "user": if per_user { user } else { None },
+    });
+    ring::digest::digest(&ring::digest::SHA256, material.to_string().as_bytes())
+        .as_ref()
+        .to_vec()
+}
+
+async fn cached(
+    db: &PgPool,
+    scope: &OrgScope,
+    form_id: Uuid,
     org_id: Uuid,
+    key: &[u8],
+) -> FormResult<Option<Vec<Choice>>> {
+    let mut tx = begin_scoped(db, scope).await.map_err(crate::db)?;
+    let found: Option<Json> = sqlx::query_scalar(
+        "SELECT choices FROM form_option_cache \
+          WHERE form_id = $1 AND org_id = $2 AND key = $3 AND expires_at > now()",
+    )
+    .bind(form_id)
+    .bind(org_id)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(found.and_then(|c| serde_json::from_value(c).ok()))
+}
+
+async fn keep(
+    db: &PgPool,
+    scope: &OrgScope,
+    form_id: Uuid,
+    org_id: Uuid,
+    key: &[u8],
+    choices: &[Choice],
+    seconds: i64,
+) -> FormResult<()> {
+    let mut tx = begin_scoped(db, scope).await.map_err(crate::db)?;
+    sqlx::query(
+        "INSERT INTO form_option_cache (form_id, org_id, key, choices, expires_at) \
+         VALUES ($1, $2, $3, $4, now() + $5 * interval '1 second') \
+         ON CONFLICT (form_id, org_id, key) DO UPDATE \
+            SET choices = EXCLUDED.choices, created_at = now(), expires_at = EXCLUDED.expires_at",
+    )
+    .bind(form_id)
+    .bind(org_id)
+    .bind(key)
+    .bind(json!(choices))
+    .bind(seconds)
+    .execute(&mut *tx)
+    .await?;
+    // Old choices of this form here (e.g. from settings since changed).
+    sqlx::query(
+        "DELETE FROM form_option_cache WHERE form_id = $1 AND org_id = $2 AND expires_at <= now()",
+    )
+    .bind(form_id)
+    .bind(org_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Where cached choices are kept: the database, read and written in the
+/// caller's organization scope.
+#[derive(Debug, Clone, Copy)]
+pub struct OptionCache<'a> {
+    pub db: &'a PgPool,
+    pub scope: &'a OrgScope,
+    /// Look the choices up again even if some are cached (and keep the new
+    /// ones).
+    pub refresh: bool,
+}
+
+/// The choices of field `name`, looked up for `cx.org_id`: from the cache
+/// when the field keeps them and they haven't expired.
+pub async fn options(
+    engine: &Engine,
+    cache: OptionCache<'_>,
+    form: &Form,
+    name: &str,
+    cx: &LookupContext,
 ) -> FormResult<Vec<Choice>> {
     let Some(lookup) = options_from(&form.ui, name) else {
         return Err(FormError::NotFound);
     };
+    let org_id = cx.org_id;
     if let Some(dataset) = &lookup.dataset {
         let input = json!({ "dataset": dataset, "filters": lookup.filters, "limit": MAX_CHOICES });
         let rows = match engine.lookup_dataset(org_id, &input).await {
@@ -391,10 +681,22 @@ pub async fn options(
         };
         return choices_of(&lookup, &rows).map_err(FormError::Lookup);
     }
+    // Not until the answers the inputs read are given.
+    let Some(inputs) = resolve_inputs(&lookup, cx)? else {
+        return Ok(Vec::new());
+    };
+    let ttl = lookup.cache.as_deref().and_then(cache_seconds);
+    let key = ttl.map(|_| cache_key(form, name, &lookup, &inputs, cx.user.as_ref().map(|u| u.id)));
+    if let Some(key) = &key
+        && !cache.refresh
+        && let Some(choices) = cached(cache.db, cache.scope, form.id, org_id, key).await?
+    {
+        return Ok(choices);
+    }
     let input = json!({
         "action": lookup.action,
         "connection": lookup.connection,
-        "inputs": lookup.inputs.clone().unwrap_or_else(|| json!({})),
+        "inputs": inputs,
     });
     let response = match engine.lookup_action(org_id, &input).await? {
         Ok(body) => body,
@@ -403,7 +705,20 @@ pub async fn options(
             return Err(FormError::Lookup(message.to_owned()));
         }
     };
-    choices_of(&lookup, &response).map_err(FormError::Lookup)
+    let choices = choices_of(&lookup, &response).map_err(FormError::Lookup)?;
+    if let (Some(key), Some(seconds)) = (&key, ttl) {
+        keep(
+            cache.db,
+            cache.scope,
+            form.id,
+            org_id,
+            key,
+            &choices,
+            seconds,
+        )
+        .await?;
+    }
+    Ok(choices)
 }
 
 #[cfg(test)]
@@ -515,6 +830,113 @@ mod tests {
         let backwards = json!({ "type": "object", "properties": {
             "n": { "type": "number", "minimum": 5, "maximum": 1 } } });
         assert!(check(&backwards, &json!({ "n": { "widget": "slider" } })).is_err());
+    }
+
+    #[test]
+    fn cache_durations_are_minutes_to_a_day() {
+        assert_eq!(cache_seconds("5m"), Some(300));
+        assert_eq!(cache_seconds("1h"), Some(3600));
+        assert_eq!(cache_seconds("1d"), Some(86_400));
+        assert_eq!(cache_seconds("24h"), Some(86_400));
+        for bad in ["", "m", "0m", "2d", "5", "5s", "-5m", "1.5h", "five m"] {
+            assert_eq!(cache_seconds(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn lookup_inputs_and_cache_are_checked() {
+        let schema = json!({ "type": "object", "properties": {
+            "dept": { "type": "string" }, "who": { "type": "string" } } });
+        let ok = json!({ "who": { "options_from": {
+            "action": "dir/listUsers", "cache": "1h",
+            "with": { "dept": "{{ answers.dept }}", "owner": "{{ user.email }}",
+                      "tenant": "org-{{ org.id }}", "top": 5, "tag": "{{ 'x' | upper }}" } } } });
+        assert!(check(&schema, &ok).is_ok(), "{:?}", check(&schema, &ok));
+        for bad in [
+            json!({ "who": { "options_from": { "action": "d/a", "cache": "2d" } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "cache": 300 } } }),
+            json!({ "who": { "options_from": { "dataset": "d", "value": "id", "cache": "1h" } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": ["x"] } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ answers.who }}" } } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ answers.nope }}" } } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ secrets.key }}" } } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ user.password }}" } } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ answers }}" } } } }),
+            json!({ "who": { "options_from": { "action": "d/a", "with": { "a": "{{ oops(" } } } }),
+        ] {
+            assert!(check(&schema, &bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn lookup_inputs_are_resolved_once_answered() {
+        let lookup: OptionsFrom = serde_json::from_value(json!({
+            "action": "dir/listUsers",
+            "with": { "dept": "{{ answers.dept }}", "by": "{{ user.email }}",
+                      "org": "{{ org.id }}", "top": 5, "label": "Dept {{ answers.dept }}" } }))
+        .unwrap();
+        assert_eq!(lookup.answer_fields(), BTreeSet::from(["dept".to_owned()]));
+        let org = Uuid::from_u128(7);
+        let mut cx = LookupContext {
+            org_id: org,
+            user: Some(LookupUser {
+                id: Uuid::from_u128(1),
+                email: "ada@example.com".into(),
+                name: "Ada".into(),
+            }),
+            answers: json!({}),
+        };
+        assert_eq!(
+            resolve_inputs(&lookup, &cx).unwrap(),
+            None,
+            "not answered yet"
+        );
+        cx.answers = json!({ "dept": " " });
+        assert_eq!(resolve_inputs(&lookup, &cx).unwrap(), None, "blank");
+        cx.answers = json!({ "dept": "Sales" });
+        assert_eq!(
+            resolve_inputs(&lookup, &cx).unwrap(),
+            Some(
+                json!({ "dept": "Sales", "by": "ada@example.com", "org": org.to_string(),
+                         "top": 5, "label": "Dept Sales" })
+            )
+        );
+        let plain: OptionsFrom = serde_json::from_value(json!({ "action": "d/a" })).unwrap();
+        assert_eq!(resolve_inputs(&plain, &cx).unwrap(), Some(json!({})));
+    }
+
+    #[test]
+    fn cache_keys_follow_settings_inputs_and_user_reads() {
+        let ui = |with: Json| json!({ "who": { "options_from": { "action": "d/a", "cache": "1h", "with": with } } });
+        let schema = json!({ "type": "object", "properties": { "who": { "type": "string" } } });
+        let plain = form(schema.clone(), ui(json!({ "top": 5 })));
+        let lookup = options_from(&plain.ui, "who").unwrap();
+        let (ada, bob) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)));
+        let inputs = json!({ "top": 5 });
+        let key = cache_key(&plain, "who", &lookup, &inputs, ada);
+        assert_eq!(key.len(), 32);
+        assert_eq!(
+            key,
+            cache_key(&plain, "who", &lookup, &inputs, bob),
+            "shared when not per person"
+        );
+        assert_ne!(
+            key,
+            cache_key(&plain, "who", &lookup, &json!({ "top": 6 }), ada)
+        );
+        let changed = form(schema.clone(), ui(json!({ "top": 5, "x": 1 })));
+        assert_ne!(
+            key,
+            cache_key(&changed, "who", &lookup, &inputs, ada),
+            "settings changed"
+        );
+        let personal = form(schema, ui(json!({ "me": "{{ user.id }}" })));
+        let lookup = options_from(&personal.ui, "who").unwrap();
+        assert_ne!(
+            cache_key(&personal, "who", &lookup, &inputs, ada),
+            cache_key(&personal, "who", &lookup, &inputs, bob),
+            "per person when the inputs read user"
+        );
     }
 
     #[test]

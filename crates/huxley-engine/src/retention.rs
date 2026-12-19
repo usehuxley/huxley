@@ -194,6 +194,10 @@ impl Engine {
         sqlx::query("DELETE FROM portal_email_links WHERE expires_at <= now()")
             .execute(&mut *tx)
             .await?;
+        // Expired cached form choices (sc-180).
+        sqlx::query("DELETE FROM form_option_cache WHERE expires_at <= now()")
+            .execute(&mut *tx)
+            .await?;
         out.ai_calls = sqlx::query(
             "DELETE FROM ai_calls WHERE created_at < now() - make_interval(days => $1)",
         )

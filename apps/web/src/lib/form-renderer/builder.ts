@@ -3,7 +3,14 @@
  * form's JSON Schema and UI hints. Schema details the builder doesn't edit
  * (e.g. `minLength`, `pattern`) are kept as they were.
  */
-import { PHONE_PATTERN, fieldsOf, isDisplay, type FieldKind, type Tone } from '@usehuxley/ui';
+import {
+	PHONE_PATTERN,
+	answersRead,
+	fieldsOf,
+	isDisplay,
+	type FieldKind,
+	type Tone
+} from '@usehuxley/ui';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -38,9 +45,54 @@ export interface Lookup {
 	items: string;
 	value: string;
 	label: string;
-	/** `with` and anything else, kept as it was. */
+	/** The action's inputs (`with`): values, or expressions such as `{{ answers.dept }}`. */
+	with: Obj;
+	/** How long the choices are kept (`5m`, `1h`, `1d`), or '' for not at all. */
+	cache: string;
+	/** Anything else, kept as it was. */
 	extra: Obj;
 }
+
+/** One input of an action a lookup can use. */
+export interface LookupInput {
+	name: string;
+	required: boolean;
+	/** Its JSON Schema type, when known (`string`, `integer`…). */
+	type?: string;
+	description?: string;
+}
+
+/** A read-only (GET) integration action a field's choices can come from. */
+export interface LookupAction {
+	/** `<integration>/<action>`. */
+	action: string;
+	integration: string;
+	integrationName: string;
+	name: string;
+	group?: string | null;
+	description?: string | null;
+	inputs: LookupInput[];
+}
+
+/** How long looked-up choices can be kept, for the designer. */
+export const CACHE_OPTIONS = [
+	{ value: '', label: 'Off (Look Up Every Time)' },
+	{ value: '5m', label: '5 Minutes' },
+	{ value: '15m', label: '15 Minutes' },
+	{ value: '1h', label: '1 Hour' },
+	{ value: '1d', label: '1 Day' }
+];
+
+/** What a lookup's inputs can read besides answers, as `{{ … }}`. */
+export const LOOKUP_CONTEXT = [
+	{ value: 'user.email', label: 'Your Email' },
+	{ value: 'user.name', label: 'Your Name' },
+	{ value: 'user.id', label: 'Your User ID' },
+	{ value: 'org.id', label: 'Organization ID' }
+];
+
+/** The non-answer names lookup inputs may read. */
+const CONTEXT_NAMES = new Set(LOOKUP_CONTEXT.map((c) => c.value));
 
 /** Hint keys the builder sets; others are kept. */
 const MANAGED_HINTS = [
@@ -60,13 +112,15 @@ const shownValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v
 
 function lookupOf(v: unknown): Lookup | null {
 	if (!isObj(v)) return null;
-	const { action, connection, items, value, label, ...extra } = v;
+	const { action, connection, items, value, label, with: inputs, cache, ...extra } = v;
 	return {
 		action: text(action),
 		connection: text(connection),
 		items: text(items),
 		value: text(value),
 		label: text(label),
+		with: isObj(inputs) ? { ...inputs } : {},
+		cache: text(cache),
 		extra
 	};
 }
@@ -301,10 +355,16 @@ export function definitionOf(
 				['connection', l.connection],
 				['items', l.items],
 				['value', l.value],
-				['label', l.label]
+				['label', l.label],
+				['cache', l.cache]
 			] as const) {
 				if (v.trim()) lookup[k] = v.trim();
 			}
+			// Inputs left empty aren't sent.
+			const inputs = Object.fromEntries(
+				Object.entries(l.with).filter(([, v]) => v !== '' && v !== undefined && v !== null)
+			);
+			if (Object.keys(inputs).length) lookup.with = inputs;
 			hint.options_from = lookup;
 		}
 		if (Object.keys(hint).length) ui[field.name] = hint;
@@ -330,11 +390,57 @@ export function nameFrom(label: string, taken: string[]): string {
 	return name;
 }
 
-/** Problems that would stop the form saving, by field index. */
-export function problemsOf(fields: BuilderField[]): Map<number, string> {
+/** What's wrong with a field's lookup, if anything. */
+function lookupProblem(
+	field: BuilderField,
+	fields: BuilderField[],
+	actions: LookupAction[] | undefined
+): string | undefined {
+	const l = field.lookup;
+	if (!l) return undefined;
+	if (!/^[^/\s]+\/[^/\s]+$/.test(l.action.trim())) {
+		return l.action.trim() ? 'The action is <integration>/<action>.' : 'Choose an action.';
+	}
+	const action = actions?.find((a) => a.action === l.action.trim());
+	if (actions && !action) {
+		return 'Choose a read-only action this organization can use.';
+	}
+	const missing = action?.inputs.find(
+		(input) => input.required && [undefined, null, ''].includes(l.with[input.name] as never)
+	);
+	if (missing) return `Give the action its ${missing.name} input.`;
+	for (const v of Object.values(l.with)) {
+		if (typeof v !== 'string') continue;
+		for (const block of v.match(/\{\{[\s\S]*?\}\}/g) ?? []) {
+			for (const m of block.matchAll(/\b([a-z]+)\.([A-Za-z_][A-Za-z0-9_]*)/g)) {
+				const [ref, root, key] = m;
+				if (root === 'answers') {
+					if (key === field.name || !fields.some((g) => g.name === key && !isDisplay(g.kind))) {
+						return `${ref} isn’t another question on this form.`;
+					}
+				} else if ((root === 'user' || root === 'org') && !CONTEXT_NAMES.has(ref)) {
+					return `${ref} isn’t something a lookup can read.`;
+				}
+			}
+		}
+	}
+	return undefined;
+}
+
+/** The fields a lookup's inputs read the answers of. */
+export const lookupReads = (lookup: Lookup | null): string[] =>
+	lookup ? answersRead(lookup.with) : [];
+
+/**
+ * Problems that would stop the form saving, by field index. With
+ * `actions` (those the form's organization can use), a lookup's action
+ * and its required inputs are checked too.
+ */
+export function problemsOf(fields: BuilderField[], actions?: LookupAction[]): Map<number, string> {
 	const problems = new Map<number, string>();
 	fields.forEach((f, i) => {
 		const target = fields.find((g) => g.name === f.showIf?.field);
+		const lookupIssue = hasOptions(f.kind) ? lookupProblem(f, fields, actions) : undefined;
 		if (!/^[a-z][a-z0-9_]{0,63}$/.test(f.name)) {
 			problems.set(i, 'The name needs lowercase letters, digits and underscores.');
 		} else if (f.name === 'order') {
@@ -351,12 +457,8 @@ export function problemsOf(fields: BuilderField[]): Map<number, string> {
 			problems.set(i, 'The step needs to be more than 0.');
 		} else if (f.showIf && target && isDisplay(target.kind)) {
 			problems.set(i, 'Choose a question for when to show this one.');
-		} else if (
-			hasOptions(f.kind) &&
-			f.lookup &&
-			!/^[^/\s]+\/[^/\s]+$/.test(f.lookup.action.trim())
-		) {
-			problems.set(i, 'The action is <integration>/<action>.');
+		} else if (lookupIssue) {
+			problems.set(i, lookupIssue);
 		} else if (hasOptions(f.kind) && !f.lookup && !f.options.some((o) => o.trim())) {
 			problems.set(i, 'Add at least one choice.');
 		} else if (

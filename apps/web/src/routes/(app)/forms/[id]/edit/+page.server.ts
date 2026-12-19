@@ -5,7 +5,52 @@ import { deleteAction } from '#lib/server/archive.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { loadFolders } from '#lib/server/folders.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
+import type { LookupAction } from '#lib/form-renderer/builder.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The read-only (GET) integration actions the form's organization can
+ * use, for the designer's lookup pickers; `null` when they can't be read
+ * (the designer then takes an action by name).
+ */
+async function lookupActions(
+	event: Parameters<PageServerLoad>[0],
+	orgId: string
+): Promise<LookupAction[] | null> {
+	const { data } = await api(event).GET('/api/v1/integrations/actions', {
+		params: { query: { orgId, schemas: true } }
+	});
+	if (!data) return null;
+	return data
+		.filter((a) => a.method.toUpperCase() === 'GET' && !a.deprecated)
+		.map((a) => {
+			const inputSchema: unknown = a.inputSchema;
+			const props =
+				isObj(inputSchema) && isObj(inputSchema.properties) ? inputSchema.properties : {};
+			return {
+				action: a.action,
+				integration: a.integration,
+				integrationName: a.integrationName,
+				name: a.name,
+				group: a.group ?? null,
+				description: a.description ?? null,
+				inputs: a.inputs.map((name) => {
+					const schema = isObj(props[name]) ? props[name] : {};
+					return {
+						name,
+						required: a.required.includes(name),
+						...(typeof schema.type === 'string' ? { type: schema.type } : {}),
+						...(typeof schema.description === 'string'
+							? { description: schema.description.slice(0, 300) }
+							: {})
+					};
+				})
+			};
+		});
+}
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
@@ -22,6 +67,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!found.data) error(503, 'Could not load the form.');
 	return {
 		form: found.data,
+		lookupActions: await lookupActions(event, found.data.orgId),
 		submissions: submissions.data ?? [],
 		links: links.data ?? [],
 		versions: versions.data ?? [],

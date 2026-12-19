@@ -39,6 +39,7 @@ export { toast, type Toast, type ToastTone } from './toast.svelte';
 export { default as FormRenderer } from './form/FormRenderer.svelte';
 export {
 	answersOf,
+	answersRead,
 	DISPLAY_KINDS,
 	fieldsOf,
 	isDisplay,
