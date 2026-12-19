@@ -30,6 +30,19 @@ test('login page renders the sign-in form', async ({ page }) => {
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
 
+test('sign-in pages sit on the grid backdrop, in both themes', async ({ page }) => {
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		for (const path of ['/login', '/forgot-password']) {
+			await page.goto(path);
+			const grid = page.locator('main > .grid-backdrop');
+			await expect(grid).toHaveAttribute('aria-hidden', 'true');
+			await expect(grid).toHaveCSS('background-image', /linear-gradient/);
+			await expect(grid).toHaveCSS('background-size', '48px 48px');
+		}
+	}
+});
+
 test.describe('with the API', () => {
 	test.skip(!fullStack, 'set E2E_EMAIL and E2E_PASSWORD with a running API');
 
