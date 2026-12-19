@@ -259,4 +259,22 @@ mod tests {
             assert!(e.contains(why), "{bad}: {e}");
         }
     }
+
+    #[test]
+    fn form_lookups_round_trip() {
+        // A looked-up field with inputs that read answers and the person,
+        // and cached choices (sc-180): kept exactly through YAML.
+        let flat = json!({ "name": "People", "description": null,
+            "schema": { "type": "object", "properties": {
+                "dept": { "type": "string" }, "who": { "type": "string" } } },
+            "ui": { "order": ["dept", "who"], "who": { "options_from": {
+                "action": "dir/listPeople", "connection": "main", "cache": "1h",
+                "with": { "dept": "{{ answers.dept }}", "by": "{{ user.email }}", "top": 5 },
+                "items": "value", "value": "id", "label": "displayName" } } } });
+        let text = to_file(ItemKind::Form, "people", &flat).unwrap();
+        assert!(text.contains("cache: 1h"), "{text}");
+        let back = parse(ItemKind::Form, Some("people"), &text).unwrap();
+        assert_eq!(back["ui"], flat["ui"]);
+        assert_eq!(back["schema"], flat["schema"]);
+    }
 }

@@ -1338,17 +1338,36 @@ async fn script_steps_show_where_they_ran_and_their_logs() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// A vendor API listing users at `GET /users`, plus a `POST /users`.
+/// Calls to the vendor's `GET /people`.
+static PEOPLE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A vendor API listing users at `GET /users`, plus a `POST /users`, and
+/// people by department at `GET /people?dept=`.
 async fn vendor() -> u16 {
-    let app = axum::Router::new().route(
-        "/users",
-        axum::routing::get(|| async {
-            axum::Json(json!({ "value": [
-                { "id": "u1", "displayName": "Ada Lovelace" },
-                { "id": "u2", "displayName": "Grace Hopper" } ] }))
-        })
-        .post(|| async { axum::Json(json!({})) }),
-    );
+    let app = axum::Router::new()
+        .route(
+            "/users",
+            axum::routing::get(|| async {
+                axum::Json(json!({ "value": [
+                    { "id": "u1", "displayName": "Ada Lovelace" },
+                    { "id": "u2", "displayName": "Grace Hopper" } ] }))
+            })
+            .post(|| async { axum::Json(json!({})) }),
+        )
+        .route(
+            "/people",
+            axum::routing::get(
+                |axum::extract::Query(q): axum::extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    PEOPLE_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let dept = q.get("dept").cloned().unwrap_or_default();
+                    axum::Json(json!([
+                        { "id": format!("{dept}-1"), "name": format!("First of {dept}") },
+                        { "id": format!("{dept}-2"), "name": format!("Second of {dept}") } ]))
+                },
+            ),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -1402,7 +1421,9 @@ async fn lookup_app(s: &Setup) -> (axum::Router, String) {
     let spec = format!(
         "openapi: 3.0.3\ninfo: {{ title: Dir, version: '1' }}\nservers: [ {{ url: 'http://127.0.0.1:{port}' }} ]\n\
          paths:\n  /users:\n    get: {{ operationId: listUsers, responses: {{ '200': {{ description: ok }} }} }}\n\
-         \x20   post: {{ operationId: createUser, responses: {{ '200': {{ description: ok }} }} }}\n"
+         \x20   post: {{ operationId: createUser, responses: {{ '200': {{ description: ok }} }} }}\n\
+         \x20 /people:\n    get: {{ operationId: listPeople, parameters: [ {{ name: dept, in: query, required: true, schema: {{ type: string }} }} ], \
+         responses: {{ '200': {{ description: ok }} }} }}\n"
     );
     let ctx = RequestContext::system(Via::System);
     // The org's first data key audits on its own: make it first.
@@ -1548,6 +1569,113 @@ async fn forms_show_fields_conditionally_and_look_up_choices() {
         problem["detail"].as_str().unwrap().contains("read-only"),
         "{problem}"
     );
+}
+
+#[tokio::test]
+async fn looked_up_choices_read_answers_and_are_cached() {
+    use std::sync::atomic::Ordering;
+    let Some(s) = setup().await else { return };
+    let (app, integration) = lookup_app(&s).await;
+    let form = json!({ "orgId": s.org, "publish": true, "form": {
+        "key": key("people"), "name": "People",
+        "schema": { "type": "object", "required": ["dept", "who"], "properties": {
+            "dept": { "type": "string" }, "who": { "type": "string" } } },
+        "ui": { "who": { "options_from": {
+            "action": format!("{integration}/listPeople"), "cache": "1h",
+            "with": { "dept": "{{ answers.dept | lower }}" },
+            "value": "id", "label": "name" } } } } });
+    let (status, created) = call(&app, "POST", "/api/v1/forms", &s.owner, Some(form)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let options = |query: &str| format!("/api/v1/forms/{id}/fields/who/options?{query}");
+    let calls = || PEOPLE_CALLS.load(Ordering::SeqCst);
+    let before = calls();
+
+    // Nothing until the department is answered.
+    let (status, choices) = call(&app, "GET", &options(""), &s.owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{choices}");
+    assert_eq!(choices, json!([]));
+    assert_eq!(calls(), before);
+
+    // The answer goes into the action's inputs; the second time comes from the cache.
+    let sales = options("answers=%7B%22dept%22%3A%22Sales%22%7D");
+    for _ in 0..2 {
+        let (status, choices) = call(&app, "GET", &sales, &s.owner, None).await;
+        assert_eq!(status, StatusCode::OK, "{choices}");
+        assert_eq!(
+            choices,
+            json!([{ "value": "sales-1", "label": "First of sales" },
+                   { "value": "sales-2", "label": "Second of sales" }])
+        );
+    }
+    assert_eq!(calls(), before + 1, "cached");
+    // Refresh looks them up again; another department is its own entry.
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("{sales}&refresh=true"),
+        &s.owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(calls(), before + 2);
+    let (_, choices) = call(
+        &app,
+        "GET",
+        &options("answers=%7B%22dept%22%3A%22Eng%22%7D"),
+        &s.owner,
+        None,
+    )
+    .await;
+    assert_eq!(choices[0]["value"], "eng-1");
+    assert_eq!(calls(), before + 3);
+    let rows: Vec<Uuid> =
+        sqlx::query_scalar("SELECT org_id FROM form_option_cache WHERE form_id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .fetch_all(&s.pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        vec![s.org, s.org],
+        "kept for the organization they're for"
+    );
+
+    // Submitting checks against the same (cached) choices, with its own answers.
+    let submit = format!("/api/v1/forms/{id}/submissions");
+    let (status, problem) = call(
+        &app,
+        "POST",
+        &submit,
+        &s.owner,
+        Some(json!({ "answers": { "dept": "Sales", "who": "eng-1" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "answers/who");
+    let (status, submitted) = call(
+        &app,
+        "POST",
+        &submit,
+        &s.owner,
+        Some(json!({ "answers": { "dept": "Sales", "who": "sales-2" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{submitted}");
+    assert_eq!(calls(), before + 3, "submits used the cache");
+
+    // Answers that aren't a JSON object are refused.
+    let (status, _) = call(&app, "GET", &options("answers=%5B1%5D"), &s.owner, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A lookup reading something it can't is refused when saved.
+    let (status, problem) = call(&app, "PUT", &format!("/api/v1/forms/{id}/draft"), &s.owner,
+        Some(json!({ "revision": created["revision"], "schema": created["schema"],
+                     "ui": { "who": { "options_from": { "action": format!("{integration}/listPeople"),
+                                                        "with": { "dept": "{{ secrets.x }}" } } } } }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(problem.to_string().contains("secrets.x"), "{problem}");
 }
 
 /// A published "Sign up" form (and its workflows): its id, key, and body.

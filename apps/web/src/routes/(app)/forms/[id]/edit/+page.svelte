@@ -87,7 +87,7 @@
 				: v
 		);
 	let built = $derived(definitionOf(fields, item.draftUi));
-	let problems = $derived(problemsOf(fields));
+	let problems = $derived(problemsOf(fields, data.lookupActions ?? undefined));
 	// What gets saved and previewed: the designer's, or the YAML text.
 	let typed = $derived(mode === 'yaml' ? specOf(yamlText) : undefined);
 	let schema = $derived(mode === 'designer' ? built.schema : typed?.schema);
@@ -400,6 +400,7 @@
 			schema={built.schema}
 			ui={built.ui}
 			optionsUrl={previewOptions}
+			lookupActions={data.lookupActions}
 			{overview}
 			preview={previewing}
 			corner={modes}

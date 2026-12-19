@@ -96,7 +96,16 @@
 							checked={field.lookup !== null}
 							onchange={(e) =>
 								(field.lookup = e.currentTarget.checked
-									? { action: '', connection: '', items: '', value: '', label: '', extra: {} }
+									? {
+											action: '',
+											connection: '',
+											items: '',
+											value: '',
+											label: '',
+											with: {},
+											cache: '',
+											extra: {}
+										}
 									: null)}
 						/>
 						Choices from an integration

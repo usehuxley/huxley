@@ -7,9 +7,10 @@ import {
 	newField,
 	nameFrom,
 	problemsOf,
-	type BuilderField
+	type BuilderField,
+	type LookupAction
 } from './builder.ts';
-import { PHONE_PATTERN, answersOf, fieldsOf } from '@usehuxley/ui';
+import { PHONE_PATTERN, answersOf, answersRead, fieldsOf } from '@usehuxley/ui';
 
 const field = (over: Partial<BuilderField>): BuilderField => ({
 	name: 'x',
@@ -86,6 +87,71 @@ describe('form builder', () => {
 			type: 'object',
 			properties: { team: { type: 'boolean', title: 'Team?' } }
 		});
+	});
+
+	it('edits a lookup’s inputs and cache, and checks them against the actions', () => {
+		const schema = {
+			type: 'object',
+			properties: { dept: { type: 'string' }, who: { type: 'string' }, note: { type: 'string' } }
+		};
+		const ui = {
+			who: {
+				options_from: {
+					action: 'dir/listPeople',
+					with: { dept: '{{ answers.dept }}', top: 5 },
+					cache: '1h',
+					value: 'id'
+				}
+			}
+		};
+		const fields = builderFieldsOf(schema, ui);
+		const who = fields.find((f) => f.name === 'who')!;
+		expect(who.lookup).toMatchObject({ with: { dept: '{{ answers.dept }}', top: 5 }, cache: '1h' });
+		expect(definitionOf(fields, ui).ui.who).toEqual(ui.who);
+		// Empty inputs and no cache are left out.
+		who.lookup!.with.top = '';
+		who.lookup!.cache = '';
+		expect(definitionOf(fields, ui).ui.who).toEqual({
+			options_from: { action: 'dir/listPeople', with: { dept: '{{ answers.dept }}' }, value: 'id' }
+		});
+		// The renderer learns which answers the lookup reads, and that it caches.
+		const rendered = fieldsOf(schema, ui).find((f) => f.name === 'who')!;
+		expect(rendered.lookupReads).toEqual(['dept']);
+		expect(rendered.lookupCached).toBe(true);
+		expect(answersRead({ a: 'answers.x', b: ['{{ answers.y | lower }} {{ answers.y }}'] })).toEqual(
+			['y']
+		);
+
+		const actions: LookupAction[] = [
+			{
+				action: 'dir/listPeople',
+				integration: 'dir',
+				integrationName: 'Directory',
+				name: 'List People',
+				inputs: [
+					{ name: 'dept', required: true, type: 'string' },
+					{ name: 'top', required: false, type: 'integer' }
+				]
+			}
+		];
+		const at = fields.indexOf(who);
+		expect(problemsOf(fields, actions).get(at)).toBeUndefined();
+		who.lookup!.with = {};
+		expect(problemsOf(fields, actions).get(at)).toMatch('dept input');
+		who.lookup!.with = { dept: '{{ answers.who }}' };
+		expect(problemsOf(fields, actions).get(at)).toMatch('answers.who');
+		who.lookup!.with = { dept: '{{ answers.nope }}' };
+		expect(problemsOf(fields, actions).get(at)).toMatch('answers.nope');
+		who.lookup!.with = { dept: '{{ user.password }}' };
+		expect(problemsOf(fields, actions).get(at)).toMatch('user.password');
+		who.lookup!.with = { dept: '{{ user.email }}-{{ org.id }}' };
+		expect(problemsOf(fields, actions).get(at)).toBeUndefined();
+		who.lookup!.action = 'dir/gone';
+		expect(problemsOf(fields, actions).get(at)).toMatch('read-only action');
+		// Without the list (it couldn't be read), only the shape is checked.
+		expect(problemsOf(fields).get(at)).toBeUndefined();
+		who.lookup!.action = '';
+		expect(problemsOf(fields).get(at)).toBe('Choose an action.');
 	});
 
 	it('keeps and edits show_if and options_from', () => {
