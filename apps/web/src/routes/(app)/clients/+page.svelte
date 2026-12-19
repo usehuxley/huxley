@@ -2,7 +2,13 @@
 	import CompanyList from '#lib/crm/CompanyList.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 </script>
 
-<CompanyList kind="client" companies={data.companies} search={data.search} />
+<CompanyList
+	kind="client"
+	companies={data.companies}
+	search={data.search}
+	parents={data.parents}
+	createError={form?.create?.message}
+/>

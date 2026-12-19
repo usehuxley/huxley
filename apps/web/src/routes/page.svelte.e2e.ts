@@ -22,7 +22,10 @@ test('responses carry a content security policy', async ({ request }) => {
 
 test('login page renders the sign-in form', async ({ page }) => {
 	await page.goto('/login');
-	await expect(page.getByRole('heading', { name: 'Sign in to Huxley' })).toBeVisible();
+	// The heading is for screen readers only; nothing visible says "Sign In to Huxley".
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign In to Huxley' })).toHaveClass(
+		/\bsr-only\b/
+	);
 	await expect(page.getByLabel('Email')).toBeVisible();
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
@@ -38,6 +41,19 @@ test('the favicon is the Huxley robot', async ({ page, request }) => {
 		const response = await request.get(href);
 		expect(response.status(), href).toBe(200);
 		expect(response.headers()['content-type'], href).toMatch(/^image\//);
+	}
+});
+
+test('sign-in pages sit on the grid backdrop, in both themes', async ({ page }) => {
+	for (const scheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme: scheme });
+		for (const path of ['/login', '/forgot-password']) {
+			await page.goto(path);
+			const grid = page.locator('main > .grid-backdrop');
+			await expect(grid).toHaveAttribute('aria-hidden', 'true');
+			await expect(grid).toHaveCSS('background-image', /linear-gradient/);
+			await expect(grid).toHaveCSS('background-size', '48px 48px');
+		}
 	}
 });
 

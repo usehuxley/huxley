@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { Button, Field, Input } from '@usehuxley/ui';
+	import { Button, Field, GridBackdrop, Input } from '@usehuxley/ui';
 	import { isCancelled, passkeysSupported, postJson, usePasskey } from '#lib/passkey.ts';
 	import type { PageProps } from './$types';
 
@@ -89,7 +89,10 @@
 	<title>Sign in · Huxley</title>
 </svelte:head>
 
-<main class="flex min-h-screen items-center justify-center bg-bg px-4">
+<main
+	class="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-bg px-4"
+>
+	<GridBackdrop />
 	<div class="w-full max-w-sm">
 		<div class="mb-8 flex flex-col items-center gap-3 text-center">
 			<span
@@ -98,7 +101,8 @@
 			>
 				H
 			</span>
-			<h1 class="text-xl font-semibold text-fg">Sign in to Huxley</h1>
+			<!-- No visible heading: the mark says where you are. Screen readers still get one. -->
+			<h1 class="sr-only">Sign In to Huxley</h1>
 		</div>
 
 		<div class="rounded-card border border-border bg-surface p-6 shadow-card">

@@ -93,16 +93,17 @@ A hidden field isn't required, and **its answer is dropped**, also when what hid
 
 ## Choices from an integration
 
-A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field and tick **From an integration** under its choices. In the YAML, use the hint:
+A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field, tick **From an integration** under its choices, then pick the **Integration** and its **Action** from those the form's organization can use. In the YAML, use the hint:
 
 ```json
 "options_from": {
   "action": "msgraph/listUsers",
   "connection": "contoso",
-  "with": { "$top": 100 },
+  "with": { "$top": 100, "$filter": "department eq '{{ answers.department }}'" },
   "items": "value",
   "value": "id",
-  "label": "displayName"
+  "label": "displayName",
+  "cache": "1h"
 }
 ```
 
@@ -110,7 +111,29 @@ A choice field can take its choices from a **read-only (GET) integration action*
 - `value` and `label` are paths within each item.
 - `connection` is optional; the default is the nearest connection the organization may use, as for actions.
 
-The choices are looked up for the organization the form is being filled in for, with up to 1,000 per field. On submit, Huxley looks them up again, so an answer must be one of the current choices. Actions other than GET are refused, so filling a form in can't change anything.
+The choices are looked up for the organization the form is being filled in for, with up to 1,000 per field. On submit, Huxley looks them up again (or uses the cached ones, below), so an answer must be one of the current choices. Actions other than GET are refused, so filling a form in can't change anything.
+
+### The action's inputs
+
+If the action has inputs (its parameters), the designer lists them under the action; required ones are marked. Each takes a value, or an expression in `{{ … }}` (the same Jinja as in workflows) that reads:
+
+| Name | What it is |
+|---|---|
+| `answers.<field>` | The answer to another question on the form, so far. |
+| `user.id`, `user.email`, `user.name` | The person filling the form in. |
+| `org.id` | The organization it's being filled in for. |
+
+The **Use…** menu next to each input fills in one of these. A field whose inputs read other answers waits for them ("Answer “Department” first.") and looks its choices up again when they change. Anything else (secrets, variables, other names) is refused when the form is saved, as is an input that reads the field's own answer. A lookup reading an answer lets whoever fills the form in choose that input, so only pass answers to inputs where that's fine.
+
+### Caching the choices
+
+`cache` keeps an action's choices for a while, so the form opens without waiting for the vendor's API: in the designer, **Keep Choices For** (5 minutes, 15 minutes, 1 hour or 1 day). In the YAML it's `<n>m`, `<n>h` or `<n>d`, from a minute to a day; leave it out to look the choices up every time.
+
+- Choices are kept **per organization** they were looked up for, and per value of the inputs (so per department, in the example above). When the inputs read `user`, they're kept **per person** too. They are never shared between organizations.
+- Changing anything in the field's `options_from` looks them up afresh; the old ones expire on their own.
+- **Refresh Choices** under the field looks them up again now (and keeps the new ones).
+- They're kept in the database, so every API server shares them. Expired ones are removed by the daily [retention sweep](operations.md#data-retention).
+- Submitting checks the answer against the same cached choices the person saw.
 
 ## Public links
 

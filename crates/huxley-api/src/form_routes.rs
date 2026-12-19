@@ -565,10 +565,22 @@ pub async fn submit(
     let form = load(&state, &authed, id).await?;
     let org_id = submit_org(&state, &authed, &form, body.org_id).await?;
     let context = action_context(&state, &authed, &form, org_id, body.context.as_ref()).await?;
-    // Looked-up choices are checked against a fresh lookup.
-    huxley_forms::check_choices(&state.engine, &form, &body.answers, org_id)
-        .await
-        .map_err(map_err)?;
+    // Looked-up choices are checked against a fresh (or still cached) lookup.
+    let scope = authed.scope(&state).await?;
+    let cache = huxley_forms::OptionCache {
+        db: &state.db,
+        scope: &scope,
+        refresh: false,
+    };
+    huxley_forms::check_choices(
+        &state.engine,
+        cache,
+        &form,
+        &body.answers,
+        &lookup_context(&authed, org_id, JsonValue::Null),
+    )
+    .await
+    .map_err(map_err)?;
     // The workflows usually live above the submitter's scope.
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
@@ -608,10 +620,35 @@ pub async fn submit(
 pub struct OptionsQuery {
     /// The organization it's being filled in for (default: the form's).
     pub org_id: Option<Uuid>,
+    /// The answers so far, as a JSON object: for lookups whose inputs read
+    /// `answers.<field>`.
+    pub answers: Option<String>,
+    /// Look the choices up again even if the field keeps them cached.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+/// What a lookup's inputs can read: the person, the organization, answers.
+fn lookup_context(
+    authed: &Authed,
+    org_id: Uuid,
+    answers: JsonValue,
+) -> huxley_forms::LookupContext {
+    let user = &authed.user.auth.user;
+    huxley_forms::LookupContext {
+        org_id,
+        user: Some(huxley_forms::LookupUser {
+            id: user.id,
+            email: user.email.clone(),
+            name: user.display_name.clone(),
+        }),
+        answers,
+    }
 }
 
 /// A field's choices, looked up through its `options_from` action for the
-/// organization the form is being filled in for.
+/// organization the form is being filled in for. A field that caches its
+/// choices answers from the cache until they expire (or `refresh`).
 #[utoipa::path(get, path = "/api/v1/forms/{id}/fields/{name}/options", operation_id = "form_field_options", tag = "forms",
     params(("id" = Uuid, Path), ("name" = String, Path), OptionsQuery),
     responses((status = 200, body = Vec<Choice>),
@@ -625,9 +662,31 @@ pub async fn options(
 ) -> ApiResult<Json<Vec<Choice>>> {
     let form = load(&state, &authed, id).await?;
     let org_id = submit_org(&state, &authed, &form, query.org_id).await?;
-    let choices = huxley_forms::options(&state.engine, &form, &name, org_id)
-        .await
-        .map_err(map_err)?;
+    let answers = match query.answers.as_deref().filter(|a| !a.is_empty()) {
+        None => JsonValue::Object(serde_json::Map::new()),
+        Some(text) => match serde_json::from_str::<JsonValue>(text) {
+            Ok(object @ JsonValue::Object(_)) => object,
+            _ => {
+                return Err(ApiError::validation()
+                    .with_field_error("/answers", "the answers so far, as a JSON object"));
+            }
+        },
+    };
+    let scope = authed.scope(&state).await?;
+    let cache = huxley_forms::OptionCache {
+        db: &state.db,
+        scope: &scope,
+        refresh: query.refresh,
+    };
+    let choices = huxley_forms::options(
+        &state.engine,
+        cache,
+        &form,
+        &name,
+        &lookup_context(&authed, org_id, answers),
+    )
+    .await
+    .map_err(map_err)?;
     Ok(Json(choices))
 }
 

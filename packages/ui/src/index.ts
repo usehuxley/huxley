@@ -25,10 +25,12 @@ export {
 	type Currency
 } from './currency';
 export { default as Select, type SelectOption } from './components/Select.svelte';
+export { default as Switch } from './components/Switch.svelte';
 export { default as Tabs, type TabItem } from './components/Tabs.svelte';
 export { default as ThemeToggle, type ThemePreference } from './components/ThemeToggle.svelte';
 export { default as Toaster } from './components/Toaster.svelte';
 export { default as Workbench } from './components/Workbench.svelte';
+export { default as GridBackdrop } from './components/GridBackdrop.svelte';
 export { default as HuxleyMark } from './components/HuxleyMark.svelte';
 export { default as UserMenu } from './components/UserMenu.svelte';
 export type { Space, SpaceMenuGroup, SpaceMenuItem } from './workbench';
@@ -37,6 +39,7 @@ export { toast, type Toast, type ToastTone } from './toast.svelte';
 export { default as FormRenderer } from './form/FormRenderer.svelte';
 export {
 	answersOf,
+	answersRead,
 	DISPLAY_KINDS,
 	fieldsOf,
 	isDisplay,
