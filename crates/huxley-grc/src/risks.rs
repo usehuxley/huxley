@@ -533,6 +533,8 @@ pub struct RiskFilter {
     /// Only those above the matrix's appetite.
     #[serde(default)]
     pub over_appetite: bool,
+    /// Searches the title, category and organization's name.
+    pub q: Option<String>,
 }
 
 /// Risks the scope sees, highest current score first.
@@ -557,6 +559,14 @@ pub async fn list(conn: &mut PgConnection, f: &RiskFilter) -> GrcResult<Vec<Risk
     } else if !f.closed {
         sql.push_str(" AND r.status <> 'closed'");
     }
+    let search = crate::search_pattern(f.q.as_deref());
+    if search.is_some() {
+        let n = next();
+        let _ = write!(
+            sql,
+            " AND (r.title ILIKE ${n} OR r.category ILIKE ${n} OR o.name ILIKE ${n})"
+        );
+    }
     sql.push_str(" LIMIT 1000");
     let mut q = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql));
     if let Some(o) = f.org_id {
@@ -569,6 +579,9 @@ pub async fn list(conn: &mut PgConnection, f: &RiskFilter) -> GrcResult<Vec<Risk
         q = q.bind(v);
     }
     if let Some(s) = f.status {
+        q = q.bind(s);
+    }
+    if let Some(s) = search {
         q = q.bind(s);
     }
     let rows = q.fetch_all(&mut *conn).await?;

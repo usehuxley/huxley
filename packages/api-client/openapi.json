@@ -3641,6 +3641,15 @@
 						"schema": {
 							"type": "boolean"
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the title and the client's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
 					}
 				],
 				"responses": {
@@ -3866,6 +3875,15 @@
 						"required": false,
 						"schema": {
 							"type": "boolean"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the title and the client's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],
@@ -4305,6 +4323,15 @@
 						"required": false,
 						"schema": {
 							"type": "boolean"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the client's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],
@@ -5527,6 +5554,15 @@
 					{
 						"name": "category",
 						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the question, key and category.",
 						"required": false,
 						"schema": {
 							"type": "string"
@@ -18863,6 +18899,53 @@
 			"get": {
 				"tags": ["compliance"],
 				"operationId": "list_controls",
+				"parameters": [
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the ref, name and category.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "category",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "active",
+						"in": "query",
+						"description": "Only active (`true`) or inactive (`false`) ones.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "frameworkId",
+						"in": "query",
+						"description": "Only those mapped to a requirement of this framework.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "unmapped",
+						"in": "query",
+						"description": "Only those mapped to no requirement.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
 				"responses": {
 					"200": {
 						"content": {
@@ -19520,6 +19603,15 @@
 						"schema": {
 							"type": "boolean"
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the title, category and organization's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
 					}
 				],
 				"responses": {
@@ -19893,6 +19985,15 @@
 						"required": false,
 						"schema": {
 							"type": "boolean"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the program's and the organization's names.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],
@@ -21332,6 +21433,15 @@
 						"schema": {
 							"type": "boolean"
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the title, category and organization's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
 					}
 				],
 				"responses": {
@@ -21636,6 +21746,15 @@
 						"required": false,
 						"schema": {
 							"type": "boolean"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Searches the vendor's name, what they provide and the organization's name.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],

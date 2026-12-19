@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_grc::builtin::{self, BuiltIn};
-use huxley_grc::controls::{self, Control, ControlDetail, ControlInput, MapInput};
+use huxley_grc::controls::{self, Control, ControlDetail, ControlFilter, ControlInput, MapInput};
 use huxley_grc::format::Overrides;
 use huxley_grc::frameworks::{
     self, FrameworkInfo, Imported, RequirementDetail, RequirementFilter, RequirementHit,
@@ -367,15 +367,16 @@ pub async fn get_requirement(
 }
 
 #[utoipa::path(get, path = "/api/v1/grc/controls", tag = "compliance",
-    responses((status = 200, body = Vec<Control>)))]
+    params(ControlFilter), responses((status = 200, body = Vec<Control>)))]
 pub async fn list_controls(
     State(state): State<AppState>,
     authed: Authed,
+    Query(filter): Query<ControlFilter>,
 ) -> ApiResult<Json<Vec<Control>>> {
     reader(&state, &authed).await?;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            controls::list(tx).await
+            controls::list(tx, &filter).await
         })
         .await?,
     ))

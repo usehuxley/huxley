@@ -1,9 +1,21 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Building2, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -14,6 +26,14 @@
 		const t = data.templates.find((x) => x.key === template);
 		if (t) title = t.title;
 	});
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	let filtering = $derived(Boolean(data.q || data.orgId));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, org: undefined });
+	}
 	const STATUS: Record<string, string> = {
 		draft: 'Draft',
 		published: 'Published',
@@ -43,21 +63,42 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex items-center gap-2">
-		<label for="org" class="sr-only">Organization</label>
-		<Select
-			id="org"
-			name="org"
-			value={data.orgId}
-			options={[{ value: '', label: 'Every organization' }, ...data.orgs]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search policies"
+			placeholder="Search titles, categories and organizations"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<Button type="submit">Show</Button>
-	</form>
+		{#if data.orgs.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				single
+				options={data.orgs}
+				selected={data.orgId ? [data.orgId] : []}
+				onchange={(selected: string[]) => refilter({ org: selected[0] })}
+			/>
+		{/if}
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.policies.length === 0}
 		<EmptyState
-			title="No policies yet"
-			description="Start one from a template, such as acceptable use or backup."
+			title={filtering ? 'No policies match' : 'No policies yet'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Start one from a template, such as acceptable use or backup.'}
 		/>
 	{:else}
 		<Card>

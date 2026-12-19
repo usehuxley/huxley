@@ -83,6 +83,18 @@ pub(crate) fn required(field: &str, value: &str, max: usize) -> GrcResult<String
     text(field, Some(value), max)?.ok_or_else(|| GrcError::invalid(field, "required"))
 }
 
+/// A list search as an ILIKE pattern (`%q%`, its wildcards escaped), or
+/// `None` when blank.
+pub(crate) fn search_pattern(q: Option<&str>) -> Option<String> {
+    let q = q.map(str::trim).filter(|q| !q.is_empty())?;
+    Some(format!(
+        "%{}%",
+        q.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    ))
+}
+
 /// Whether a delete failed because something still refers to the row
 /// (`ON DELETE RESTRICT` raises 23001, `NO ACTION` 23503).
 pub(crate) fn in_use(e: &dyn sqlx::error::DatabaseError) -> bool {

@@ -1,9 +1,20 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Building2, CircleDot, Plus } from '@lucide/svelte';
+	import {
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -13,6 +24,20 @@
 	$effect(() => {
 		if (starting && !versionId) versionId = data.versions[0]?.id ?? '';
 	});
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists the active ones. */
+	const STATUS_OPTIONS = [
+		{ value: 'active', label: 'Active' },
+		{ value: 'archived', label: 'Including Archived' }
+	];
+	let filtering = $derived(Boolean(data.filters.q || data.filters.orgId || data.filters.archived));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, org: undefined, archived: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -29,29 +54,60 @@
 				Each client's (and your own) compliance against the frameworks they follow.
 			</p>
 		</div>
-		<div class="ml-auto flex items-center gap-3">
-			<form method="GET" class="flex items-center gap-2">
-				<label class="flex items-center gap-2 text-sm text-fg">
-					<input
-						type="checkbox"
-						name="archived"
-						checked={data.archived}
-						onchange={(e) => e.currentTarget.form?.requestSubmit()}
-					/> Include archived
-				</label>
-			</form>
-			{#if data.canCreate}
+		{#if data.canCreate}
+			<div class="ml-auto">
 				<Button variant="primary" onclick={() => (starting = true)}>
 					<Plus size={16} /> Start a Program
 				</Button>
-			{/if}
-		</div>
+			</div>
+		{/if}
+	</div>
+
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search programs"
+			placeholder="Search programs and organizations"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		{#if data.orgs.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				single
+				options={data.orgs}
+				selected={data.filters.orgId ? [data.filters.orgId] : []}
+				onchange={(selected: string[]) => refilter({ org: selected[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUS_OPTIONS}
+			selected={[data.filters.archived ? 'archived' : 'active']}
+			onchange={(selected: string[]) =>
+				refilter({ archived: selected[0] === 'archived' ? 'on' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
 	</div>
 
 	{#if data.programs.length === 0}
 		<EmptyState
-			title="No compliance programs yet"
-			description="Start one for a client, or for your MSP, and choose the frameworks it follows."
+			title={filtering ? 'No programs match' : 'No compliance programs yet'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Start one for a client, or for your MSP, and choose the frameworks it follows.'}
 		/>
 	{:else}
 		<Card>

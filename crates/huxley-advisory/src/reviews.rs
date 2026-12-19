@@ -354,6 +354,8 @@ pub struct ReviewFilter {
     /// Only those being prepared or ready.
     #[serde(default)]
     pub upcoming: bool,
+    /// Searches the title and the client's name.
+    pub q: Option<String>,
 }
 
 pub async fn list(
@@ -363,11 +365,13 @@ pub async fn list(
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{REVIEWS} WHERE ($1::uuid IS NULL OR b.org_id = $1) AND ($2::uuid IS NULL OR b.owner_id = $2) \
            AND (NOT $3 OR b.status IN ('preparing', 'ready')) \
+           AND ($4::text IS NULL OR b.title ILIKE $4 OR o.name ILIKE $4) \
          ORDER BY b.status IN ('preparing', 'ready') DESC, coalesce(b.meeting_at::date, b.due_on, b.period_end) DESC LIMIT 500"
     )))
     .bind(f.org_id)
     .bind(f.owner_id)
     .bind(f.upcoming)
+    .bind(crate::search_pattern(f.q.as_deref()))
     .fetch_all(conn)
     .await?)
 }
@@ -759,6 +763,7 @@ pub async fn assemble(
                     &huxley_grc::programs::ProgramFilter {
                         org_id: Some(org),
                         archived: false,
+                        ..Default::default()
                     },
                 )
                 .await

@@ -2710,3 +2710,123 @@ async fn vendors_keep_documents_risks_and_reminders() {
     )
     .await;
 }
+
+/// The compliance lists search by name or title (`?q=`, case and
+/// wildcards ignored), alongside their other filters.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one search per list
+async fn compliance_lists_search_by_q() {
+    let Some(s) = setup().await else { return };
+    let stamp = unique("Zebra").replace(' ', "-");
+    let get = async |uri: String| s.ok("GET", &uri, None, StatusCode::OK).await;
+    let ids = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // Controls: by ref, name or category, and by status.
+    let mut controls = Vec::new();
+    for (name, category) in [
+        (format!("{stamp} MFA"), "Identity"),
+        ("Backups".to_owned(), "Recovery"),
+    ] {
+        let c = s
+            .ok(
+                "POST",
+                "/api/v1/grc/controls",
+                Some(json!({ "ref": unique("Q").replace(' ', "-"), "name": name, "category": category })),
+                StatusCode::CREATED,
+            )
+            .await;
+        controls.push(c["id"].as_str().unwrap().to_owned());
+    }
+    let found = get(format!("/api/v1/grc/controls?q={}", stamp.to_lowercase())).await;
+    assert_eq!(ids(&found), vec![controls[0].clone()]);
+    let found = get(format!("/api/v1/grc/controls?q={stamp}&category=Recovery")).await;
+    assert_eq!(ids(&found), Vec::<String>::new());
+    let found = get(format!("/api/v1/grc/controls?q={stamp}&active=false")).await;
+    assert_eq!(ids(&found), Vec::<String>::new());
+    let found = get(format!("/api/v1/grc/controls?q={stamp}&unmapped=true")).await;
+    assert_eq!(ids(&found), vec![controls[0].clone()]);
+    // `%` and `_` are searched for, not wildcards.
+    let found = get("/api/v1/grc/controls?q=%25".to_owned()).await;
+    assert!(!ids(&found).contains(&controls[0]));
+
+    // Programs, by their name or the organization's.
+    let mut programs = Vec::new();
+    for name in [format!("{stamp} program"), "Other program".to_owned()] {
+        let p = s
+            .ok(
+                "POST",
+                "/api/v1/grc/programs",
+                Some(json!({ "orgId": s.client, "name": name })),
+                StatusCode::CREATED,
+            )
+            .await;
+        programs.push(p["id"].as_str().unwrap().to_owned());
+    }
+    let found = get(format!("/api/v1/grc/programs?orgId={}&q={stamp}", s.client)).await;
+    assert_eq!(ids(&found), vec![programs[0].clone()]);
+    let found = get(format!("/api/v1/grc/programs?q={stamp}")).await;
+    assert_eq!(ids(&found), vec![programs[0].clone()]);
+
+    // Risks.
+    let mut risks = Vec::new();
+    for title in [format!("{stamp} ransomware"), "Flood".to_owned()] {
+        let r = s
+            .ok(
+                "POST",
+                "/api/v1/grc/risks",
+                Some(json!({
+                    "orgId": s.client, "title": title, "inherentLikelihood": 2, "inherentImpact": 2,
+                })),
+                StatusCode::CREATED,
+            )
+            .await;
+        risks.push(r["id"].as_str().unwrap().to_owned());
+    }
+    let found = get(format!("/api/v1/grc/risks?orgId={}&q={stamp}", s.client)).await;
+    assert_eq!(ids(&found["risks"]), vec![risks[0].clone()]);
+    let all = get(format!("/api/v1/grc/risks?orgId={}", s.client)).await;
+    assert_eq!(all["risks"].as_array().unwrap().len(), 2);
+
+    // Policies.
+    let mut policies = Vec::new();
+    for title in [format!("{stamp} acceptable use"), "Backup".to_owned()] {
+        let p = s
+            .ok(
+                "POST",
+                "/api/v1/grc/policies",
+                Some(json!({ "orgId": s.client, "title": title })),
+                StatusCode::CREATED,
+            )
+            .await;
+        policies.push(p["id"].as_str().unwrap().to_owned());
+    }
+    let found = get(format!("/api/v1/grc/policies?orgId={}&q={stamp}", s.client)).await;
+    assert_eq!(ids(&found), vec![policies[0].clone()]);
+
+    // Vendors, by name or what they provide.
+    let mut vendors = Vec::new();
+    for (name, service) in [
+        (format!("{stamp} Backups"), "Offsite backup"),
+        (unique("Mailer"), "Email"),
+    ] {
+        let v = s
+            .ok(
+                "POST",
+                "/api/v1/grc/vendors",
+                Some(json!({ "orgId": s.client, "name": name, "criticality": "low", "service": service })),
+                StatusCode::CREATED,
+            )
+            .await;
+        vendors.push(v["id"].as_str().unwrap().to_owned());
+    }
+    let found = get(format!("/api/v1/grc/vendors?orgId={}&q={stamp}", s.client)).await;
+    assert_eq!(ids(&found), vec![vendors[0].clone()]);
+    let found = get(format!("/api/v1/grc/vendors?orgId={}&q=email", s.client)).await;
+    assert_eq!(ids(&found), vec![vendors[1].clone()]);
+}

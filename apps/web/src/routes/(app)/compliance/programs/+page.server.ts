@@ -8,9 +8,14 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	complianceAccess(user);
 	const client = api(event);
-	const archived = event.url.searchParams.get('archived') === 'on';
+	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
+	const orgId = params.get('org') || undefined;
+	const archived = params.get('archived') === 'on';
 	const [programs, frameworks, orgs] = await Promise.all([
-		client.GET('/api/v1/grc/programs', { params: { query: { archived } } }),
+		client.GET('/api/v1/grc/programs', {
+			params: { query: { archived, orgId, q: q || undefined } }
+		}),
 		client.GET('/api/v1/grc/frameworks'),
 		client.GET('/api/v1/orgs')
 	]);
@@ -19,7 +24,7 @@ export const load: PageServerLoad = async (event) => {
 	const all = orgs.data ?? [];
 	return {
 		programs: programs.data,
-		archived,
+		filters: { q, orgId: orgId ?? '', archived },
 		// Each framework's current version, to start a program with.
 		versions: (frameworks.data ?? []).flatMap((f) => {
 			const v = f.versions.find((x) => x.current) ?? f.versions[0];

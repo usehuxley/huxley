@@ -11,10 +11,13 @@ export const load: PageServerLoad = async (event) => {
 	const access = advisoryAccess(user);
 	const client = api(event);
 	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
 	const category = params.get('category') || undefined;
 	const inactive = params.get('retired') === 'on';
 	const [standards, all, tiers, rules, templates, cadences] = await Promise.all([
-		client.GET('/api/v1/advisory/standards', { params: { query: { category, inactive } } }),
+		client.GET('/api/v1/advisory/standards', {
+			params: { query: { category, inactive, q: q || undefined } }
+		}),
 		client.GET('/api/v1/advisory/standards', { params: { query: { inactive: true } } }),
 		client.GET('/api/v1/advisory/tiers'),
 		client.GET('/api/v1/advisory/lifecycle-rules'),
@@ -30,7 +33,7 @@ export const load: PageServerLoad = async (event) => {
 		rules: rules.data ?? [],
 		templates: (templates.data ?? []).filter((t) => t.active),
 		cadences: cadences.data ?? [],
-		filters: { category: category ?? '', retired: inactive },
+		filters: { q, category: category ?? '', retired: inactive },
 		...access
 	};
 };

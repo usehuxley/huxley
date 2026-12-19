@@ -67,6 +67,18 @@ pub(crate) fn required(field: &str, value: &str, max: usize) -> AdvisoryResult<S
     text(field, Some(value), max)?.ok_or_else(|| AdvisoryError::invalid(field, "required"))
 }
 
+/// A list search as an ILIKE pattern (`%q%`, its wildcards escaped), or
+/// `None` when blank.
+pub(crate) fn search_pattern(q: Option<&str>) -> Option<String> {
+    let q = q.map(str::trim).filter(|q| !q.is_empty())?;
+    Some(format!(
+        "%{}%",
+        q.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    ))
+}
+
 /// Dates as `YYYY-MM-DD`.
 pub(crate) mod date {
     time::serde::format_description!(ymd, Date, "[year]-[month]-[day]");

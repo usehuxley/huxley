@@ -13,13 +13,14 @@ export const load: PageServerLoad = async (event) => {
 	complianceAccess(user);
 	const client = api(event);
 	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
 	const orgId = params.get('org') || undefined;
 	const status = STATUSES.find((s) => s === params.get('status'));
 	const overAppetite = params.get('over') === 'on';
 	const vendorId = params.get('vendor') || undefined;
 	const [risks, matrices, orgs, vendors] = await Promise.all([
 		client.GET('/api/v1/grc/risks', {
-			params: { query: { orgId, status, overAppetite, vendorId } }
+			params: { query: { orgId, status, overAppetite, vendorId, q: q || undefined } }
 		}),
 		client.GET('/api/v1/grc/risk-matrices'),
 		client.GET('/api/v1/orgs'),
@@ -41,7 +42,13 @@ export const load: PageServerLoad = async (event) => {
 				.map((o) => ({ value: o.id, label: `${o.name} (your MSP)` }))
 		],
 		vendors: (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name, orgId: v.orgId })),
-		filters: { orgId: orgId ?? '', status: status ?? '', overAppetite, vendorId: vendorId ?? '' },
+		filters: {
+			q,
+			orgId: orgId ?? '',
+			status: status ?? '',
+			overAppetite,
+			vendorId: vendorId ?? ''
+		},
 		canManage: user.grantedPermissions.includes('risk:manage')
 	};
 };
