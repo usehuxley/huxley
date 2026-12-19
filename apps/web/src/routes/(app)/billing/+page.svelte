@@ -1,15 +1,41 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Receipt, Search } from '@lucide/svelte';
-	import { Badge, Button, Card, EmptyState, Input, toast } from '@usehuxley/ui';
-	import { money } from '#lib/billing/labels.ts';
+	import { Building2, CalendarRange, Receipt } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		DateRangeFilter,
+		EmptyState,
+		FilterMenu,
+		SearchBox,
+		toast
+	} from '@usehuxley/ui';
+	import { billingPeriods, lastMonth, money } from '#lib/billing/labels.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let picked = $state<string[]>([]);
 	let total = $derived(data.unbilled.reduce((t, u) => t + Number(u.total), 0));
 	let currency = $derived(data.unbilled[0]?.currency ?? 'USD');
+
+	// Search and filters are in the address: the server finds the clients.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	const PERIODS = billingPeriods();
+	const usual = lastMonth();
+	let filtering = $derived(Boolean(data.q));
+	let changed = $derived(Boolean(data.q || data.from !== usual.from || data.to !== usual.to));
+	/** The clients shown, when a search narrows them (billing them, not everyone). */
+	let shownClients = $derived([...new Set(data.unbilled.map((u) => u.orgId))]);
+	/** Those picked that are still shown (a search may hide some). */
+	let chosen = $derived(picked.filter((id) => shownClients.includes(id)));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, from: undefined, to: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -32,21 +58,50 @@
 		</div>
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-end gap-2">
-		<input type="hidden" name="org" value={data.orgId} />
-		<label class="text-sm text-fg">
-			From <Input name="from" type="date" value={data.from} class="w-40" />
-		</label>
-		<label class="text-sm text-fg">
-			To <Input name="to" type="date" value={data.to} class="w-40" />
-		</label>
-		<Button type="submit"><Search size={16} /> Show</Button>
-	</form>
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search clients"
+			placeholder="Search by client"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		{#if data.providers.length > 1}
+			<FilterMenu
+				label="Provider"
+				icon={Building2}
+				single
+				options={data.providers}
+				selected={[data.orgId]}
+				onchange={(selected: string[]) => refilter({ org: selected[0] })}
+			/>
+		{/if}
+		<DateRangeFilter
+			label="Period"
+			icon={CalendarRange}
+			from={data.from}
+			to={data.to}
+			presets={PERIODS}
+			clearable={false}
+			onchange={(from: string, to: string) => refilter({ from, to })}
+		/>
+		{#if changed}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.unbilled.length === 0}
 		<EmptyState
-			title="Nothing to bill"
-			description="No billable time, deliveries, recurring charges or project fees in this period."
+			title={filtering ? 'No clients match' : 'Nothing to bill'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'No billable time, deliveries, recurring charges or project fees in this period.'}
 		/>
 	{:else}
 		<form
@@ -64,6 +119,11 @@
 			<input type="hidden" name="orgId" value={data.orgId} />
 			<input type="hidden" name="from" value={data.from} />
 			<input type="hidden" name="to" value={data.to} />
+			{#if filtering && chosen.length === 0}
+				{#each shownClients as id (id)}
+					<input type="hidden" name="clients" value={id} />
+				{/each}
+			{/if}
 			<section class="overflow-x-auto rounded-card border border-border bg-surface">
 				<table class="w-full text-left text-sm" aria-label="Unbilled">
 					<thead class="border-b border-border text-xs font-bold text-fg-subtle">
@@ -127,9 +187,11 @@
 			{#if data.canWrite}
 				<div class="mt-3 flex items-center gap-3">
 					<Button type="submit" variant="primary">
-						{picked.length
-							? `Bill ${picked.length} Client${picked.length === 1 ? '' : 's'}`
-							: 'Bill Everyone'}
+						{chosen.length
+							? `Bill ${chosen.length} Client${chosen.length === 1 ? '' : 's'}`
+							: filtering
+								? `Bill ${shownClients.length} Client${shownClients.length === 1 ? '' : 's'}`
+								: 'Bill Everyone'}
 					</Button>
 					<span class="text-sm text-fg-subtle">
 						Draft invoices are made for review; nothing is sent yet.

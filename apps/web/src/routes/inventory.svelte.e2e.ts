@@ -116,6 +116,35 @@ test.describe('inventory', () => {
 		await expect(page.getByLabel('Totals')).toContainText('4');
 		await expect(page.getByText('Running low')).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Movements' })).toContainText('Used');
+
+		// The list's search and filters: typing searches, a filter applies as
+		// it's picked, and both are in the address.
+		await page.goto('/inventory');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const items = page.getByRole('table', { name: 'Items' });
+		await page.getByLabel('Search items').fill(`SSD-${stamp}`);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=SSD-${stamp}`));
+		await expect(items.getByRole('row')).toHaveCount(2);
+		await page.getByRole('button', { name: 'Stock', exact: true }).click();
+		await page.getByLabel('Filter by stock').getByRole('checkbox', { name: 'Running Low' }).click();
+		await expect(page).toHaveURL(/[?&]low=1/);
+		await expect(items).toContainText(`SSD ${stamp}`);
+		await page.getByRole('button', { name: 'Location', exact: true }).click();
+		await page
+			.getByLabel('Filter by location')
+			.getByRole('checkbox', { name: `Main ${stamp}` })
+			.click();
+		await expect(page).toHaveURL(/[?&]location=/);
+		await page.reload();
+		await expect(page.getByLabel('Search items')).toHaveValue(`SSD-${stamp}`);
+		await expect(page.getByRole('button', { name: 'Stock: Running Low' })).toBeVisible();
+		await expect(page.getByRole('button', { name: `Location: Main ${stamp}` })).toBeVisible();
+		await expect(items).toContainText(`SSD ${stamp}`);
+		await page.getByLabel('Search items').fill(`nothing-${stamp}`);
+		await expect(page.getByText('No items match')).toBeVisible();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/low=|location=|q=/);
+		await expect(page.getByLabel('Search items')).toHaveValue('');
 	});
 
 	test('a purchase order is drafted, ordered and received into stock', async ({ page }) => {
@@ -165,7 +194,23 @@ test.describe('inventory', () => {
 		await vendor.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
 		await openFromMenu(page, 'Vendors');
-		await expect(page.getByRole('list', { name: 'Vendors' })).toContainText(`Ingram ${stamp}`);
+		const vendors = page.getByRole('list', { name: 'Vendors' });
+		await expect(vendors).toContainText(`Ingram ${stamp}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByLabel('Search vendors').fill(`ingram ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=ingram/);
+		await expect(vendors.getByRole('listitem')).toHaveCount(1);
+		await expect(page.getByRole('button', { name: 'Status: Active' })).toBeVisible();
+		await page.getByRole('button', { name: 'Status: Active' }).click();
+		await page
+			.getByLabel('Filter by status')
+			.getByRole('checkbox', { name: 'Include Turned Off' })
+			.click();
+		await expect(page).toHaveURL(/[?&]all=on/);
+		await page.reload();
+		await expect(page.getByLabel('Search vendors')).toHaveValue(`ingram ${stamp}`);
+		await expect(page.getByRole('button', { name: 'Status: Include Turned Off' })).toBeVisible();
+		await expect(vendors).toContainText(`Ingram ${stamp}`);
 
 		await openFromMenu(page, 'Purchasing');
 		await page.getByRole('button', { name: 'New Order' }).click();
@@ -191,6 +236,24 @@ test.describe('inventory', () => {
 		await order.getByLabel('Their order reference').fill(`SO-${stamp}`);
 		await order.getByRole('button', { name: 'Mark Ordered' }).click();
 		await expect(page.getByText('Ordered', { exact: true })).toBeVisible();
+
+		// Purchasing's search and status filter, kept in the address.
+		await openFromMenu(page, 'Purchasing');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const orders = page.getByRole('table', { name: 'Purchase orders' });
+		await page.getByLabel('Search orders').fill(`Ingram ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=Ingram/);
+		await expect(orders.getByRole('row')).toHaveCount(2);
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Draft' }).click();
+		await expect(page).toHaveURL(/[?&]status=draft/);
+		await expect(page.getByText('No orders match')).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Search orders')).toHaveValue(`Ingram ${stamp}`);
+		await page.getByRole('button', { name: 'Status: Draft' }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Ordered' }).click();
+		await expect(page).toHaveURL(/[?&]status=ordered/);
+		await orders.getByRole('link', { name: new RegExp(`Ingram ${stamp}`) }).click();
 
 		await page.getByRole('button', { name: 'Receive' }).click();
 		const receive = page.getByRole('dialog', { name: 'Receive a delivery' });

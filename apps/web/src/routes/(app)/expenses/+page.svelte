@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
+	import { CircleDot, Plus, Users } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
-	import { Button, Card, Input, Select, toast } from '@usehuxley/ui';
+	import { Button, Card, FilterMenu, Input, SearchBox, toast } from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import ExpenseDialog from '#lib/expenses/ExpenseDialog.svelte';
 	import ExpenseList from '#lib/expenses/ExpenseList.svelte';
 	import { EXPENSE_STATUSES, money } from '#lib/expenses/labels.ts';
@@ -10,6 +11,22 @@
 
 	let { data }: PageProps = $props();
 	let open = $state(false);
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	/** No "whose" chosen lists your own. */
+	const MINE = 'mine';
+	const WHOSE = [
+		{ value: MINE, label: 'Mine' },
+		{ value: 'everyone', label: 'Everyone' }
+	];
+	const STATUSES = EXPENSE_STATUSES.map((s) => ({ ...s }));
+	let filtering = $derived(Boolean(data.q || data.status || data.everyone));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, who: undefined, status: undefined });
+	}
 	let toPayBack = $derived(
 		data.entries
 			.filter((e) => e.reimbursable && e.userId === data.me && e.status !== 'reimbursed')
@@ -47,29 +64,44 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2">
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search expenses"
+			placeholder="Description, vendor, category, client"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
 		{#if data.canReadAll}
-			<label for="who" class="sr-only">Whose</label>
-			<Select
-				id="who"
-				name="who"
-				value={data.everyone ? 'everyone' : ''}
-				options={[
-					{ value: '', label: 'Mine' },
-					{ value: 'everyone', label: 'Everyone' }
-				]}
+			<FilterMenu
+				label="Whose"
+				icon={Users}
+				single
+				options={WHOSE}
+				selected={[data.everyone ? 'everyone' : MINE]}
+				onchange={(selected: string[]) =>
+					refilter({ who: selected[0] === 'everyone' ? 'everyone' : undefined })}
 			/>
 		{/if}
-		<label for="status" class="sr-only">Status</label>
-		<Select
-			id="status"
-			name="status"
-			value={data.status}
-			options={[{ value: '', label: 'Any status' }, ...EXPENSE_STATUSES.map((s) => ({ ...s }))]}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUSES}
+			selected={data.status ? [data.status] : []}
+			onchange={(selected: string[]) => refilter({ status: selected[0] })}
 		/>
-		<Button type="submit">Show</Button>
-		<a href={resolve('/(app)/expenses')} class="text-sm text-fg-muted hover:text-fg">Clear</a>
-	</form>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if !data.everyone && ready.length > 0}
 		<Card
@@ -115,7 +147,13 @@
 	{/if}
 
 	<Card>
-		<ExpenseList entries={data.entries} me={data.me} showWho={data.everyone} showWhere />
+		<ExpenseList
+			entries={data.entries}
+			me={data.me}
+			showWho={data.everyone}
+			showWhere
+			empty={data.q || data.status ? 'No expenses match.' : 'None yet.'}
+		/>
 	</Card>
 </div>
 

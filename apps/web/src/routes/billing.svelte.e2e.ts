@@ -105,10 +105,25 @@ test.describe('billing', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Billing');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Billing');
-		await page.getByLabel('From', { exact: true }).fill(weekAgo);
-		await page.getByLabel('To', { exact: true }).fill(today);
-		await page.getByRole('button', { name: 'Show' }).click();
+		// The period, a range of days in the filters, and a search by client:
+		// both applied as they change and kept in the address.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Period: Last Month' }).click();
+		const period = page.getByLabel('Filter by period');
+		await period.getByLabel('From', { exact: true }).fill(weekAgo);
+		await expect(page).toHaveURL(new RegExp(`[?&]from=${weekAgo}`));
+		await period.getByLabel('To', { exact: true }).fill(today);
+		await expect(page).toHaveURL(new RegExp(`[?&]to=${today}`));
+		await page.keyboard.press('Escape');
+		await expect(
+			page.getByRole('button', { name: `Period: ${weekAgo} to ${today}` })
+		).toBeVisible();
+		await page.getByLabel('Search clients').fill(`Billed ${stamp}`);
+		await expect(page).toHaveURL(/[?&]q=Billed/);
 		const unbilled = page.getByRole('table', { name: 'Unbilled' });
+		await expect(unbilled.getByRole('row')).toHaveCount(3);
+		await page.reload();
+		await expect(page.getByLabel('Search clients')).toHaveValue(`Billed ${stamp}`);
 		const row = unbilled.getByRole('row').filter({ hasText: `Billed ${stamp}` });
 		await expect(row).toContainText('$300.00');
 		await row.getByRole('checkbox').check();

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
+	import { Building2, CircleDot, Plus } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -10,15 +10,33 @@
 		Dialog,
 		EmptyState,
 		Field,
+		FilterMenu,
 		Input,
+		SearchBox,
 		Select
 	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { VENDOR_CRITICALITY, criticalityTone, label } from '#lib/compliance/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let adding = $state(false);
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists the vendors in use. */
+	const ACTIVE = 'active';
+	const STATUSES = [
+		{ value: ACTIVE, label: 'Active' },
+		{ value: 'all', label: 'Include Turned Off' }
+	];
+	let filtering = $derived(Boolean(data.filters.q || data.filters.clientId || data.filters.all));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, client: undefined, all: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -46,29 +64,50 @@
 		</div>
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2">
-		<label for="q" class="sr-only">Name</label>
-		<Input id="q" name="q" value={data.filters.q} placeholder="Name" class="w-56" />
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search vendors"
+			placeholder="Search by name"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
 		{#if data.clients.length > 0}
-			<label for="client" class="sr-only">Client</label>
-			<Select
-				id="client"
-				name="client"
-				value={data.filters.clientId}
-				options={[{ value: '', label: 'Any client' }, ...data.clients]}
+			<FilterMenu
+				label="Client"
+				icon={Building2}
+				single
+				options={data.clients}
+				selected={data.filters.clientId ? [data.filters.clientId] : []}
+				onchange={(selected: string[]) => refilter({ client: selected[0] })}
 			/>
 		{/if}
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="all" checked={data.filters.all} /> Include turned off
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUSES}
+			selected={[data.filters.all ? 'all' : ACTIVE]}
+			onchange={(selected: string[]) => refilter({ all: selected[0] === 'all' ? 'on' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	<Card>
 		{#if data.vendors.length === 0}
 			<EmptyState
-				title="No vendors"
-				description="Nothing matches, or none have been added yet: the distributors, suppliers and services you and your clients use."
+				title={filtering ? 'No vendors match' : 'No vendors'}
+				description={filtering
+					? 'Try another search, or clear the filters.'
+					: 'None have been added yet: the distributors, suppliers and services you and your clients use.'}
 			/>
 		{:else}
 			<ul class="divide-y divide-border" aria-label="Vendors">

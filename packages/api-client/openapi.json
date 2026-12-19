@@ -11037,6 +11037,15 @@
 							"type": "string",
 							"format": "date"
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Only the clients whose name contains this.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
 					}
 				],
 				"responses": {
@@ -17145,6 +17154,15 @@
 						"schema": {
 							"type": "string",
 							"format": "date"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Text in the description, vendor, category, person, client or project.",
+						"required": false,
+						"schema": {
+							"type": "string"
 						}
 					}
 				],

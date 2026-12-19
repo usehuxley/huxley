@@ -14,11 +14,16 @@ export const load: PageServerLoad = async (event) => {
 	const providers = (orgs.data ?? []).filter((o) => o.kind === 'provider');
 	const orgId = params.get('org') || providers[0]?.id || '';
 	const fallback = lastMonth();
-	const from = day.test(params.get('from') ?? '') ? params.get('from')! : fallback.from;
-	const to = day.test(params.get('to') ?? '') ? params.get('to')! : fallback.to;
+	let from = day.test(params.get('from') ?? '') ? params.get('from')! : fallback.from;
+	let to = day.test(params.get('to') ?? '') ? params.get('to')! : fallback.to;
+	// A start after the end (say, from the address): the whole of both days.
+	if (to < from) [from, to] = [to, from];
+	const q = params.get('q')?.trim() ?? '';
 	const [unbilled, runs, queue] = await Promise.all([
 		orgId
-			? client.GET('/api/v1/billing/unbilled', { params: { query: { orgId, from, to } } })
+			? client.GET('/api/v1/billing/unbilled', {
+					params: { query: { orgId, from, to, q: q || undefined } }
+				})
 			: null,
 		client.GET('/api/v1/billing/runs'),
 		client.GET('/api/v1/billing/sync-queue', { params: { query: { status: 'failed' } } })
@@ -35,6 +40,7 @@ export const load: PageServerLoad = async (event) => {
 		orgId,
 		from,
 		to,
+		q,
 		canWrite: user.grantedPermissions.includes('billing:write')
 	};
 };

@@ -1,13 +1,34 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus, Search } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { Gauge, MapPin, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		SearchBox,
+		Select,
+		toast
+	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { TRACKING, label, qty } from '#lib/inventory/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let stockOpen = $state(false);
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	const STOCK = [{ value: 'low', label: 'Running Low' }];
+	let filtering = $derived(Boolean(data.q || data.low || data.location));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, location: undefined, low: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -30,28 +51,51 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2" role="search">
-		<label for="location" class="sr-only">Location</label>
-		<Select
-			id="location"
-			name="location"
-			value={data.location}
-			options={[{ value: '', label: 'Every location' }, ...data.locations]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search items"
+			placeholder="SKU or name"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label for="q" class="sr-only">Search items</label>
-		<Input id="q" name="q" value={data.q} placeholder="SKU or name" class="w-56" />
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="low" value="1" checked={data.low} /> Running low
-		</label>
-		<Button type="submit"><Search size={16} /> Search</Button>
-	</form>
+		{#if data.locations.length > 0}
+			<FilterMenu
+				label="Location"
+				icon={MapPin}
+				single
+				options={data.locations}
+				selected={data.location ? [data.location] : []}
+				onchange={(selected: string[]) => refilter({ location: selected[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Stock"
+			icon={Gauge}
+			single
+			options={STOCK}
+			selected={data.low ? ['low'] : []}
+			onchange={(selected: string[]) => refilter({ low: selected[0] ? '1' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.items.length === 0}
 		<EmptyState
-			title="Nothing stocked"
-			description={data.canConfigure
-				? 'Stock a product from the catalog, then receive it into a location.'
-				: 'Items your organization stocks show here.'}
+			title={filtering ? 'No items match' : 'Nothing stocked'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: data.canConfigure
+					? 'Stock a product from the catalog, then receive it into a location.'
+					: 'Items your organization stocks show here.'}
 		/>
 	{:else}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">

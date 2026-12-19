@@ -873,3 +873,32 @@ async fn project_fees_and_milestone_amounts_are_set_and_billed() {
         .unwrap();
     assert_eq!(line["unitPrice"], "1200");
 }
+
+#[tokio::test]
+async fn unbilled_work_is_searched_by_client_name() {
+    let Some(s) = setup().await else { return };
+    let other = org(&s.pools, s.provider, huxley_orgs::OrgKind::Client, "Globex").await;
+    let period = |q: &str| {
+        format!(
+            "/api/v1/billing/unbilled?orgId={}&from=2026-01-01&to=2026-01-31{q}",
+            s.provider
+        )
+    };
+    let ids = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["orgId"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    s.rate("100.00").await;
+    s.time("2026-01-10", 60).await;
+    let all = s.get(&period("")).await;
+    assert!(ids(&all).contains(&s.acme.to_string()), "{all}");
+    let acme = s.get(&period("&q=aCmE")).await;
+    assert_eq!(ids(&acme), vec![s.acme.to_string()], "{acme}");
+    assert!(!ids(&acme).contains(&other.to_string()));
+    // LIKE wildcards are matched as themselves.
+    let none = s.get(&period("&q=%25")).await;
+    assert_eq!(ids(&none), Vec::<String>::new(), "{none}");
+}

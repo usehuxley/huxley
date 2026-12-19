@@ -40158,6 +40158,8 @@ export interface operations {
 				orgId: string;
 				from: string;
 				to: string;
+				/** @description Only the clients whose name contains this. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -44577,6 +44579,8 @@ export interface operations {
 				status?: components['schemas']['ExpenseStatus'];
 				from?: string;
 				to?: string;
+				/** @description Text in the description, vendor, category, person, client or project. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
