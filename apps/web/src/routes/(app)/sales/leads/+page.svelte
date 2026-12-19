@@ -1,8 +1,19 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus, Search } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { CircleDot, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { picklistOptions } from '#lib/picklists/options.ts';
 	import { LEAD_STATUSES, label, leadTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
@@ -13,6 +24,14 @@
 	$effect(() => {
 		if (form?.message) adding = true;
 	});
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	let filtering = $derived(Boolean(data.q || data.status));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, status: undefined });
+	}
 	const person = (l: { firstName?: string | null; lastName?: string | null }) =>
 		[l.firstName, l.lastName].filter(Boolean).join(' ');
 </script>
@@ -37,23 +56,40 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2" role="search">
-		<label for="status" class="sr-only">Status</label>
-		<Select
-			id="status"
-			name="status"
-			value={data.status}
-			options={[{ value: '', label: 'Any status' }, ...LEAD_STATUSES.map((s) => ({ ...s }))]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search leads"
+			placeholder="Company, person or email"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label for="q" class="sr-only">Search leads</label>
-		<Input id="q" name="q" value={data.q} placeholder="Company, person or email" class="w-64" />
-		<Button type="submit"><Search size={16} /> Search</Button>
-	</form>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={[...LEAD_STATUSES]}
+			selected={data.status ? [data.status] : []}
+			onchange={(s: string[]) => refilter({ status: s[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.leads.length === 0}
 		<EmptyState
-			title="No leads"
-			description="Leads you capture, or that arrive from forms and the API, show here."
+			title={filtering ? 'No leads match' : 'No leads'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Leads you capture, or that arrive from forms and the API, show here.'}
 		/>
 	{:else}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">

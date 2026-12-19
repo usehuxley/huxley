@@ -3,9 +3,37 @@ import { api } from '#lib/server/api.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const { data, response } = await api(event).GET('/api/v1/projects');
-	if (response.status === 404) error(404, 'Projects are turned off.');
-	if (!data) error(response.status, 'Could not load projects.');
+	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
+	const orgId = params.get('org') ?? '';
+	const status = params.get('status') ?? '';
+	const health = params.get('health') ?? '';
+	const client = api(event);
+	const [projects, orgs] = await Promise.all([
+		client.GET('/api/v1/projects', {
+			params: {
+				query: {
+					q: q || undefined,
+					orgId: orgId || undefined,
+					status: status || undefined,
+					health: health || undefined
+				}
+			}
+		}),
+		client.GET('/api/v1/orgs')
+	]);
+	if (projects.response.status === 404) error(404, 'Projects are turned off.');
+	if (!projects.data) error(projects.response.status, 'Could not load projects.');
 	const { user } = await event.parent();
-	return { projects: data, canManage: user.grantedPermissions.includes('project:manage') };
+	return {
+		projects: projects.data,
+		q,
+		orgId,
+		status,
+		health,
+		clients: (orgs.data ?? [])
+			.filter((o) => o.kind === 'client')
+			.map((o) => ({ value: o.id, label: o.name })),
+		canManage: user.grantedPermissions.includes('project:manage')
+	};
 };

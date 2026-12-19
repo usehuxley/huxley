@@ -1,12 +1,39 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { page } from '$app/state';
+	import { Inbox, LayoutTemplate, Plus, Shapes } from '@lucide/svelte';
+	import {
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select,
+		toast
+	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { LEVELS } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	let filtering = $derived(Boolean(data.q || data.typeKey || data.queueId));
+	/** A form action that keeps the list's search and filters in the address. */
+	const action = (name: string) => {
+		const query = page.url.searchParams.toString();
+		return query ? `?${query}&/${name}` : `?/${name}`;
+	};
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, type: undefined, queue: undefined });
+	}
 
 	type Template = (typeof data.templates)[number];
 	let open = $state(false);
@@ -36,31 +63,78 @@
 </script>
 
 <svelte:head>
-	<title>Ticket templates · Huxley</title>
+	<title>Ticket Templates · Huxley</title>
 </svelte:head>
 
 <div class="flex flex-col gap-6">
-	<header>
-		<h1 class="text-2xl font-semibold text-fg">Ticket templates</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			Common tickets, set up once: choose one on New ticket and its type, title, description,
-			impact, urgency and queue are filled in.
-		</p>
-	</header>
-	<Card title="Templates">
-		{#snippet actions()}
-			<Button
-				onclick={() => {
-					editing = null;
-					open = true;
-				}}
+	<div class="flex flex-wrap items-end justify-between gap-3">
+		<div>
+			<h1 class="text-2xl font-semibold text-fg">Ticket Templates</h1>
+			<p class="mt-1 text-sm text-fg-muted">
+				Common tickets, set up once: choose one on New ticket and its type, title, description,
+				impact, urgency and queue are filled in.
+			</p>
+		</div>
+		<Button
+			variant="primary"
+			onclick={() => {
+				editing = null;
+				open = true;
+			}}
+		>
+			<Plus size={16} /> New Template
+		</Button>
+	</div>
+
+	<div class="-mb-3.5 flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search templates"
+			placeholder="Name, title or description"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		<FilterMenu
+			label="Type"
+			icon={Shapes}
+			single
+			options={typeOptions}
+			selected={data.typeKey ? [data.typeKey] : []}
+			onchange={(s: string[]) => refilter({ type: s[0] })}
+		/>
+		{#if data.queues.length > 0}
+			<FilterMenu
+				label="Queue"
+				icon={Inbox}
+				single
+				options={data.queues.map((q) => ({ value: q.id, label: q.name }))}
+				selected={data.queueId ? [data.queueId] : []}
+				onchange={(s: string[]) => refilter({ queue: s[0] })}
+			/>
+		{/if}
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
 			>
-				<Plus size={16} /> New Template
-			</Button>
-		{/snippet}
-		{#if data.templates.length === 0}
-			<p class="text-sm text-fg-muted">No templates yet.</p>
-		{:else}
+				Clear Filters
+			</button>
+		{/if}
+	</div>
+
+	{#if data.templates.length === 0}
+		<EmptyState
+			title={filtering ? 'No templates match' : 'No templates yet'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Set up the tickets you raise often, to start them in one step.'}
+		>
+			{#snippet icon()}<LayoutTemplate size={20} />{/snippet}
+		</EmptyState>
+	{:else}
+		<Card>
 			<ul class="flex flex-col divide-y divide-border" aria-label="Templates">
 				{#each data.templates as tp (tp.id)}
 					<li class="flex items-center justify-between gap-3 py-2 first:pt-0">
@@ -87,7 +161,11 @@
 							>
 								Edit
 							</Button>
-							<form method="POST" action="?/archive" use:enhance={done('Template archived.')}>
+							<form
+								method="POST"
+								action={action('archive')}
+								use:enhance={done('Template archived.')}
+							>
 								<input type="hidden" name="id" value={tp.id} />
 								<Button size="sm" type="submit" variant="ghost">Archive</Button>
 							</form>
@@ -95,14 +173,14 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</Card>
+		</Card>
+	{/if}
 </div>
 
 <Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New template'}>
 	<form
 		method="POST"
-		action="?/save"
+		action={action('save')}
 		class="flex flex-col gap-4"
 		use:enhance={done('Template saved.', () => (open = false))}
 	>

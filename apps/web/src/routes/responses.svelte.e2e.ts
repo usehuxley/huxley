@@ -104,6 +104,21 @@ test.describe('canned responses', () => {
 		await dialog.getByLabel('Description').fill('Laptop, accounts and licences.');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Template saved.')).toBeVisible();
+		await expect(dialog).toBeHidden();
+
+		// The templates are searched and filtered, kept in the address.
+		const templates = page.getByRole('list', { name: 'Templates' });
+		await page.getByLabel('Search templates').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await expect(templates.getByRole('listitem')).toHaveCount(1);
+		await page.getByRole('button', { name: 'Type', exact: true }).click();
+		await page.getByLabel('Filter by type').getByRole('checkbox', { name: 'Incident' }).click();
+		await expect(page.getByText('No templates match')).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Search templates')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Type: Incident' })).toBeVisible();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(templates).toContainText(name);
 
 		await open(page, '/tickets/new');
 		// Each choice reloads the form (a choice before the page is ready is

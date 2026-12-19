@@ -1772,6 +1772,83 @@ async fn ticket_templates_are_checked_and_managed_by_configurers() {
     );
 }
 
+/// The names a list returned.
+fn listed_names(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn ticket_templates_are_searched_and_filtered() {
+    let Some(s) = setup().await else { return };
+    let queue = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/queues",
+            Some(json!({ "orgId": s.provider, "name": unique("Hardware") })),
+        )
+        .await;
+    // A word only these two templates carry.
+    let word = unique("tpl").replace(' ', "");
+    let laptop = format!("Laptop {word}");
+    let leaver = format!("Leaver {word}");
+    s.ok(
+        &s.owner,
+        "POST",
+        "/api/v1/ticket-templates",
+        Some(json!({
+            "name": laptop, "typeKey": "service_request", "queueId": queue["id"],
+        })),
+    )
+    .await;
+    s.ok(
+        &s.owner,
+        "POST",
+        "/api/v1/ticket-templates",
+        Some(json!({
+            "name": leaver, "typeKey": "incident", "description": "Revoke access.",
+        })),
+    )
+    .await;
+    let list = |query: String| {
+        let s = &s;
+        async move {
+            listed_names(
+                &s.ok(
+                    &s.owner,
+                    "GET",
+                    &format!("/api/v1/ticket-templates?{query}"),
+                    None,
+                )
+                .await,
+            )
+        }
+    };
+    assert_eq!(
+        list(format!("q={word}")).await,
+        [laptop.clone(), leaver.clone()]
+    );
+    assert_eq!(
+        list(format!("q={}", word.to_uppercase())).await.len(),
+        2,
+        "any case"
+    );
+    assert_eq!(list(format!("q={word}&typeKey=incident")).await, [leaver]);
+    assert_eq!(
+        list(format!(
+            "q={word}&queueId={}",
+            queue["id"].as_str().unwrap()
+        ))
+        .await,
+        [laptop]
+    );
+    assert_eq!(list(format!("q={word}&typeKey=change")).await.len(), 0);
+}
+
 /// A work type by name.
 async fn work_type(s: &Setup, name: &str) -> Value {
     let types = s.ok(&s.owner, "GET", "/api/v1/work-types", None).await;
@@ -3372,6 +3449,87 @@ async fn projects_from_templates_assign_tasks_and_track_budget() {
         "{work}"
     );
     project_budget(&s, &project, &audit, &ada_cookie).await;
+}
+
+#[tokio::test]
+async fn projects_and_their_templates_are_searched_and_filtered() {
+    let Some(s) = setup().await else { return };
+    let template = onboarding_template(&s).await;
+    let word = template["name"]
+        .as_str()
+        .unwrap()
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .to_owned();
+    let templates = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/project-templates?q={word}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        listed_names(&templates),
+        [template["name"].as_str().unwrap()]
+    );
+    let other_org = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/project-templates?q={word}&orgId={}", s.acme),
+            None,
+        )
+        .await;
+    assert_eq!(listed_names(&other_org).len(), 0);
+
+    let name = |what: &str| format!("{what} {word}");
+    for (what, status) in [("Rollout", "active"), ("Migration", "planned")] {
+        let made = s
+            .ok(
+                &s.owner,
+                "POST",
+                "/api/v1/projects",
+                Some(json!({ "orgId": s.acme, "name": name(what), "startOn": "2026-12-01" })),
+            )
+            .await;
+        // New projects are active.
+        if status != "active" {
+            s.ok(
+                &s.owner,
+                "PATCH",
+                &format!("/api/v1/projects/{}", made["id"].as_str().unwrap()),
+                Some(json!({ "status": status, "version": made["version"] })),
+            )
+            .await;
+        }
+    }
+    let list = |query: String| {
+        let s = &s;
+        async move {
+            listed_names(
+                &s.ok(&s.owner, "GET", &format!("/api/v1/projects?{query}"), None)
+                    .await,
+            )
+        }
+    };
+    // Newest first.
+    assert_eq!(
+        list(format!("q={word}")).await,
+        [name("Migration"), name("Rollout")]
+    );
+    assert_eq!(
+        list(format!("q={word}&status=active")).await,
+        [name("Rollout")]
+    );
+    assert_eq!(list(format!("q={word}&health=on_track")).await.len(), 2);
+    assert_eq!(list(format!("q={word}&health=off_track")).await.len(), 0);
+    assert_eq!(
+        list(format!("q={word}&orgId={}", s.provider)).await.len(),
+        0,
+        "another company's"
+    );
 }
 
 /// Time on a task burns the budget; each threshold fires once; the portal

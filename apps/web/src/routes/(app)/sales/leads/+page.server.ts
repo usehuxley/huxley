@@ -25,7 +25,7 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		leads: leads.data,
 		status: status ?? '',
-		q: params.get('q') ?? '',
+		q: params.get('q')?.trim() ?? '',
 		providers: (orgs.data ?? [])
 			.filter((o) => o.kind === 'provider' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),

@@ -1,11 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
+	import { Activity, Building2, CircleDot, Plus } from '@lucide/svelte';
+	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { HEALTH, STATUSES, label } from '#lib/projects/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	const HEALTH_OPTIONS = Object.entries(HEALTH).map(([value, [label]]) => ({ value, label }));
+	let filtering = $derived(Boolean(data.q || data.orgId || data.status || data.health));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, org: undefined, status: undefined, health: undefined });
+	}
 </script>
 
 <svelte:head><title>Projects · Huxley</title></svelte:head>
@@ -25,8 +35,59 @@
 			{/if}
 		</div>
 	</div>
+	<div class="-mb-3.5 flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search projects"
+			placeholder="Project or client"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		{#if data.clients.length > 1}
+			<FilterMenu
+				label="Client"
+				icon={Building2}
+				single
+				options={data.clients}
+				selected={data.orgId ? [data.orgId] : []}
+				onchange={(s: string[]) => refilter({ org: s[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={[...STATUSES]}
+			selected={data.status ? [data.status] : []}
+			onchange={(s: string[]) => refilter({ status: s[0] })}
+		/>
+		<FilterMenu
+			label="Health"
+			icon={Activity}
+			single
+			options={HEALTH_OPTIONS}
+			selected={data.health ? [data.health] : []}
+			onchange={(s: string[]) => refilter({ health: s[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
+
 	{#if data.projects.length === 0}
-		<EmptyState title="No projects yet" description="Start one from a template, or from scratch." />
+		<EmptyState
+			title={filtering ? 'No projects match' : 'No projects yet'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Start one from a template, or from scratch.'}
+		/>
 	{:else}
 		<Card>
 			<ul class="flex flex-col divide-y divide-border" aria-label="Projects">

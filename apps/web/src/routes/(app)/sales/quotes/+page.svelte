@@ -1,11 +1,20 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Plus, Search } from '@lucide/svelte';
-	import { Badge, Button, EmptyState, Input, Select } from '@usehuxley/ui';
+	import { Building2, CircleDot, Plus } from '@lucide/svelte';
+	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { QUOTE_STATUSES, label, money, quoteRef, quoteTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	let filtering = $derived(Boolean(data.q || data.status || data.orgId));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, status: undefined, org: undefined });
+	}
 	// Margins come only to those who may see costs (cost:read).
 	let showMargins = $derived(data.quotes.some((q) => q.totals.firstYearCost !== undefined));
 </script>
@@ -29,21 +38,51 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2" role="search">
-		<label for="status" class="sr-only">Status</label>
-		<Select
-			id="status"
-			name="status"
-			value={data.status}
-			options={[{ value: '', label: 'Any status' }, ...QUOTE_STATUSES.map((s) => ({ ...s }))]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search quotes"
+			placeholder="Title, client or number"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label for="q" class="sr-only">Search quotes</label>
-		<Input id="q" name="q" value={data.q} placeholder="Title, client or number" class="w-64" />
-		<Button type="submit"><Search size={16} /> Search</Button>
-	</form>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={[...QUOTE_STATUSES]}
+			selected={data.status ? [data.status] : []}
+			onchange={(s: string[]) => refilter({ status: s[0] })}
+		/>
+		{#if data.clients.length > 1}
+			<FilterMenu
+				label="Client"
+				icon={Building2}
+				single
+				options={data.clients}
+				selected={data.orgId ? [data.orgId] : []}
+				onchange={(s: string[]) => refilter({ org: s[0] })}
+			/>
+		{/if}
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.quotes.length === 0}
-		<EmptyState title="No quotes" description="Quotes you draft for clients show here." />
+		<EmptyState
+			title={filtering ? 'No quotes match' : 'No quotes'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Quotes you draft for clients show here.'}
+		/>
 	{:else}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">
 			<table class="w-full text-left text-sm" aria-label="Quotes">

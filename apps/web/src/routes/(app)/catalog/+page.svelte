@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Package, Plus, Trash2 } from '@lucide/svelte';
+	import { page } from '$app/state';
+	import { CircleDot, Package, Plus, Shapes, Tag, Trash2 } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -8,11 +9,14 @@
 		Dialog,
 		EmptyState,
 		Field,
+		FilterMenu,
 		Input,
+		SearchBox,
 		Select,
 		toast,
 		CurrencySelect
 	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { components } from '@usehuxley/api-client';
 	import type { PageProps } from './$types';
 
@@ -55,14 +59,33 @@
 		}
 	}
 
-	// Filters: words, kind, category, and whether retired ones show.
-	let query = $state('');
-	let kindFilter = $state('');
-	let category = $state('');
-	let showRetired = $state(false);
+	// Filters: words, kind, category, and whether retired ones show. They
+	// are kept in the address (the whole catalog is here, so they apply
+	// as you type and pick, without loading it again).
+	let query = $state(page.url.searchParams.get('q') ?? '');
+	let kindFilter = $derived(page.url.searchParams.get('kind') ?? '');
+	let category = $derived(page.url.searchParams.get('category') ?? '');
+	/** `offered` (no choice), `retired` or `all`. */
+	const OFFERED = 'offered';
+	const STATE_OPTIONS = [
+		{ value: OFFERED, label: 'Offered' },
+		{ value: 'retired', label: 'Retired' },
+		{ value: 'all', label: 'All' }
+	];
+	let offered = $derived(page.url.searchParams.get('state') || OFFERED);
 	let categories = $derived(
 		[...new Set(data.products.map((p) => p.category).filter((c): c is string => !!c))].sort()
 	);
+	let filtering = $derived(Boolean(query.trim() || kindFilter || category || offered !== OFFERED));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, kind: undefined, category: undefined, state: undefined });
+	}
+	/** A form action that keeps the list's search and filters in the address. */
+	const action = (name: string) => {
+		const query = page.url.searchParams.toString();
+		return query ? `?${query}&/${name}` : `?/${name}`;
+	};
 	let shown = $derived(
 		data.products.filter((p) => {
 			const q = query.trim().toLowerCase();
@@ -70,7 +93,7 @@
 				return false;
 			if (kindFilter && p.kind !== kindFilter) return false;
 			if (category && p.category !== category) return false;
-			return showRetired || p.active;
+			return offered === 'all' || p.active === (offered === OFFERED);
 		})
 	);
 
@@ -178,41 +201,53 @@
 		{/if}
 	</header>
 
-	<Card>
-		<div class="mb-4 flex flex-wrap items-end gap-3">
-			<div class="w-64">
-				<Field label="Search the catalog" for="cat-search">
-					<Input id="cat-search" type="search" bind:value={query} placeholder="Name or SKU" />
-				</Field>
-			</div>
-			<div class="w-40">
-				<Field label="Kind" for="cat-kind">
-					<Select
-						id="cat-kind"
-						bind:value={kindFilter}
-						options={[{ value: '', label: 'Any' }, ...KINDS]}
-					/>
-				</Field>
-			</div>
-			{#if categories.length > 0}
-				<div class="w-48">
-					<Field label="Category" for="cat-category">
-						<Select
-							id="cat-category"
-							bind:value={category}
-							options={[
-								{ value: '', label: 'Any' },
-								...categories.map((c) => ({ value: c, label: c }))
-							]}
-						/>
-					</Field>
-				</div>
-			{/if}
-			<label class="flex items-center gap-2 pb-2 text-sm text-fg">
-				<input type="checkbox" bind:checked={showRetired} /> Show retired
-			</label>
-		</div>
+	<div class="-mb-3.5 flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search the catalog"
+			placeholder="Name or SKU"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		<FilterMenu
+			label="Kind"
+			icon={Shapes}
+			single
+			options={KINDS}
+			selected={kindFilter ? [kindFilter] : []}
+			onchange={(s: string[]) => refilter({ kind: s[0] })}
+		/>
+		{#if categories.length > 0}
+			<FilterMenu
+				label="Category"
+				icon={Tag}
+				single
+				options={categories.map((c) => ({ value: c, label: c }))}
+				selected={category ? [category] : []}
+				onchange={(s: string[]) => refilter({ category: s[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATE_OPTIONS}
+			selected={[offered]}
+			onchange={(s: string[]) => refilter({ state: s[0] === OFFERED ? undefined : s[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
+	<Card>
 		{#if shown.length === 0}
 			<EmptyState
 				title={data.products.length === 0 ? 'Nothing in the catalog yet' : 'Nothing matches'}
@@ -290,7 +325,7 @@
 <Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New product'}>
 	<form
 		method="POST"
-		action="?/save"
+		action={action('save')}
 		class="flex flex-col gap-4"
 		use:enhance={done(() => (open = false))}
 	>
@@ -405,7 +440,7 @@
 		<div class="flex justify-between gap-2">
 			<div>
 				{#if editing}
-					<Button type="submit" variant="danger" formaction="?/delete">Delete</Button>
+					<Button type="submit" variant="danger" formaction={action('delete')}>Delete</Button>
 				{/if}
 			</div>
 			<div class="flex gap-2">

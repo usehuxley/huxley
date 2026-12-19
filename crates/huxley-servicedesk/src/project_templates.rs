@@ -268,11 +268,27 @@ pub struct TemplateInput {
 
 const SELECT: &str = "SELECT id, org_id, name, description, structure, version FROM prj_templates";
 
-/// Templates in the transaction's scope, by name.
-pub async fn list(conn: &mut PgConnection) -> DeskResult<Vec<Template>> {
+/// Which templates to list.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct Filter {
+    /// Words in the name or description.
+    pub q: Option<String>,
+    /// One organization's templates.
+    pub org_id: Option<Uuid>,
+}
+
+/// Templates in the transaction's scope that match, by name.
+pub async fn list(conn: &mut PgConnection, filter: &Filter) -> DeskResult<Vec<Template>> {
+    let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} ORDER BY lower(name), id"
+        "{SELECT} WHERE ($1::text IS NULL OR name ILIKE '%' || $1 || '%' OR description ILIKE '%' || $1 || '%') \
+           AND ($2::uuid IS NULL OR org_id = $2) \
+         ORDER BY lower(name), id"
     )))
+    .bind(q)
+    .bind(filter.org_id)
     .fetch_all(conn)
     .await?)
 }

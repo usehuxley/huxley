@@ -1335,17 +1335,18 @@ pub async fn bulk_update(
     Ok(Json(results))
 }
 
-/// Ticket templates.
+/// Ticket templates that match, by name.
 #[utoipa::path(get, path = "/api/v1/ticket-templates", tag = "servicedesk",
-    responses((status = 200, body = Vec<TicketTemplate>)))]
+    params(templates::Filter), responses((status = 200, body = Vec<TicketTemplate>)))]
 pub async fn list_ticket_templates(
     State(state): State<AppState>,
     authed: Authed,
+    Query(f): Query<templates::Filter>,
 ) -> ApiResult<Json<Vec<TicketTemplate>>> {
     response_reader(&state, &authed).await?;
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            templates::list(tx).await
+            templates::list(tx, &f).await
         })
         .await?,
     ))
