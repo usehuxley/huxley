@@ -44,13 +44,35 @@
 	$effect(() => {
 		if (data.modules) picked = data.modules.filter((m) => m.enabled).map((m) => m.key);
 	});
-	function setPicked(key: string, on: boolean) {
-		picked = on ? [...picked.filter((k) => k !== key), key] : picked.filter((k) => k !== key);
-	}
+	/** Modules that can be switched in this version. */
+	let releasedModules = $derived((data.modules ?? []).filter((m) => m.released).map((m) => m.key));
 	function neededBy(key: string): string[] {
 		return (data.modules ?? [])
 			.filter((m) => picked.includes(m.key) && m.requires.includes(key))
 			.map((m) => m.name);
+	}
+
+	/** Built-in packs picked to install; installed ones stay checked and can't be picked. */
+	let packPicks = $state<string[]>([]);
+	let packChoices = $derived(
+		(data.builtin ?? []).map((p) => p.key).filter((key) => !data.installed?.includes(key))
+	);
+	/** Registry packs picked to install, as the form's `registry|key|version` values. */
+	let registryPicks = $state<string[]>([]);
+	type Registry = NonNullable<typeof data.registries>[number];
+	function registryChoices(registry: Registry): string[] {
+		return registry.packs.flatMap((pack) => {
+			const newest = pack.versions[0];
+			return pack.installed || !newest
+				? []
+				: [`${registry.registry}|${pack.key}|${newest.version}`];
+		});
+	}
+
+	/** Toggles one value in a list of picks. */
+	function toggled(picks: string[], value: string, on: boolean): string[] {
+		const rest = picks.filter((v) => v !== value);
+		return on ? [...rest, value] : rest;
 	}
 
 	// The passkey step: the same ceremony as the profile's "Add a passkey".
@@ -102,6 +124,44 @@
 		unsigned: 'Unsigned'
 	};
 </script>
+
+<!--
+	"Select All" and "Clear All" for one list: `choices` are the values that
+	can be picked (not installed, released, ...); `set` replaces the picks.
+-->
+{#snippet selectAll(
+	what: string,
+	choices: string[],
+	picks: string[],
+	set: (picks: string[]) => void
+)}
+	{@const count = choices.filter((c) => picks.includes(c)).length}
+	{#if choices.length > 1}
+		<div class="flex items-center justify-between gap-2 text-xs text-fg-muted">
+			<span aria-live="polite">{count} of {choices.length} selected</span>
+			<span class="flex gap-1">
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-label="Select All {what}"
+					disabled={count === choices.length}
+					onclick={() => set([...picks.filter((p) => !choices.includes(p)), ...choices])}
+				>
+					Select All
+				</Button>
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-label="Clear All {what}"
+					disabled={count === 0}
+					onclick={() => set(picks.filter((p) => !choices.includes(p)))}
+				>
+					Clear All
+				</Button>
+			</span>
+		</div>
+	{/if}
+{/snippet}
 
 <svelte:head>
 	<title>Set up Huxley</title>
@@ -310,6 +370,7 @@
 					turned on with it. You can change this later under Settings → Modules.
 				</p>
 				<form method="POST" action="?/modules" use:enhance={pending} class="flex flex-col gap-4">
+					{@render selectAll('Modules', releasedModules, picked, (next) => (picked = next))}
 					<ul class="flex flex-col divide-y divide-border" aria-label="Modules">
 						{#each data.modules as m (m.key)}
 							{@const needed = neededBy(m.key)}
@@ -318,7 +379,10 @@
 									id="module-{m.key}"
 									name="module"
 									value={m.key}
-									bind:checked={() => picked.includes(m.key), (on: boolean) => setPicked(m.key, on)}
+									bind:checked={
+										() => picked.includes(m.key),
+										(on: boolean) => (picked = toggled(picked, m.key, on))
+									}
 									disabled={!m.released}
 									class="mt-0.5"
 								/>
@@ -353,6 +417,12 @@
 					ready. More are under Settings → Packs.
 				</p>
 				<form method="POST" action="?/packs" use:enhance={pending} class="flex flex-col gap-4">
+					{@render selectAll(
+						'Built-in Packs',
+						packChoices,
+						packPicks,
+						(next) => (packPicks = next)
+					)}
 					<ul class="flex flex-col divide-y divide-border" aria-label="Built-in packs">
 						{#each data.builtin as pack (pack.key)}
 							{@const installed = data.installed?.includes(pack.key)}
@@ -363,7 +433,10 @@
 									name="pack"
 									value={pack.key}
 									disabled={installed}
-									checked={installed}
+									bind:checked={
+										() => installed || packPicks.includes(pack.key),
+										(on: boolean) => (packPicks = toggled(packPicks, pack.key, on))
+									}
 									class="mt-1"
 								/>
 								<label for="pack-{pack.key}" class="min-w-0 text-sm">
@@ -419,20 +492,32 @@
 								{#if registry.error}
 									<p role="alert" class="text-sm text-danger">Couldn't read it: {registry.error}</p>
 								{:else}
+									<div class="mt-2">
+										{@render selectAll(
+											`${registry.name} Packs`,
+											registryChoices(registry),
+											registryPicks,
+											(next) => (registryPicks = next)
+										)}
+									</div>
 									<ul
 										class="mt-2 flex flex-col divide-y divide-border"
 										aria-label="{registry.name} packs"
 									>
 										{#each registry.packs as pack (pack.key)}
 											{@const newest = pack.versions[0]}
+											{@const value = `${registry.registry}|${pack.key}|${newest?.version}`}
 											<li class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
 												<input
 													id="reg-{registry.registry}-{pack.key}"
 													type="checkbox"
 													name="pack"
-													value="{registry.registry}|{pack.key}|{newest?.version}"
+													{value}
 													disabled={Boolean(pack.installed) || !newest}
-													checked={Boolean(pack.installed)}
+													bind:checked={
+														() => Boolean(pack.installed) || registryPicks.includes(value),
+														(on: boolean) => (registryPicks = toggled(registryPicks, value, on))
+													}
 													class="mt-1"
 												/>
 												<label for="reg-{registry.registry}-{pack.key}" class="min-w-0 text-sm">
