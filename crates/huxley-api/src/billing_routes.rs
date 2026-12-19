@@ -187,6 +187,9 @@ pub struct PeriodParams {
     pub from: String,
     #[param(value_type = String, format = Date)]
     pub to: String,
+    /// Only the clients whose name contains this.
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 fn date(field: &str, s: &str) -> ApiResult<Date> {
@@ -208,7 +211,7 @@ pub async fn get_unbilled(
     // Coverage, rates and catalog prices span the provider's tree.
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            generate::unbilled(tx, p.org_id, from, to, None).await
+            generate::unbilled_matching(tx, p.org_id, from, to, None, p.q.as_deref()).await
         })
         .await?,
     ))

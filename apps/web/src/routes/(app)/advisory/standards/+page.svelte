@@ -1,16 +1,44 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { CircleDot, Folder, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { PRIORITIES, labelOf } from '#lib/advisory/labels.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let adding = $state(false);
 	const tone = (p: string) => (p === 'critical' ? 'danger' : p === 'high' ? 'warning' : 'neutral');
 	let tierName = $derived(new Map(data.tiers.map((t) => [t.id, t.name])));
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists the active ones. */
+	const STATUS_OPTIONS = [
+		{ value: 'active', label: 'Active' },
+		{ value: 'retired', label: 'Including Retired' }
+	];
+	let filtering = $derived(
+		Boolean(data.filters.q || data.filters.category || data.filters.retired)
+	);
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, category: undefined, retired: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -35,29 +63,51 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2">
-		<label for="category" class="sr-only">Category</label>
-		<Select
-			id="category"
-			name="category"
-			value={data.filters.category}
-			options={[
-				{ value: '', label: 'Every category' },
-				...data.categories.map((c) => ({ value: c, label: c }))
-			]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search standards"
+			placeholder="Search questions, keys and categories"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="retired" checked={data.filters.retired} /> Include retired
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+		<FilterMenu
+			label="Category"
+			icon={Folder}
+			single
+			options={data.categories.map((c) => ({ value: c, label: c }))}
+			selected={data.filters.category ? [data.filters.category] : []}
+			onchange={(selected: string[]) => refilter({ category: selected[0] })}
+		/>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUS_OPTIONS}
+			selected={[data.filters.retired ? 'retired' : 'active']}
+			onchange={(selected: string[]) =>
+				refilter({ retired: selected[0] === 'retired' ? 'on' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	<div class="grid gap-5 lg:grid-cols-[1fr_20rem]">
 		<Card>
 			{#if data.standards.length === 0}
 				<EmptyState
-					title="No standards"
-					description="Install the MSP standards library from Settings → Packs, or add your own."
+					title={filtering ? 'No standards match' : 'No standards'}
+					description={filtering
+						? 'Try another search, or clear the filters.'
+						: 'Install the MSP standards library from Settings → Packs, or add your own.'}
 				/>
 			{:else}
 				<ul class="divide-y divide-border" aria-label="Standards">

@@ -1,19 +1,44 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input } from '@usehuxley/ui';
+	import { CircleDot, Folder, Layers, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let adding = $state(false);
-	let q = $state('');
-	let shown = $derived(
-		data.controls.filter((c) =>
-			`${c.ref} ${c.name} ${c.category ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	const STATUS_OPTIONS = [
+		{ value: 'active', label: 'Active' },
+		{ value: 'inactive', label: 'Inactive' }
+	];
+	let frameworkOptions = $derived([...data.frameworks, { value: 'none', label: 'Not Mapped' }]);
+	const one = (value: string) => (value ? [value] : []);
+	const pickOne = (key: string) => (selected: string[]) => refilter({ [key]: selected[0] });
+	let filtering = $derived(
+		Boolean(
+			data.filters.q || data.filters.category || data.filters.status || data.filters.framework
 		)
 	);
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, category: undefined, status: undefined, framework: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -38,42 +63,90 @@
 		{/if}
 	</div>
 
-	{#if data.controls.length === 0}
+	{#if data.total === 0}
 		<EmptyState
 			title="No controls yet"
 			description="Add the controls you implement, such as MFA for every user or immutable backups, then map them to framework requirements."
 		/>
 	{:else}
-		<div class="max-w-sm">
-			<label for="filter" class="sr-only">Filter controls</label>
-			<Input id="filter" bind:value={q} placeholder="Filter controls" />
+		<div class="flex flex-wrap items-center gap-2" role="search">
+			<SearchBox
+				label="Search controls"
+				placeholder="Search refs, names and categories"
+				class="w-72"
+				bind:value={query}
+				oninput={searchSoon}
+				onsubmit={(q: string) => refilter({ q })}
+			/>
+			{#if data.categories.length > 0}
+				<FilterMenu
+					label="Category"
+					icon={Folder}
+					single
+					options={data.categories.map((c) => ({ value: c, label: c }))}
+					selected={one(data.filters.category)}
+					onchange={pickOne('category')}
+				/>
+			{/if}
+			<FilterMenu
+				label="Framework"
+				icon={Layers}
+				single
+				options={frameworkOptions}
+				selected={one(data.filters.framework)}
+				onchange={pickOne('framework')}
+			/>
+			<FilterMenu
+				label="Status"
+				icon={CircleDot}
+				single
+				options={STATUS_OPTIONS}
+				selected={one(data.filters.status)}
+				onchange={pickOne('status')}
+			/>
+			{#if filtering}
+				<button
+					type="button"
+					class="text-[13px] font-semibold text-accent hover:underline"
+					onclick={clearFilters}
+				>
+					Clear Filters
+				</button>
+			{/if}
 		</div>
-		<Card>
-			<ul class="divide-y divide-border" aria-label="Controls">
-				{#each shown as c (c.id)}
-					<li class="flex flex-wrap items-center gap-3 py-2.5">
-						<div class="min-w-0 flex-1">
-							<a
-								href={resolve('/(app)/compliance/controls/[id]', { id: c.id })}
-								class="text-sm text-fg hover:underline"
-							>
-								<span class="font-mono font-semibold">{c.ref}</span>
-								{c.name}
-							</a>
-							{#if c.category}<span class="ml-2 text-xs text-fg-subtle">{c.category}</span>{/if}
-							{#if !c.active}<Badge>Inactive</Badge>{/if}
-						</div>
-						<div class="flex flex-wrap gap-1.5">
-							{#each c.frameworks as f (f.frameworkId)}
-								<Badge tone="info">{f.name} · {f.count}</Badge>
-							{:else}
-								<span class="text-xs text-fg-subtle">Not mapped</span>
-							{/each}
-						</div>
-					</li>
-				{/each}
-			</ul>
-		</Card>
+		{#if data.controls.length === 0}
+			<EmptyState
+				title="No controls match"
+				description="Try another search, or clear the filters."
+			/>
+		{:else}
+			<Card>
+				<ul class="divide-y divide-border" aria-label="Controls">
+					{#each data.controls as c (c.id)}
+						<li class="flex flex-wrap items-center gap-3 py-2.5">
+							<div class="min-w-0 flex-1">
+								<a
+									href={resolve('/(app)/compliance/controls/[id]', { id: c.id })}
+									class="text-sm text-fg hover:underline"
+								>
+									<span class="font-mono font-semibold">{c.ref}</span>
+									{c.name}
+								</a>
+								{#if c.category}<span class="ml-2 text-xs text-fg-subtle">{c.category}</span>{/if}
+								{#if !c.active}<Badge>Inactive</Badge>{/if}
+							</div>
+							<div class="flex flex-wrap gap-1.5">
+								{#each c.frameworks as f (f.frameworkId)}
+									<Badge tone="info">{f.name} · {f.count}</Badge>
+								{:else}
+									<span class="text-xs text-fg-subtle">Not mapped</span>
+								{/each}
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		{/if}
 	{/if}
 </div>
 

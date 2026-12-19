@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
+	import { CircleDot, UserRound } from '@lucide/svelte';
+	import { Badge, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -11,6 +13,20 @@
 		cancelled: 'Cancelled'
 	};
 	const tone = (s: string) => (s === 'ready' ? 'success' : s === 'preparing' ? 'info' : 'neutral');
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists those coming up (being prepared or ready). */
+	const SHOW_OPTIONS = [
+		{ value: 'upcoming', label: 'Upcoming' },
+		{ value: 'all', label: 'Including Delivered' }
+	];
+	let filtering = $derived(Boolean(data.filters.q || data.filters.mine || data.filters.all));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, mine: undefined, all: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -27,18 +43,51 @@
 			from a client's advisory page.
 		</p>
 	</div>
-	<form method="GET" class="flex flex-wrap items-center gap-3">
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="mine" checked={data.filters.mine} /> Mine
-		</label>
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="all" checked={data.filters.all} /> Include delivered
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search business reviews"
+			placeholder="Search titles and clients"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		<FilterMenu
+			label="Owner"
+			icon={UserRound}
+			single
+			options={[{ value: 'on', label: 'Me' }]}
+			selected={data.filters.mine ? ['on'] : []}
+			onchange={(selected: string[]) => refilter({ mine: selected[0] })}
+		/>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={SHOW_OPTIONS}
+			selected={[data.filters.all ? 'all' : 'upcoming']}
+			onchange={(selected: string[]) => refilter({ all: selected[0] === 'all' ? 'on' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 	<Card>
 		{#if data.reviews.length === 0}
-			<EmptyState title="No reviews" description="Nothing coming up matches." />
+			<EmptyState
+				title="No reviews"
+				description={data.filters.q
+					? 'Try another search, or clear the filters.'
+					: data.filters.all
+						? 'Nothing matches.'
+						: 'Nothing coming up matches.'}
+			/>
 		{:else}
 			<ul class="divide-y divide-border" aria-label="Business reviews">
 				{#each data.reviews as r (r.id)}

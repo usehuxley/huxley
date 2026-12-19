@@ -34593,6 +34593,8 @@ export interface operations {
 				assigneeId?: string;
 				/** @description Only open ones. */
 				open?: boolean;
+				/** @description Searches the title and the client's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -34748,6 +34750,8 @@ export interface operations {
 				ownerId?: string;
 				/** @description Only those being prepared or ready. */
 				upcoming?: boolean;
+				/** @description Searches the title and the client's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -35065,6 +35069,8 @@ export interface operations {
 				 *     their account team).
 				 */
 				mine?: boolean;
+				/** @description Searches the client's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -35910,6 +35916,8 @@ export interface operations {
 		parameters: {
 			query?: {
 				category?: string;
+				/** @description Searches the question, key and category. */
+				q?: string;
 				/** @description Retired standards are left out unless asked for. */
 				inactive?: boolean;
 			};
@@ -40158,6 +40166,8 @@ export interface operations {
 				orgId: string;
 				from: string;
 				to: string;
+				/** @description Only the clients whose name contains this. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -44577,6 +44587,8 @@ export interface operations {
 				status?: components['schemas']['ExpenseStatus'];
 				from?: string;
 				to?: string;
+				/** @description Text in the description, vendor, category, person, client or project. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -45873,7 +45885,17 @@ export interface operations {
 	};
 	list_controls: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Searches the ref, name and category. */
+				q?: string;
+				category?: string;
+				/** @description Only active (`true`) or inactive (`false`) ones. */
+				active?: boolean;
+				/** @description Only those mapped to a requirement of this framework. */
+				frameworkId?: string;
+				/** @description Only those mapped to no requirement. */
+				unmapped?: boolean;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -46371,6 +46393,8 @@ export interface operations {
 				orgId?: string;
 				/** @description Retired policies are left out unless asked for. */
 				retired?: boolean;
+				/** @description Searches the title, category and organization's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -46637,6 +46661,8 @@ export interface operations {
 				orgId?: string;
 				/** @description Archived ones are left out unless asked for. */
 				archived?: boolean;
+				/** @description Searches the program's and the organization's names. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -47578,6 +47604,8 @@ export interface operations {
 				closed?: boolean;
 				/** @description Only those above the matrix's appetite. */
 				overAppetite?: boolean;
+				/** @description Searches the title, category and organization's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;
@@ -47801,6 +47829,8 @@ export interface operations {
 				vendorId?: string;
 				/** @description Offboarded vendors are left out unless asked for. */
 				offboarded?: boolean;
+				/** @description Searches the vendor's name, what they provide and the organization's name. */
+				q?: string;
 			};
 			header?: never;
 			path?: never;

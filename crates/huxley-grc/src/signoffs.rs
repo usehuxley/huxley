@@ -320,6 +320,7 @@ pub async fn portal_list(conn: &mut PgConnection, org: Uuid) -> GrcResult<Vec<Po
         &programs::ProgramFilter {
             org_id: Some(org),
             archived: false,
+            ..Default::default()
         },
     )
     .await?;

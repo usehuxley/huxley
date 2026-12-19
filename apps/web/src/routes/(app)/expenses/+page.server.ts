@@ -12,11 +12,12 @@ export const load: PageServerLoad = async (event) => {
 		(s) => s === params.get('status')
 	);
 	const { user } = await event.parent();
+	const q = params.get('q')?.trim() ?? '';
 	const everyone =
 		params.get('who') === 'everyone' && user.grantedPermissions.includes('expense:read');
 	const [entries, categories, orgs] = await Promise.all([
 		client.GET('/api/v1/expenses', {
-			params: { query: { status, userId: everyone ? undefined : user.id } }
+			params: { query: { status, q: q || undefined, userId: everyone ? undefined : user.id } }
 		}),
 		client.GET('/api/v1/expense-categories'),
 		client.GET('/api/v1/orgs')
@@ -37,6 +38,7 @@ export const load: PageServerLoad = async (event) => {
 				.map((o) => ({ value: o.id, label: o.name }))
 		],
 		status: status ?? '',
+		q,
 		everyone,
 		canReadAll: user.grantedPermissions.includes('expense:read'),
 		canWrite: user.grantedPermissions.includes('expense:write'),

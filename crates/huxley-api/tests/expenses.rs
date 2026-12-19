@@ -312,6 +312,26 @@ async fn a_technician_logs_mileage_a_receipt_and_a_hotel() {
     assert_eq!(on_ticket.as_array().unwrap().len(), 2);
     let (_, mine) = s.call(&tech, "GET", "/api/v1/expenses", None).await;
     assert_eq!(mine.as_array().unwrap().len(), 3);
+
+    // Searching: the description, the vendor, the category, the project.
+    let search = async |q: &str| -> Vec<String> {
+        let (status, found) = s
+            .call(&tech, "GET", &format!("/api/v1/expenses?q={q}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        found
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["description"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(search("ssd").await, vec!["Replacement SSD"]);
+    assert_eq!(search("micro%20center").await, vec!["Replacement SSD"]);
+    assert_eq!(search("LODGING").await, vec!["Hotel, one night"]);
+    let project_name = project["name"].as_str().unwrap().replace(' ', "%20");
+    assert_eq!(search(&project_name).await, vec!["Hotel, one night"]);
+    assert_eq!(search("%25").await, Vec::<String>::new());
 }
 
 #[tokio::test]

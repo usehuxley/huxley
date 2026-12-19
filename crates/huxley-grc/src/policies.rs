@@ -153,15 +153,19 @@ pub struct PolicyFilter {
     /// Retired policies are left out unless asked for.
     #[serde(default)]
     pub retired: bool,
+    /// Searches the title, category and organization's name.
+    pub q: Option<String>,
 }
 
 pub async fn list(conn: &mut PgConnection, f: &PolicyFilter) -> GrcResult<Vec<Policy>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE ($1::uuid IS NULL OR p.org_id = $1) AND ($2 OR p.status <> 'retired') \
+           AND ($3::text IS NULL OR p.title ILIKE $3 OR p.category ILIKE $3 OR o.name ILIKE $3) \
          ORDER BY lower(o.name), lower(p.title) LIMIT 1000"
     )))
     .bind(f.org_id)
     .bind(f.retired)
+    .bind(crate::search_pattern(f.q.as_deref()))
     .fetch_all(conn)
     .await?)
 }

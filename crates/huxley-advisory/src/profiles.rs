@@ -424,6 +424,7 @@ pub struct AdvisedClient {
 pub async fn clients(
     conn: &mut PgConnection,
     mine: Option<Uuid>,
+    q: Option<&str>,
 ) -> AdvisoryResult<Vec<AdvisedClient>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT o.id AS org_id, o.name, t.name AS tier_name, ARRAY({vcio}) AS vcio_names, \
@@ -438,13 +439,14 @@ pub async fn clients(
             (SELECT count(*) FROM adv_alignment_reviews r WHERE r.org_id = o.id AND r.status = 'open') AS open_reviews \
          FROM organizations o LEFT JOIN adv_profiles p ON p.org_id = o.id LEFT JOIN adv_tiers t ON t.id = p.tier_id \
          WHERE o.kind = 'client' AND o.status = 'active' \
-           AND ($1::uuid IS NULL OR {mine}) \
+           AND ($1::uuid IS NULL OR {mine}) AND ($2::text IS NULL OR o.name ILIKE $2) \
          ORDER BY lower(o.name) LIMIT 2000",
         vcio = holders_sql("u.display_name", "o.id", "vcio"),
         vciso = holders_sql("u.display_name", "o.id", "vciso"),
         mine = advises_sql("o.id", "$1"),
     )))
     .bind(mine)
+    .bind(crate::search_pattern(q))
     .fetch_all(conn)
     .await?)
 }

@@ -561,13 +561,35 @@ pub async fn unbilled(
     to: Date,
     clients: Option<&[Uuid]>,
 ) -> BillingResult<Vec<Unbilled>> {
+    unbilled_matching(conn, provider, from, to, clients, None).await
+}
+
+/// [`unbilled`], for the clients whose name contains `q` (any case).
+pub async fn unbilled_matching(
+    conn: &mut PgConnection,
+    provider: Uuid,
+    from: Date,
+    to: Date,
+    clients: Option<&[Uuid]>,
+    q: Option<&str>,
+) -> BillingResult<Vec<Unbilled>> {
+    let q = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    });
     let orgs: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT c.id, c.name FROM organizations c JOIN organizations p ON p.id = $1 \
           WHERE c.kind = 'client' AND c.status = 'active' AND p.path @> c.path \
-            AND ($2::uuid[] IS NULL OR c.id = ANY($2)) ORDER BY c.name",
+            AND ($2::uuid[] IS NULL OR c.id = ANY($2)) \
+            AND ($3::text IS NULL OR c.name ILIKE $3) ORDER BY c.name",
     )
     .bind(provider)
     .bind(clients)
+    .bind(q)
     .fetch_all(&mut *conn)
     .await?;
     let mut out = Vec::new();

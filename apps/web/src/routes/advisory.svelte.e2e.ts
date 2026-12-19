@@ -130,6 +130,101 @@ test.describe('advisory', () => {
 		await expect(page.getByRole('list', { name: 'Identity' })).toContainText('Misaligned');
 	});
 
+	test('the advisory lists search and filter, kept in the address', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const m of ['crm', 'advisory']) {
+			await ok(api.put(`/api/v1/modules/${m}`, { data: { enabled: true } }));
+		}
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const me = await ok<{ id: string }>(api.get('/api/v1/auth/me'));
+		const mine = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Florist ${stamp}` }
+			})
+		);
+		await ok(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Florist Two ${stamp}` }
+			})
+		);
+		await onTeam(api, mine.id, me.id, 'vCIO');
+		await ok(
+			api.post('/api/v1/advisory/standards', {
+				data: {
+					key: `${stamp}.florist`,
+					category: 'Identity',
+					question: `Florist question ${stamp}?`,
+					priority: 'low'
+				}
+			}),
+			201
+		);
+		const review = await ok<{ id: string }>(
+			api.post('/api/v1/advisory/alignment-reviews', {
+				data: { orgId: mine.id, title: `Florist review ${stamp}`, all: true }
+			}),
+			201
+		);
+		await ok(api.post(`/api/v1/advisory/alignment-reviews/${review.id}/cancel`));
+		await api.dispose();
+
+		await signIn(page);
+		// Advised clients: the search narrows, and Advisor: Me leaves the one I advise.
+		await page.goto('/advisory/clients');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const clients = page.getByRole('list', { name: 'Clients' });
+		await page.getByLabel('Search clients').fill(`Florist`);
+		await expect(page).toHaveURL(/[?&]q=Florist/);
+		await expect(clients.getByRole('link', { name: `Florist Two ${stamp}` })).toBeVisible();
+		await page.getByRole('button', { name: 'Advisor', exact: true }).click();
+		await page.getByLabel('Filter by advisor').getByRole('checkbox', { name: 'Me' }).click();
+		await expect(page).toHaveURL(/[?&]mine=on/);
+		await expect(clients.getByRole('link', { name: `Florist ${stamp}` })).toBeVisible();
+		await expect(clients.getByRole('link', { name: `Florist Two ${stamp}` })).toHaveCount(0);
+		// It's all in the address, so it survives a reload.
+		await page.reload();
+		await expect(page.getByLabel('Search clients')).toHaveValue('Florist');
+		await expect(page.getByRole('button', { name: 'Advisor: Me' })).toBeVisible();
+		await expect(clients.getByRole('link', { name: `Florist Two ${stamp}` })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/mine=/);
+		await expect(page.getByLabel('Search clients')).toHaveValue('');
+
+		// Alignment reviews: a cancelled one shows once finished ones are included.
+		await page.goto(`/advisory/alignment-reviews?q=${stamp}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await expect(page.getByText('Try another search, or clear the filters.')).toBeVisible();
+		await page.getByRole('button', { name: 'Status: Open' }).click();
+		await page
+			.getByLabel('Filter by status')
+			.getByRole('checkbox', { name: 'Including Finished' })
+			.click();
+		await expect(page).toHaveURL(/[?&]all=on/);
+		await expect(
+			page
+				.getByRole('list', { name: 'Alignment reviews' })
+				.getByRole('link', { name: `Florist review ${stamp}` })
+		).toBeVisible();
+
+		// Standards: the search narrows to one.
+		await page.goto('/advisory/standards');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByLabel('Search standards').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await expect(page.getByRole('list', { name: 'Standards' }).getByRole('listitem')).toHaveCount(
+			1
+		);
+		await expect(page.getByRole('list', { name: 'Standards' })).toContainText(
+			`Florist question ${stamp}?`
+		);
+	});
+
 	test('a recommendation is planned, decided and made a ticket', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({

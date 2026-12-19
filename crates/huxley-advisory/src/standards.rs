@@ -68,6 +68,8 @@ const SELECT: &str = "SELECT id, key, category, question, why, how_to_check, rem
 #[into_params(parameter_in = Query)]
 pub struct StandardFilter {
     pub category: Option<String>,
+    /// Searches the question, key and category.
+    pub q: Option<String>,
     /// Retired standards are left out unless asked for.
     #[serde(default)]
     pub inactive: bool,
@@ -75,10 +77,13 @@ pub struct StandardFilter {
 
 pub async fn list(conn: &mut PgConnection, f: &StandardFilter) -> AdvisoryResult<Vec<Standard>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE ($1::text IS NULL OR category = $1) AND ($2 OR active) ORDER BY lower(category), key"
+        "{SELECT} WHERE ($1::text IS NULL OR category = $1) AND ($2 OR active) \
+           AND ($3::text IS NULL OR question ILIKE $3 OR key ILIKE $3 OR category ILIKE $3) \
+         ORDER BY lower(category), key"
     )))
     .bind(f.category.as_deref())
     .bind(f.inactive)
+    .bind(crate::search_pattern(f.q.as_deref()))
     .fetch_all(conn)
     .await?)
 }

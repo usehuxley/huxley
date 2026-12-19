@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{GrcError, GrcResult, required, text};
@@ -110,10 +110,38 @@ const SELECT: &str = "SELECT c.id, c.ref, c.name, c.description, c.category, c.a
                    WHERE m.control_id = c.id GROUP BY f.id, f.name) x), '[]') AS frameworks \
      FROM grc_controls c";
 
-pub async fn list(conn: &mut PgConnection) -> GrcResult<Vec<Control>> {
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct ControlFilter {
+    /// Searches the ref, name and category.
+    pub q: Option<String>,
+    pub category: Option<String>,
+    /// Only active (`true`) or inactive (`false`) ones.
+    pub active: Option<bool>,
+    /// Only those mapped to a requirement of this framework.
+    pub framework_id: Option<Uuid>,
+    /// Only those mapped to no requirement.
+    #[serde(default)]
+    pub unmapped: bool,
+}
+
+pub async fn list(conn: &mut PgConnection, f: &ControlFilter) -> GrcResult<Vec<Control>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} ORDER BY lower(c.category) NULLS LAST, lower(c.ref)"
+        "{SELECT} WHERE ($1::text IS NULL OR c.ref ILIKE $1 OR c.name ILIKE $1 OR c.category ILIKE $1) \
+           AND ($2::text IS NULL OR c.category = $2) AND ($3::bool IS NULL OR c.active = $3) \
+           AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM grc_control_mappings m \
+                 JOIN grc_requirements r ON r.id = m.requirement_id \
+                 JOIN grc_framework_versions v ON v.id = r.version_id \
+                WHERE m.control_id = c.id AND v.framework_id = $4)) \
+           AND (NOT $5 OR NOT EXISTS (SELECT 1 FROM grc_control_mappings m WHERE m.control_id = c.id)) \
+         ORDER BY lower(c.category) NULLS LAST, lower(c.ref)"
     )))
+    .bind(crate::search_pattern(f.q.as_deref()))
+    .bind(f.category.as_deref().map(str::trim).filter(|c| !c.is_empty()))
+    .bind(f.active)
+    .bind(f.framework_id)
+    .bind(f.unmapped)
     .fetch_all(conn)
     .await?)
 }

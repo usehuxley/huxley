@@ -477,6 +477,8 @@ pub struct ReviewFilter {
     /// Only open ones.
     #[serde(default)]
     pub open: bool,
+    /// Searches the title and the client's name.
+    pub q: Option<String>,
 }
 
 pub async fn reviews(
@@ -485,11 +487,13 @@ pub async fn reviews(
 ) -> AdvisoryResult<Vec<AlignmentReview>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{REVIEWS} WHERE ($1::uuid IS NULL OR r.org_id = $1) AND ($2::uuid IS NULL OR r.assignee_id = $2) \
-           AND (NOT $3 OR r.status = 'open') ORDER BY r.status = 'open' DESC, r.due_on NULLS LAST, r.created_at DESC LIMIT 500"
+           AND (NOT $3 OR r.status = 'open') AND ($4::text IS NULL OR r.title ILIKE $4 OR o.name ILIKE $4) \
+         ORDER BY r.status = 'open' DESC, r.due_on NULLS LAST, r.created_at DESC LIMIT 500"
     )))
     .bind(f.org_id)
     .bind(f.assignee_id)
     .bind(f.open)
+    .bind(crate::search_pattern(f.q.as_deref()))
     .fetch_all(conn)
     .await?)
 }

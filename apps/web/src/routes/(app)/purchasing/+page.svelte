@@ -1,8 +1,19 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus, RefreshCw, Search } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { CircleDot, Plus, RefreshCw } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		SearchBox,
+		Select,
+		toast
+	} from '@usehuxley/ui';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { PO_STATUSES, money, poRef, poTone } from '#lib/inventory/purchasing.ts';
 	import type { PageProps } from './$types';
 
@@ -11,6 +22,16 @@
 	let orgId = $state('');
 	let vendors = $derived(data.vendors.filter((v) => !orgId || v.orgId === orgId));
 	const label = (s: string) => PO_STATUSES.find((x) => x.value === s)?.label ?? s;
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	const STATUSES = PO_STATUSES.map((s) => ({ ...s }));
+	let filtering = $derived(Boolean(data.q || data.status));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, status: undefined });
+	}
 
 	const done: SubmitFunction =
 		() =>
@@ -58,21 +79,40 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2" role="search">
-		<label for="status" class="sr-only">Status</label>
-		<Select
-			id="status"
-			name="status"
-			value={data.status}
-			options={[{ value: '', label: 'Any status' }, ...PO_STATUSES.map((s) => ({ ...s }))]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search orders"
+			placeholder="PO number or vendor"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label for="q" class="sr-only">Search orders</label>
-		<Input id="q" name="q" value={data.q} placeholder="PO number or vendor" class="w-56" />
-		<Button type="submit"><Search size={16} /> Search</Button>
-	</form>
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUSES}
+			selected={data.status ? [data.status] : []}
+			onchange={(selected: string[]) => refilter({ status: selected[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	{#if data.orders.length === 0}
-		<EmptyState title="No purchase orders" description="Orders to your vendors show here." />
+		<EmptyState
+			title={filtering ? 'No orders match' : 'No purchase orders'}
+			description={filtering
+				? 'Try another search, or clear the filters.'
+				: 'Orders to your vendors show here.'}
+		/>
 	{:else}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">
 			<table class="w-full text-left text-sm" aria-label="Purchase orders">
