@@ -91,19 +91,51 @@ test.describe('first-run setup', () => {
 		await expect(first).toBeChecked({ checked: !wasOn });
 		await page.keyboard.press('Space');
 		await expect(first).toBeChecked({ checked: wasOn });
+
+		// Select All and Clear All switch every module this version has.
+		const switchable = modules.getByRole('switch').and(page.locator(':enabled'));
+		const total = await switchable.count();
+		await page.getByRole('button', { name: 'Select All Modules' }).click();
+		for (const s of await switchable.all()) await expect(s).toBeChecked();
+		await expect(page.getByText(`${total} of ${total} selected`)).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Select All Modules' })).toBeDisabled();
+		await page.getByRole('button', { name: 'Clear All Modules' }).click();
+		for (const s of await switchable.all()) await expect(s).not.toBeChecked();
+		await expect(page.getByText(`0 of ${total} selected`)).toBeVisible();
+		await expect(page.getByText(/Turned on anyway/)).toHaveCount(0);
+		// Nothing is saved until Continue: reloading brings the preset back.
+		await page.reload();
+		await expect(first).toBeChecked({ checked: wasOn });
 		await page.getByRole('button', { name: 'Continue' }).click();
 
 		// A built-in pack nothing else uses.
+		// Select All picks every pack, Clear All none.
 		const packs = page.getByRole('list', { name: 'Built-in packs' });
+		const packBoxes = packs.getByRole('checkbox').and(page.locator(':enabled'));
+		await page.getByRole('button', { name: 'Select All Built-in Packs' }).click();
+		for (const box of await packBoxes.all()) await expect(box).toBeChecked();
+		await page.getByRole('button', { name: 'Clear All Built-in Packs' }).click();
+		for (const box of await packBoxes.all()) await expect(box).not.toBeChecked();
 		await packs.getByLabel('Timesheet reminders').check();
+		await expect(page.getByRole('button', { name: 'Clear All Built-in Packs' })).toBeEnabled();
 		await page.getByRole('button', { name: 'Continue' }).click();
 
 		// From a registry: listed (CI serves one), nothing picked.
 		await expect(page.getByRole('heading', { name: 'From a registry' })).toBeVisible();
 		if (process.env.E2E_PACK_REGISTRY) {
-			await expect(page.getByRole('list', { name: 'E2E packs packs' })).toContainText(
-				'Microsoft Graph'
-			);
+			const listed = page.getByRole('list', { name: 'E2E packs packs' });
+			await expect(listed).toContainText('Microsoft Graph');
+			const select = page.getByRole('button', { name: 'Select All E2E packs Packs' });
+			if (await select.isVisible()) {
+				await select.click();
+				for (const box of await listed.getByRole('checkbox').and(page.locator(':enabled')).all()) {
+					await expect(box).toBeChecked();
+				}
+				await page.getByRole('button', { name: 'Clear All E2E packs Packs' }).click();
+				for (const box of await listed.getByRole('checkbox').and(page.locator(':enabled')).all()) {
+					await expect(box).not.toBeChecked();
+				}
+			}
 		}
 		await page.getByRole('button', { name: 'Continue' }).click();
 
