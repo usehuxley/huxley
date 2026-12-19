@@ -309,6 +309,8 @@ pub struct ClientsQuery {
     /// their account team).
     #[serde(default)]
     pub mine: bool,
+    /// Searches the client's name.
+    pub q: Option<String>,
 }
 
 /// Client companies where you have `advisory:read`, with their tier,
@@ -326,7 +328,10 @@ pub async fn list_advised_clients(
         .await?;
     let me = q.mine.then(|| authed.user.ctx.actor.id()).flatten();
     Ok(Json(
-        scoped(&state, &scope, async |tx| profiles::clients(tx, me).await).await?,
+        scoped(&state, &scope, async |tx| {
+            profiles::clients(tx, me, q.q.as_deref()).await
+        })
+        .await?,
     ))
 }
 

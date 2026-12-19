@@ -13,11 +13,14 @@ export const load: PageServerLoad = async (event) => {
 	complianceAccess(user);
 	const client = api(event);
 	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
 	const orgId = params.get('org') || undefined;
 	const offboarded = params.get('offboarded') === 'on';
 	const canRead = user.grantedPermissions.includes('vendor:read');
 	const [assessments, orgs, directory] = await Promise.all([
-		client.GET('/api/v1/grc/vendors', { params: { query: { orgId, offboarded } } }),
+		client.GET('/api/v1/grc/vendors', {
+			params: { query: { orgId, offboarded, q: q || undefined } }
+		}),
 		client.GET('/api/v1/orgs'),
 		canRead ? client.GET('/api/v1/vendors') : null
 	]);
@@ -37,7 +40,7 @@ export const load: PageServerLoad = async (event) => {
 				.map((o) => ({ value: o.id, label: o.name }))
 		],
 		directory: (directory?.data ?? []).map((v) => ({ value: v.id, label: v.name })),
-		filters: { orgId: orgId ?? '', offboarded },
+		filters: { q, orgId: orgId ?? '', offboarded },
 		canManage: user.grantedPermissions.includes('risk:manage')
 	};
 };

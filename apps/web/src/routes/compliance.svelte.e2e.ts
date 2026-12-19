@@ -395,6 +395,77 @@ test.describe('risks', () => {
 		);
 		await expect(page.getByRole('table', { name: 'Heat map' })).toBeVisible();
 	});
+
+	test('the risks and controls lists search and filter, kept in the address', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		for (const [title, likelihood] of [
+			[`Flood ${stamp}`, 5],
+			[`Fire ${stamp}`, 1]
+		] as const) {
+			await ok(
+				api.post('/api/v1/grc/risks', {
+					data: { orgId: root, title, inherentLikelihood: likelihood, inherentImpact: 5 }
+				})
+			);
+		}
+		for (const [ref, name] of [
+			[`SRCH-${stamp}-1`, 'Searchable MFA'],
+			[`SRCH-${stamp}-2`, 'Searchable backups']
+		]) {
+			await ok(api.post('/api/v1/grc/controls', { data: { ref, name } }));
+		}
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto('/compliance/risks');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const risks = page.getByRole('list', { name: 'Risks' });
+		await page.getByLabel('Search risks').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		await expect(risks.getByRole('listitem')).toHaveCount(2);
+		await page.getByRole('button', { name: 'Appetite', exact: true }).click();
+		await page
+			.getByLabel('Filter by appetite')
+			.getByRole('checkbox', { name: 'Above Appetite' })
+			.click();
+		await expect(page).toHaveURL(/[?&]over=on/);
+		await expect(risks.getByRole('listitem')).toHaveCount(1);
+		await expect(risks).toContainText(`Flood ${stamp}`);
+		await page.reload();
+		await expect(page.getByLabel('Search risks')).toHaveValue(stamp);
+		await expect(page.getByRole('button', { name: 'Appetite: Above Appetite' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Status: Open' })).toBeVisible();
+		await expect(risks.getByRole('listitem')).toHaveCount(1);
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/over=/);
+		await expect(page.getByLabel('Search risks')).toHaveValue('');
+
+		// Controls: searched on the server, and filtered by status.
+		await openFromMenu(page, 'Controls');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const controls = page.getByRole('list', { name: 'Controls' });
+		await page.getByLabel('Search controls').fill(`SRCH-${stamp}`);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=SRCH-${stamp}`));
+		await expect(controls.getByRole('listitem')).toHaveCount(2);
+		await page.getByLabel('Search controls').fill(`SRCH-${stamp}-2`);
+		await expect(controls.getByRole('listitem')).toHaveCount(1);
+		await expect(controls).toContainText('Searchable backups');
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Inactive' }).click();
+		await expect(page).toHaveURL(/[?&]status=inactive/);
+		await expect(page.getByText('No controls match')).toBeVisible();
+		await page.reload();
+		await expect(page.getByRole('button', { name: 'Status: Inactive' })).toBeVisible();
+		await expect(page.getByLabel('Search controls')).toHaveValue(`SRCH-${stamp}-2`);
+	});
 });
 
 test.describe('assessments', () => {

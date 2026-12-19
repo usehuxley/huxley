@@ -1,10 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
+	import { UserRound } from '@lucide/svelte';
+	import { Badge, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
 	import { scoreTone } from '#lib/advisory/labels.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q);
+	let filtering = $derived(Boolean(data.q || data.mine));
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, mine: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -19,20 +30,43 @@
 		</p>
 	</div>
 
-	<form method="GET" class="flex items-center gap-2">
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="mine" checked={data.mine} /> Only clients I advise
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search clients"
+			placeholder="Search by name"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
+		/>
+		<FilterMenu
+			label="Advisor"
+			icon={UserRound}
+			single
+			options={[{ value: 'on', label: 'Me' }]}
+			selected={data.mine ? ['on'] : []}
+			onchange={(selected: string[]) => refilter({ mine: selected[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	<Card>
 		{#if data.clients.length === 0}
 			<EmptyState
-				title="No clients"
-				description={data.mine
-					? "You're not the vCIO, vCISO or account manager for any client yet."
-					: 'No active client companies here.'}
+				title={filtering ? 'No clients match' : 'No clients'}
+				description={data.q
+					? 'Try another search, or clear the filters.'
+					: data.mine
+						? "You're not the vCIO, vCISO or account manager for any client yet."
+						: 'No active client companies here.'}
 			/>
 		{:else}
 			<ul class="divide-y divide-border" aria-label="Clients">

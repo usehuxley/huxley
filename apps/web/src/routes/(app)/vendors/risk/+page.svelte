@@ -1,15 +1,43 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Building2, CircleDot, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { VENDOR_CRITICALITY, criticalityTone, label } from '#lib/compliance/labels.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let adding = $state(false);
 	let vendorId = $state('');
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists the active ones. */
+	const STATUS_OPTIONS = [
+		{ value: 'active', label: 'Active' },
+		{ value: 'offboarded', label: 'Including Offboarded' }
+	];
+	let filtering = $derived(
+		Boolean(data.filters.q || data.filters.orgId || data.filters.offboarded)
+	);
+	function clearFilters() {
+		query = '';
+		refilter({ q: undefined, org: undefined, offboarded: undefined });
+	}
 </script>
 
 <svelte:head>
@@ -37,23 +65,53 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2">
-		<label for="org" class="sr-only">Organization</label>
-		<Select
-			id="org"
-			name="org"
-			value={data.filters.orgId}
-			options={[{ value: '', label: 'Every organization' }, ...data.orgs]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search vendors"
+			placeholder="Search vendors, services and organizations"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="offboarded" checked={data.filters.offboarded} /> Include offboarded
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+		{#if data.orgs.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				single
+				options={data.orgs}
+				selected={data.filters.orgId ? [data.filters.orgId] : []}
+				onchange={(selected: string[]) => refilter({ org: selected[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUS_OPTIONS}
+			selected={[data.filters.offboarded ? 'offboarded' : 'active']}
+			onchange={(selected: string[]) =>
+				refilter({ offboarded: selected[0] === 'offboarded' ? 'on' : undefined })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	<Card>
 		{#if data.assessments.length === 0}
-			<EmptyState title="No vendors" description="Nothing matches, or none have been added yet." />
+			<EmptyState
+				title={filtering ? 'No vendors match' : 'No vendors'}
+				description={filtering
+					? 'Try another search, or clear the filters.'
+					: 'None have been added yet.'}
+			/>
 		{:else}
 			<ul class="divide-y divide-border" aria-label="Vendor risk">
 				{#each data.assessments as v (v.id)}

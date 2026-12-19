@@ -107,12 +107,15 @@ pub struct VendorFilter {
     /// Offboarded vendors are left out unless asked for.
     #[serde(default)]
     pub offboarded: bool,
+    /// Searches the vendor's name, what they provide and the organization's name.
+    pub q: Option<String>,
 }
 
 pub async fn list(conn: &mut PgConnection, f: &VendorFilter) -> GrcResult<Vec<Vendor>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE ($1::uuid IS NULL OR v.org_id = $1) AND ($2 OR v.status = 'active') \
            AND ($3::uuid IS NULL OR v.vendor_id = $3) \
+           AND ($4::text IS NULL OR dv.name ILIKE $4 OR v.service ILIKE $4 OR o.name ILIKE $4) \
          ORDER BY CASE v.criticality WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, \
            lower(dv.name), lower(o.name) \
          LIMIT 1000"
@@ -120,6 +123,7 @@ pub async fn list(conn: &mut PgConnection, f: &VendorFilter) -> GrcResult<Vec<Ve
     .bind(f.org_id)
     .bind(f.offboarded)
     .bind(f.vendor_id)
+    .bind(crate::search_pattern(f.q.as_deref()))
     .fetch_all(conn)
     .await?)
 }

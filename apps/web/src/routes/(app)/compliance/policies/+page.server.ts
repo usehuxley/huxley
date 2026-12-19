@@ -8,9 +8,11 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	complianceAccess(user);
 	const client = api(event);
-	const orgId = event.url.searchParams.get('org') || undefined;
+	const params = event.url.searchParams;
+	const q = params.get('q')?.trim() ?? '';
+	const orgId = params.get('org') || undefined;
 	const [list, templates, orgs] = await Promise.all([
-		client.GET('/api/v1/grc/policies', { params: { query: { orgId } } }),
+		client.GET('/api/v1/grc/policies', { params: { query: { orgId, q: q || undefined } } }),
 		client.GET('/api/v1/grc/policy-templates'),
 		client.GET('/api/v1/orgs')
 	]);
@@ -28,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 				.filter((o) => o.kind === 'provider')
 				.map((o) => ({ value: o.id, label: `${o.name} (your MSP)` }))
 		],
+		q,
 		orgId: orgId ?? '',
 		canAssess: user.grantedPermissions.includes('grc:assess')
 	};

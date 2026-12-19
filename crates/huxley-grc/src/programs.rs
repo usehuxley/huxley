@@ -14,6 +14,8 @@
 //!   when some are implemented or partial; not met otherwise; a gap when
 //!   no control maps to it.
 
+use std::fmt::Write as _;
+
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use huxley_db::outbox::{self, DomainEvent};
@@ -223,6 +225,8 @@ pub struct ProgramFilter {
     /// Archived ones are left out unless asked for.
     #[serde(default)]
     pub archived: bool,
+    /// Searches the program's and the organization's names.
+    pub q: Option<String>,
 }
 
 /// A control as it stands against one requirement in a program.
@@ -407,10 +411,18 @@ pub async fn list(conn: &mut PgConnection, f: &ProgramFilter) -> GrcResult<Vec<P
     if !f.archived {
         sql.push_str(" AND p.status = 'active'");
     }
+    let search = crate::search_pattern(f.q.as_deref());
+    if search.is_some() {
+        let n = if f.org_id.is_some() { 2 } else { 1 };
+        let _ = write!(sql, " AND (p.name ILIKE ${n} OR o.name ILIKE ${n})");
+    }
     sql.push_str(" ORDER BY lower(o.name), lower(p.name) LIMIT 500");
     let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
     if let Some(org) = f.org_id {
         q = q.bind(org);
+    }
+    if let Some(s) = search {
+        q = q.bind(s);
     }
     let mut out: Vec<Program> = q.fetch_all(&mut *conn).await?;
     for p in &mut out {

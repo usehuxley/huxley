@@ -1651,3 +1651,93 @@ async fn profile_advisors_move_onto_the_account_team() {
     .unwrap();
     assert_eq!(slots, 0);
 }
+
+/// The advisory lists search by name or title (`?q=`, case ignored).
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one search per list
+async fn advisory_lists_search_by_q() {
+    let Some(s) = setup().await else { return };
+    let stamp = unique("zebra").replace(' ', "-").to_lowercase();
+    let client = s.client.to_string();
+    let name = s_name(&s).await;
+    let get = async |uri: String| s.ok("GET", &uri, None, StatusCode::OK).await;
+    let ids = |v: &Value, key: &str| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x[key].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // Standards: by question, key or category, alongside the category filter.
+    let standard = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/standards",
+            Some(
+                json!({ "key": format!("{stamp}.mfa"), "category": "Identity",
+                "question": "Does everyone use MFA?", "priority": "high" }),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    let sid = standard["id"].as_str().unwrap().to_owned();
+    let found = get(format!(
+        "/api/v1/advisory/standards?q={}",
+        stamp.to_uppercase()
+    ))
+    .await;
+    assert_eq!(ids(&found, "id"), vec![sid.clone()]);
+    let found = get(format!(
+        "/api/v1/advisory/standards?q={stamp}&category=Backup"
+    ))
+    .await;
+    assert_eq!(ids(&found, "id"), Vec::<String>::new());
+
+    // Clients, by name.
+    let found = get(format!(
+        "/api/v1/advisory/clients?q={}",
+        name.to_lowercase().replace(' ', "%20")
+    ))
+    .await;
+    assert_eq!(ids(&found, "orgId"), vec![client.clone()]);
+    let found = get(format!("/api/v1/advisory/clients?q={stamp}")).await;
+    assert_eq!(ids(&found, "orgId"), Vec::<String>::new());
+
+    // Alignment reviews, by title or the client's name.
+    let review = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/alignment-reviews",
+            Some(json!({ "orgId": client, "title": format!("{stamp} review"), "all": true })),
+            StatusCode::CREATED,
+        )
+        .await;
+    let rid = review["id"].as_str().unwrap().to_owned();
+    let found = get(format!("/api/v1/advisory/alignment-reviews?q={stamp}")).await;
+    assert_eq!(ids(&found, "id"), vec![rid.clone()]);
+    let found = get(format!(
+        "/api/v1/advisory/alignment-reviews?orgId={client}&q=no-such-{stamp}"
+    ))
+    .await;
+    assert_eq!(ids(&found, "id"), Vec::<String>::new());
+
+    // Business reviews.
+    let templates = get("/api/v1/advisory/review-templates".to_owned()).await;
+    let review = s
+        .ok(
+            "POST",
+            "/api/v1/advisory/business-reviews",
+            Some(
+                json!({ "orgId": client, "templateId": find(&templates, "key", "qbr")["id"],
+                "title": format!("{stamp} QBR") }),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    let bid = review["id"].as_str().unwrap().to_owned();
+    let found = get(format!("/api/v1/advisory/business-reviews?q={stamp}%20qbr")).await;
+    assert_eq!(ids(&found, "id"), vec![bid]);
+    let found = get(format!("/api/v1/advisory/business-reviews?q={stamp}%20ebr")).await;
+    assert_eq!(ids(&found, "id"), Vec::<String>::new());
+}

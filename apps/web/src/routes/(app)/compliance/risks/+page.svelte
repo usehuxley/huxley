@@ -1,11 +1,23 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import { Building2, CircleDot, Flame, Plus } from '@lucide/svelte';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		FilterMenu,
+		Input,
+		SearchBox,
+		Select
+	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { RISK_STATUSES, band, cellClass } from '#lib/compliance/risk.ts';
 	import { label } from '#lib/compliance/labels.ts';
+	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -25,6 +37,32 @@
 	let heat = $derived(data.matrices.find((m) => m.isDefault) ?? data.matrices[0]);
 	const count = (l: number, i: number) =>
 		data.heatMap.find((c) => c.likelihood === l && c.impact === i)?.count ?? 0;
+
+	// Search and filters are in the address: the server filters.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.filters.q);
+	/** No status chosen lists those not closed. */
+	const OPEN = 'open';
+	const STATUS_OPTIONS = [{ value: OPEN, label: 'Open' }, ...RISK_STATUSES];
+	let filtering = $derived(
+		Boolean(
+			data.filters.q ||
+			data.filters.orgId ||
+			data.filters.status ||
+			data.filters.overAppetite ||
+			data.filters.vendorId
+		)
+	);
+	function clearFilters() {
+		query = '';
+		refilter({
+			q: undefined,
+			org: undefined,
+			status: undefined,
+			over: undefined,
+			vendor: undefined
+		});
+	}
 	type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 	const tone = (t: string | null | undefined): Tone =>
 		t === 'success' || t === 'warning' || t === 'danger' || t === 'info' ? t : 'neutral';
@@ -51,26 +89,52 @@
 		{/if}
 	</div>
 
-	<form method="GET" class="flex flex-wrap items-center gap-2">
-		<label for="org" class="sr-only">Organization</label>
-		<Select
-			id="org"
-			name="org"
-			value={data.filters.orgId}
-			options={[{ value: '', label: 'Every organization' }, ...data.orgs]}
+	<div class="flex flex-wrap items-center gap-2" role="search">
+		<SearchBox
+			label="Search risks"
+			placeholder="Search titles, categories and organizations"
+			class="w-72"
+			bind:value={query}
+			oninput={searchSoon}
+			onsubmit={(q: string) => refilter({ q })}
 		/>
-		<label for="status" class="sr-only">Status</label>
-		<Select
-			id="status"
-			name="status"
-			value={data.filters.status}
-			options={[{ value: '', label: 'Open (not closed)' }, ...RISK_STATUSES]}
+		{#if data.orgs.length > 1}
+			<FilterMenu
+				label="Organization"
+				icon={Building2}
+				single
+				options={data.orgs}
+				selected={data.filters.orgId ? [data.filters.orgId] : []}
+				onchange={(selected: string[]) => refilter({ org: selected[0] })}
+			/>
+		{/if}
+		<FilterMenu
+			label="Status"
+			icon={CircleDot}
+			single
+			options={STATUS_OPTIONS}
+			selected={[data.filters.status || OPEN]}
+			onchange={(selected: string[]) =>
+				refilter({ status: selected[0] === OPEN ? undefined : selected[0] })}
 		/>
-		<label class="flex items-center gap-2 text-sm text-fg">
-			<input type="checkbox" name="over" checked={data.filters.overAppetite} /> Above appetite only
-		</label>
-		<Button type="submit">Show</Button>
-	</form>
+		<FilterMenu
+			label="Appetite"
+			icon={Flame}
+			single
+			options={[{ value: 'on', label: 'Above Appetite' }]}
+			selected={data.filters.overAppetite ? ['on'] : []}
+			onchange={(selected: string[]) => refilter({ over: selected[0] })}
+		/>
+		{#if filtering}
+			<button
+				type="button"
+				class="text-[13px] font-semibold text-accent hover:underline"
+				onclick={clearFilters}
+			>
+				Clear Filters
+			</button>
+		{/if}
+	</div>
 
 	<div class="grid gap-5 lg:grid-cols-[auto_1fr]">
 		{#if heat}
@@ -108,8 +172,10 @@
 		<Card>
 			{#if data.risks.length === 0}
 				<EmptyState
-					title="No risks"
-					description="Nothing matches, or nothing's been recorded yet."
+					title={filtering ? 'No risks match' : 'No risks'}
+					description={filtering
+						? 'Try another search, or clear the filters.'
+						: "Nothing's been recorded yet."}
 				/>
 			{:else}
 				<ul class="divide-y divide-border" aria-label="Risks">
