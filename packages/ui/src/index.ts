@@ -6,6 +6,10 @@ export { default as Button, type ButtonSize, type ButtonVariant } from './compon
 export { default as Card } from './components/Card.svelte';
 export { default as CommandPalette, type Command } from './components/CommandPalette.svelte';
 export { default as DataTable, type Column } from './components/DataTable.svelte';
+export {
+	default as DateRangeFilter,
+	type DateRangePreset
+} from './components/DateRangeFilter.svelte';
 export { default as Dialog } from './components/Dialog.svelte';
 export { default as Drawer } from './components/Drawer.svelte';
 export { default as EmptyState } from './components/EmptyState.svelte';

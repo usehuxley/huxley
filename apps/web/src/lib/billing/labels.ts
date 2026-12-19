@@ -26,6 +26,27 @@ export function lastMonth(): { from: string; to: string } {
 	return { from: day(first), to: day(last) };
 }
 
+/** The billing periods offered beside a custom range (UTC, as `lastMonth`). */
+export function billingPeriods(): { label: string; from: string; to: string }[] {
+	const now = new Date(Date.now());
+	const [y, m] = [now.getUTCFullYear(), now.getUTCMonth()];
+	const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+	const range = (label: string, startMonth: number, months: number) => ({
+		label,
+		from: day(Date.UTC(y, startMonth, 1)),
+		to: day(Date.UTC(y, startMonth + months, 0))
+	});
+	const quarter = m - (m % 3);
+	return [
+		range('This Month', m, 1),
+		range('Last Month', m - 1, 1),
+		range('This Quarter', quarter, 3),
+		range('Last Quarter', quarter - 3, 3),
+		range('This Year', 0, 12),
+		range('Last Year', -12, 12)
+	];
+}
+
 export const INVOICE_RULE_KINDS = [
 	{ value: 'edited', label: 'A line was changed by hand' },
 	{ value: 'always', label: 'Every invoice' },

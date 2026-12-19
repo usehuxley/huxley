@@ -134,6 +134,23 @@ test.describe('expenses', () => {
 
 		await signIn(page);
 		await page.goto('/expenses');
+		// The list's search and filters, kept in the address.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const list = page.getByRole('list', { name: 'Expenses' });
+		await page.getByLabel('Search expenses').fill(`lunch ${stamp}`);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=lunch`));
+		await expect(list.getByRole('listitem')).toHaveCount(1);
+		await expect(list).toContainText(`Team lunch ${stamp}`);
+		await page.getByRole('button', { name: 'Status', exact: true }).click();
+		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Approved' }).click();
+		await expect(page).toHaveURL(/[?&]status=approved/);
+		await expect(list).toContainText('No expenses match.');
+		await page.reload();
+		await expect(page.getByLabel('Search expenses')).toHaveValue(`lunch ${stamp}`);
+		await expect(page.getByRole('button', { name: 'Status: Approved' })).toBeVisible();
+		await page.getByRole('button', { name: 'Clear Filters' }).click();
+		await expect(page).not.toHaveURL(/status=|q=/);
+		await expect(list).toContainText(`Team lunch ${stamp}`);
 		const submit = page.locator('form[action="?/submitReport"]');
 		await expect(submit).toContainText(`Team lunch ${stamp}`);
 		await submit.getByRole('textbox', { name: 'Title' }).fill(`Lunches ${stamp}`);

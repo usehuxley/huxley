@@ -14,12 +14,15 @@
 		entries,
 		me,
 		showWho = false,
-		showWhere = false
+		showWhere = false,
+		empty = 'None yet.'
 	}: {
 		entries: components['schemas']['Expense'][];
 		me: string;
 		showWho?: boolean;
 		showWhere?: boolean;
+		/** What it says when there are none. */
+		empty?: string;
 	} = $props();
 
 	const statusLabel = (s: string) => EXPENSE_STATUSES.find((x) => x.value === s)?.label ?? s;
@@ -137,6 +140,6 @@
 			</div>
 		</li>
 	{:else}
-		<li class="py-1 text-fg-muted">None yet.</li>
+		<li class="py-1 text-fg-muted">{empty}</li>
 	{/each}
 </ul>

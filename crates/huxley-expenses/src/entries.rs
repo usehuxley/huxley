@@ -160,6 +160,20 @@ pub struct Filter {
     #[serde(default, with = "crate::date::option")]
     #[param(value_type = Option<String>, format = Date)]
     pub to: Option<Date>,
+    /// Text in the description, vendor, category, person, client or project.
+    pub q: Option<String>,
+}
+
+/// `q` as an ILIKE pattern matching it anywhere, or none when blank.
+fn contains(q: Option<&str>) -> Option<String> {
+    q.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    })
 }
 
 pub async fn list(conn: &mut PgConnection, f: &Filter) -> ExpenseResult<Vec<Expense>> {
@@ -168,6 +182,8 @@ pub async fn list(conn: &mut PgConnection, f: &Filter) -> ExpenseResult<Vec<Expe
             AND ($3::uuid IS NULL OR e.project_id = $3) AND ($4::uuid IS NULL OR e.org_id = $4) \
             AND ($5::text IS NULL OR e.status = $5) AND ($6::date IS NULL OR e.spent_on >= $6) \
             AND ($7::date IS NULL OR e.spent_on <= $7) \
+            AND ($8::text IS NULL OR e.description ILIKE $8 OR e.vendor ILIKE $8 OR c.name ILIKE $8 \
+                 OR u.display_name ILIKE $8 OR o.name ILIKE $8 OR p.name ILIKE $8) \
           ORDER BY e.spent_on DESC, e.created_at DESC LIMIT 500"
     )))
     .bind(f.user_id)
@@ -177,6 +193,7 @@ pub async fn list(conn: &mut PgConnection, f: &Filter) -> ExpenseResult<Vec<Expe
     .bind(f.status)
     .bind(f.from)
     .bind(f.to)
+    .bind(contains(f.q.as_deref()))
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(Expense::flagged).collect())
