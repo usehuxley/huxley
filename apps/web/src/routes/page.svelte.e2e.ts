@@ -27,6 +27,20 @@ test('login page renders the sign-in form', async ({ page }) => {
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
 
+test('the favicon is the Huxley robot', async ({ page, request }) => {
+	await page.goto('/login');
+	const icons = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]');
+	const hrefs = await icons.evaluateAll((links) =>
+		links.map((l) => new URL((l as HTMLLinkElement).href).pathname)
+	);
+	expect(hrefs).toEqual(['/favicon-32x32.png', '/icon-192.png', '/apple-touch-icon.png']);
+	for (const href of [...hrefs, '/favicon.ico']) {
+		const response = await request.get(href);
+		expect(response.status(), href).toBe(200);
+		expect(response.headers()['content-type'], href).toMatch(/^image\//);
+	}
+});
+
 test.describe('with the API', () => {
 	test.skip(!fullStack, 'set E2E_EMAIL and E2E_PASSWORD with a running API');
 

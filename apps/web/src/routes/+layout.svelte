@@ -1,6 +1,5 @@
 <script lang="ts">
 	import './layout.css';
-	import favicon from '#lib/assets/favicon.svg';
 	import { Toaster } from '@usehuxley/ui';
 	import { onMount } from 'svelte';
 	import type { LayoutProps } from './$types';
@@ -11,7 +10,10 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
+	<!-- The Huxley robot, from static/ (/favicon.ico is there too, for browsers that ask). -->
+	<link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+	<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 	<title>Huxley</title>
 </svelte:head>
 
