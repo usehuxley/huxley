@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { GridBackdrop } from '@usehuxley/ui';
 
 	let { title, children }: { title: string; children: Snippet } = $props();
 </script>
@@ -8,7 +9,10 @@
 	<title>{title} · Huxley</title>
 </svelte:head>
 
-<main class="flex min-h-screen items-center justify-center bg-bg px-4">
+<main
+	class="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-bg px-4"
+>
+	<GridBackdrop />
 	<div class="w-full max-w-sm">
 		<div class="mb-8 flex flex-col items-center gap-3 text-center">
 			<span

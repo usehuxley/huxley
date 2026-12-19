@@ -29,6 +29,7 @@ export { default as Tabs, type TabItem } from './components/Tabs.svelte';
 export { default as ThemeToggle, type ThemePreference } from './components/ThemeToggle.svelte';
 export { default as Toaster } from './components/Toaster.svelte';
 export { default as Workbench } from './components/Workbench.svelte';
+export { default as GridBackdrop } from './components/GridBackdrop.svelte';
 export { default as HuxleyMark } from './components/HuxleyMark.svelte';
 export { default as UserMenu } from './components/UserMenu.svelte';
 export type { Space, SpaceMenuGroup, SpaceMenuItem } from './workbench';
