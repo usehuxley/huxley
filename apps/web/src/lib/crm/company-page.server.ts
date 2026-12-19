@@ -9,6 +9,7 @@ import type { components } from '@usehuxley/api-client';
 import type { Actions, RequestEvent, ServerLoadEvent } from '@sveltejs/kit';
 
 type AgreementInput = components['schemas']['AgreementInput'];
+type Organization = components['schemas']['Organization'];
 
 /** A client's or a provider's page: the same page, with what fits each. */
 export type CompanyKind = 'client' | 'provider';
@@ -20,14 +21,59 @@ export const companyHref = (kind: CompanyKind, id: string) =>
 type Parent = { user: components['schemas']['MeView'] };
 
 /** The clients list, or the providers list. */
-export async function loadCompanies(event: RequestEvent, kind: CompanyKind) {
+export async function loadCompanies(
+	event: ServerLoadEvent<Partial<Record<string, string>>, Parent>,
+	kind: CompanyKind
+) {
 	const search = event.url.searchParams.get('q') ?? '';
-	const { data, response } = await api(event).GET('/api/v1/companies', {
-		params: { query: { search: search || undefined, kind } }
+	const client = api(event);
+	const { user } = await event.parent();
+	// Adding one makes an organization: `org:create` where it goes (the API
+	// checks it there too).
+	const canCreate = user.grantedPermissions.includes('org:create');
+	const [list, orgs] = await Promise.all([
+		client.GET('/api/v1/companies', { params: { query: { search: search || undefined, kind } } }),
+		canCreate ? client.GET('/api/v1/orgs') : Promise.resolve({ data: undefined })
+	]);
+	if (list.response.status === 404) error(404, 'Clients and contacts are turned off.');
+	if (!list.data) error(503, `Could not load ${kind}s.`);
+	return {
+		companies: list.data,
+		search,
+		parents: canCreate ? parentOptions(orgs.data ?? [], kind) : []
+	};
+}
+
+/**
+ * Where a new client or provider can go, in tree order (the root first, so
+ * it's the default): any active organization for a client; for a provider,
+ * active providers only, since a provider can't sit under a client.
+ */
+export function parentOptions(orgs: Organization[], kind: CompanyKind) {
+	return orgs
+		.filter((o) => o.status === 'active' && (kind === 'client' || o.kind === 'provider'))
+		.map((o) => ({
+			value: o.id,
+			label: `${'\u00a0\u00a0'.repeat(Math.max(0, o.depth - 1))}${o.name}`
+		}));
+}
+
+/** Form action: adds a client or provider, then opens its page. */
+export async function createCompany(event: RequestEvent, kind: CompanyKind) {
+	const form = await event.request.formData();
+	const {
+		data,
+		error: problem,
+		response
+	} = await api(event).POST('/api/v1/orgs', {
+		body: { parentId: formString(form, 'parentId'), kind, name: formString(form, 'name') }
 	});
-	if (response.status === 404) error(404, 'Clients and contacts are turned off.');
-	if (!data) error(503, `Could not load ${kind}s.`);
-	return { companies: data, search };
+	if (!data) {
+		return fail(response.status, {
+			create: { message: problemMessage(problem, `Could not add the ${kind}.`) }
+		});
+	}
+	redirect(303, companyHref(kind, data.id));
 }
 
 export async function loadCompany(
