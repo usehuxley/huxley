@@ -98,7 +98,8 @@
 			>
 				H
 			</span>
-			<h1 class="text-xl font-semibold text-fg">Sign in to Huxley</h1>
+			<!-- No visible heading: the mark says where you are. Screen readers still get one. -->
+			<h1 class="sr-only">Sign In to Huxley</h1>
 		</div>
 
 		<div class="rounded-card border border-border bg-surface p-6 shadow-card">

@@ -22,7 +22,10 @@ test('responses carry a content security policy', async ({ request }) => {
 
 test('login page renders the sign-in form', async ({ page }) => {
 	await page.goto('/login');
-	await expect(page.getByRole('heading', { name: 'Sign in to Huxley' })).toBeVisible();
+	// The heading is for screen readers only; nothing visible says "Sign In to Huxley".
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign In to Huxley' })).toHaveClass(
+		/\bsr-only\b/
+	);
 	await expect(page.getByLabel('Email')).toBeVisible();
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
