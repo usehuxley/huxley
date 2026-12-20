@@ -9421,6 +9421,25 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/me/ui-preferences/{key}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One of your UI preferences. */
+		get: operations['get_ui_preference'];
+		/** Sets one of your UI preferences. */
+		put: operations['set_ui_preference'];
+		post?: never;
+		/** Clears one of your UI preferences, back to the default. */
+		delete: operations['clear_ui_preference'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/mileage-rates': {
 		parameters: {
 			query?: never;
@@ -29550,6 +29569,10 @@ export interface components {
 		SetSyncRequest: {
 			sync?: components['schemas']['SyncConfig'] | null;
 		};
+		SetUiPreference: {
+			/** @description Any JSON, up to 32 KiB. */
+			value: unknown;
+		};
 		SetValuesRequest: {
 			/** @description Field key → value. `null` clears a value. Other fields are unchanged. */
 			values: {
@@ -31375,6 +31398,11 @@ export interface components {
 					/** @enum {string} */
 					status: 'unsigned';
 			  };
+		/** @description One preference: `value` is null when it was never set (or was cleared). */
+		UiPreference: {
+			key: string;
+			value?: unknown;
+		};
 		UnbilledClient: {
 			currency: string;
 			expenses: string;
@@ -50567,6 +50595,96 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['MessageReceived'];
 				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_ui_preference: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Preference key, e.g. ticket.layout */
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UiPreference'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_ui_preference: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Preference key, e.g. ticket.layout */
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetUiPreference'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	clear_ui_preference: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Preference key, e.g. ticket.layout */
+				key: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 			422: {
 				headers: {

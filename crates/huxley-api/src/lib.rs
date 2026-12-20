@@ -134,6 +134,7 @@ mod template_routes;
 mod timesheet_routes;
 pub mod token_routes;
 pub mod triage_routes;
+mod ui_preference_routes;
 pub mod update_routes;
 pub mod user_routes;
 mod variable_routes;

@@ -3,8 +3,10 @@
 	import { resolve } from '$app/paths';
 	import {
 		CalendarPlus,
+		ChevronDown,
 		Clock,
 		Download,
+		LayoutPanelLeft,
 		Link2,
 		Lock,
 		Mail,
@@ -57,6 +59,16 @@
 	import ChangeCard from '#lib/tickets/ChangeCard.svelte';
 	import ProblemCard from '#lib/tickets/ProblemCard.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
+	import SectionOrder from '#lib/layout/SectionOrder.svelte';
+	import {
+		CENTER_SECTIONS,
+		LAYOUT_KEY,
+		SIDEBAR_SECTIONS,
+		defaultLayout,
+		normalize,
+		toggled,
+		type TicketLayout
+	} from '#lib/tickets/layout.ts';
 	import { OUTCOME } from '#lib/agreements/coverage.ts';
 	import { onMount, untrack } from 'svelte';
 	import type { PageProps } from './$types';
@@ -308,6 +320,60 @@
 			// Storage blocked: keep it open.
 		}
 	});
+	// How you lay the page out (sc-184): the order of the side panel's
+	// sections and the main column's cards, which are hidden, and which side
+	// panel sections are collapsed. Kept for you on the server, for every
+	// ticket; read once, as navigating between tickets keeps this page.
+	let layout: TicketLayout = $state(normalize(untrack(() => data.layout)));
+	let customizing = $state(false);
+	let saving: Promise<void> = Promise.resolve();
+	/** Shows `next` (the default when null) and saves it, one save at a time. */
+	function saveLayout(next: TicketLayout | null) {
+		layout = next ?? defaultLayout();
+		const init: RequestInit = next
+			? {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ value: next })
+				}
+			: { method: 'DELETE' };
+		saving = saving.then(async () => {
+			try {
+				const res = await fetch(`/profile/ui-preferences/${LAYOUT_KEY}`, init);
+				if (!res.ok) throw new Error(String(res.status));
+			} catch {
+				toast.push({ title: 'Couldn’t save your layout.', tone: 'danger' });
+			}
+		});
+	}
+	function toggleSection(id: string) {
+		const open = !layout.collapsed.includes(id);
+		saveLayout({ ...layout, collapsed: toggled(layout.collapsed, id, open) });
+	}
+	const SIDEBAR_LABELS = new Map(SIDEBAR_SECTIONS.map((s) => [s.id, s.label]));
+	// Sections only some tickets have; the rest are always there.
+	let applies: Record<string, boolean> = $derived({
+		recommendations:
+			canWrite &&
+			data.recommendations.length > 0 &&
+			ticket.statusCategory !== 'resolved' &&
+			ticket.statusCategory !== 'closed',
+		sla: !!ticket.slaPolicy,
+		problem: !!data.problem,
+		change: !!data.change,
+		assets: !!data.assets,
+		parts: !!data.parts,
+		expenses: !!data.expenses,
+		csat: !!data.csat,
+		sentiment: data.sentiment.length > 0,
+		knowledge: !!data.knowledge
+	});
+	const shows = (id: string) => !layout.hidden.includes(id) && applies[id] !== false;
+	let sidebarShown = $derived(layout.sidebar.filter(shows));
+	let centerShown = $derived(layout.center.filter(shows));
+	let centerAbove = $derived(centerShown.slice(0, centerShown.indexOf('conversation')));
+	let centerBelow = $derived(centerShown.slice(centerShown.indexOf('conversation') + 1));
+
 	function togglePanel() {
 		panelOpen = !panelOpen;
 		try {
@@ -375,6 +441,15 @@
 			{/if}
 			<button
 				type="button"
+				class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"
+				aria-label="Customize Layout"
+				title="Customize Layout"
+				onclick={() => (customizing = true)}
+			>
+				<LayoutPanelLeft size={18} />
+			</button>
+			<button
+				type="button"
 				class="hidden size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg lg:grid"
 				aria-label={panelOpen ? 'Hide the side panel' : 'Show the side panel'}
 				aria-expanded={panelOpen}
@@ -438,23 +513,9 @@
 				{/if}
 			</Card>
 
-			{#if data.problem}
-				<ProblemCard
-					problem={data.problem}
-					{canWrite}
-					canDraft={data.user.grantedPermissions.includes('kb:write')}
-				/>
-			{/if}
-			{#if data.change}
-				<ChangeCard
-					change={data.change}
-					questions={data.changeQuestions}
-					impact={data.changeImpact}
-					assets={data.changeAssets}
-					{canWrite}
-				/>
-			{/if}
-			<InsightCard insight={data.insight} similar={data.similar} />
+			{#each centerAbove as id (id)}
+				{@render centerCard(id)}
+			{/each}
 
 			<section aria-label="Conversation" class="flex flex-col gap-3">
 				<h2 class="text-sm font-semibold text-fg">Conversation</h2>
@@ -604,30 +665,9 @@
 			</section>
 
 			<div class="grid gap-6 xl:grid-cols-2">
-				<ActionsCard
-					actions={data.actions}
-					orgId={ticket.orgId}
-					ticketId={ticket.id}
-					contactId={ticket.requesterId ?? undefined}
-				/>
-				{#if data.assets}
-					<TicketAssetsCard assets={data.assets} />
-				{/if}
-				{#if data.parts}
-					<PartsCard parts={data.parts} />
-				{/if}
-				{#if data.expenses}
-					<ExpensesCard expenses={data.expenses} />
-				{/if}
-				{#if data.csat}
-					<CsatCard survey={data.csat} />
-				{/if}
-				{#if data.sentiment.length > 0}
-					<SentimentCard entries={data.sentiment} />
-				{/if}
-				{#if data.knowledge}
-					<KnowledgeCard knowledge={data.knowledge} />
-				{/if}
+				{#each centerBelow as id (id)}
+					{@render centerCard(id)}
+				{/each}
 			</div>
 		</div>
 
@@ -639,510 +679,590 @@
 			aria-label="Ticket properties"
 		>
 			<div class="flex flex-col gap-6">
-				<section class="flex flex-col gap-3">
-					{@render sectionTitle('Status')}
-					{#if stage >= 0}
-						<!-- Labels come from CSS, so they don't repeat the status for assistive tech. -->
-						<div
-							class="grid grid-cols-5 gap-[3px]"
-							role="img"
-							aria-label="Stage: {STAGES[stage]?.label}"
-						>
-							{#each STAGES as s, i (s.key)}
-								<span
-									data-label={s.label}
-									class="stage truncate px-1 py-1 text-center text-[9.5px] font-bold uppercase first:rounded-l-md last:rounded-r-md {i <
-									stage
-										? 'bg-fg-muted text-surface'
-										: i === stage
-											? 'bg-accent text-accent-fg'
-											: 'bg-surface-sunken text-fg-subtle'}"
-								></span>
-							{/each}
-						</div>
-					{/if}
-					<form
-						method="POST"
-						action="?/status"
-						class="flex flex-col gap-3"
-						use:enhance={saved('Status changed.')}
+				{#each sidebarShown as id (id)}
+					{@const open = !layout.collapsed.includes(id)}
+					{@const gap = id === 'status' || id === 'properties' ? 'gap-3' : 'gap-2'}
+					<section
+						class="flex flex-col {gap} border-t border-border pt-5 first:border-t-0 first:pt-0"
+						data-section={id}
 					>
-						<input type="hidden" name="version" value={ticket.version} />
-						<Field label="Status" for="status" error={errorsOf('status').status}>
-							<Select
-								id="status"
-								name="status"
-								bind:value={status}
-								disabled={!canWrite}
-								options={nextStatuses.map((s) => ({ value: s.key, label: s.name }))}
-							/>
-						</Field>
-						{#if needsResolution}
-							<Field label="Resolution" for="resolution" error={errorsOf('status').resolution}>
-								<textarea
-									id="resolution"
-									name="resolution"
-									rows="3"
-									required
-									class={textarea}
-									placeholder="How was it resolved?"></textarea>
-							</Field>
-						{/if}
-						{#if canWrite}
-							<Button type="submit" variant="primary" disabled={status === ticket.statusKey}>
-								Change Status
-							</Button>
-						{/if}
-					</form>
-				</section>
-
-				<section class="flex flex-col gap-3 border-t border-border pt-5">
-					{@render sectionTitle('Properties')}
-					<form
-						method="POST"
-						action="?/properties"
-						class="flex flex-col gap-3"
-						use:enhance={saved('Ticket saved.')}
-					>
-						<input type="hidden" name="version" value={ticket.version} />
-						<Field label="Assignee" for="assignee" error={errorsOf('properties').assigneeUserId}>
-							<Select
-								id="assignee"
-								name="assignee"
-								bind:value={assignee}
-								disabled={!canWrite}
-								options={assigneeOptions}
-							/>
-						</Field>
-						<Field label="Queue" for="queueId" error={errorsOf('properties').queueId}>
-							<Select
-								id="queueId"
-								name="queueId"
-								value={ticket.queueId ?? ''}
-								disabled={!canWrite}
-								options={[
-									{ value: '', label: 'None' },
-									...data.queues.map((q) => ({ value: q.id, label: q.name }))
-								]}
-							/>
-						</Field>
-						<Field label="Requester" for="requesterId" error={errorsOf('properties').requesterId}>
-							<Select
-								id="requesterId"
-								name="requesterId"
-								value={ticket.requesterId ?? ''}
-								disabled={!canWrite}
-								options={[
-									{ value: '', label: 'None' },
-									...data.contacts.map((c) => ({ value: c.id, label: c.name }))
-								]}
-							/>
-						</Field>
-						<div class="grid grid-cols-2 gap-3">
-							<Field label="Impact" for="impact">
-								<Select
-									id="impact"
-									name="impact"
-									value={String(ticket.impact)}
-									disabled={!canWrite}
-									options={[...LEVELS]}
-								/>
-							</Field>
-							<Field label="Urgency" for="urgency">
-								<Select
-									id="urgency"
-									name="urgency"
-									value={String(ticket.urgency)}
-									disabled={!canWrite}
-									options={[...LEVELS]}
-								/>
-							</Field>
-						</div>
-						<Field
-							label="Priority"
-							for="priority"
-							hint={ticket.priorityOverridden
-								? 'Chosen instead of impact and urgency.'
-								: `Works out to ${priority.label}.`}
-						>
-							<Select
-								id="priority"
-								name="priority"
-								value={ticket.priorityOverridden ? ticket.priority : ''}
-								disabled={!canWrite}
-								options={[
-									{ value: '', label: 'From impact and urgency' },
-									...PRIORITIES.map((p) => ({ value: p.value, label: p.label }))
-								]}
-							/>
-						</Field>
-						{#if canWrite}<Button type="submit">Save</Button>{/if}
-					</form>
-				</section>
-
-				{#if canWrite && data.recommendations.length > 0 && ticket.statusCategory !== 'resolved' && ticket.statusCategory !== 'closed'}
-					<section class="flex flex-col gap-2 border-t border-border pt-5">
-						{@render sectionTitle('Who should take it')}
-						<ul class="flex flex-col gap-3" aria-label="Recommended people">
-							{#each data.recommendations as r (r.userId)}
-								<li class="flex flex-col gap-1">
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-medium text-fg">{r.name}</span>
-										<span class="flex items-center gap-2">
-											<span class="text-xs text-fg-muted tabular-nums" title="Out of 100">
-												{r.score}
-											</span>
-											{#if !r.assigned}
-												<form
-													method="POST"
-													action="?/assign"
-													use:enhance={saved(`Assigned to ${r.name}.`)}
-												>
-													<input type="hidden" name="version" value={ticket.version} />
-													<input type="hidden" name="userId" value={r.userId} />
-													<Button type="submit" variant="ghost" aria-label="Assign to {r.name}">
-														Assign
-													</Button>
-												</form>
-											{/if}
-										</span>
-									</div>
-									<ul class="text-xs text-fg-muted">
-										{#each r.reasons as why (why)}<li>{why}</li>{/each}
-										{#each r.cautions as caution (caution)}<li class="text-warning">
-												{caution}
-											</li>{/each}
-									</ul>
-								</li>
-							{/each}
-						</ul>
-					</section>
-				{/if}
-
-				{#if ticket.slaPolicy}
-					<section class="flex flex-col gap-2 border-t border-border pt-5">
-						{@render sectionTitle('SLA')}
-						<p class="text-[13px] text-fg-muted">{ticket.slaPolicy}</p>
-						{#if clocks.length === 0}
-							<p class="text-sm text-fg-muted">No targets for {priority.short}.</p>
-						{:else}
-							<dl class="flex flex-col gap-2 text-sm">
-								{#each clocks as clock (clock.label)}
-									<div class="flex items-center justify-between gap-3">
-										<dt class="text-fg-muted">{clock.label}</dt>
-										<dd><Badge tone={clock.tone}>{clock.text}</Badge></dd>
-									</div>
-								{/each}
-							</dl>
-						{/if}
-					</section>
-				{/if}
-
-				<section class="flex flex-col gap-2 border-t border-border pt-5">
-					{@render sectionTitle('Details')}
-					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-						<dt class="text-fg-muted">Client</dt>
-						<dd class="min-w-0 truncate">
-							<a
-								href={resolve('/(app)/clients/[id]', { id: ticket.orgId })}
-								class="text-accent hover:underline"
+						<h2>
+							<button
+								type="button"
+								class="flex w-full items-center justify-between gap-2 rounded-control text-left text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase hover:text-fg"
+								aria-expanded={open}
+								aria-controls="ticket-section-{id}"
+								onclick={() => toggleSection(id)}
 							>
-								{ticket.orgName}
-							</a>
-						</dd>
-						<dt class="text-fg-muted">Type</dt>
-						<dd>{ticket.typeName}</dd>
-						<dt class="text-fg-muted">Requester</dt>
-						<dd class="min-w-0 truncate">
-							{#if ticket.requesterId}
-								<a
-									href={resolve('/(app)/contacts/[id]', { id: ticket.requesterId })}
-									class="text-accent hover:underline"
-								>
-									{ticket.requesterName ?? 'Contact'}
-								</a>
-								{#if ticket.requesterEmail}<span class="block truncate text-fg-muted">
-										{ticket.requesterEmail}
-									</span>{/if}
-							{:else}
-								<span class="text-fg-muted">None</span>
-							{/if}
-						</dd>
-						<dt class="text-fg-muted">Received by</dt>
-						<dd>{SOURCES.find((s) => s.value === ticket.source)?.label ?? ticket.source}</dd>
-						<dt class="text-fg-muted">Created</dt>
-						<dd title={when(ticket.createdAt)}>{ago(ticket.createdAt)}</dd>
-						<dt class="text-fg-muted">First response</dt>
-						<dd>
-							{#if ticket.firstResponseAt}<span title={when(ticket.firstResponseAt)}>
-									{ago(ticket.firstResponseAt)}
-								</span>{:else}<span class="text-fg-muted">Not yet</span>{/if}
-						</dd>
-						{#if ticket.resolvedAt}
-							<dt class="text-fg-muted">Resolved</dt>
-							<dd title={when(ticket.resolvedAt)}>{ago(ticket.resolvedAt)}</dd>
-						{/if}
-						{#if ticket.closedAt}
-							<dt class="text-fg-muted">Closed</dt>
-							<dd title={when(ticket.closedAt)}>{ago(ticket.closedAt)}</dd>
-						{/if}
-					</dl>
-				</section>
-
-				<section class="flex flex-col gap-2 border-t border-border pt-5">
-					{@render sectionTitle('Time')}
-					{#if data.time.length > 0}
-						<p class="text-[13px] text-fg-muted">
-							{formatDuration(data.time.reduce((n, e) => n + e.minutes, 0))} logged
-						</p>
-					{/if}
-					{#if data.time.length === 0}
-						<p class="text-sm text-fg-muted">None logged.</p>
-					{:else}
-						<ul class="flex flex-col gap-2" aria-label="Time entries">
-							{#each data.time as entry (entry.id)}
-								{@const covered = coverageOf.get(entry.id)}
-								<li class="flex items-start justify-between gap-2 text-sm">
-									<div class="min-w-0">
-										<p class="text-fg">
-											{formatDuration(entry.minutes)} · {entry.workTypeName}
-											{#if !entry.billable}<span class="text-xs text-fg-muted">
-													(not billable)
-												</span>{/if}
-										</p>
-										<p class="text-xs text-fg-muted">
-											{entry.userName} · {entry.workedOn}{entry.notes ? ` · ${entry.notes}` : ''}
-										</p>
-										{#if covered}
-											<p class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
-												<Badge tone={OUTCOME[covered.outcome].tone}>
-													{OUTCOME[covered.outcome].label}
-												</Badge>
-												{#if covered.agreementName}<span>{covered.agreementName}</span>{/if}
-												{#if covered.billableMinutes > 0}
-													<span>
-														· {formatDuration(covered.billableMinutes)} billable{covered.amount &&
-														covered.currency
-															? ` (${covered.amount} ${covered.currency})`
-															: ''}
-													</span>
-												{/if}
-											</p>
-										{/if}
-									</div>
-									{#if entry.userId === data.user.id}
-										<form method="POST" action="?/deleteTime" use:enhance={saved('Time deleted.')}>
-											<input type="hidden" name="id" value={entry.id} />
-											<button
-												type="submit"
-												class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
-												aria-label={`Delete ${formatDuration(entry.minutes)} on ${entry.workedOn}`}
-											>
-												<X size={14} />
-											</button>
-										</form>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					{#if canWrite && data.workTypes.length > 0}
-						<form
-							method="POST"
-							action="?/logTime"
-							class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
-							data-reset
-							use:enhance={saved('Time logged.', () => (timeSpent = ''))}
-						>
-							<div class="grid grid-cols-2 gap-2">
-								<Input
-									name="duration"
-									aria-label="Time spent"
-									placeholder="e.g. 45m, 1h 30m"
-									required
-									bind:value={timeSpent}
+								{SIDEBAR_LABELS.get(id) ?? id}
+								<ChevronDown
+									size={14}
+									aria-hidden="true"
+									class="shrink-0 transition-transform {open ? '' : '-rotate-90'}"
 								/>
-								<Input name="workedOn" type="date" aria-label="Worked on" value={today} />
-							</div>
-							<Select
-								name="workTypeId"
-								aria-label="Work type"
-								bind:value={workTypeId}
-								options={data.workTypes.map((w) => ({ value: w.id, label: w.name }))}
-							/>
-							<Input name="notes" aria-label="Time notes" placeholder="What was done (optional)" />
-							<label class="flex items-center gap-2 text-sm text-fg">
-								<input type="checkbox" name="billable" bind:checked={billable} />
-								Billable
-							</label>
-							{#if errorsOf('time').minutes || errorsOf('time').workedOn || errorsOf('time').workTypeId}
-								<p class="text-sm text-danger">
-									{errorsOf('time').minutes ??
-										errorsOf('time').workedOn ??
-										errorsOf('time').workTypeId}
-								</p>
-							{/if}
-							<div class="flex items-center justify-between gap-2">
-								{#if timers.running(ticket.id)}
-									<Button
-										size="sm"
-										onclick={() => (timeSpent = formatDuration(timers.stop(ticket.id)))}
-										aria-label="Stop the timer"
-									>
-										<Square size={12} />
-										<span class="tabular-nums">{clock(timers.elapsed(ticket.id))}</span>
-									</Button>
-								{:else}
-									<Button size="sm" onclick={() => timers.start(ticket.id)}>
-										<Play size={12} /> Timer
-									</Button>
-								{/if}
-								<Button type="submit" size="sm"><Clock size={14} /> Log Time</Button>
-							</div>
-						</form>
-					{/if}
-				</section>
-
-				<section class="flex flex-col gap-2 border-t border-border pt-5">
-					{@render sectionTitle('Appointments')}
-					{#if data.appointments.length === 0}
-						<p class="text-sm text-fg-muted">None booked.</p>
-					{:else}
-						<ul class="flex flex-col gap-2" aria-label="Appointments">
-							{#each data.appointments as a (a.id)}
-								<li class="flex items-start justify-between gap-2 text-sm">
-									<div class="min-w-0">
-										<p class="text-fg">{span(a.startsAt, a.endsAt)}</p>
-										<p class="text-xs text-fg-muted">
-											{a.userName}{a.notes ? ` · ${a.notes}` : ''}
-										</p>
-									</div>
-									{#if canWrite}
-										<form
-											method="POST"
-											action="?/cancelAppointment"
-											use:enhance={saved('Appointment cancelled.')}
-										>
-											<input type="hidden" name="id" value={a.id} />
-											<button
-												type="submit"
-												class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
-												aria-label={`Cancel ${a.userName}, ${span(a.startsAt, a.endsAt)}`}
-											>
-												<X size={14} />
-											</button>
-										</form>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					{#if canWrite}
-						<form
-							method="POST"
-							action="?/book"
-							class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
-							use:enhance={saved('Appointment booked.')}
+							</button>
+						</h2>
+						<div
+							id="ticket-section-{id}"
+							class="{open ? 'flex' : 'hidden'} flex-col {gap}"
+							hidden={!open}
 						>
-							<Select name="userId" aria-label="Who" bind:value={bookWho} options={data.people} />
-							<div class="grid grid-cols-3 gap-2">
-								<Input type="date" aria-label="Day" bind:value={bookDay} required />
-								<Input type="time" aria-label="Starts" bind:value={bookTime} required />
-								<Input aria-label="How long" placeholder="1h" bind:value={bookLength} required />
-							</div>
-							<Input name="notes" aria-label="Appointment notes" placeholder="Notes (optional)" />
-							<input type="hidden" name="startsAt" value={bookStarts} />
-							<input type="hidden" name="endsAt" value={bookEnds} />
-							{#if errorsOf('appointment').startsAt || errorsOf('appointment').endsAt || errorsOf('appointment').userId}
-								<p class="text-sm text-danger">
-									{errorsOf('appointment').startsAt ??
-										errorsOf('appointment').endsAt ??
-										errorsOf('appointment').userId}
-								</p>
-							{/if}
-							<Button type="submit" size="sm" disabled={!bookEnds}>
-								<CalendarPlus size={14} /> Book
-							</Button>
-						</form>
-					{/if}
-				</section>
-
-				<section class="flex flex-col gap-2 border-t border-border pt-5">
-					{@render sectionTitle('Linked tickets')}
-					{#if data.links.length === 0}
-						<p class="text-sm text-fg-muted">None.</p>
-					{:else}
-						<ul class="flex flex-col gap-2" aria-label="Linked tickets">
-							{#each data.links as link (link.id)}
-								<li class="flex items-start justify-between gap-2 text-sm">
-									<div class="min-w-0">
-										<p class="text-xs text-fg-muted">
-											{LINK_KINDS.find((k) => k.value === link.kind)?.label ?? link.kind} ·
-											{link.statusName}
-										</p>
-										<a
-											href={resolve('/(app)/tickets/[id]', { id: link.id })}
-											class="block truncate text-fg hover:text-accent"
-										>
-											{link.reference} · {link.title}
-										</a>
-									</div>
-									{#if canWrite}
-										<form method="POST" action="?/unlink" use:enhance={saved('Unlinked.')}>
-											<input type="hidden" name="otherId" value={link.id} />
-											<button
-												type="submit"
-												class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
-												aria-label={`Unlink ${link.reference}`}
-											>
-												<X size={14} />
-											</button>
-										</form>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					{#if canWrite}
-						<form
-							method="POST"
-							action="?/link"
-							class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
-							data-reset
-							use:enhance={saved('Linked.')}
-						>
-							<div class="flex gap-2">
-								<Input
-									name="reference"
-									aria-label="Ticket to link"
-									placeholder="e.g. T-1042"
-									required
-									class="min-w-0 flex-1"
-								/>
-								<Select
-									name="kind"
-									aria-label="Link as"
-									value="related"
-									options={LINK_KINDS.map(({ value, label }) => ({ value, label }))}
-								/>
-							</div>
-							{#if errorsOf('link').reference || errorsOf('link').kind}
-								<p class="text-sm text-danger">
-									{errorsOf('link').reference ?? errorsOf('link').kind}
-								</p>
-							{/if}
-							<Button type="submit" size="sm"><Link2 size={14} /> Link</Button>
-						</form>
-					{/if}
-				</section>
+							{@render sidebarBody(id)}
+						</div>
+					</section>
+				{/each}
 			</div>
 		</aside>
 	</div>
 </div>
 
-{#snippet sectionTitle(text: string)}
-	<h2 class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">{text}</h2>
+{#snippet sidebarBody(id: string)}
+	{#if id === 'status'}
+		{#if stage >= 0}
+			<!-- Labels come from CSS, so they don't repeat the status for assistive tech. -->
+			<div class="grid grid-cols-5 gap-[3px]" role="img" aria-label="Stage: {STAGES[stage]?.label}">
+				{#each STAGES as s, i (s.key)}
+					<span
+						data-label={s.label}
+						class="stage truncate px-1 py-1 text-center text-[9.5px] font-bold uppercase first:rounded-l-md last:rounded-r-md {i <
+						stage
+							? 'bg-fg-muted text-surface'
+							: i === stage
+								? 'bg-accent text-accent-fg'
+								: 'bg-surface-sunken text-fg-subtle'}"
+					></span>
+				{/each}
+			</div>
+		{/if}
+		<form
+			method="POST"
+			action="?/status"
+			class="flex flex-col gap-3"
+			use:enhance={saved('Status changed.')}
+		>
+			<input type="hidden" name="version" value={ticket.version} />
+			<Field label="Status" for="status" error={errorsOf('status').status}>
+				<Select
+					id="status"
+					name="status"
+					bind:value={status}
+					disabled={!canWrite}
+					options={nextStatuses.map((s) => ({ value: s.key, label: s.name }))}
+				/>
+			</Field>
+			{#if needsResolution}
+				<Field label="Resolution" for="resolution" error={errorsOf('status').resolution}>
+					<textarea
+						id="resolution"
+						name="resolution"
+						rows="3"
+						required
+						class={textarea}
+						placeholder="How was it resolved?"></textarea>
+				</Field>
+			{/if}
+			{#if canWrite}
+				<Button type="submit" variant="primary" disabled={status === ticket.statusKey}>
+					Change Status
+				</Button>
+			{/if}
+		</form>
+	{:else if id === 'properties'}
+		<form
+			method="POST"
+			action="?/properties"
+			class="flex flex-col gap-3"
+			use:enhance={saved('Ticket saved.')}
+		>
+			<input type="hidden" name="version" value={ticket.version} />
+			<Field label="Assignee" for="assignee" error={errorsOf('properties').assigneeUserId}>
+				<Select
+					id="assignee"
+					name="assignee"
+					bind:value={assignee}
+					disabled={!canWrite}
+					options={assigneeOptions}
+				/>
+			</Field>
+			<Field label="Queue" for="queueId" error={errorsOf('properties').queueId}>
+				<Select
+					id="queueId"
+					name="queueId"
+					value={ticket.queueId ?? ''}
+					disabled={!canWrite}
+					options={[
+						{ value: '', label: 'None' },
+						...data.queues.map((q) => ({ value: q.id, label: q.name }))
+					]}
+				/>
+			</Field>
+			<Field label="Requester" for="requesterId" error={errorsOf('properties').requesterId}>
+				<Select
+					id="requesterId"
+					name="requesterId"
+					value={ticket.requesterId ?? ''}
+					disabled={!canWrite}
+					options={[
+						{ value: '', label: 'None' },
+						...data.contacts.map((c) => ({ value: c.id, label: c.name }))
+					]}
+				/>
+			</Field>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Impact" for="impact">
+					<Select
+						id="impact"
+						name="impact"
+						value={String(ticket.impact)}
+						disabled={!canWrite}
+						options={[...LEVELS]}
+					/>
+				</Field>
+				<Field label="Urgency" for="urgency">
+					<Select
+						id="urgency"
+						name="urgency"
+						value={String(ticket.urgency)}
+						disabled={!canWrite}
+						options={[...LEVELS]}
+					/>
+				</Field>
+			</div>
+			<Field
+				label="Priority"
+				for="priority"
+				hint={ticket.priorityOverridden
+					? 'Chosen instead of impact and urgency.'
+					: `Works out to ${priority.label}.`}
+			>
+				<Select
+					id="priority"
+					name="priority"
+					value={ticket.priorityOverridden ? ticket.priority : ''}
+					disabled={!canWrite}
+					options={[
+						{ value: '', label: 'From impact and urgency' },
+						...PRIORITIES.map((p) => ({ value: p.value, label: p.label }))
+					]}
+				/>
+			</Field>
+			{#if canWrite}<Button type="submit">Save</Button>{/if}
+		</form>
+	{:else if id === 'recommendations'}
+		<ul class="flex flex-col gap-3" aria-label="Recommended people">
+			{#each data.recommendations as r (r.userId)}
+				<li class="flex flex-col gap-1">
+					<div class="flex items-center justify-between gap-2">
+						<span class="font-medium text-fg">{r.name}</span>
+						<span class="flex items-center gap-2">
+							<span class="text-xs text-fg-muted tabular-nums" title="Out of 100">
+								{r.score}
+							</span>
+							{#if !r.assigned}
+								<form method="POST" action="?/assign" use:enhance={saved(`Assigned to ${r.name}.`)}>
+									<input type="hidden" name="version" value={ticket.version} />
+									<input type="hidden" name="userId" value={r.userId} />
+									<Button type="submit" variant="ghost" aria-label="Assign to {r.name}">
+										Assign
+									</Button>
+								</form>
+							{/if}
+						</span>
+					</div>
+					<ul class="text-xs text-fg-muted">
+						{#each r.reasons as why (why)}<li>{why}</li>{/each}
+						{#each r.cautions as caution (caution)}<li class="text-warning">
+								{caution}
+							</li>{/each}
+					</ul>
+				</li>
+			{/each}
+		</ul>
+	{:else if id === 'sla'}
+		<p class="text-[13px] text-fg-muted">{ticket.slaPolicy}</p>
+		{#if clocks.length === 0}
+			<p class="text-sm text-fg-muted">No targets for {priority.short}.</p>
+		{:else}
+			<dl class="flex flex-col gap-2 text-sm">
+				{#each clocks as clock (clock.label)}
+					<div class="flex items-center justify-between gap-3">
+						<dt class="text-fg-muted">{clock.label}</dt>
+						<dd><Badge tone={clock.tone}>{clock.text}</Badge></dd>
+					</div>
+				{/each}
+			</dl>
+		{/if}
+	{:else if id === 'details'}
+		<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+			<dt class="text-fg-muted">Client</dt>
+			<dd class="min-w-0 truncate">
+				<a
+					href={resolve('/(app)/clients/[id]', { id: ticket.orgId })}
+					class="text-accent hover:underline"
+				>
+					{ticket.orgName}
+				</a>
+			</dd>
+			<dt class="text-fg-muted">Type</dt>
+			<dd>{ticket.typeName}</dd>
+			<dt class="text-fg-muted">Requester</dt>
+			<dd class="min-w-0 truncate">
+				{#if ticket.requesterId}
+					<a
+						href={resolve('/(app)/contacts/[id]', { id: ticket.requesterId })}
+						class="text-accent hover:underline"
+					>
+						{ticket.requesterName ?? 'Contact'}
+					</a>
+					{#if ticket.requesterEmail}<span class="block truncate text-fg-muted">
+							{ticket.requesterEmail}
+						</span>{/if}
+				{:else}
+					<span class="text-fg-muted">None</span>
+				{/if}
+			</dd>
+			<dt class="text-fg-muted">Received by</dt>
+			<dd>{SOURCES.find((s) => s.value === ticket.source)?.label ?? ticket.source}</dd>
+			<dt class="text-fg-muted">Created</dt>
+			<dd title={when(ticket.createdAt)}>{ago(ticket.createdAt)}</dd>
+			<dt class="text-fg-muted">First response</dt>
+			<dd>
+				{#if ticket.firstResponseAt}<span title={when(ticket.firstResponseAt)}>
+						{ago(ticket.firstResponseAt)}
+					</span>{:else}<span class="text-fg-muted">Not yet</span>{/if}
+			</dd>
+			{#if ticket.resolvedAt}
+				<dt class="text-fg-muted">Resolved</dt>
+				<dd title={when(ticket.resolvedAt)}>{ago(ticket.resolvedAt)}</dd>
+			{/if}
+			{#if ticket.closedAt}
+				<dt class="text-fg-muted">Closed</dt>
+				<dd title={when(ticket.closedAt)}>{ago(ticket.closedAt)}</dd>
+			{/if}
+		</dl>
+	{:else if id === 'time'}
+		{#if data.time.length > 0}
+			<p class="text-[13px] text-fg-muted">
+				{formatDuration(data.time.reduce((n, e) => n + e.minutes, 0))} logged
+			</p>
+		{/if}
+		{#if data.time.length === 0}
+			<p class="text-sm text-fg-muted">None logged.</p>
+		{:else}
+			<ul class="flex flex-col gap-2" aria-label="Time entries">
+				{#each data.time as entry (entry.id)}
+					{@const covered = coverageOf.get(entry.id)}
+					<li class="flex items-start justify-between gap-2 text-sm">
+						<div class="min-w-0">
+							<p class="text-fg">
+								{formatDuration(entry.minutes)} · {entry.workTypeName}
+								{#if !entry.billable}<span class="text-xs text-fg-muted">
+										(not billable)
+									</span>{/if}
+							</p>
+							<p class="text-xs text-fg-muted">
+								{entry.userName} · {entry.workedOn}{entry.notes ? ` · ${entry.notes}` : ''}
+							</p>
+							{#if covered}
+								<p class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+									<Badge tone={OUTCOME[covered.outcome].tone}>
+										{OUTCOME[covered.outcome].label}
+									</Badge>
+									{#if covered.agreementName}<span>{covered.agreementName}</span>{/if}
+									{#if covered.billableMinutes > 0}
+										<span>
+											· {formatDuration(covered.billableMinutes)} billable{covered.amount &&
+											covered.currency
+												? ` (${covered.amount} ${covered.currency})`
+												: ''}
+										</span>
+									{/if}
+								</p>
+							{/if}
+						</div>
+						{#if entry.userId === data.user.id}
+							<form method="POST" action="?/deleteTime" use:enhance={saved('Time deleted.')}>
+								<input type="hidden" name="id" value={entry.id} />
+								<button
+									type="submit"
+									class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
+									aria-label={`Delete ${formatDuration(entry.minutes)} on ${entry.workedOn}`}
+								>
+									<X size={14} />
+								</button>
+							</form>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if canWrite && data.workTypes.length > 0}
+			<form
+				method="POST"
+				action="?/logTime"
+				class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
+				data-reset
+				use:enhance={saved('Time logged.', () => (timeSpent = ''))}
+			>
+				<div class="grid grid-cols-2 gap-2">
+					<Input
+						name="duration"
+						aria-label="Time spent"
+						placeholder="e.g. 45m, 1h 30m"
+						required
+						bind:value={timeSpent}
+					/>
+					<Input name="workedOn" type="date" aria-label="Worked on" value={today} />
+				</div>
+				<Select
+					name="workTypeId"
+					aria-label="Work type"
+					bind:value={workTypeId}
+					options={data.workTypes.map((w) => ({ value: w.id, label: w.name }))}
+				/>
+				<Input name="notes" aria-label="Time notes" placeholder="What was done (optional)" />
+				<label class="flex items-center gap-2 text-sm text-fg">
+					<input type="checkbox" name="billable" bind:checked={billable} />
+					Billable
+				</label>
+				{#if errorsOf('time').minutes || errorsOf('time').workedOn || errorsOf('time').workTypeId}
+					<p class="text-sm text-danger">
+						{errorsOf('time').minutes ?? errorsOf('time').workedOn ?? errorsOf('time').workTypeId}
+					</p>
+				{/if}
+				<div class="flex items-center justify-between gap-2">
+					{#if timers.running(ticket.id)}
+						<Button
+							size="sm"
+							onclick={() => (timeSpent = formatDuration(timers.stop(ticket.id)))}
+							aria-label="Stop the timer"
+						>
+							<Square size={12} />
+							<span class="tabular-nums">{clock(timers.elapsed(ticket.id))}</span>
+						</Button>
+					{:else}
+						<Button size="sm" onclick={() => timers.start(ticket.id)}>
+							<Play size={12} /> Timer
+						</Button>
+					{/if}
+					<Button type="submit" size="sm"><Clock size={14} /> Log Time</Button>
+				</div>
+			</form>
+		{/if}
+	{:else if id === 'appointments'}
+		{#if data.appointments.length === 0}
+			<p class="text-sm text-fg-muted">None booked.</p>
+		{:else}
+			<ul class="flex flex-col gap-2" aria-label="Appointments">
+				{#each data.appointments as a (a.id)}
+					<li class="flex items-start justify-between gap-2 text-sm">
+						<div class="min-w-0">
+							<p class="text-fg">{span(a.startsAt, a.endsAt)}</p>
+							<p class="text-xs text-fg-muted">
+								{a.userName}{a.notes ? ` · ${a.notes}` : ''}
+							</p>
+						</div>
+						{#if canWrite}
+							<form
+								method="POST"
+								action="?/cancelAppointment"
+								use:enhance={saved('Appointment cancelled.')}
+							>
+								<input type="hidden" name="id" value={a.id} />
+								<button
+									type="submit"
+									class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
+									aria-label={`Cancel ${a.userName}, ${span(a.startsAt, a.endsAt)}`}
+								>
+									<X size={14} />
+								</button>
+							</form>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if canWrite}
+			<form
+				method="POST"
+				action="?/book"
+				class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
+				use:enhance={saved('Appointment booked.')}
+			>
+				<Select name="userId" aria-label="Who" bind:value={bookWho} options={data.people} />
+				<div class="grid grid-cols-3 gap-2">
+					<Input type="date" aria-label="Day" bind:value={bookDay} required />
+					<Input type="time" aria-label="Starts" bind:value={bookTime} required />
+					<Input aria-label="How long" placeholder="1h" bind:value={bookLength} required />
+				</div>
+				<Input name="notes" aria-label="Appointment notes" placeholder="Notes (optional)" />
+				<input type="hidden" name="startsAt" value={bookStarts} />
+				<input type="hidden" name="endsAt" value={bookEnds} />
+				{#if errorsOf('appointment').startsAt || errorsOf('appointment').endsAt || errorsOf('appointment').userId}
+					<p class="text-sm text-danger">
+						{errorsOf('appointment').startsAt ??
+							errorsOf('appointment').endsAt ??
+							errorsOf('appointment').userId}
+					</p>
+				{/if}
+				<Button type="submit" size="sm" disabled={!bookEnds}>
+					<CalendarPlus size={14} /> Book
+				</Button>
+			</form>
+		{/if}
+	{:else if id === 'links'}
+		{#if data.links.length === 0}
+			<p class="text-sm text-fg-muted">None.</p>
+		{:else}
+			<ul class="flex flex-col gap-2" aria-label="Linked tickets">
+				{#each data.links as link (link.id)}
+					<li class="flex items-start justify-between gap-2 text-sm">
+						<div class="min-w-0">
+							<p class="text-xs text-fg-muted">
+								{LINK_KINDS.find((k) => k.value === link.kind)?.label ?? link.kind} ·
+								{link.statusName}
+							</p>
+							<a
+								href={resolve('/(app)/tickets/[id]', { id: link.id })}
+								class="block truncate text-fg hover:text-accent"
+							>
+								{link.reference} · {link.title}
+							</a>
+						</div>
+						{#if canWrite}
+							<form method="POST" action="?/unlink" use:enhance={saved('Unlinked.')}>
+								<input type="hidden" name="otherId" value={link.id} />
+								<button
+									type="submit"
+									class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
+									aria-label={`Unlink ${link.reference}`}
+								>
+									<X size={14} />
+								</button>
+							</form>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if canWrite}
+			<form
+				method="POST"
+				action="?/link"
+				class="mt-3 flex flex-col gap-2 border-t border-border pt-3"
+				data-reset
+				use:enhance={saved('Linked.')}
+			>
+				<div class="flex gap-2">
+					<Input
+						name="reference"
+						aria-label="Ticket to link"
+						placeholder="e.g. T-1042"
+						required
+						class="min-w-0 flex-1"
+					/>
+					<Select
+						name="kind"
+						aria-label="Link as"
+						value="related"
+						options={LINK_KINDS.map(({ value, label }) => ({ value, label }))}
+					/>
+				</div>
+				{#if errorsOf('link').reference || errorsOf('link').kind}
+					<p class="text-sm text-danger">
+						{errorsOf('link').reference ?? errorsOf('link').kind}
+					</p>
+				{/if}
+				<Button type="submit" size="sm"><Link2 size={14} /> Link</Button>
+			</form>
+		{/if}
+	{/if}
 {/snippet}
+
+{#snippet centerCard(id: string)}
+	{#if id === 'problem'}
+		{#if data.problem}
+			<ProblemCard
+				problem={data.problem}
+				{canWrite}
+				canDraft={data.user.grantedPermissions.includes('kb:write')}
+			/>
+		{/if}
+	{:else if id === 'change'}
+		{#if data.change}
+			<ChangeCard
+				change={data.change}
+				questions={data.changeQuestions}
+				impact={data.changeImpact}
+				assets={data.changeAssets}
+				{canWrite}
+			/>
+		{/if}
+	{:else if id === 'insight'}
+		<InsightCard insight={data.insight} similar={data.similar} />
+	{:else if id === 'actions'}
+		<ActionsCard
+			actions={data.actions}
+			orgId={ticket.orgId}
+			ticketId={ticket.id}
+			contactId={ticket.requesterId ?? undefined}
+		/>
+	{:else if id === 'assets'}
+		{#if data.assets}
+			<TicketAssetsCard assets={data.assets} />
+		{/if}
+	{:else if id === 'parts'}
+		{#if data.parts}
+			<PartsCard parts={data.parts} />
+		{/if}
+	{:else if id === 'expenses'}
+		{#if data.expenses}
+			<ExpensesCard expenses={data.expenses} />
+		{/if}
+	{:else if id === 'csat'}
+		{#if data.csat}
+			<CsatCard survey={data.csat} />
+		{/if}
+	{:else if id === 'sentiment'}
+		{#if data.sentiment.length > 0}
+			<SentimentCard entries={data.sentiment} />
+		{/if}
+	{:else if id === 'knowledge'}
+		{#if data.knowledge}
+			<KnowledgeCard knowledge={data.knowledge} />
+		{/if}
+	{/if}
+{/snippet}
+
+<Dialog bind:open={customizing} title="Customize Layout" size="wide">
+	<div class="flex flex-col gap-5">
+		<p class="text-sm text-fg-muted">
+			Arrange every ticket's page: drag sections or use the arrows to move them, and hide the ones
+			you don't need. The description always comes first. Your layout follows you to any device.
+		</p>
+		<div class="grid gap-6 md:grid-cols-2">
+			<SectionOrder
+				label="Main Column"
+				sections={CENTER_SECTIONS}
+				order={layout.center}
+				hidden={layout.hidden}
+				onchange={(center: string[], hidden: string[]) => saveLayout({ ...layout, center, hidden })}
+			/>
+			<SectionOrder
+				label="Side Panel"
+				sections={SIDEBAR_SECTIONS}
+				order={layout.sidebar}
+				hidden={layout.hidden}
+				onchange={(sidebar: string[], hidden: string[]) =>
+					saveLayout({ ...layout, sidebar, hidden })}
+			/>
+		</div>
+		<div class="flex justify-between gap-2">
+			<Button onclick={() => saveLayout(null)}>Reset to Default</Button>
+			<Button variant="primary" onclick={() => (customizing = false)}>Done</Button>
+		</div>
+	</div>
+</Dialog>
 
 <Dialog bind:open={editing} title="Edit ticket">
 	<form
