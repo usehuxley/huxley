@@ -1,54 +1,99 @@
 # Client health
 
-Each client company gets a daily health score from 0 to 100, with the reasons behind it, so account managers hear about an unhappy client early (ADR-044).
+Huxley gives each client company a health score from 0 to 100 every day, with the reasons behind it. It brings together satisfaction ratings, SLA performance, ticket trends, renewals and more, so account managers hear about an unhappy client early, before they decide to leave.
 
-## Turning it on
+**Who this is for:** account managers and service managers who look after client relationships, and administrators who set up the scoring.
 
-1. Turn on the **Customer experience** module.
-2. Install the built-in **Client health** pack and switch on its workflows' triggers:
-   - **Score client health** scores each client every morning at 06:00 (or when run by hand).
-   - **Tell account managers about a declining client** notifies administrators when a client's score drops 10 points or more in a week.
+**Before you start:**
 
-## The score
+- The **Customer experience** module must be on (**Settings → Modules**). It needs the **Service desk**.
+- To see a client's health you need permission to view companies (`crm:read`). To change how the score is weighted you need permission to manage companies (`crm:manage`).
+- An administrator installs the built-in **Client health** pack (below).
+
+## Turn on health scores
+
+1. Go to **Settings → Packs** and install the built-in **Client health** pack.
+2. Switch on the triggers of its two workflows:
+   - **Score client health** scores every client each morning at 06:00. You can also run it by hand.
+   - **Tell account managers about a declining client** notifies your administrators when a client's score drops 10 points or more in a week.
+
+Scores appear from the next run onward.
+
+## Read a client's health
+
+Open the client (**Clients → Clients**, then the client). On the **Overview** tab, the **Health** card shows:
+
+- the score **out of 100**, and whether the client is **Healthy** (75 or more), **Needs attention** (50 to 74) or **At risk** (under 50);
+- a line showing the score over the last 90 days;
+- **Why**: the factors scoring under 60, worst first;
+- **All factors**: every factor, with what it's based on.
+
+If there isn't enough data for any factor, the card says **Not enough data**.
+
+<Screenshot alt="A client's Overview tab with the Health card: a score of 62 marked Needs attention, the 90-day trend line, the Why list naming low satisfaction and SLA misses, and the All factors list" />
+
+## What goes into the score
 
 | Factor | Based on |
 |---|---|
-| Satisfaction surveys | The share of satisfied answers in 90 days ([satisfaction surveys](csat.md)) |
+| Satisfaction surveys | The share of satisfied answers in 90 days (see [Satisfaction and NPS](csat.md)) |
 | Net promoter score | The NPS in 180 days |
-| Client sentiment | The average tone of the client's messages in 30 days, judged by AI (see below) |
+| Client sentiment | The average tone of the client's messages in 30 days, judged by AI (see [Sentiment](#sentiment)) |
 | SLA targets met | The share of tickets that missed an SLA target in 90 days |
 | Tickets staying resolved | The share of resolved tickets that were reopened in 90 days |
-| Ticket volume | Tickets in the last 30 days against the usual 30 days |
-| Agreement renewals | An agreement ending within 60 days without renewing automatically |
-| Alignment with standards | The latest advisory alignment score in 180 days (see [Advisory](./advisory.md)) |
+| Ticket volume | Tickets in the last 30 days compared with the usual 30 days |
+| Agreement renewals | An agreement ending within 60 days that doesn't renew automatically |
+| Alignment with standards | The latest alignment score in 180 days (see [Advisory](advisory.md)) |
 
-A factor without enough data (a few survey answers, a handful of tickets) doesn't count either way. The score is the weighted average of the rest. With none, the client shows **Not enough data**.
+A factor without enough data (only a few survey answers, or a handful of tickets) doesn't count either way. The score is the weighted average of the rest.
 
-- **Weights:** 0 to 10 per factor, on the organization's settings page under **Client health model** (`crm:manage`). They apply to its clients and those below, unless set again further down. 0 leaves a factor out.
-- **Healthy** is 75 or more, **Needs attention** 50 to 74, and **At risk** under 50.
+## Change how factors are weighted
+
+You might care more about SLA performance than ticket volume, or not use NPS at all. You need `crm:manage`.
+
+1. Go to **Settings → Organizations** and open your MSP (or a client, to weight it differently).
+2. Under **Organization settings**, find **Client health model**.
+3. Give each factor a weight from 0 to 10: 0 leaves it out, 10 counts most.
+4. Click **Save Weights**.
+
+The weights apply to the clients of that organization and those below it, unless they're set again further down.
 
 ## Sentiment
 
-Install the built-in **AI sentiment** pack (and set up an [AI provider](ai.md)) to judge the tone of every client message: tickets raised by clients and their public replies, by email or in the portal (ADR-046).
+Sentiment is the tone of what a client writes to you: annoyed, neutral or pleased. With it, Huxley can spot a client getting frustrated before anyone fills in a survey.
 
-- **Judging:** each message gets a score from -2 (very negative) to 2 (very positive) and a one-line reason. The ticket page's **Sentiment** card shows them. The workflow *Judge the tone of client messages* holds the prompt and rubric, so you can change them, and each call is in the AI log.
-- **Falling sentiment:** when a client's last 30 days average 0.75 or more below the 60 days before (with at least 3 messages in each), the daily score raises `client.sentiment_declining` with `recent`, `previous` and `explanations`: the most negative recent messages, as "T-123: reason". The pack tells administrators. A client is flagged at most once a week.
-- **Reports:** the `sentiment` [reporting source](analytics.md) has every judged message.
+**To turn it on:** set up an [AI provider](ai.md), then install the built-in **AI sentiment** pack (**Settings → Packs**) and switch on its workflows' triggers.
 
-## Seeing it
+- **What's judged:** every client message: tickets raised by clients, and their public replies by email or in the portal. Each gets a score from −2 (very negative) to 2 (very positive) and a one-line reason.
+- **Where you see it:** the ticket page's **Sentiment** card lists each judged message. The client's health score uses the average over 30 days.
+- **Falling sentiment:** when a client's last 30 days average 0.75 or more below the 60 days before (with at least 3 messages in each), the pack's *Tell account managers when a client's tone turns negative* workflow notifies your administrators, with the most negative recent messages. A client is flagged at most once a week.
+- **Changing how it judges:** the *Judge the tone of client messages* workflow holds the prompt and rubric, so you can change them. Each AI call is in the AI log.
 
-- **The client page:** the **Health** card shows the score, its trend over 90 days, the reasons (factors under 60, worst first), and every factor with its basis.
-- **Reports:** the `health` [reporting source](analytics.md) has each client's daily score.
-- **Workflows:** `client.health_declining` carries `name`, `score`, `previous` and `reasons`. Use it to open a task, alert an account manager, or schedule a call.
+<Screenshot alt="A ticket page's Sentiment card listing three client messages, each with a score from -2 to 2 and a one-line reason" />
 
-## In workflows
+## Act on a declining client
 
-`core.health.compute` scores the client companies of the run's organization and below for today. Running it again the same day replaces that day's snapshot. Its output is `{ companies, declining: [{ org_id, name, score, previous, reasons }], sentiment_falling: [{ org_id, name, recent, previous, explanations }] }`.
+When a client's score drops, or their sentiment falls, Huxley raises an event. The built-in packs notify your administrators, but you can change those workflows to do more: open a task for the account manager, schedule a call, or post to a Teams channel. See [Workflows](workflows.md).
 
-`core.sentiment.record` stores a message's sentiment: `ticket_id`, `note_id` (empty for the ticket's description), `score` (-2 to 2) and `reason`.
+## Technical details
 
-## API
+### Reporting sources
+
+- `health`: each client's daily score. See [Reporting data](analytics.md).
+- `sentiment`: every judged message.
+
+### Events
+
+- `client.health_declining` carries `name`, `score`, `previous` and `reasons`.
+- `client.sentiment_declining` carries `recent`, `previous` and `explanations` (the most negative recent messages, as "T-123: reason").
+
+### Workflow steps
+
+- `core.health.compute` scores the client companies of the run's organization and below for today. Running it again the same day replaces that day's score. Its output is `{ companies, declining: [{ org_id, name, score, previous, reasons }], sentiment_falling: [{ org_id, name, recent, previous, explanations }] }`.
+- `core.sentiment.record` stores a message's sentiment: `ticket_id`, `note_id` (empty for the ticket's description), `score` (−2 to 2) and `reason`.
+
+### API
 
 - `GET /api/v1/orgs/{id}/health` (`crm:read`): the latest score, factors, reasons, and 90 days of history
-- `GET`/`PUT /api/v1/orgs/{id}/health-model` `{ weights }` (`crm:read`, `crm:manage` to set)
+- `GET`/`PUT /api/v1/orgs/{id}/health-model` `{ weights }` (`crm:read`; `crm:manage` to set)
 - `GET /api/v1/tickets/{id}/sentiment` (`ticket:read`): a ticket's judged messages

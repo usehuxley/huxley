@@ -1,219 +1,323 @@
 # Client portal
 
-The **client portal** (the `portal` module) is a separate site where your clients' contacts sign in to see and raise their support requests. It runs as its own app (`portal`, at `HUXLEY_PORTAL_DOMAIN` in the compose stack) with its own sign-in, sessions and API, kept apart from staff accounts (ADR-040).
+The client portal is a separate website where your clients' staff sign in to raise and follow their support tickets. Depending on their role, they can also approve requests, accept quotes, see invoices and projects, and read help articles. It shows your branding, not Huxley's, and it's kept apart from your own staff's Huxley.
 
-Contacts can sign in, see their tickets, raise new ones and reply, in your branding. The service catalog, help articles, devices and approvals follow, along with your clients' own sign-in providers.
+This page has two parts:
 
-## Setting it up
+- **[Setting up the portal](#setting-up-the-portal)** is for your team: the administrators and account managers who turn the portal on, brand it, and give client contacts access.
+- **[Using the portal](#using-the-portal)** is written for your clients' staff. You can send them a link to it.
 
-1. Turn on **Client portal** under **Settings → Modules**. The service desk preset has it on.
-2. Make sure **email** works (**Settings → Email**; see [Email](operations.md#email)), since sign-in links go by email.
-3. Tell the API where the portal is with `HUXLEY_HTTP__PORTAL_PUBLIC_URL`, for example `https://support.example.com`. The compose stack sets it from `HUXLEY_PORTAL_DOMAIN`. Without it, links aren't emailed.
+## Setting up the portal
 
-## Branding and domains
+**Who this is for:** administrators who set up the portal, and account managers or service desk staff who give contacts access.
 
-The portal wears your brand. Set it under **Settings → Organizations → (your MSP) → Settings → Branding**:
+**Before you start:**
 
-- **Brand name:** shown on the sign-in page, in the sidebar and in page titles. It defaults to the organization's name.
-- **Portal theme:** the portal's colours (light and dark), font and corners, edited with a preview and contrast check. Set just an accent for buttons, links and highlights, and text on it switches between white and near-black to stay readable. See [Themes](theming.md).
-- **Logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the sign-in page and in the sidebar.
-- **Support email:** where contacts are told to write.
+- The **Client portal** module must be on (**Settings → Modules**). It needs **Clients and contacts**. For tickets in the portal, the **Service desk** must be on too.
+- Huxley must be able to send email (**Settings → Email**), because sign-in links go by email.
+- Whoever runs your Huxley server sets the portal's address, `HUXLEY_HTTP__PORTAL_PUBLIC_URL` (for example `https://support.example.com`). The Docker Compose stack sets it from `HUXLEY_PORTAL_DOMAIN`. Without it, no sign-in links are emailed. See [Configuration](configuration.md).
+- To see who has portal access you need permission to view companies (`crm:read`) at the client. To invite contacts, change their access and add sign-in providers you need permission to manage companies (`crm:manage`).
+- To change branding you need permission to manage organization settings (`org:settings:manage`).
 
-Like every setting, these apply to the organization and everything below it, so **a client can have its own branding** by setting any of them on the client. Lock a setting at the MSP to stop clients changing it.
+### Brand the portal
 
-These are the portal's only. Your team's own app is branded separately, under **Platform branding** on the top organization's settings:
+The portal shows your brand name, logo and colours. Set them once at your MSP, and every client's portal uses them.
 
-- **Platform name:** replaces "Huxley" in browser tab titles and on the staff sign-in page.
-- **Staff sign-in logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the staff sign-in pages instead of the Huxley robot.
-- **Favicon:** a square PNG, SVG or ICO up to 32 KB, the browser tab icon instead of the Huxley robot.
-- **Staff theme:** the staff app's colours, font and corners. See [Themes](theming.md).
+1. Go to **Settings → Organizations** and open your MSP.
+2. Under **Organization settings**, find the **Branding** settings:
+   - **Brand name:** shown on the sign-in page, in the portal's menu and in browser tab titles. It defaults to the organization's name.
+   - **Logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the sign-in page and in the menu.
+   - **Support email:** where contacts are told to write.
+   - **Portal theme:** the portal's colours (light and dark), font and corners, with a preview and contrast check. Setting just an accent colour is enough. See [Themes and branding](theming.md).
+   - **Portal domain:** the portal's address for this organization (below).
+3. Save each setting.
 
-They can only be set on the top organization, and anyone can read them before signing in (`GET /api/v1/auth/branding`), as the sign-in page needs them.
+Settings apply to the organization and everything below it. **A client can have its own branding:** open the client under **Settings → Organizations** and set any of these there. To stop clients changing a setting, lock it at your MSP.
 
-**Which branding shows:**
-- Before signing in, the portal shows the branding of the organization whose **portal domain** matches the address it's opened at. Without a match, it shows your MSP's.
-- After signing in, it shows the branding of the contact's company, with the client's own settings over the MSP's.
+**Which branding shows:** before signing in, the portal uses the organization whose **Portal domain** matches the address it was opened at, or your MSP's if none matches. After signing in, it uses the contact's company, with the client's own settings over your MSP's.
 
-**Portal domain:**
-- Each organization can have its own portal address, such as `support.contoso.com`, and a domain belongs to one organization only.
-- Sign-in links for its contacts, and those of organizations below it, use that address. Without one, they use `HUXLEY_HTTP__PORTAL_PUBLIC_URL`.
-- Point the domain's DNS at your server. The compose stack's Caddy serves `HUXLEY_PORTAL_DOMAIN` with its own certificate, so add a site block for each extra domain, reverse-proxied to `portal:3000` like the first.
+::: tip
+These settings brand the client portal only. Your own staff's Huxley is branded separately, under **Platform branding** on your top organization: see [Themes and branding](theming.md).
+:::
 
-## Giving contacts access
+<Screenshot alt="Settings → Organizations → the MSP organization, Organization settings card with the Branding group open: Brand name, Logo with an uploaded logo, Support email, Portal theme and Portal domain" />
 
-- **Inviting:** on a contact's page, under **Portal access**, choose a **portal role** and press **Invite to the Portal**. They get an email with a sign-in link. The contact needs an email address, and each address can have portal access only once.
-- **Statuses:** a contact shows as **Invited** until they first sign in, then **Active**.
-- **Other changes:** you can change their role, **email a new sign-in link**, or **disable** portal access. Disabling ends their sessions at once, and **Re-enable** gives access back.
-- **Who can:** seeing who has access needs `crm:read` at the client. Inviting and changing access needs `crm:manage`.
-- **Records:** changes are audited (`portal.account_invited`, `portal.account_updated`).
+### Give a client its own portal address
 
-## People
+Each organization can have its own portal address, such as `support.contoso.com`.
 
-Client admins manage their own organization's portal access under **People**: no ticket to the service desk needed.
+1. Set **Portal domain** in the client's **Branding** settings. A domain can belong to only one organization.
+2. Point the domain's DNS at your Huxley server, and have whoever runs it serve that domain. In the Compose stack, add a Caddy site block for the domain that reverse-proxies to `portal:3000`, like the existing one.
 
-- **The list** shows their company's contacts, and who can sign in (invited, has access, or no longer has access).
-- **Add someone** creates a contact at their company and, if they ask, gives them access with a role. An invitation is emailed.
-- **Give Access** to a colleague who's already a contact, or **change** what they can do. **Remove Access** signs them out everywhere. **Restore Access** brings it back.
-- **Limits:** only their own company's contacts, and never their own access (another admin, or the service desk, changes that). Staff see and change the same accounts on the contact's page.
+Sign-in links for that client's contacts (and those of organizations below it) then use the client's address.
 
-## Portal roles
+### Portal roles
+
+Each contact with access has one portal role:
 
 | Role | What they can do |
 |---|---|
-| **Client user** | Their own tickets: see, raise, reply. The service catalog and help articles. |
-| **Client approver** | As a client user, and approve what's sent to them. They also see the company's projects, quotes, invoices and compliance programs, and sign off a program's responsibility matrix. |
-| **Client admin** | As a client approver, and also every ticket of their company, its devices (and which have the Huxley agent), and their colleagues' portal access. |
+| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, and read **Policies** they're asked to. |
+| **Client approver** | Everything a client user can, plus decide **Approvals** sent to them, and see the company's **Projects**, **Quotes**, **Invoices**, **Compliance**, **Technology Plan** and **Business Reviews**. |
+| **Client admin** | Everything a client approver can, plus see every ticket of their company and all its devices, manage their colleagues' access under **People**, see **Reports**, and manage the **Huxley Agent** for their devices. |
 
-## Tickets
+A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing.
 
-- **Seeing tickets:** contacts see the tickets they asked for. **Client admins** can switch to **all of their company's** tickets.
-- **The conversation:** a ticket shows its status, its details, and the public conversation: your public notes and the resolution. **Internal notes, assignees, time, queues and SLA details never reach the portal.**
-- **Raising a ticket:** a ticket raised in the portal belongs to the contact's company, with the contact as requester and its source set to `portal`. It gets the default type, routing and SLA, and whatever workflows act on new tickets.
-- **Replying:** a reply is a public note by the contact. Replying to a resolved ticket reopens it. Closed tickets can't be replied to, so the contact raises a new one.
-- **Notifications:** with the **Service desk notifications** pack (1.1.0), whoever a ticket is assigned to is told when the requester replies in the portal, as they are for email replies.
-- **The service desk module** must be on for the company.
+### Invite a contact
 
-## Announcements
+1. Open the contact (from the client's **Contacts** tab).
+2. In the **Portal access** card, choose a **Portal role**.
+3. Click **Invite to the Portal**.
 
-Your staff can send announcements to all clients or chosen ones (ADR-135, [Sending notifications](accounts.md#sending-notifications)). Unread ones show as a banner at the top of every portal page, coloured by severity, until the contact reads or dismisses it, or it ends. **Notifications** (the bell in the top bar, with the unread count) lists them all. When it's also emailed, active contacts get an email linking to it in the portal.
+They're emailed a sign-in link. The contact needs an email address, and each address can have portal access only once. The contact shows as **Invited** until they first sign in, then **Active**.
 
-**Email settings.** Contacts choose what the portal emails them under **Profile → Notification Settings**: turning **Announcements** off stops announcement emails but not the banner or the bell. **Critical** announcements are emailed regardless. Every announcement email ends with an **Unsubscribe** link that works without signing in: it opens a page for that contact and that kind of email only, where a button turns it off (or back on); opening the link changes nothing, because email security scanners open links too. The link lapses after 180 days. Mail apps' own unsubscribe button (the `List-Unsubscribe` header) turns it off in one click.
+From the same card you can:
 
-## Signing in
+- change their role and click **Save Role**;
+- **Email a New Sign-In Link**;
+- **Reset Two-Factor Sign-In**, when they've lost their phone or security key. Their passkeys and authenticator app are removed, their sessions end, and they set up a new one at their next sign-in;
+- **Disable Portal Access**, which ends their sessions at once. **Re-enable** gives access back.
 
-- **A sign-in link**, emailed when they enter their address. It works once, for 15 minutes. Opening the link shows a **Sign In** button rather than signing in straight away, because email security scanners open links too.
-- **Their organization's account**, when the client has a sign-in provider (below). They enter their email, and the portal sends them to their company's sign-in page and back.
-- **A password**, once they've set one in the portal. Five wrong passwords in a row lock the account for a minute. The wait doubles with each further miss, up to about an hour.
-- **Not revealing accounts:** asking for a link answers the same whether or not the address has access, so nobody can find out who your clients are.
-- **Sessions** last up to 14 days, ending after a day unused.
-- **Separation:** the portal has its own session cookie (`hx_portal_session`) and its own API (`/api/portal/v1`). A portal session can't reach the staff API, and a staff session can't reach the portal's.
+The client's **Portal** tab lists everyone at the client who has portal access.
 
-## Requests
+<Screenshot alt="A contact's page with the Portal access card: status Active, the Portal role set to Client approver, and the Save Role, Email a New Sign-In Link, Reset Two-Factor Sign-In and Disable Portal Access buttons" />
 
-**Request Something** in the portal lists the forms you offer there. Contacts fill one in, and its workflows run, the same as when staff fill it in.
+Client admins can also give their own colleagues access from the portal's **People** page, without asking you.
 
-- **Offering a form:** in the form's editor, tick **Offer in the client portal**. Optionally give a **Portal category**, such as *Accounts* or *Hardware*, to group forms. A form is offered to contacts of its organization and of the organizations below it, so an MSP's form reaches every client.
-- **What the workflows get:** the answers as inputs, and `trigger.context` with `client` (the contact's company), `contact` (name, email, phone…) and `portal` (their portal account and role). The runs happen for the contact's company.
-- **Who the runs act as:** each workflow's run-as service account, as for a public link. They never act as a person.
-- **No lookups:** forms that look choices up through an integration can't be offered in the portal.
-- **Following up:** contacts see **Your requests** with a status: *Received* (no workflow to run), *In progress*, *Done*, or *Being looked at* (a run failed or was cancelled; check the run history).
+### Let a client sign in with its own accounts
 
-## Help articles
+Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra ID (Azure AD) tenant, instead of emailed links.
 
-**Help Articles** in the portal shows knowledge base articles meant for clients: published, with the visibility **Clients** or **Public**. Contacts see those of their company and of the organizations above it, so an MSP's articles reach every client, and a client's own documentation reaches only that client.
+1. In the client's directory, register an app with the redirect URI `https://<portal address>/auth/sso/callback` (the client's portal domain, or your main portal address), and create a client secret.
+2. In Huxley, open the client, go to its **Portal** tab, and under **Sign-in with their organization** click **Add a Provider**.
+3. Choose the **Kind** and fill in the **Provider name** (shown to contacts), and the **Tenant ID**, **Client ID** and **Client secret**. For another OpenID Connect provider, give its **Issuer URL** instead of a tenant.
+4. Enter the **Email domains** it signs in, separated by commas, such as `contoso.com`. A domain can belong to only one provider.
+5. To let contacts in without inviting each one, tick **Give portal access to contacts with a matching address** and choose **Their role**.
+6. Click **Save**.
 
-- **Only the published revision** shows. Drafts, reviews and history stay with staff.
-- **Search** matches titles and text, best match first, and categories with articles are listed for browsing.
-- **The knowledge module** must be on for the company. The portal's navigation shows only the parts that are on (tickets, help articles).
+When someone enters an address at that domain, the portal sends them to their company's sign-in page instead of emailing a link. Only people who already exist as contacts get in. Their company's sign-in decides whether they need a second step, so the portal doesn't ask for one.
 
-## Devices
+### Tickets in the portal
 
-**Devices** in the portal lists the company's assets in use (not retired or disposed), from the CMDB.
+- Contacts see the tickets they raised. Client admins can switch to all of their company's tickets.
+- A ticket shows its status, its details, and the public conversation: your replies and the resolution. **Internal notes, assignees, time, queues and SLA details never reach the portal.**
+- A ticket raised in the portal belongs to the contact's company, with the contact as requester and **Portal** as where it came from. It gets the default type, routing and SLA, and whatever workflows act on new tickets.
+- A contact's reply is a public note. Replying to a resolved ticket reopens it. Closed tickets can't be replied to.
+- With the built-in **Service desk notifications** pack, a ticket's assignee is told when the requester replies in the portal. See [Service desk](servicedesk.md).
 
-- **Client admins** see all of their company's devices. **Everyone else** sees the devices assigned to them.
-- **Shown:** name, type, serial number, hostname, make and model, site, who it's assigned to, and the warranty end date. Notes, custom fields, outside ids and sync details stay with staff.
-- **Raise a ticket about it:** from a device's page. The new ticket is linked to the device, so staff see it on the ticket's Assets card.
-- **The CMDB module** must be on for the company.
+### Requests
 
-## Huxley agent
+**Request Something** in the portal lists the forms you offer there. When a contact fills one in, its workflows run, the same as when your staff fill it in. Use it for things like new starters, software requests or hardware orders.
 
-When the [Huxley agent](./agents.md) is on, **client admins** get a **Huxley Agent** page:
-- Which of their company's devices have the agent, each one's status, version and last check-in.
-- Each device's **capability ceiling**: inventory only (no code can run), approved scripts, or approved and one-off scripts. The ceiling is set on the device: their provider can lower it, but can't raise it.
-- The SHA-384 fingerprints of the CA the agent pins. On any device, `huxley-agent status` prints the pinned CA, so a client can check it out of band.
+**To offer a form in the portal:**
 
-- **Every script run on their devices:** who approved it, how it went, and the first lines of output. A CSV export is available for audits.
-- Their provider's **signing root**: how it's kept, and its fingerprint.
-- **What the agent may do here:** admins can lower it to inventory only or approved scripts only, and turn off one-off scripts. Huxley stops sending scripts at once, and the devices enforce it once the provider signs its next policy.
+1. Open the form's editor (**Engine → Forms**).
+2. Tick **Offer in the client portal**.
+3. Optionally, give a **Portal category**, such as *Accounts* or *Hardware*, to group forms.
+4. Publish the form.
 
-- **Co-approval:** admins can require their own approvers' approvals as well as the provider's (0 to 5). Client approvers and admins enrol with a passkey and approve the provider's approved scripts for their devices, on the same page. One-off (ad-hoc) runs on their devices wait there too, with the full script shown, and each approval covers that one run.
+A form is offered to contacts of its organization and of the organizations below it, so a form at your MSP reaches every client. Forms that look up choices through an integration can't be offered in the portal.
 
-## Approvals
+Contacts follow their requests under **Your requests**, with a status: **Received** (no workflow to run), **In progress**, **Done**, or **Being looked at** (a run failed or was cancelled: check the run history). See [Forms](forms.md).
 
-Workflow **approval** steps can ask client contacts, who decide in the portal's **Approvals** page.
+### Approvals
 
-- **In the step's `approvers`:**
-  - `contact:<id>` names a contact. They need portal access at the run's company, as a client approver or client admin.
-  - `client_approvers` means all of the run's company's client approvers and client admins.
-  - Mix them with staff (`user:`, `team:`, `role:`) freely. The first decision counts.
-- **Telling them:** they're emailed a link to the approval in the portal, at their company's portal domain or `HUXLEY_HTTP__PORTAL_PUBLIC_URL`, when email is set up. The portal's home page shows what's waiting.
-- **The decision** is the step's output, as for staff. `by` has the contact's `id`, `name` and `email`, plus `contact` and `portal_account`.
-- **The run's company** decides who `client_approvers` is, so run the workflow for the client: a form submitted for it, a trigger at it, or a workflow saved there.
+Workflow approval steps can ask client contacts, who decide on the portal's **Approvals** page. For example, the **Change approvals** pack asks the client to approve high-risk changes, and the **Project scope approvals** pack asks them to approve scope changes.
 
-## Reports
+- In the step's `approvers`, `contact:<id>` names one contact, who needs portal access at the run's company as a client approver or client admin. `client_approvers` means all of the company's client approvers and client admins. You can mix them with staff approvers; the first decision counts.
+- They're emailed a link to the approval when email is set up, and the portal's home page shows what's waiting.
+- They can **Approve**, **Reject** or **Ask for Changes**, with an optional comment.
+- Run the workflow for the client (a form submitted for it, a trigger at it, or a workflow saved there), so `client_approvers` means that client's people.
 
-**Reports** in the portal shows the dashboards you publish there, to client admins, with their own company's numbers.
+See [Workflows](workflows.md) for approval steps.
 
-- **Publishing:** in a shared dashboard's designer, choose **Show in the Client Portal**. A personal dashboard can be shared first (needs `dashboard:manage`). It shows in the portal of its organization and the organizations below it, so a dashboard at the MSP reaches every client. Every widget on it must be one the portal may show: a library widget marked **May show in the client portal**, or a one-off widget over tickets, time entries or assets (ADR-134).
-- **Their numbers only:** every widget is narrowed to the contact's company, whatever organization its query names. Only tickets, time entries and assets show there, and only where those modules are on for the company; anything else shows as unavailable. The portal gets each widget's numbers (and a code visual's drawing), never the queries behind them.
-- **Range:** they can pick a range. The dashboard's own range is the default.
-- **Home page widgets:** client admins also see the widgets placed on the portal's home page (Analytics: [Widgets on other pages](analytics.md#widgets-on-other-pages)): library widgets published for the portal, with their company's numbers.
+### Reports
 
-## Compliance
+**Reports** in the portal shows client admins the dashboards you publish there, with their own company's numbers.
 
-**Compliance** in the portal shows client approvers and admins their company's active compliance programs, with each framework's score, when the `grc` module is on (see [Compliance](./compliance.md)). **Who Does What** shows the program's shared responsibility matrix: each control, whose responsibility it is, and how far along it is.
+1. Open a shared dashboard's designer and choose **Show in the Client Portal**.
+2. Every widget on it must be one the portal may show: a library widget marked **May show in the client portal**, or a one-off widget over tickets, time entries or assets.
 
-When you ask them to sign off the matrix, they see **Your sign-off is needed**. They sign by typing their full name and agreeing.
+A dashboard shows in the portal of its organization and those below it. Every widget is narrowed to the contact's company, whatever its query says, and the portal gets only the numbers, never the queries. Client admins can pick a range; the dashboard's own range is the default. Widgets published for the portal can also go on the portal's home page. See [Reports](reports.md) and [Reporting data](analytics.md).
 
-When you ask a contact to accept a risk, they see it under **Risks for you to decide**, with your description of it and when the acceptance would lapse. They accept it by typing their full name, or decline it. Risks they've accepted are listed below.
+### Other pages in the portal
 
-When you ask the company for evidence, it shows at the top of **Compliance** as **Evidence you're asked for**: the contact you named sees it, or every approver and admin when you named nobody. They answer with a file, a note, or both, and you review it before it counts.
+Each of these appears only when its module is on for the client:
 
-## Technology plan
+- **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients** or **Public**, from the contact's company and the organizations above it. Only the published version shows.
+- **Devices:** the company's [assets](assets.md) in use. Client admins see all of them; everyone else sees the devices assigned to them. Notes, custom fields and sync details stay with your staff. A contact can **Raise a Ticket About It** from a device, and the ticket is linked to the device.
+- **Projects:** see [Projects](projects.md#what-the-client-sees).
+- **Quotes:** quotes you send, which contacts accept by signing, or decline. See [Sales and quoting](sales.md).
+- **Invoices:** the company's invoices, with a PDF of each and, where your accounting system gives one, a **Pay** link. See [Invoicing](billing.md).
+- **Compliance:** the company's compliance programs, the shared responsibility matrix (**Who Does What**) for them to sign off, risks for them to accept, and evidence you've asked for. See [Compliance](compliance.md).
+- **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
+- **Technology Plan** and **Business Reviews:** the client's roadmap and recommendations to decide on, and the reviews you've delivered. See [Advisory](advisory.md).
+- **Huxley Agent** (client admins): which of the company's devices run the [Huxley agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
 
-**Technology Plan** shows approvers and admins their company's roadmap and the recommendations their advisor has proposed, when the `advisory` module is on. They approve, put off or decline each one, with a note. See [Advisory](./advisory.md#plans-recommendations-initiatives-and-the-roadmap).
+### Announcements
 
-## Business reviews
+Your staff can send announcements to all clients or chosen ones, for example about planned maintenance (see [Users and access](accounts.md#notifications)). Unread announcements show as a banner at the top of every portal page until the contact reads or dismisses them, or they end. Critical announcements are always emailed.
 
-**Business Reviews** shows approvers and admins the reviews their advisor has delivered, with the summary, each section and the agreed action items, and a PDF. Staff talking points and notes aren't shown. See [Advisory](./advisory.md#business-reviews-qbr-ebr-and-security-reviews).
+## Using the portal
 
-## Policies
+This part is for you if your IT provider has given you access to their support portal. Your provider may call it something else, and it shows their name and logo.
 
-**Policies** shows every portal user (any role) the policies they've been asked to read, when the `grc` module is on. They read each one and record that they have with their name. See [Compliance](./compliance.md#policies).
+What you see depends on the role your provider gave you. If you can't find a page mentioned here, it isn't part of your access: ask your IT provider.
 
-## Two-factor sign-in
+### Sign in
 
-Signing in with a link or password always needs a second step (ADR-124). Contacts choose a **passkey** (their fingerprint, face, device PIN or a security key) or an **authenticator app** (Microsoft Authenticator, Google Authenticator, 1Password and others), or both: **Profile**, **Manage Two-Factor Sign-In**.
+1. Open the portal's address (your IT provider will have sent it).
+2. Enter your **Work email** and click **Continue**.
+3. Either:
+   - **Your company's sign-in page opens** (for example, Microsoft). Sign in there as you usually do, and you're taken back to the portal.
+   - **Or a sign-in link is emailed to you.** Open the email and click the link, then click **Sign In**. The link works once, within 15 minutes. If it has expired, click **Get a New Link**.
+4. If asked, confirm it's you with your passkey (**Use a Passkey**) or a **Code** from your authenticator app, then click **Sign In**.
 
-- **The first sign-in** goes straight to that page. Nothing else in the portal works until one is set up.
-- **Recovery codes:** ten, shown once with the first second step. Each signs in once without the device. They can replace them from the same page.
-- **Passkeys** are bound to the portal's address (`HUXLEY_HTTP__PORTAL_PUBLIC_URL`), so they need it set.
-- **Signing in with their organization's account** isn't asked for a second step: their organization's sign-in decides that.
-- **A lost device:** on the contact's page, **Reset Two-Factor Sign-In**. It removes their passkeys and app, their sessions end, and they set one up again at their next sign-in.
-- **Wrong codes** count toward the same lockout as wrong passwords. A sign-in allows five tries within five minutes.
-- **The last second step** can't be removed: add another first. Removing the app needs a current code.
+**Prefer a password?** Once you've set one (see [Your profile](#your-profile)), click **Sign in with a Password** on the sign-in page, enter your **Work email** and **Password**, and click **Sign In**.
 
-## Signing in with their organization
+If you type the wrong password or code too many times, you'll have to wait a little before trying again.
 
-Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra tenant. Add it on the client's page, **Portal** tab, **Add a Provider** (needs `crm:manage`).
+<Screenshot alt="The portal sign-in page in an MSP's branding: their logo, the Work email field, the Continue button and the Sign in with a Password link" />
 
-- **Microsoft Entra ID:** register an app in the client's tenant with the redirect URI `https://<portal address>/auth/sso/callback` (the client's portal domain, or `HUXLEY_HTTP__PORTAL_PUBLIC_URL`), and create a client secret. Enter the tenant ID, client ID and secret. Any other OpenID Connect provider works with its issuer URL.
-- **Email domains:** the addresses it signs in, e.g. `contoso.com`. A domain belongs to one provider. When someone enters an address at that domain, the portal goes to their organization's sign-in page instead of emailing a link.
-- **Who gets in:** contacts who already have portal access, at the client or an organization below it. Turn on **Give portal access to contacts with a matching address** to give contacts an account, with the role you choose, the first time they sign in. Nobody without a contact record gets in.
-- **The link to their account** is kept after the first sign-in, so a later change of address doesn't lock them out.
-- **The client secret** is encrypted with the client's key and is never shown again.
-- **Safety:** the sign-in is bound to the browser that started it (a cookie), works once within 10 minutes, and only ever returns to this portal's callback page. ID tokens are verified (signature, issuer, audience, expiry, nonce), with PKCE.
+### Set up two-factor sign-in
 
-## API
+The first time you sign in with a link or password, the portal asks you to add a second way to prove it's you. You can't use the rest of the portal until you do. Choose one, or both:
 
-- Staff:
-  - `GET /api/v1/orgs/{id}/portal-accounts`
-  - `POST /api/v1/contacts/{id}/portal-access` with `{ role }`
-  - `GET`/`POST /api/v1/orgs/{id}/portal-identity-providers`; `PUT`/`DELETE /api/v1/portal-identity-providers/{id}`
-  - `POST /api/v1/portal-accounts/{id}/mfa-reset`
-  - `PATCH /api/v1/portal-accounts/{id}` with `{ role, status, version }`
-  - `POST /api/v1/portal-accounts/{id}/invitation` (a new sign-in link)
-- The portal's own API, with portal sessions only:
-  - `POST /api/portal/v1/auth/link`, `…/auth/redeem`, `…/auth/password`, `…/auth/logout`
-  - `POST /api/portal/v1/auth/sso/start` with `{ email, redirect }` (404 when no provider has the domain); `POST …/auth/sso/callback` with `{ state, code }`
-  - `GET /api/portal/v1/branding?host=` (before signing in; also in `/me` after)
-  - `GET /api/portal/v1/me`
-  - `GET`, `POST /api/portal/v1/tickets` (`status=open|closed`, `scope=mine|company`, `q`); `GET …/tickets/{id}`; `POST …/tickets/{id}/replies`
-  - `PUT /api/portal/v1/me/password`
-  - `GET /api/portal/v1/articles` (`q`, `category`), `GET …/articles/{id}`
-  - `GET`/`POST /api/portal/v1/people`; `POST`/`PATCH …/people/{contact}/access` (client admins)
-  - `GET /api/portal/v1/dashboards`, `GET …/dashboards/{id}?range=` (client admins)
-  - `GET /api/portal/v1/approvals`, `GET …/approvals/{id}`, `POST …/approvals/{id}/decision` `{ approve, comment }`
-  - `GET /api/portal/v1/devices` (`q`), `GET …/devices/{id}`; `POST …/tickets` takes an optional `assetId`
-  - `GET /api/portal/v1/catalog`, `GET …/catalog/{id}`, `POST …/catalog/{id}/requests` `{ answers }`; `GET …/requests`
-  - Two-factor: `…/auth/link` redemption and `…/auth/password` answer `202 { challenge }` when a code is needed; finish with `POST …/auth/mfa` `{ challenge, code }`. `GET …/me/mfa`; `POST …/me/mfa/totp` (start), `…/totp/confirm` `{ code }` (returns recovery codes), `…/totp/disable` `{ code }`, `…/recovery-codes`
+- **A passkey:** your fingerprint, face, device PIN or a security key. Give it a **Name** and click **Add a Passkey**, then follow your browser's prompt.
+- **An authenticator app,** such as Microsoft Authenticator, Google Authenticator or 1Password. Click **Turn On**, scan the QR code with the app, type the **Code from the app**, and confirm.
+
+The portal then shows ten **recovery codes**. Save them somewhere safe: each one signs you in once if you lose your phone or key. You won't see them again, but you can make a new set with **Replace Recovery Codes**.
+
+To change these later, go to your profile and click **Manage Two-Factor Sign-In**. If you've lost every way in, ask your IT provider to reset your two-factor sign-in.
+
+### Raise a ticket
+
+1. Click **Raise a Ticket** (on **Home** or **Tickets**).
+2. In **What do you need?**, write a short summary.
+3. In **Details**, say what happened, what you've tried and who's affected.
+4. Click **Raise Ticket**.
+
+Your IT provider is told straight away, and you'll get their replies by email and in the portal.
+
+### Follow and reply to your tickets
+
+**Tickets** shows what you've asked for and where it's up to. Switch between **Open** and **Resolved and Closed**, or search by title or reference. If you're a client admin, you can switch between your own tickets and all of your company's.
+
+Open a ticket to see its details and the conversation. To answer, type in **Reply** and click **Send Reply**. Replying to a resolved ticket reopens it. A closed ticket can't be reopened: raise a new one.
+
+When a ticket is resolved, you may be asked how it went. Choose a rating under **Your rating** on the ticket, or click a rating in the email, add a comment if you like, and click **Send**.
+
+<Screenshot alt="A ticket in the portal: its status and details, the conversation with a reply from the IT provider, the Reply box with the Send Reply button, and the Your rating card" />
+
+### Ask for something
+
+**Request Something** lists the requests your IT provider has set up, such as a new starter or a software install.
+
+1. Click **Request Something** and choose the request.
+2. Fill in the form and click **Send Request**.
+
+**Your requests** shows each one's status: **Received**, **In progress**, **Done**, or **Being looked at** if something went wrong and your provider is checking it.
+
+### Approve requests
+
+If you're an approver, your IT provider may ask you to approve things, such as a change to your systems or extra project work. You're emailed when something needs you, and **Home** shows what's waiting.
+
+1. Go to **Approvals** and open the request.
+2. Add a **Comment (optional)**.
+3. Click **Approve**, **Reject** or **Ask for Changes**.
+
+### Accept or decline a quote
+
+1. Go to **Quotes** (or follow the link in the email) and open the quote.
+2. Read what's quoted, the scope of work and the terms. If it has options, tick the ones you want.
+3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**.
+4. To decline, click **Decline the Quote** and, if you like, tell your provider why under **Anything we should know?**.
+
+### See invoices and projects
+
+- **Invoices** lists your company's invoices and what's left to pay. Download a **PDF** of any invoice, and click **Pay** where it's offered to pay online.
+- **Projects** shows the projects your IT provider runs for you: their progress, milestones, any scope changes sent to you, and the latest status report.
+
+### Manage your colleagues' access
+
+If you're a client admin, **People** lists your company's contacts and who can sign in.
+
+- **Add someone:** enter their **First name**, **Last name** and **Work email**, choose their access, and click **Add**. They're emailed an invitation.
+- **Give Access** to a colleague who's already listed, or change what they can do and click **Save**.
+- **Remove Access** signs them out everywhere. **Restore Access** brings it back.
+
+You can't change your own access: ask another admin, or your IT provider.
+
+### Notifications and email
+
+The bell at the top shows announcements from your IT provider, such as planned maintenance. Click it to see them all, and **Mark All Read** when you're done.
+
+To choose what the portal emails you, go to your profile and click **Manage Notification Settings**. Turning announcements off stops the emails, but they still show in the portal. Critical announcements are always emailed. Every announcement email also has an **Unsubscribe** link.
+
+### Your profile
+
+Click your name at the top of the portal to open **Your profile**. There you can:
+
+- set a **Password**, so you can sign in without an emailed link (at least 12 characters; type it in **New password** and **Again**, then click **Set Password**);
+- **Manage Two-Factor Sign-In**: passkeys, your authenticator app and recovery codes;
+- **Manage Notification Settings**: which emails the portal sends you.
+
+**Sign Out** is at the top of every page.
+
+<Video title="Using the client portal" summary="60–90s, from a client's point of view: sign in with an emailed link and a passkey, raise a ticket, read the reply and answer it, approve a request on the Approvals page, and rate a resolved ticket" />
+
+## Technical details
+
+### Sign-in and sessions
+
+- Sign-in links work once, for 15 minutes. Opening the link shows a **Sign In** button rather than signing in straight away, because email security scanners open links too.
+- Asking for a link answers the same whether or not the address has access, so nobody can find out who your clients are.
+- Five wrong passwords or codes in a row lock the account for a minute, doubling with each further miss up to about an hour. A sign-in allows five code tries within five minutes.
+- Sessions last up to 14 days, ending after a day unused.
+- The portal has its own session cookie (`hx_portal_session`) and its own API (`/api/portal/v1`). A portal session can't reach the staff API, and a staff session can't reach the portal's.
+- Signing in with a link or password always needs a second step (passkey or authenticator app). Passkeys are bound to the portal's address, so `HUXLEY_HTTP__PORTAL_PUBLIC_URL` must be set. The last second step can't be removed, and removing the app needs a current code.
+- Sign-in through a client's provider is bound to the browser that started it (a cookie), works once within 10 minutes, and only returns to the portal's callback page. ID tokens are verified (signature, issuer, audience, expiry, nonce), with PKCE. The client secret is encrypted with the client's key and never shown again. After the first sign-in, the link to the contact is kept, so a later change of email address doesn't lock them out.
+
+### Requests and approvals in workflows
+
+- A portal request's workflows get the answers as inputs, and `trigger.context` with `client` (the contact's company), `contact` (name, email, phone and more) and `portal` (their portal account and role). The runs happen for the contact's company and act as each workflow's run-as service account, never as a person.
+- An approval decided in the portal is the step's output, as for staff. `by` has the contact's `id`, `name` and `email`, plus `contact` and `portal_account`.
+
+### Announcement emails
+
+Every announcement email ends with an **Unsubscribe** link that works without signing in. It opens a page for that contact and that kind of email only, where a button turns it off or back on; opening the link alone changes nothing. The link lapses after 180 days. Mail apps' own unsubscribe button (the `List-Unsubscribe` header) turns it off in one click.
+
+### Audit
+
+Changes to portal access are audited as `portal.account_invited` and `portal.account_updated`.
+
+### Settings keys
+
+`branding.name`, `branding.logo`, `branding.support_email`, `branding.portal_theme` and `portal.domain`.
+
+### API
+
+Staff API (with `crm:read`, or `crm:manage` to change):
+
+- `GET /api/v1/orgs/{id}/portal-accounts`
+- `POST /api/v1/contacts/{id}/portal-access` with `{ role }`
+- `PATCH /api/v1/portal-accounts/{id}` with `{ role, status, version }`
+- `POST /api/v1/portal-accounts/{id}/invitation` (a new sign-in link)
+- `POST /api/v1/portal-accounts/{id}/mfa-reset`
+- `GET`/`POST /api/v1/orgs/{id}/portal-identity-providers`; `PUT`/`DELETE /api/v1/portal-identity-providers/{id}`
+
+The portal's own API, with portal sessions only:
+
+- Sign-in: `POST /api/portal/v1/auth/link`, `…/auth/redeem`, `…/auth/password`, `…/auth/logout`. Redeeming a link and `…/auth/password` answer `202 { challenge }` when a second step is needed; finish with `POST …/auth/mfa` `{ challenge, code }`.
+- Single sign-on: `POST /api/portal/v1/auth/sso/start` with `{ email, redirect }` (`404` when no provider has the domain); `POST …/auth/sso/callback` with `{ state, code }`.
+- `GET /api/portal/v1/branding?host=` (before signing in; also in `/me` after)
+- `GET /api/portal/v1/me`; `PUT /api/portal/v1/me/password`
+- Two-factor: `GET …/me/mfa`; `POST …/me/mfa/totp` (start), `…/totp/confirm` `{ code }` (returns recovery codes), `…/totp/disable` `{ code }`, `…/recovery-codes`
+- Tickets: `GET`, `POST /api/portal/v1/tickets` (`status=open|closed`, `scope=mine|company`, `q`; `POST` takes an optional `assetId`); `GET …/tickets/{id}`; `POST …/tickets/{id}/replies`
+- `GET /api/portal/v1/articles` (`q`, `category`), `GET …/articles/{id}`
+- `GET /api/portal/v1/catalog`, `GET …/catalog/{id}`, `POST …/catalog/{id}/requests` `{ answers }`; `GET …/requests`
+- `GET /api/portal/v1/approvals`, `GET …/approvals/{id}`, `POST …/approvals/{id}/decision`
+- `GET /api/portal/v1/devices` (`q`), `GET …/devices/{id}`
+- Client admins: `GET`/`POST /api/portal/v1/people`; `POST`/`PATCH …/people/{contact}/access`; `GET /api/portal/v1/dashboards`, `GET …/dashboards/{id}?range=`
+
+See the [API reference](https://docs.usehuxley.io/api/reference/) for the rest.

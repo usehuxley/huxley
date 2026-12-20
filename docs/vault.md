@@ -1,37 +1,71 @@
 # Credential vault
 
-The credential vault keeps your clients' admin logins, API keys, Wi-Fi passwords and secret notes next to their documentation. It's optional: turn on the **Credential vault** module (`vault`) under **Settings → Modules**. It isn't part of any preset.
+The credential vault keeps each client's admin logins, API keys, Wi-Fi passwords and secret notes next to the rest of its information. Secrets are encrypted, never shown until you reveal one, and every reveal is recorded with who, when and why.
 
-## Passwords on a client
+**Who this is for:** technicians who need a client's passwords, and administrators who decide who may reveal them.
 
-A client's **Passwords** tab lists its items: name, kind (login, API key, Wi-Fi, secret note, other), username, address, notes and tags. The secret itself is never on the page until you reveal it.
+**Before you start**
 
-- **Reveal** asks for an optional reason, such as the ticket you're working. The secret then shows for 30 seconds, with **Copy**, and is hidden again.
-- **Every reveal is recorded:** who, when and why. Each item shows when it was last revealed. The record stays even if the item is deleted.
-- **Edit** to change the details or set a new secret. Leaving the secret empty keeps the current one, and **Remove the secret** clears it.
+- The **Credential vault** module (`vault`) must be on (**Settings → Modules**). It's optional and not part of any preset.
+- To see the list of items (never their secrets) you need `vault:read`. To reveal a secret you need `vault:reveal`. To add, change and delete items you need `vault:manage`. Technicians have all three; the Read-only role has `vault:read`.
 
-## How secrets are kept
+## Find a password
 
-- **Encrypted at rest** with the organization's own data key: the same envelope encryption as connection credentials and secret variables (design doc §11). Each secret is bound to its item, so it can't be moved to another one.
-- **Never listed:** lists, item reads, the audit log and events never include it. Only a reveal returns it, and that response is marked not to be cached.
-- **Audited:** creating, changing and deleting items, and every reveal, are audit events (`vault.item_created`, `vault.item_updated`, `vault.item_deleted`, `vault.secret_revealed`). The audit entry says whether a secret was set or cleared, never what it was.
-- **Organization-scoped:** an item belongs to one organization and is seen only by those with access there.
+1. Open the client (**Clients → Clients**, then the client's name).
+2. Go to the **Passwords** tab.
 
-## Permissions
+Each item shows its name, kind (**Login**, **API key**, **Wi-Fi**, **Secret note** or **Other**), username, address, notes and tags, and when it was last revealed. Click the copy icon next to a username to copy it.
 
-| Permission | Lets you |
+<Screenshot alt="A client's Passwords tab: a list of items with name, kind badge, username with a copy icon, address and tags, 'Last revealed …' under each, and the Reveal and Add buttons" />
+
+## Reveal a secret
+
+1. Click **Reveal** on the item.
+2. Optionally give a **Reason**, such as the ticket you're working on.
+3. Click **Reveal**.
+
+The secret shows for 30 seconds, with **Copy**, and then hides again. Your name and reason are recorded, even if the item is deleted later.
+
+<Screenshot alt="The Reveal dialog for 'Firewall admin': the Reason field with 'T-1042 VPN outage' typed in, and the note 'The reveal is recorded with your name and the reason.'" />
+
+## Add a password
+
+1. On the client's **Passwords** tab, click **Add**.
+2. Fill in the **Name**, **Kind**, **Username**, **Address** (a URL, host or IP), **Secret**, **Notes** (not secret: how to use it, who owns it) and **Tags**.
+3. Click **Save**.
+
+## Change or delete a password
+
+1. Click **Edit** (the pencil) on the item.
+2. Change the details. Leave **Secret** empty to keep the current one, type a new one to replace it, or tick **Remove the secret** to clear it.
+3. Click **Save**, or **Delete** to remove the item.
+
+## How secrets are kept safe
+
+- **Encrypted at rest** with the organization's own data key, like connection credentials and secret variables. Each secret is bound to its item, so it can't be moved to another.
+- **Never listed.** Lists, item reads, the audit log and events never include a secret. Only a reveal returns it, and that response is marked not to be cached.
+- **Audited.** Adding, changing and deleting items, and every reveal, are recorded in the audit log. The record says whether a secret was set or cleared, never what it was.
+- **Per organization.** An item belongs to one organization and is seen only by people with access there.
+
+::: tip
+For a stricter setup, give technicians a custom role without `vault:reveal`, so they can see what exists but must ask someone else to reveal it.
+:::
+
+## Technical details
+
+### Permissions
+
+| Permission | Allows |
 |---|---|
-| `vault:read` | See items (never their secrets) and who revealed them. |
-| `vault:reveal` | Reveal secrets, each one recorded. |
-| `vault:manage` | Add, change and delete items and their secrets. |
+| `vault:read` | Seeing items (never their secrets) and who revealed them |
+| `vault:reveal` | Revealing secrets, each one recorded |
+| `vault:manage` | Adding, changing and deleting items and their secrets |
 
-Technicians have all three, and read-only users have `vault:read`. Owners and admins have everything. For a stricter setup, use a custom role without `vault:reveal`.
+### Events
 
-## Workflows
+Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted` and `vault.secret_revealed`. Each reveal also raises the `vault.secret_revealed` workflow event with the item's `name` and `kind`, the `reason` and the `actorId`, never the secret. Use it, for example, to notify the account manager whenever a break-glass login is revealed.
 
-Each reveal raises `vault.secret_revealed` with the item's `name` and `kind`, the `reason`, and the `actorId`, never the secret. Use it, for example, to notify the account owner whenever a break-glass login is revealed.
-
-## API
+### API
 
 | Endpoint | |
 |---|---|
@@ -39,4 +73,6 @@ Each reveal raises `vault.secret_revealed` with the item's `name` and `kind`, th
 | `POST /api/v1/vault/items` | Add one (`orgId`, `name`, `kind`, `username`, `url`, `notes`, `tags`, `secret`) |
 | `GET`, `PATCH`, `DELETE /api/v1/vault/items/{id}` | Read, change (send the `version` you read; `secret` replaces it, `clearSecret` removes it), delete |
 | `POST /api/v1/vault/items/{id}/reveal` | `{ secret }`, with an optional `reason`; recorded and audited |
-| `GET /api/v1/vault/items/{id}/reveals`, `GET /api/v1/vault/reveals` | Who revealed what, newest first (including deleted items) |
+| `GET /api/v1/vault/items/{id}/reveals`, `GET /api/v1/vault/reveals` | Who revealed what, newest first (deleted items included) |
+
+See the [API reference](https://docs.usehuxley.io/api/reference/).
