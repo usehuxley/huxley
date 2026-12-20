@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -100,9 +101,7 @@
 	let folderId = $derived(page.url.searchParams.get('folder') ?? '');
 </script>
 
-<svelte:head>
-	<title>Workflows · Huxley</title>
-</svelte:head>
+<PageTitle title="Workflows" />
 
 <ItemList
 	noun={{ one: 'workflow', many: 'workflows' }}

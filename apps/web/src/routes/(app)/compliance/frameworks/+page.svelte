@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -15,9 +16,7 @@
 	let available = $derived(data.builtin.filter((b) => !b.installed));
 </script>
 
-<svelte:head>
-	<title>Frameworks · Huxley</title>
-</svelte:head>
+<PageTitle title="Frameworks" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

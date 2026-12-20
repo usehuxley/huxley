@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, toast } from '@usehuxley/ui';
@@ -42,9 +43,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Malware scanning · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Malware scanning · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

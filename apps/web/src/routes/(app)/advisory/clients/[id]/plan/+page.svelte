@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
@@ -49,9 +50,7 @@
 					: null;
 </script>
 
-<svelte:head>
-	<title>Plan · {data.profile.orgName} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Plan · ${data.profile.orgName}`} />
 
 {#snippet recRow(r: (typeof rm.recommendations)[number])}
 	{@const work = workLink(r)}

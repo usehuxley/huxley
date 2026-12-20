@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Activity, Building2, CircleDot, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -18,7 +19,7 @@
 	}
 </script>
 
-<svelte:head><title>Projects · Huxley</title></svelte:head>
+<PageTitle title="Projects" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-3">

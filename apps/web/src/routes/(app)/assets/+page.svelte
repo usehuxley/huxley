@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -71,9 +72,7 @@
 		'border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle';
 </script>
 
-<svelte:head>
-	<title>Assets · Huxley</title>
-</svelte:head>
+<PageTitle title="Assets" />
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { FileText, History, Pencil } from '@lucide/svelte';
@@ -49,9 +50,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{a.title} · Knowledge · Huxley</title>
-</svelte:head>
+<PageTitle title={`${a.title} · Knowledge`} />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-start justify-between gap-4">

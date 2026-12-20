@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArticleBody, Button, Card, Select, toast } from '@usehuxley/ui';
@@ -60,9 +61,7 @@
 	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 </script>
 
-<svelte:head>
-	<title>{story.reference} {story.title} · Development · Huxley</title>
-</svelte:head>
+<PageTitle title={`${story.reference} ${story.title} · Development`} />
 
 {#snippet fact(label: string, value: string | null | undefined)}
 	<div class="flex flex-col gap-0.5">

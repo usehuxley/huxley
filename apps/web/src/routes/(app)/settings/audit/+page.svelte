@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { ShieldCheck } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Input, Select } from '@usehuxley/ui';
@@ -34,9 +35,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Audit log · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Audit log · Settings" />
 
 <section class="rounded-card border border-border bg-surface">
 	<header class="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">

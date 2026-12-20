@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { UserPlus } from '@lucide/svelte';
@@ -26,9 +27,7 @@
 	let invite = $state(false);
 </script>
 
-<svelte:head>
-	<title>Users · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Users · Settings" />
 
 {#if form && 'created' in form && form.created}
 	<div role="status" class="rounded-card border border-success/30 bg-success-soft p-4 text-sm">

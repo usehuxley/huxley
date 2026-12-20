@@ -21,6 +21,14 @@ The portal wears your brand. Set it under **Settings → Organizations → (your
 
 Like every setting, these apply to the organization and everything below it, so **a client can have its own branding** by setting any of them on the client. Lock a setting at the MSP to stop clients changing it.
 
+These are the portal's only. Your team's own app is branded separately, under **Platform branding** on the top organization's settings:
+
+- **Platform name:** replaces "Huxley" in browser tab titles and on the staff sign-in page.
+- **Staff sign-in logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the staff sign-in pages instead of the Huxley robot.
+- **Favicon:** a square PNG, SVG or ICO up to 32 KB, the browser tab icon instead of the Huxley robot.
+
+They can only be set on the top organization, and anyone can read them before signing in (`GET /api/v1/auth/branding`), as the sign-in page needs them.
+
 **Which branding shows:**
 - Before signing in, the portal shows the branding of the organization whose **portal domain** matches the address it's opened at. Without a match, it shows your MSP's.
 - After signing in, it shows the branding of the contact's company, with the client's own settings over the MSP's.

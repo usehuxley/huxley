@@ -3726,6 +3726,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/auth/branding': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * How the staff app looks before anyone signs in: the platform name,
+		 *     sign-in logo and favicon set at the root organization (each `null`
+		 *     when unset: Huxley's own). Nothing else.
+		 */
+		get: operations['staff_branding'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/auth/connected-apps': {
 		parameters: {
 			query?: never;
@@ -25314,6 +25335,18 @@ export interface components {
 			namespace: string;
 			usedBy: components['schemas']['PlanRef'][];
 		};
+		/**
+		 * @description How the staff app looks before anyone signs in: the root
+		 *     organization's platform branding (`None`: Huxley's own).
+		 */
+		PlatformBranding: {
+			/** @description The browser-tab icon, as a `data:` URL. */
+			favicon?: string | null;
+			/** @description Replaces "Huxley" in page titles and on the sign-in page. */
+			name?: string | null;
+			/** @description The sign-in pages' logo, as a `data:` URL. */
+			signInLogo?: string | null;
+		};
 		Policy: {
 			description: string;
 			/**
@@ -29579,7 +29612,8 @@ export interface components {
 			| 'hostname'
 			| 'toggle'
 			| 'percent'
-			| 'days';
+			| 'days'
+			| 'favicon';
 		/**
 		 * @description The settings installed for an item a pack upgrades, to compare with the
 		 *     pack's.
@@ -38872,6 +38906,25 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	staff_branding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PlatformBranding'];
 				};
 			};
 		};

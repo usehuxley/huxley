@@ -2243,3 +2243,98 @@ async fn modules_narrow_per_provider_org_over_http() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn platform_branding_is_public_and_set_only_at_the_root() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools);
+    let owner = login(&app, &user(&pools, true).await).await;
+    let name = unique("Acme Ops");
+    let favicon = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+    for (key, value) in [
+        ("platform.name", name.as_str()),
+        ("platform.favicon", favicon),
+    ] {
+        let (status, err) = call(
+            &app,
+            "PUT",
+            &format!("/api/v1/orgs/{root}/settings/{key}"),
+            Some(&owner),
+            Some(json!({ "value": value })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{err}");
+    }
+    // A JPEG isn't a favicon.
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/orgs/{root}/settings/platform.favicon"),
+        Some(&owner),
+        Some(json!({ "value": "data:image/jpeg;base64,/9j/4AAQ" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // No session needed, and only these three values come back.
+    let req = Request::get("/api/v1/auth/branding")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()["cache-control"].to_str().unwrap(),
+        "public, max-age=60"
+    );
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut keys: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["favicon", "name", "signInLogo"]);
+    assert_eq!(body["name"], name.as_str());
+    assert_eq!(body["favicon"], favicon);
+
+    // Below the root it can't be set and isn't listed.
+    let body = json!({ "parentId": root, "kind": "client", "name": unique("Brand child") });
+    let (_, child) = call(&app, "POST", "/api/v1/orgs", Some(&owner), Some(body)).await;
+    let child_id = child["id"].as_str().unwrap().to_owned();
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/orgs/{child_id}/settings/platform.name"),
+        Some(&owner),
+        Some(json!({ "value": "Nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/orgs/{child_id}/settings"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let list = list.as_array().unwrap();
+    assert!(list.iter().any(|s| s["key"] == "branding.logo"));
+    assert!(
+        !list
+            .iter()
+            .any(|s| s["key"].as_str().unwrap().starts_with("platform."))
+    );
+
+    for key in ["platform.name", "platform.favicon"] {
+        let uri = format!("/api/v1/orgs/{root}/settings/{key}");
+        let (status, _) = call(&app, "DELETE", &uri, Some(&owner), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let (_, body) = call(&app, "GET", "/api/v1/auth/branding", None, None).await;
+    assert_eq!(body["name"], Value::Null);
+    assert_eq!(body["favicon"], Value::Null);
+}

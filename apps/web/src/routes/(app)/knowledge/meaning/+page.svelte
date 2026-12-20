@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { Button, Card, EmptyState, Input } from '@usehuxley/ui';
@@ -9,9 +10,7 @@
 	const percent = (score: number) => `${Math.round(Math.max(0, score) * 100)}%`;
 </script>
 
-<svelte:head>
-	<title>Articles by meaning · Huxley</title>
-</svelte:head>
+<PageTitle title="Articles by meaning" />
 
 <div class="flex flex-col gap-6">
 	<header>

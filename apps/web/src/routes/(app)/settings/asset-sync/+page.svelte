@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus, Trash2 } from '@lucide/svelte';
 	import {
@@ -148,9 +149,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Asset sync · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Asset sync · Settings" />
 
 <Card
 	title="Asset sync"

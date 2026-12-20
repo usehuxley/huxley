@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { Button, Card } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -13,7 +14,7 @@
 	});
 </script>
 
-<svelte:head><title>Connect {view.clientName} · Huxley</title></svelte:head>
+<PageTitle title={`Connect ${view.clientName}`} />
 
 <div class="mx-auto flex max-w-lg flex-col gap-6 py-8">
 	<Card title="Connect {view.clientName}?">

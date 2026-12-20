@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card } from '@usehuxley/ui';
@@ -10,9 +11,7 @@
 	let errors = $derived(form?.errors ?? {});
 </script>
 
-<svelte:head>
-	<title>Single sign-on · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Single sign-on · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

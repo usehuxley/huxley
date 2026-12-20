@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { Button } from '@usehuxley/ui';
 	import WorkList from '#lib/advisory/WorkList.svelte';
 	import type { PageProps } from './$types';
@@ -7,9 +8,7 @@
 	let w = $derived(data.work);
 </script>
 
-<svelte:head>
-	<title>Advisor dashboard · Huxley</title>
-</svelte:head>
+<PageTitle title="Advisor dashboard" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

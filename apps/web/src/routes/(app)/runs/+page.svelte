@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import {
 		Braces,
@@ -128,9 +129,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{data.view === 'failures' ? 'Failures' : 'Runs'} · Huxley</title>
-</svelte:head>
+<PageTitle title={data.view === 'failures' ? 'Failures' : 'Runs'} />
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are resolve() plus a query string -->
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none lg:flex-row">

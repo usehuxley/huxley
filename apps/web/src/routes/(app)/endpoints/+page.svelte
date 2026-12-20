@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Button, FilterMenu, SearchBox, type FilterOption } from '@usehuxley/ui';
@@ -88,9 +89,7 @@
 	const open = (d: Device) => goto(resolve('/(app)/endpoints/[id]', { id: d.id }));
 </script>
 
-<svelte:head>
-	<title>Endpoints · Huxley</title>
-</svelte:head>
+<PageTitle title="Endpoints" />
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { BadgeCheck, ExternalLink, Plus } from '@lucide/svelte';
@@ -67,9 +68,7 @@
 		(event.currentTarget as HTMLSelectElement).form?.requestSubmit();
 </script>
 
-<svelte:head>
-	<title>{person.name} · People · Huxley</title>
-</svelte:head>
+<PageTitle title={`${person.name} · People`} />
 
 <div class="flex flex-col gap-6">
 	<div>

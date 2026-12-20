@@ -25,11 +25,13 @@
 	// Images are sent as data URLs, read from the chosen file.
 	let images: Record<string, string> = $state({});
 	let imageErrors: Record<string, string> = $state({});
-	function pickImage(key: string, event: Event) {
+	function pickImage(s: Setting, event: Event) {
+		const key = s.key;
 		const file = (event.currentTarget as HTMLInputElement).files?.[0];
 		if (!file) return;
-		if (file.size > 200 * 1024) {
-			imageErrors = { ...imageErrors, [key]: 'That image is over 200 KB.' };
+		const limit = s.kind === 'favicon' ? 32 : 200;
+		if (file.size > limit * 1024) {
+			imageErrors = { ...imageErrors, [key]: `That image is over ${limit} KB.` };
 			return;
 		}
 		const reader = new FileReader();
@@ -91,7 +93,7 @@
 										disabled={!editable}
 										class="h-9 w-14 rounded-control border border-border bg-surface"
 									/>
-								{:else if s.kind === 'image'}
+								{:else if s.kind === 'image' || s.kind === 'favicon'}
 									{@const shown = images[s.key] ?? s.value}
 									{#if shown}<img src={shown} alt="" class="h-9 max-w-32 object-contain" />{/if}
 									<input type="hidden" name="value" value={images[s.key] ?? s.value ?? ''} />
@@ -99,9 +101,11 @@
 										<input
 											{id}
 											type="file"
-											accept="image/png,image/jpeg,image/webp,image/svg+xml"
+											accept={s.kind === 'favicon'
+												? 'image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.ico'
+												: 'image/png,image/jpeg,image/webp,image/svg+xml'}
 											class="max-w-56 text-sm text-fg-muted"
-											onchange={(e) => pickImage(s.key, e)}
+											onchange={(e) => pickImage(s, e)}
 										/>
 									{/if}
 									{#if imageErrors[s.key]}<span class="text-sm text-danger">
@@ -164,7 +168,11 @@
 										name="value"
 										type={s.kind === 'email' ? 'email' : 'text'}
 										value={s.value ?? ''}
-										placeholder={s.kind === 'text' ? 'Organization name' : ''}
+										placeholder={s.key === 'platform.name'
+											? 'Huxley'
+											: s.kind === 'text'
+												? 'Organization name'
+												: ''}
 										maxlength={s.kind === 'prefix' ? 8 : 100}
 										disabled={!editable}
 										class={s.kind === 'prefix' ? 'w-24 uppercase' : 'w-56'}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -124,9 +125,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Tickets · Huxley</title>
-</svelte:head>
+<PageTitle title="Tickets" />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">

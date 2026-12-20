@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Chat from '#lib/assistant/Chat.svelte';
@@ -12,9 +13,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>Assistant · Huxley</title>
-</svelte:head>
+<PageTitle title="Assistant" />
 
 <div class="flex flex-col gap-6 lg:flex-row">
 	<aside class="flex shrink-0 flex-col gap-2 lg:w-64">

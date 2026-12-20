@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowRightLeft, PackagePlus, SlidersHorizontal } from '@lucide/svelte';
@@ -60,9 +61,7 @@
 		[m.fromLocationName, m.toLocationName].filter(Boolean).join(' → ');
 </script>
 
-<svelte:head>
-	<title>{item.name} · Inventory · Huxley</title>
-</svelte:head>
+<PageTitle title={`${item.name} · Inventory`} />
 
 <div class="flex flex-col gap-5">
 	<div>

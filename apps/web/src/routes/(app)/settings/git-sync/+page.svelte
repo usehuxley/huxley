@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { HOSTS, PROVIDER_OPTIONS, repositoryUrl, type GitProvider } from '#lib/git-sync.ts';
@@ -43,9 +44,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Git sync · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Git sync · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">

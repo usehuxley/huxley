@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus, RefreshCw } from '@lucide/svelte';
@@ -45,9 +46,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Purchasing · Huxley</title>
-</svelte:head>
+<PageTitle title="Purchasing" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -39,9 +40,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Fields & tags · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Fields & tags · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card title="Organization fields" description="Extra details you track for each organization.">

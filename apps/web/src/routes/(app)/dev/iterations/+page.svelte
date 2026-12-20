@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Dialog, EmptyState, Field, Input, toast } from '@usehuxley/ui';
@@ -41,9 +42,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Iterations · Development · Huxley</title>
-</svelte:head>
+<PageTitle title="Iterations · Development" />
 
 <div class="flex flex-col gap-5">
 	<header class="flex flex-wrap items-end justify-between gap-4">

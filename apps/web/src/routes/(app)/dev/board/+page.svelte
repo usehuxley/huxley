@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { deserialize } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -107,9 +108,7 @@
 	const any = (label: string) => ({ value: '', label });
 </script>
 
-<svelte:head>
-	<title>Board · Development · Huxley</title>
-</svelte:head>
+<PageTitle title="Board · Development" />
 
 <div class="flex min-w-0 flex-col gap-4">
 	<header class="flex flex-wrap items-end justify-between gap-4">

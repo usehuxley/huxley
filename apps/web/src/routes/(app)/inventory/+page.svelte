@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Gauge, MapPin, Plus } from '@lucide/svelte';
@@ -31,9 +32,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Inventory · Huxley</title>
-</svelte:head>
+<PageTitle title="Inventory" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

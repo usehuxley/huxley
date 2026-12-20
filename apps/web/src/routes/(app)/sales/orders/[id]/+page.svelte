@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Boxes, FileSignature, FolderKanban, PackageCheck, ShoppingCart } from '@lucide/svelte';
@@ -65,9 +66,7 @@
 	</form>
 {/snippet}
 
-<svelte:head>
-	<title>SO-{o.number} · Orders · Huxley</title>
-</svelte:head>
+<PageTitle title={`SO-${o.number} · Orders`} />
 
 <div class="flex flex-col gap-5">
 	<div>

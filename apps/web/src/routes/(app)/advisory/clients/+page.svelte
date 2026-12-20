@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { UserRound } from '@lucide/svelte';
 	import { Badge, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -18,9 +19,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Advised clients · Huxley</title>
-</svelte:head>
+<PageTitle title="Advised clients" />
 
 <div class="flex flex-col gap-5">
 	<div>

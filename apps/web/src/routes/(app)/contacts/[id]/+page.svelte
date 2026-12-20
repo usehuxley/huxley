@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import PortalAccessCard from '#lib/portal/PortalAccessCard.svelte';
 	import NpsCard from '#lib/crm/NpsCard.svelte';
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
@@ -46,9 +47,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>{contact.name} · Contacts · Huxley</title>
-</svelte:head>
+<PageTitle title={`${contact.name} · Contacts`} />
 
 <div class="flex flex-col gap-6">
 	<div>

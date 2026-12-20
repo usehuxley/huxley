@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
@@ -175,9 +176,7 @@
 	let pageCount = $derived(data.pages.length);
 </script>
 
-<svelte:head>
-	<title>{project.name} · Studio · Huxley</title>
-</svelte:head>
+<PageTitle title={`${project.name} · Studio`} />
 
 <!-- What Remove from Project submits. -->
 <form bind:this={removeForm} method="POST" action="?/remove" class="hidden" use:enhance={keep}>

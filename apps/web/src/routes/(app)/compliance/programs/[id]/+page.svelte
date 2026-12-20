@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Download } from '@lucide/svelte';
@@ -92,9 +93,7 @@
 	let shared = $derived(data.controls.filter((c) => c.responsibility !== 'msp').length);
 </script>
 
-<svelte:head>
-	<title>{p.name} · Compliance · Huxley</title>
-</svelte:head>
+<PageTitle title={`${p.name} · Compliance`} />
 
 <div class="flex flex-col gap-5">
 	<div>

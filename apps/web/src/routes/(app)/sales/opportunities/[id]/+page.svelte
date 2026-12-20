@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Trophy, XCircle } from '@lucide/svelte';
@@ -54,9 +55,7 @@
 	const when = (iso: string) => new Date(iso).toLocaleString();
 </script>
 
-<svelte:head>
-	<title>{o.name} · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title={`${o.name} · Sales`} />
 
 <div class="flex flex-col gap-6">
 	<div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Card } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -6,9 +7,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Sign-in · Integrations · Huxley</title>
-</svelte:head>
+<PageTitle title="Sign-in · Integrations" />
 
 <div class="mx-auto flex max-w-xl flex-col gap-6">
 	<h1 class="text-2xl font-semibold text-fg">Connection sign-in</h1>

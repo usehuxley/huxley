@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -26,9 +27,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>{mailbox.name} · Mailboxes · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title={`${mailbox.name} · Mailboxes · Settings`} />
 
 <div class="flex flex-col gap-6">
 	<div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input } from '@usehuxley/ui';
@@ -14,9 +15,7 @@
 			: `${perms.length} permission${perms.length === 1 ? '' : 's'}`;
 </script>
 
-<svelte:head>
-	<title>Roles · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Roles · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -217,9 +218,7 @@
 	];
 </script>
 
-<svelte:head>
-	<title>{item.name} · Forms · Huxley</title>
-</svelte:head>
+<PageTitle title={`${item.name} · Forms`} />
 
 <svelte:window {onkeydown} />
 

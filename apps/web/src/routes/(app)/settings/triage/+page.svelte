@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
@@ -21,7 +22,7 @@
 		PRIORITIES.find((x) => x.value === p)?.short ?? '–';
 </script>
 
-<svelte:head><title>AI triage · Settings · Huxley</title></svelte:head>
+<PageTitle title="AI triage · Settings" />
 
 <div class="flex flex-col gap-4">
 	<p class="text-sm text-fg-muted">

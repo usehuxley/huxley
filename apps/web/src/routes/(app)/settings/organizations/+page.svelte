@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Building2, FolderTree } from '@lucide/svelte';
@@ -62,9 +63,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Organizations · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Organizations · Settings" />
 
 <section class="rounded-card border border-border bg-surface">
 	<header class="flex items-center gap-2 border-b border-border px-5 py-3">

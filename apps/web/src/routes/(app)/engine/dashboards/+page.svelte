@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ChartColumn, CircleDot, FolderKanban, Plus } from '@lucide/svelte';
@@ -70,7 +71,7 @@
 	});
 </script>
 
-<svelte:head><title>Dashboards · Huxley</title></svelte:head>
+<PageTitle title="Dashboards" />
 
 {#if data.waiting.length > 0}
 	<div class="mb-4">

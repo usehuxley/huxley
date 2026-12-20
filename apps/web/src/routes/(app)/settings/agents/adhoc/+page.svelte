@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	/**
 	 * Ad-hoc scripts on Huxley agent devices (§6.10.3.4): a script that
 	 * isn't a library version, approved for one run with a passkey tap.
@@ -34,9 +35,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Ad-hoc scripts · Huxley agent · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Ad-hoc scripts · Huxley agent · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>

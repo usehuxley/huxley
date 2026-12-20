@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
@@ -29,9 +30,7 @@
 	] as const;
 </script>
 
-<svelte:head>
-	<title>{c.ref} · {data.program.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={`${c.ref} · ${data.program.name}`} />
 
 <div class="flex flex-col gap-5">
 	<div>

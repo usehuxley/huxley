@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Pencil, Printer, Tag, X } from '@lucide/svelte';
@@ -61,9 +62,7 @@
 	{/if}
 {/snippet}
 
-<svelte:head>
-	<title>{a.name} · Assets · Huxley</title>
-</svelte:head>
+<PageTitle title={`${a.name} · Assets`} />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-start justify-between gap-4">

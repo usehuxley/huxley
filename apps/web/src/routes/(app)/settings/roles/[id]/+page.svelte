@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -10,9 +11,7 @@
 	let canManage = $derived(data.user.grantedPermissions.includes('role:manage'));
 </script>
 
-<svelte:head>
-	<title>{data.role.name} · Roles · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.role.name} · Roles`} />
 
 <div class="flex flex-col gap-6">
 	<a

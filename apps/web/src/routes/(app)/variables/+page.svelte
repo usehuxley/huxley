@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -214,9 +215,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Variables · Huxley</title>
-</svelte:head>
+<PageTitle title="Variables" />
 
 {#snippet valueInput(k: Kind, current: Resolved | undefined)}
 	{#if k === 'bool'}

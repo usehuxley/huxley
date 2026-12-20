@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { BadgeCheck } from '@lucide/svelte';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
@@ -26,9 +27,7 @@
 	const shade = ['', 'bg-accent-soft/40', 'bg-accent-soft', 'bg-accent/40', 'bg-accent/70'];
 </script>
 
-<svelte:head>
-	<title>People · Huxley</title>
-</svelte:head>
+<PageTitle title="People" />
 
 <div class="flex flex-col gap-6">
 	<div>

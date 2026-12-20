@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, EmptyState, Select, toast } from '@usehuxley/ui';
@@ -21,9 +22,7 @@
 		s === 'matched' ? 'success' : s === 'ignored' ? 'neutral' : 'warning';
 </script>
 
-<svelte:head>
-	<title>Card charges · Expenses · Huxley</title>
-</svelte:head>
+<PageTitle title="Card charges · Expenses" />
 
 <div class="flex flex-col gap-5">
 	<div>

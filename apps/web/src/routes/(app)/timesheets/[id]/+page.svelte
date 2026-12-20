@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input, toast } from '@usehuxley/ui';
@@ -28,9 +29,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>{sheet.person}’s timesheet · Huxley</title>
-</svelte:head>
+<PageTitle title={`${sheet.person}’s timesheet`} />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-3">

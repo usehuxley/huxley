@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { ExternalLink, LayoutGrid, Link2, List, Pencil, Plus, Search } from '@lucide/svelte';
@@ -114,9 +115,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Links · Huxley</title>
-</svelte:head>
+<PageTitle title="Links" />
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links go to outside addresses -->
 
