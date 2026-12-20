@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
@@ -15,9 +16,7 @@
 	let programs = $derived(data.programs.filter((p) => p.orgId === orgId));
 </script>
 
-<svelte:head>
-	<title>Questionnaires · Huxley</title>
-</svelte:head>
+<PageTitle title="Questionnaires" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

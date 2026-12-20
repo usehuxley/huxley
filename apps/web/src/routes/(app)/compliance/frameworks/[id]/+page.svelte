@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Link2 } from '@lucide/svelte';
@@ -24,9 +25,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>{data.framework.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={data.framework.name} />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

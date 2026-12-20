@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
@@ -16,9 +17,7 @@
 		kind === 'imap' ? 'IMAP' : kind === 'graph' ? 'Microsoft 365' : 'Forwarded';
 </script>
 
-<svelte:head>
-	<title>Mailboxes · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Mailboxes · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

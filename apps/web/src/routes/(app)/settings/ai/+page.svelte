@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { Badge, Card, Field } from '@usehuxley/ui';
 	import ProviderCard from '#lib/ai/ProviderCard.svelte';
 	import type { PageProps } from './$types';
@@ -12,9 +13,7 @@
 		outcome === 'ok' ? 'success' : outcome === 'refused' ? 'warning' : 'danger';
 </script>
 
-<svelte:head>
-	<title>AI · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="AI · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">

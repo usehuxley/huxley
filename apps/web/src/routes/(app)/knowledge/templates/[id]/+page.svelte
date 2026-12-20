@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Card } from '@usehuxley/ui';
 	import TemplateForm from '#lib/kb/TemplateForm.svelte';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>{data.template.name} · Templates · Knowledge · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.template.name} · Templates · Knowledge`} />
 
 <div class="flex flex-col gap-6">
 	<header>

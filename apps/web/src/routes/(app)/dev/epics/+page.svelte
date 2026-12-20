@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Dialog, EmptyState, toast } from '@usehuxley/ui';
@@ -15,9 +16,7 @@
 	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 </script>
 
-<svelte:head>
-	<title>Epics · Development · Huxley</title>
-</svelte:head>
+<PageTitle title="Epics · Development" />
 
 <div class="flex flex-col gap-5">
 	<header class="flex flex-wrap items-end justify-between gap-4">

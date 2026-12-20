@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Trash2 } from '@lucide/svelte';
@@ -24,7 +25,7 @@
 	);
 </script>
 
-<svelte:head><title>Changes · Huxley</title></svelte:head>
+<PageTitle title="Changes" />
 
 <div class="flex flex-col gap-6">
 	<div>

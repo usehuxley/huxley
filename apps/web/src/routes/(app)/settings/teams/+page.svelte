@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card, Field, Input } from '@usehuxley/ui';
@@ -8,9 +9,7 @@
 	let canManage = $derived(data.user.grantedPermissions.includes('team:manage'));
 </script>
 
-<svelte:head>
-	<title>Teams · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Teams · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

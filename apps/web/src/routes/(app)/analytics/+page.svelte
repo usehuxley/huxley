@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Button, FilterMenu, type FilterOption } from '@usehuxley/ui';
 	import { ChartColumn, Download, FileChartColumn, Layers, Pencil } from '@lucide/svelte';
@@ -38,9 +39,7 @@
 	let reports = $derived(data.entries.length - dashboards);
 </script>
 
-<svelte:head>
-	<title>Reports & Dashboards · Huxley</title>
-</svelte:head>
+<PageTitle title="Reports & Dashboards" />
 
 <SimpleList
 	title="Reports & Dashboards"

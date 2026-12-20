@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { EmptyState } from '@usehuxley/ui';
 	import { CircleCheck } from '@lucide/svelte';
 	import ApprovalCard from '#lib/approvals/ApprovalCard.svelte';
@@ -9,9 +10,7 @@
 	let decided = $derived(data.approvals.filter((a) => a.status !== 'pending'));
 </script>
 
-<svelte:head>
-	<title>Approvals · Huxley</title>
-</svelte:head>
+<PageTitle title="Approvals" />
 
 <div class="flex flex-col gap-6">
 	<header>

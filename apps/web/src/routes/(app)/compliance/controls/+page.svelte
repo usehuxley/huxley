@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Folder, Layers, Plus } from '@lucide/svelte';
@@ -41,9 +42,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Controls · Huxley</title>
-</svelte:head>
+<PageTitle title="Controls" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

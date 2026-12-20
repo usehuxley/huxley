@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Dialog, Field, Input } from '@usehuxley/ui';
@@ -88,9 +89,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>{device.hostname} · Endpoints · Huxley</title>
-</svelte:head>
+<PageTitle title={`${device.hostname} · Endpoints`} />
 
 {#snippet heading(text: string)}
 	<h2 class="mb-2 text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">{text}</h2>

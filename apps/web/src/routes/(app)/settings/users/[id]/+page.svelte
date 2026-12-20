@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft, Pencil } from '@lucide/svelte';
@@ -31,9 +32,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{data.person.displayName} · Users · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.person.displayName} · Users`} />
 
 <div class="flex flex-col gap-6">
 	<a

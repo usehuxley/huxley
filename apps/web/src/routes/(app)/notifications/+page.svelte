@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card } from '@usehuxley/ui';
@@ -11,9 +12,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Notifications · Huxley</title>
-</svelte:head>
+<PageTitle title="Notifications" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex items-end justify-between gap-4">

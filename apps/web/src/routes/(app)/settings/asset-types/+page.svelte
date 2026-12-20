@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus, Trash2 } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
@@ -102,9 +103,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Asset types · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Asset types · Settings" />
 
 <Card
 	title="Asset types"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -205,9 +206,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{workflow.name} · Workflows · Huxley</title>
-</svelte:head>
+<PageTitle title={`${workflow.name} · Workflows`} />
 
 <svelte:window {onkeydown} />
 

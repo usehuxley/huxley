@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ChevronLeft, ChevronRight, Target } from '@lucide/svelte';
@@ -32,9 +33,7 @@
 		quota && Number(quota) > 0 ? Math.min(100, (Number(won) / Number(quota)) * 100) : 0;
 </script>
 
-<svelte:head>
-	<title>Forecast · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="Forecast · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

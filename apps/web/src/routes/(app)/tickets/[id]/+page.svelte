@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -318,9 +319,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{ticket.reference} {ticket.title} · Tickets · Huxley</title>
-</svelte:head>
+<PageTitle title={`${ticket.reference} ${ticket.title} · Tickets`} />
 
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
 	<EditorHeader

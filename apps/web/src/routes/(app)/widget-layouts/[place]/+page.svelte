@@ -4,6 +4,7 @@
 	below it that set none). Saving makes it live at once; there's no draft.
 -->
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -152,7 +153,7 @@
 	const head = 'text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase';
 </script>
 
-<svelte:head><title>{TITLES[data.place]} · Huxley</title></svelte:head>
+<PageTitle title={TITLES[data.place]} />
 
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
 	<header

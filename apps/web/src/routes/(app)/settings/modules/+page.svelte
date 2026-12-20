@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Blocks } from '@lucide/svelte';
 	import { Badge, Button, toast } from '@usehuxley/ui';
@@ -44,9 +45,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Modules · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Modules · Settings" />
 
 <section class="rounded-card border border-border bg-surface">
 	<header class="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">

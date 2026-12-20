@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { menuItem } from '#lib/lists/menu.ts';
 	import { DropdownMenu } from 'bits-ui';
 	import { applyAction, deserialize, enhance } from '$app/forms';
@@ -252,9 +253,7 @@
 	</DropdownMenu.Root>
 {/snippet}
 
-<svelte:head>
-	<title>Studio · Huxley</title>
-</svelte:head>
+<PageTitle title="Studio" />
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">

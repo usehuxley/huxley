@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -24,9 +25,7 @@
 		[name, at ? new Date(at).toLocaleDateString() : null].filter(Boolean).join(', ');
 </script>
 
-<svelte:head>
-	<title>Updates · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Updates · Settings" />
 
 {#if u}
 	<Card

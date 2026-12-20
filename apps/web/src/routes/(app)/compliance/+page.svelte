@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
 	import WorkList from '#lib/advisory/WorkList.svelte';
@@ -10,9 +11,7 @@
 		s == null ? 'neutral' : s >= 80 ? 'success' : s >= 60 ? 'warning' : 'danger';
 </script>
 
-<svelte:head>
-	<title>Compliance overview · Huxley</title>
-</svelte:head>
+<PageTitle title="Compliance overview" />
 
 <div class="flex flex-col gap-5">
 	<div>

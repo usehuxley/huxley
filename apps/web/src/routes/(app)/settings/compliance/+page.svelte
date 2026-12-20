@@ -1,13 +1,12 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import PicklistEditor from '#lib/picklists/PicklistEditor.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Compliance · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Compliance · Settings" />
 
 <div class="flex flex-col gap-6">
 	<PicklistEditor

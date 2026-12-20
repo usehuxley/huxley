@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus, Users } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
@@ -40,9 +41,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>Expenses · Huxley</title>
-</svelte:head>
+<PageTitle title="Expenses" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, EmptyState, toast } from '@usehuxley/ui';
@@ -66,9 +67,7 @@
 	</ul>
 {/snippet}
 
-<svelte:head>
-	<title>My activities · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="My activities · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -38,9 +39,7 @@
 	let t = $derived(data.template);
 </script>
 
-<svelte:head>
-	<title>New ticket · Huxley</title>
-</svelte:head>
+<PageTitle title="New ticket" />
 
 <div class="flex flex-col gap-6">
 	<div>

@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/login/passkey/options", post(login_passkey_options))
         .route("/login/passkey", post(login_passkey))
         .route("/methods", get(methods))
+        .route("/branding", get(staff_branding))
         .route("/password-reset", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/email/verification", post(request_email_verification))
@@ -551,6 +552,26 @@ pub async fn methods(State(state): State<AppState>) -> Json<AuthMethodsView> {
         passkeys: state.auth.passkeys_enabled(),
         password_reset: state.auth.email_enabled(),
     })
+}
+
+/// How the staff app looks before anyone signs in: the platform name,
+/// sign-in logo and favicon set at the root organization (each `null`
+/// when unset: Huxley's own). Nothing else.
+#[utoipa::path(get, path = "/api/v1/auth/branding", tag = "auth",
+    responses((status = 200, body = huxley_orgs::settings::PlatformBranding)))]
+pub async fn staff_branding(State(state): State<AppState>) -> ApiResult<Response> {
+    let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let branding = huxley_orgs::settings::platform_branding(&mut tx)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok((
+        [(header::CACHE_CONTROL, "public, max-age=60")],
+        Json(branding),
+    )
+        .into_response())
 }
 
 /// Signs out the current session and clears the cookie.

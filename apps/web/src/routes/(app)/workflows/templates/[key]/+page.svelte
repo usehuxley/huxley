@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -16,9 +17,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>{data.template.name} · Templates · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.template.name} · Templates`} />
 
 <div class="flex flex-col gap-6">
 	<header>

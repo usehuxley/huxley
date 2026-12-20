@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Building2, CircleDot, Plus } from '@lucide/svelte';
 	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -19,9 +20,7 @@
 	let showMargins = $derived(data.quotes.some((q) => q.totals.firstYearCost !== undefined));
 </script>
 
-<svelte:head>
-	<title>Quotes · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="Quotes · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { ArticleBody, Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
@@ -7,9 +8,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Policies to read · Huxley</title>
-</svelte:head>
+<PageTitle title="Policies to read" />
 
 <div class="flex flex-col gap-5">
 	<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Policies to read</h1>

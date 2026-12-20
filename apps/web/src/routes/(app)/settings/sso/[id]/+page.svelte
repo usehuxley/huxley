@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -23,9 +24,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{data.provider.name} · Single sign-on · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.provider.name} · Single sign-on`} />
 
 <div class="flex flex-col gap-6">
 	<a

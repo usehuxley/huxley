@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import ReportEditor from '#lib/reports/ReportEditor.svelte';
 	import type { PageProps } from './$types';
@@ -6,9 +7,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>{data.item.name} · Report Blocks · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.item.name} · Report Blocks`} />
 
 <ReportEditor
 	kind="block"

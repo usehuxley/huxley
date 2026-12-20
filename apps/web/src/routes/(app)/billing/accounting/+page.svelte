@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { RefreshCw } from '@lucide/svelte';
@@ -72,9 +73,7 @@
 	const select = 'h-8 w-full rounded-control border border-border bg-surface px-2 text-sm text-fg';
 </script>
 
-<svelte:head>
-	<title>Accounting · Billing · Huxley</title>
-</svelte:head>
+<PageTitle title="Accounting · Billing" />
 
 <div class="flex flex-col gap-5">
 	<div>

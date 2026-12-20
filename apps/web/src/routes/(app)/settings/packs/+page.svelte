@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Dialog, EmptyState, Field, Input } from '@usehuxley/ui';
@@ -100,9 +101,7 @@
 	let hasExportable = $derived(exportKinds.some(([k]) => data.exportable[k].length > 0));
 </script>
 
-<svelte:head>
-	<title>Packs · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Packs · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">

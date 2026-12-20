@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
@@ -29,7 +30,7 @@
 	let burn = $derived(Math.min(100, p.burnPercent ?? 0));
 </script>
 
-<svelte:head><title>{p.name} · Huxley</title></svelte:head>
+<PageTitle title={p.name} />
 
 <div class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-end justify-between gap-3">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { Card } from '@usehuxley/ui';
 	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
 	import type { EmailFormResult } from '#lib/email/form.ts';
@@ -9,9 +10,7 @@
 	let s = $derived(data.settings);
 </script>
 
-<svelte:head>
-	<title>Email · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Email · Settings" />
 
 <Card
 	title="Email"

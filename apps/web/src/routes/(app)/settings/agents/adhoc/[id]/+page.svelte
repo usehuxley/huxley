@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	/**
 	 * One ad-hoc run: exactly what approvers sign (the source, the
 	 * parameters, the devices), its approvals, and once it's dispatched, what
@@ -66,9 +67,7 @@
 	let open = $state<string | null>(null);
 </script>
 
-<svelte:head>
-	<title>{run.title} · Ad-hoc scripts · Huxley</title>
-</svelte:head>
+<PageTitle title={`${run.title} · Ad-hoc scripts`} />
 
 <div class="flex flex-col gap-6">
 	<header>

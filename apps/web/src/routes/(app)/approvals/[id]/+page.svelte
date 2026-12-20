@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import ApprovalCard from '#lib/approvals/ApprovalCard.svelte';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>{data.approval.title} · Approvals · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.approval.title} · Approvals`} />
 
 <div class="flex flex-col gap-6">
 	<a

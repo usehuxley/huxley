@@ -74,7 +74,7 @@ test.describe('reports and dashboards', () => {
 		await openFromMenu(page, 'Reports & Dashboards');
 		await expect(page).toHaveURL(/\/analytics$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Reports & Dashboards');
-		await expect(page).toHaveTitle('Reports & Dashboards · Huxley');
+		await expect(page).toHaveTitle(/^Reports & Dashboards · /);
 		const list = page.getByRole('table', { name: 'Reports & Dashboards' });
 		// The built-in itself, not a copy other tests may have made of it.
 		const builtIn = page.getByRole('link', { name: 'Service desk overview', exact: true });

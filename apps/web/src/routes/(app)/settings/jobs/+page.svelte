@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card } from '@usehuxley/ui';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Workflow jobs · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Workflow jobs · Settings" />
 
 <Card
 	title="Jobs set aside"

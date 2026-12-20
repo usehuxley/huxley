@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card, Field, Input, Select } from '@usehuxley/ui';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>New quote · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="New quote · Sales" />
 
 <div class="flex flex-col gap-6">
 	<div>

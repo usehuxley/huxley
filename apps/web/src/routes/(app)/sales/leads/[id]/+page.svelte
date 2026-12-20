@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowRightLeft, Ban } from '@lucide/svelte';
@@ -41,9 +42,7 @@
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg';
 </script>
 
-<svelte:head>
-	<title>{lead.companyName} · Leads · Huxley</title>
-</svelte:head>
+<PageTitle title={`${lead.companyName} · Leads`} />
 
 <div class="flex flex-col gap-6">
 	<div>

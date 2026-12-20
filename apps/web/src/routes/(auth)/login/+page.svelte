@@ -5,6 +5,9 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { Button, Field, GridBackdrop, Input } from '@usehuxley/ui';
+	import PageTitle from '#lib/PageTitle.svelte';
+	import { platformName } from '#lib/platform.ts';
+	import SignInMark from '#lib/SignInMark.svelte';
 	import { isCancelled, passkeysSupported, postJson, usePasskey } from '#lib/passkey.ts';
 	import type { PageProps } from './$types';
 
@@ -85,9 +88,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Sign in · Huxley</title>
-</svelte:head>
+<PageTitle title="Sign in" />
 
 <main
 	class="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-bg px-4"
@@ -95,14 +96,9 @@
 	<GridBackdrop />
 	<div class="w-full max-w-sm">
 		<div class="mb-8 flex flex-col items-center gap-3 text-center">
-			<span
-				class="flex size-11 items-center justify-center rounded-card bg-accent text-xl font-bold text-accent-fg"
-				aria-hidden="true"
-			>
-				H
-			</span>
+			<SignInMark />
 			<!-- No visible heading: the mark says where you are. Screen readers still get one. -->
-			<h1 class="sr-only">Sign In to Huxley</h1>
+			<h1 class="sr-only">Sign In to {platformName()}</h1>
 		</div>
 
 		<div class="rounded-card border border-border bg-surface p-6 shadow-card">

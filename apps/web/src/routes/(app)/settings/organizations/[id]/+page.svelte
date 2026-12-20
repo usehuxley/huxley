@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import ScanBadge from '#lib/files/ScanBadge.svelte';
 	import HealthModelCard from '#lib/orgs/HealthModelCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -39,9 +40,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{data.org.name} · Organizations · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.org.name} · Organizations`} />
 
 <div class="flex flex-col gap-6">
 	<a

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Card, ArticleBody } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -9,9 +10,7 @@
 		`${resolve('/(app)/knowledge/[id]/revisions', { id: data.article.id })}?n=${n}`;
 </script>
 
-<svelte:head>
-	<title>Revisions · {data.article.title} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Revisions · ${data.article.title}`} />
 
 <div class="flex flex-col gap-6">
 	<header>

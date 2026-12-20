@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
 	import {
@@ -45,9 +46,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Billing · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Billing · Settings" />
 
 <div class="flex flex-col gap-6">
 	{#each data.providers as p (p.orgId)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import AiLabel from '#lib/ai/AiLabel.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -66,9 +67,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>My time · Huxley</title>
-</svelte:head>
+<PageTitle title="My time" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">

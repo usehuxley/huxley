@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button, Card, Field, Input, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -18,9 +19,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Data retention · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Data retention · Settings" />
 
 {#if r}
 	<div class="flex flex-col gap-6">
