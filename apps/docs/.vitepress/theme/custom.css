@@ -1,0 +1,54 @@
+/* Screenshots and videos in pages, and the placeholders that stand in for them. */
+
+.vp-doc .hx-figure {
+	margin: 20px 0;
+}
+
+.vp-doc .hx-figure img,
+.vp-doc .hx-figure video {
+	display: block;
+	max-width: 100%;
+	border: 1px solid var(--vp-c-divider);
+	border-radius: 8px;
+}
+
+.vp-doc .hx-figure figcaption {
+	margin-top: 8px;
+	font-size: 14px;
+	color: var(--vp-c-text-2);
+}
+
+.vp-doc .hx-placeholder {
+	margin: 20px 0;
+	padding: 14px 18px;
+	border: 2px dashed var(--vp-c-divider);
+	border-radius: 8px;
+	background-color: var(--vp-c-bg-soft);
+}
+
+.vp-doc .hx-placeholder-label {
+	display: inline-block;
+	padding: 0 8px;
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 22px;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	color: var(--vp-c-text-2);
+	background-color: var(--vp-c-default-soft);
+}
+
+.vp-doc .hx-placeholder p {
+	margin: 8px 0 0;
+	line-height: 1.6;
+}
+
+.vp-doc .hx-placeholder-text {
+	color: var(--vp-c-text-1);
+}
+
+.vp-doc .hx-placeholder-note {
+	font-size: 14px;
+	color: var(--vp-c-text-2);
+}

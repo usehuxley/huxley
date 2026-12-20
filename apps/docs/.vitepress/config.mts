@@ -48,47 +48,79 @@ export default defineConfig({
 	},
 	themeConfig: {
 		nav: [
-			{ text: 'Guide', link: '/installation' },
-			{ text: 'Workflows', link: '/workflows' },
-			{ text: 'API', link: '/api' },
-			{ text: 'HWF schema', link: '/schemas/hwf/v1.json', target: '_blank' }
+			{ text: 'Using Huxley', link: '/basics' },
+			{ text: 'Automation', link: '/workflows' },
+			{ text: 'Administration', link: '/accounts' },
+			{ text: 'Running Huxley', link: '/installation' },
+			{ text: 'API', link: '/api' }
 		],
+		// Grouped by who reads them: everyone, then the people using each
+		// part of Huxley, then the people setting it up and running it.
 		sidebar: [
 			{
-				text: 'Getting started',
+				text: 'Start here',
 				items: [
 					{ text: 'Introduction', link: '/' },
-					{ text: 'Installing', link: '/installation' },
-					{ text: 'Your first workflow', link: '/getting-started' },
-					{ text: 'Search', link: '/search' },
-					{ text: 'Links', link: '/links' },
-					{ text: 'Users and access', link: '/accounts' },
-					{ text: 'Running Huxley', link: '/operations' },
-					{ text: 'Configuration', link: '/configuration' },
-					{ text: 'Backup and restore', link: '/backup' },
-					{ text: 'Kubernetes', link: '/kubernetes' },
-					{ text: 'Cloud templates', link: '/cloud' },
-					{ text: 'Observability', link: '/observability' },
-					{ text: 'Security', link: '/security' },
-					{ text: 'Malware scanning', link: '/attachment-scanning' },
-					{ text: 'Huxley agent', link: '/agents' },
-					{ text: 'Provisioning (SCIM)', link: '/scim' }
+					{ text: 'Huxley basics', link: '/basics' },
+					{ text: 'Search and shortcuts', link: '/search' },
+					{ text: 'Links', link: '/links' }
+				]
+			},
+			{
+				text: 'Service desk and clients',
+				items: [
+					{ text: 'Service desk', link: '/servicedesk' },
+					{ text: 'Clients and contacts', link: '/crm' },
+					{ text: 'Assets', link: '/assets' },
+					{ text: 'Knowledge base', link: '/knowledge' },
+					{ text: 'Credential vault', link: '/vault' },
+					{ text: 'Projects', link: '/projects' },
+					{ text: 'Changes and problems', link: '/changes' },
+					{ text: 'Satisfaction and NPS', link: '/csat' },
+					{ text: 'Client health', link: '/health' },
+					{ text: 'Client portal', link: '/portal' },
+					{ text: 'Development', link: '/development' }
+				]
+			},
+			{
+				text: 'Business',
+				items: [
+					{ text: 'Sales and quoting', link: '/sales' },
+					{ text: 'Product catalog', link: '/catalog' },
+					{ text: 'Inventory', link: '/inventory' },
+					{ text: 'Purchasing', link: '/purchasing' },
+					{ text: 'Vendors', link: '/vendors' },
+					{ text: 'Agreements', link: '/agreements' },
+					{ text: 'Invoicing', link: '/billing' },
+					{ text: 'Expenses', link: '/expenses' },
+					{ text: 'Workforce', link: '/workforce' },
+					{ text: 'Advisory', link: '/advisory' },
+					{ text: 'Compliance', link: '/compliance' },
+					{ text: 'Reports', link: '/reports' },
+					{ text: 'Reporting data', link: '/analytics' },
+					{ text: 'QuickBooks Online', link: '/quickbooks' },
+					{ text: 'Xero', link: '/xero' }
 				]
 			},
 			{
 				text: 'Automation',
 				items: [
+					{ text: 'Your first workflow', link: '/getting-started' },
 					{ text: 'Workflows', link: '/workflows' },
 					{ text: 'Expressions', link: '/expressions' },
-					{ text: 'TypeScript SDK', link: '/sdk' },
-					{ text: 'Git sync', link: '/git-sync' },
-					{ text: 'Integrations', link: '/integrations' },
 					{ text: 'Forms', link: '/forms' },
 					{ text: 'Scripts and runners', link: '/runners' },
 					{ text: 'Datasets', link: '/datasets' },
 					{ text: 'Snippets', link: '/snippets' },
-					{ text: 'Reports', link: '/reports' },
-					{ text: 'Engine projects', link: '/engine-projects' }
+					{ text: 'Folders', link: '/folders' },
+					{ text: 'Engine projects', link: '/engine-projects' },
+					{ text: 'Integrations', link: '/integrations' },
+					{ text: 'Git sync', link: '/git-sync' },
+					{ text: 'TypeScript SDK', link: '/sdk' },
+					{ text: 'Packs', link: '/packs' },
+					{ text: 'Writing packs', link: '/pack-authoring' },
+					{ text: 'ConnectWise Automate', link: '/cwautomate' },
+					{ text: 'ImmyBot', link: '/immybot' }
 				]
 			},
 			{
@@ -100,50 +132,38 @@ export default defineConfig({
 				]
 			},
 			{
-				text: 'Modules',
+				text: 'Administration',
 				items: [
-					{ text: 'Clients and contacts', link: '/crm' },
-					{ text: 'Service desk', link: '/servicedesk' },
-					{ text: 'Workforce', link: '/workforce' },
-					{ text: 'Assets', link: '/assets' },
-					{ text: 'Knowledge base', link: '/knowledge' },
-					{ text: 'Credential vault', link: '/vault' },
-					{ text: 'Product catalog', link: '/catalog' },
-					{ text: 'Agreements', link: '/agreements' },
-					{ text: 'Projects', link: '/projects' },
-					{ text: 'Development', link: '/development' },
-					{ text: 'Sales and quoting', link: '/sales' },
-					{ text: 'Inventory', link: '/inventory' },
-					{ text: 'Purchasing', link: '/purchasing' },
-					{ text: 'Invoicing', link: '/billing' },
-					{ text: 'Expenses', link: '/expenses' },
-					{ text: 'Advisory', link: '/advisory' },
-					{ text: 'Compliance', link: '/compliance' },
-					{ text: 'Client portal', link: '/portal' },
-					{ text: 'Themes and custom CSS', link: '/theming' },
-					{ text: 'Satisfaction and NPS', link: '/csat' },
-					{ text: 'Client health', link: '/health' },
-					{ text: 'Changes and problems', link: '/changes' },
-					{ text: 'Reporting data', link: '/analytics' },
-					{ text: 'ConnectWise Automate', link: '/cwautomate' },
-					{ text: 'ImmyBot', link: '/immybot' },
-					{ text: 'QuickBooks Online', link: '/quickbooks' },
-					{ text: 'Xero', link: '/xero' }
+					{ text: 'Users and access', link: '/accounts' },
+					{ text: 'Security', link: '/security' },
+					{ text: 'Provisioning (SCIM)', link: '/scim' },
+					{ text: 'Themes and branding', link: '/theming' },
+					{ text: 'Huxley agent', link: '/agents' },
+					{ text: 'Malware scanning', link: '/attachment-scanning' }
+				]
+			},
+			{
+				text: 'Running Huxley',
+				items: [
+					{ text: 'Installing', link: '/installation' },
+					{ text: 'Configuration', link: '/configuration' },
+					{ text: 'Operations', link: '/operations' },
+					{ text: 'Backup and restore', link: '/backup' },
+					{ text: 'Kubernetes', link: '/kubernetes' },
+					{ text: 'Cloud templates', link: '/cloud' },
+					{ text: 'Observability', link: '/observability' },
+					{ text: 'Performance and sizing', link: `${REPO}/blob/main/docs/performance.md` },
+					{ text: 'Agent threat model', link: '/agent-threat-model' }
 				]
 			},
 			{
 				text: 'Reference',
 				items: [
 					{ text: 'API', link: '/api' },
+					{ text: 'API conventions', link: `${REPO}/blob/main/docs/api-conventions.md` },
 					{ text: 'API reference (all endpoints)', link: '/api/reference/', target: '_blank' },
-					{ text: 'OpenAPI document', link: '/api/v1/openapi.json', target: '_blank' }
-				]
-			},
-			{
-				text: 'Sharing',
-				items: [
-					{ text: 'Packs', link: '/packs' },
-					{ text: 'Writing packs', link: '/pack-authoring' }
+					{ text: 'OpenAPI document', link: '/api/v1/openapi.json', target: '_blank' },
+					{ text: 'HWF schema', link: '/schemas/hwf/v1.json', target: '_blank' }
 				]
 			}
 		],
