@@ -535,6 +535,10 @@ pub enum Step {
     /// module).
     #[serde(rename = "core.ticket.dispatch")]
     TicketDispatch(TicketDispatchStep),
+    /// Escalate a ticket to the next support tier (the `servicedesk`
+    /// module).
+    #[serde(rename = "core.ticket.escalate")]
+    TicketEscalate(TicketEscalateStep),
     /// Fetch new mail from IMAP and Microsoft 365 mailboxes (the `servicedesk`
     /// module).
     #[serde(rename = "core.mail.fetch")]
@@ -1042,6 +1046,11 @@ step!(TicketDispatchStep {
     pub ticket: TicketDispatch,
 });
 
+step!(TicketEscalateStep {
+    #[serde(rename = "with")]
+    pub ticket: TicketEscalate,
+});
+
 step!(MailFetchStep {
     #[serde(default, rename = "with")]
     pub fetch: MailFetch,
@@ -1424,6 +1433,7 @@ impl Step {
             TicketUpdate,
             TicketNote,
             TicketDispatch,
+            TicketEscalate,
             AiPrompt,
             AiClassify,
             AiExtract
@@ -1520,6 +1530,7 @@ impl Step {
             Self::TicketUpdate(_) => "core.ticket.update",
             Self::TicketNote(_) => "core.ticket.note",
             Self::TicketDispatch(_) => "core.ticket.dispatch",
+            Self::TicketEscalate(_) => "core.ticket.escalate",
             Self::TicketEmailReply(_) => "core.ticket.email_reply",
             Self::AiPrompt(_) => "ai.prompt",
             Self::AiClassify(_) => "ai.classify",
@@ -1923,6 +1934,23 @@ pub struct TicketDispatch {
     pub strategy: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reassign: Option<Value>,
+}
+
+/// A ticket to escalate (`core.ticket.escalate`) to the next support tier:
+/// it takes that tier's queue and team and loses its assignee, with
+/// `reason` on its activity. A ticket at no tier goes to the second tier.
+/// A request waiting on it is approved. At the top tier, without tiers, or
+/// once the ticket is closed the step fails with `input`, unless
+/// `if_possible` is true: then it's left alone. Output: `{ escalated,
+/// ticket, reason }`; `reason` (when not escalated) says why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TicketEscalate {
+    pub ticket_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_possible: Option<Value>,
 }
 
 /// Mail to fetch (`core.mail.fetch`): new messages from the enabled IMAP

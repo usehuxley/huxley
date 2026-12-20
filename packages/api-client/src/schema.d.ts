@@ -13365,6 +13365,71 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/servicedesk/tiers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Support tiers you can see, in order (lowest first) for each
+		 *     organization.
+		 */
+		get: operations['list_desk_tiers'];
+		put?: never;
+		/**
+		 * Adds a support tier above the organization's others. Needs
+		 *     `servicedesk:configure`.
+		 */
+		post: operations['create_desk_tier'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/servicedesk/tiers/order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Puts an organization's support tiers in order. Needs
+		 *     `servicedesk:configure`.
+		 */
+		put: operations['reorder_desk_tiers'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/servicedesk/tiers/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Changes a support tier. Needs `servicedesk:configure`. */
+		put: operations['update_desk_tier'];
+		post?: never;
+		/**
+		 * Deletes a support tier; tickets escalated to it follow their queue
+		 *     again. Needs `servicedesk:configure`.
+		 */
+		delete: operations['delete_desk_tier'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/servicedesk/types': {
 		parameters: {
 			query?: never;
@@ -14054,6 +14119,109 @@ export interface paths {
 		get: operations['get_ticket_csat'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/escalate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Escalates a ticket to the next support tier: it takes that tier's queue
+		 *     and team, and loses its assignee. A request waiting on it is approved.
+		 *     Needs `ticket:escalate`.
+		 */
+		post: operations['escalate_ticket'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/escalation': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A ticket's escalation: the tiers that apply to it, the one it's at and
+		 *     the next, the request waiting on it, and what you may do.
+		 */
+		get: operations['ticket_escalation'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/escalation-request': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asks for a ticket to be escalated: those who may (`ticket:escalate`)
+		 *     are told, and approve or decline it. One request waits per ticket.
+		 *     Needs `ticket:write`.
+		 */
+		post: operations['request_escalation'];
+		/** Withdraws your request waiting on a ticket. Needs `ticket:write`. */
+		delete: operations['withdraw_escalation'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/escalation-request/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Approves the request waiting on a ticket, which escalates it. Needs
+		 *     `ticket:escalate`.
+		 */
+		post: operations['approve_escalation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/tickets/{id}/escalation-request/decline': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Declines the request waiting on a ticket, with a note for whoever
+		 *     asked. Needs `ticket:escalate`.
+		 */
+		post: operations['decline_escalation'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -16436,7 +16604,11 @@ export interface components {
 			details: Record<string, never>;
 			/** Format: uuid */
 			id: string;
-			/** @description `created`, `updated`, `status`, `assigned` or `note`. */
+			/**
+			 * @description `created`, `updated`, `status`, `assigned`, `note`, `escalated`,
+			 *     `escalation_requested`, `escalation_declined` or
+			 *     `escalation_withdrawn`.
+			 */
 			kind: string;
 		};
 		AddSample: components['schemas']['TriageSampleInput'] & {
@@ -20148,6 +20320,14 @@ export interface components {
 			publish?: boolean;
 			snippet: components['schemas']['NewSnippet'];
 		};
+		CreateSupportTier: components['schemas']['SupportTierInput'] & {
+			/**
+			 * Format: uuid
+			 * @description The organization whose tiers it joins (usually your MSP). Tickets
+			 *     use the tiers of the nearest organization at or above theirs.
+			 */
+			orgId: string;
+		};
 		CreateTokenRequest: {
 			/**
 			 * Format: int32
@@ -21299,6 +21479,54 @@ export interface components {
 		};
 		/** @enum {string} */
 		EpicState: 'todo' | 'in_progress' | 'done';
+		EscalateInput: {
+			/** @description Why it needs escalating: recorded on its activity. */
+			reason: string;
+		};
+		EscalationDecision: {
+			/** @description A note for whoever asked (needed to decline). */
+			note?: string | null;
+		};
+		EscalationRequest: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			decidedAt?: string | null;
+			/** Format: uuid */
+			decidedBy?: string | null;
+			decidedByName?: string | null;
+			decisionNote?: string | null;
+			/** Format: uuid */
+			id: string;
+			reason: string;
+			/** Format: uuid */
+			requestedBy?: string | null;
+			requestedByName?: string | null;
+			/** @description `pending`, `approved`, `declined` or `withdrawn`. */
+			status: string;
+			/** Format: uuid */
+			ticketId: string;
+		};
+		/** @description A ticket's escalation, as its page shows it. */
+		EscalationState: {
+			/**
+			 * @description You may escalate it, and approve or decline requests
+			 *     (`ticket:escalate`).
+			 */
+			canEscalate: boolean;
+			/** @description You may ask for it to be escalated (`ticket:write`). */
+			canRequest: boolean;
+			/**
+			 * @description Support tiers apply to it (they're set up at its organization or
+			 *     above).
+			 */
+			hasTiers: boolean;
+			next?: components['schemas']['SupportTierRef'] | null;
+			pending?: components['schemas']['EscalationRequest'] | null;
+			tier?: components['schemas']['SupportTierRef'] | null;
+			/** @description The tiers that apply to it, lowest first. */
+			tiers: components['schemas']['SupportTierRef'][];
+		};
 		/** @description A connection's inbound event endpoint. */
 		EventEndpointView: {
 			/** @description Whether the integration declares events at all. */
@@ -30331,6 +30559,68 @@ export interface components {
 			/** @description Drafted now. */
 			drafted: number;
 		};
+		SupportTier: {
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The organization whose tiers these are (usually your MSP).
+			 */
+			orgId: string;
+			/**
+			 * Format: int32
+			 * @description Its place, lowest (Tier 1) first.
+			 */
+			position: number;
+			/**
+			 * Format: uuid
+			 * @description The queue escalated tickets go to.
+			 */
+			queueId?: string | null;
+			queueName?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The team escalated tickets are assigned to.
+			 */
+			teamId?: string | null;
+			teamName?: string | null;
+			/** Format: int32 */
+			version: number;
+		};
+		SupportTierInput: {
+			description?: string | null;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description A queue of the tier's organization or one above it.
+			 */
+			queueId?: string | null;
+			/** Format: uuid */
+			teamId?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		SupportTierOrder: {
+			/** @description Each of the organization's tiers once, lowest (Tier 1) first. */
+			ids: string[];
+			/** Format: uuid */
+			orgId: string;
+		};
+		/** @description A tier, briefly. */
+		SupportTierRef: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			queueName?: string | null;
+			teamName?: string | null;
+		};
 		/** @description What a sweep removed. */
 		Swept: {
 			/**
@@ -30723,6 +31013,13 @@ export interface components {
 			statusCategory: string;
 			statusKey: string;
 			statusName: string;
+			/**
+			 * Format: uuid
+			 * @description The support tier it's at: the one it was escalated to, else the one
+			 *     its queue is mapped to (none if neither).
+			 */
+			tierId?: string | null;
+			tierName?: string | null;
 			title: string;
 			typeKey: string;
 			typeName: string;
@@ -58444,6 +58741,158 @@ export interface operations {
 			};
 		};
 	};
+	list_desk_tiers: {
+		parameters: {
+			query?: {
+				/** @description Only this organization's tiers. */
+				orgId?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupportTier'][];
+				};
+			};
+		};
+	};
+	create_desk_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateSupportTier'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupportTier'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reorder_desk_tiers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SupportTierOrder'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupportTier'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_desk_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SupportTierInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupportTier'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_desk_tier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_types: {
 		parameters: {
 			query?: never;
@@ -59676,6 +60125,8 @@ export interface operations {
 				search?: string | null;
 				/** @description Only these priorities, comma-separated: e.g. `p1,p2`. */
 				priority?: string | null;
+				/** @description `requested`: only tickets with a pending escalation request. */
+				escalation?: string | null;
 				/** @description 1 to 200 (default 50). */
 				limit?: number | null;
 				offset?: number | null;
@@ -60074,6 +60525,196 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['CsatSurvey'] | null;
+				};
+			};
+		};
+	};
+	escalate_ticket: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EscalateInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ticket'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	ticket_escalation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EscalationState'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	request_escalation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EscalateInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EscalationRequest'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	withdraw_escalation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EscalationRequest'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	approve_escalation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EscalationDecision'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ticket'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	decline_escalation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EscalationDecision'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EscalationRequest'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

@@ -56,6 +56,8 @@
 	import InsightCard from '#lib/tickets/InsightCard.svelte';
 	import ChangeCard from '#lib/tickets/ChangeCard.svelte';
 	import ProblemCard from '#lib/tickets/ProblemCard.svelte';
+	import EscalateButton from '#lib/tickets/EscalateButton.svelte';
+	import EscalationBanner from '#lib/tickets/EscalationBanner.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import { OUTCOME } from '#lib/agreements/coverage.ts';
 	import { onMount, untrack } from 'svelte';
@@ -360,6 +362,7 @@
 						<Sparkles size={15} /> Ask the Assistant
 					</Button>
 				{/if}
+				<EscalateButton escalation={data.escalation} reference={ticket.reference} />
 				{#if !ticket.mergedIntoId && ticket.statusCategory !== 'closed'}
 					<Button size="sm" variant="secondary" onclick={() => (merging = true)}>
 						<Merge size={15} /> Merge
@@ -429,6 +432,8 @@
 					</a>. Its conversation continues there.
 				</div>
 			{/if}
+
+			<EscalationBanner escalation={data.escalation} userId={data.user.id} />
 
 			<Card title="Description">
 				{#if ticket.description}
@@ -852,6 +857,10 @@
 						</dd>
 						<dt class="text-fg-muted">Type</dt>
 						<dd>{ticket.typeName}</dd>
+						{#if data.escalation?.hasTiers}
+							<dt class="text-fg-muted">Tier</dt>
+							<dd>{ticket.tierName ?? 'None'}</dd>
+						{/if}
 						<dt class="text-fg-muted">Requester</dt>
 						<dd class="min-w-0 truncate">
 							{#if ticket.requesterId}

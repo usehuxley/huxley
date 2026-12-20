@@ -1,10 +1,11 @@
-//! The ticket steps (`core.ticket.create|get|find|update|note`): a run
+//! The ticket steps (`core.ticket.create|get|find|update|note|escalate`): a run
 //! works with the tickets of its organization and those below it, and the
 //! `servicedesk` module must be on where it works. Writes refuse values
 //! derived from secrets.
 
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_servicedesk::escalation;
 use huxley_servicedesk::tickets::{
     self, NewNote, NewTicket, StatusChange, TicketChanges, TicketFilter,
 };
@@ -127,6 +128,9 @@ impl Engine {
                 if other == "core.ticket.dispatch" {
                     return self.dispatch(&found, input).await;
                 }
+                if other == "core.ticket.escalate" {
+                    return self.escalate(found.id, input).await;
+                }
                 let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
                     .await
                     .map_err(internal)?;
@@ -139,6 +143,38 @@ impl Engine {
                 tx.commit().await.map_err(internal)?;
                 Ok(output)
             }
+        }
+    }
+
+    /// `core.ticket.escalate` for a ticket the run can see: in system scope,
+    /// since the tiers belong to the organizations above it.
+    async fn escalate(&self, ticket: Uuid, input: &Json) -> Result<Json, Json> {
+        let reason = text(input, "reason")?;
+        let if_possible = match &input["if_possible"] {
+            Json::Null => false,
+            Json::Bool(b) => *b,
+            _ => return Err(error("input", "if_possible is true or false")),
+        };
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        match escalation::escalate(&mut tx, &context(), ticket, reason.as_deref(), None).await {
+            Ok(escalated) => {
+                tx.commit().await.map_err(internal)?;
+                Ok(json!({ "escalated": true, "ticket": escalated, "reason": null }))
+            }
+            Err(huxley_servicedesk::DeskError::Invalid { field, message })
+                if if_possible && (field == "tier" || field == "ticket") =>
+            {
+                tx.rollback().await.map_err(internal)?;
+                let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                    .await
+                    .map_err(internal)?;
+                let current = tickets::get(&mut tx, ticket).await.map_err(desk_error)?;
+                tx.commit().await.map_err(internal)?;
+                Ok(json!({ "escalated": false, "ticket": current, "reason": message }))
+            }
+            Err(e) => Err(desk_error(e)),
         }
     }
 
@@ -195,6 +231,7 @@ async fn find(tx: &mut PgConnection, input: &Json, org: Option<Uuid>) -> Result<
         priority: text(input, "priority")?,
         limit: input["limit"].as_i64(),
         offset: None,
+        escalation: None,
     };
     let page = tickets::list(tx, &filter).await.map_err(desk_error)?;
     Ok(json!({ "tickets": page.items, "total": page.total, "totalCapped": page.total_capped }))

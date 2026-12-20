@@ -59,6 +59,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Service desk'
 	},
 	{
+		key: 'tiers',
+		label: 'Support Tiers',
+		permission: 'servicedesk:configure',
+		module: 'servicedesk',
+		group: 'Service desk'
+	},
+	{
 		key: 'sla',
 		label: 'SLA Policies',
 		permission: 'servicedesk:configure',

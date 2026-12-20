@@ -795,6 +795,87 @@ async fn ticket_in(h: &Harness, queue: Option<Uuid>) -> Uuid {
     t.id
 }
 
+const ESCALATE_STEPS: &str = r#"  inputs: { type: object, properties: { ticket: { type: string } } }
+  steps:
+    - id: up
+      type: core.ticket.escalate
+      with: { ticket_id: "{{ inputs.ticket }}", reason: "Resolution SLA breached" }
+    - id: again
+      type: core.ticket.escalate
+      with: { ticket_id: "{{ inputs.ticket }}", if_possible: true }
+  outputs:
+    escalated: "{{ steps.up.output.escalated }}"
+    tier: "{{ steps.up.output.ticket.tierName }}"
+    queue: "{{ steps.up.output.ticket.queueId }}"
+    assignee: "{{ steps.up.output.ticket.assigneeUserId }}"
+    again: "{{ steps.again.output.escalated }}"
+    why: "{{ steps.again.output.reason }}"
+"#;
+
+#[tokio::test]
+async fn the_escalate_step_moves_a_ticket_up_a_tier() {
+    let Some(h) = harness().await else { return };
+    let amy = person(&h, "Amy").await;
+    let q1 = queue(&h, "manual", &[], &[]).await;
+    let q2 = queue(&h, "manual", &[], &[]).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    for (name, queue) in [("Tier 1", q1), ("Tier 2", q2)] {
+        let input: huxley_servicedesk::escalation::SupportTierInput =
+            serde_json::from_value(json!({ "name": name, "queueId": queue })).unwrap();
+        huxley_servicedesk::escalation::create(&mut tx, &ctx, h.provider, &input)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let ticket = ticket_in(&h, Some(q1)).await;
+    exec(
+        &h,
+        "UPDATE sd_tickets SET assignee_user_id = $2 WHERE id = $1",
+        &[ticket, amy],
+    )
+    .await;
+
+    // Up to Tier 2; then, at the top, left alone when asked to be.
+    let (status, outputs, error) = h
+        .run(&workflow(ESCALATE_STEPS), json!({ "ticket": ticket }))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs = outputs.unwrap();
+    assert_eq!(outputs["escalated"], true);
+    assert_eq!(outputs["tier"], "Tier 2");
+    assert_eq!(outputs["queue"], json!(q2));
+    assert!(outputs["assignee"].is_null(), "{outputs}");
+    assert_eq!(outputs["again"], false);
+    assert!(
+        outputs["why"].as_str().unwrap().contains("top"),
+        "{outputs}"
+    );
+
+    // The reason is on the ticket's activity, by nobody (a workflow).
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let activity = huxley_servicedesk::tickets::activity(&mut tx, ticket)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let escalated = activity.iter().find(|a| a.kind == "escalated").unwrap();
+    assert_eq!(escalated.details["reason"], "Resolution SLA breached");
+    assert_eq!(escalated.details["to"], "Tier 2");
+    assert!(escalated.actor_id.is_none());
+
+    // Without `if_possible`, there being nothing above fails the step.
+    let (status, _, error) = h
+        .run(
+            &workflow(&format!(
+                "  steps:\n    - id: up\n      type: core.ticket.escalate\n      with: {{ ticket_id: \"{ticket}\" }}\n"
+            )),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "input");
+}
+
 const DISPATCH_STEP: &str = r#"  inputs: { type: object, properties: { ticket: { type: string }, strategy: {} } }
   steps:
     - id: d

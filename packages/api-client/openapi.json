@@ -36375,6 +36375,199 @@
 				}
 			}
 		},
+		"/api/v1/servicedesk/tiers": {
+			"get": {
+				"tags": ["servicedesk"],
+				"summary": "Support tiers you can see, in order (lowest first) for each\norganization.",
+				"operationId": "list_desk_tiers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Only this organization's tiers.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SupportTier"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["servicedesk"],
+				"summary": "Adds a support tier above the organization's others. Needs\n`servicedesk:configure`.",
+				"operationId": "create_desk_tier",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateSupportTier"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SupportTier"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/servicedesk/tiers/order": {
+			"put": {
+				"tags": ["servicedesk"],
+				"summary": "Puts an organization's support tiers in order. Needs\n`servicedesk:configure`.",
+				"operationId": "reorder_desk_tiers",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SupportTierOrder"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SupportTier"
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/servicedesk/tiers/{id}": {
+			"put": {
+				"tags": ["servicedesk"],
+				"summary": "Changes a support tier. Needs `servicedesk:configure`.",
+				"operationId": "update_desk_tier",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SupportTierInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SupportTier"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["servicedesk"],
+				"summary": "Deletes a support tier; tickets escalated to it follow their queue\nagain. Needs `servicedesk:configure`.",
+				"operationId": "delete_desk_tier",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/servicedesk/types": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -37978,6 +38171,15 @@
 						}
 					},
 					{
+						"name": "escalation",
+						"in": "query",
+						"description": "`requested`: only tickets with a pending escalation request.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "1 to 200 (default 50).",
@@ -38536,6 +38738,272 @@
 											"type": "null"
 										}
 									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/escalate": {
+			"post": {
+				"tags": ["servicedesk"],
+				"summary": "Escalates a ticket to the next support tier: it takes that tier's queue\nand team, and loses its assignee. A request waiting on it is approved.\nNeeds `ticket:escalate`.",
+				"operationId": "escalate_ticket",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EscalateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Ticket"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/escalation": {
+			"get": {
+				"tags": ["servicedesk"],
+				"summary": "A ticket's escalation: the tiers that apply to it, the one it's at and\nthe next, the request waiting on it, and what you may do.",
+				"operationId": "ticket_escalation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EscalationState"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/escalation-request": {
+			"post": {
+				"tags": ["servicedesk"],
+				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told, and approve or decline it. One request waits per ticket.\nNeeds `ticket:write`.",
+				"operationId": "request_escalation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EscalateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EscalationRequest"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["servicedesk"],
+				"summary": "Withdraws your request waiting on a ticket. Needs `ticket:write`.",
+				"operationId": "withdraw_escalation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EscalationRequest"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/escalation-request/approve": {
+			"post": {
+				"tags": ["servicedesk"],
+				"summary": "Approves the request waiting on a ticket, which escalates it. Needs\n`ticket:escalate`.",
+				"operationId": "approve_escalation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EscalationDecision"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Ticket"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/tickets/{id}/escalation-request/decline": {
+			"post": {
+				"tags": ["servicedesk"],
+				"summary": "Declines the request waiting on a ticket, with a note for whoever\nasked. Needs `ticket:escalate`.",
+				"operationId": "decline_escalation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EscalationDecision"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EscalationRequest"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -44892,7 +45360,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "`created`, `updated`, `status`, `assigned` or `note`."
+						"description": "`created`, `updated`, `status`, `assigned`, `note`, `escalated`,\n`escalation_requested`, `escalation_declined` or\n`escalation_withdrawn`."
 					}
 				}
 			},
@@ -53947,6 +54415,24 @@
 				},
 				"additionalProperties": false
 			},
+			"CreateSupportTier": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/SupportTierInput"
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"orgId": {
+								"type": "string",
+								"format": "uuid",
+								"description": "The organization whose tiers it joins (usually your MSP). Tickets\nuse the tiers of the nearest organization at or above theirs."
+							}
+						}
+					}
+				]
+			},
 			"CreateTokenRequest": {
 				"type": "object",
 				"required": ["name", "scopes"],
@@ -56675,6 +57161,132 @@
 			"EpicState": {
 				"type": "string",
 				"enum": ["todo", "in_progress", "done"]
+			},
+			"EscalateInput": {
+				"type": "object",
+				"required": ["reason"],
+				"properties": {
+					"reason": {
+						"type": "string",
+						"description": "Why it needs escalating: recorded on its activity."
+					}
+				},
+				"additionalProperties": false
+			},
+			"EscalationDecision": {
+				"type": "object",
+				"properties": {
+					"note": {
+						"type": ["string", "null"],
+						"description": "A note for whoever asked (needed to decline)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"EscalationRequest": {
+				"type": "object",
+				"required": ["id", "ticketId", "reason", "status", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"decidedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"decidedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"decidedByName": {
+						"type": ["string", "null"]
+					},
+					"decisionNote": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reason": {
+						"type": "string"
+					},
+					"requestedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"requestedByName": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending`, `approved`, `declined` or `withdrawn`."
+					},
+					"ticketId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"EscalationState": {
+				"type": "object",
+				"description": "A ticket's escalation, as its page shows it.",
+				"required": ["hasTiers", "tiers", "canEscalate", "canRequest"],
+				"properties": {
+					"canEscalate": {
+						"type": "boolean",
+						"description": "You may escalate it, and approve or decline requests\n(`ticket:escalate`)."
+					},
+					"canRequest": {
+						"type": "boolean",
+						"description": "You may ask for it to be escalated (`ticket:write`)."
+					},
+					"hasTiers": {
+						"type": "boolean",
+						"description": "Support tiers apply to it (they're set up at its organization or\nabove)."
+					},
+					"next": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SupportTierRef",
+								"description": "Where escalating takes it: none at the top tier, without tiers, or\nonce it's closed."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"pending": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/EscalationRequest",
+								"description": "The request waiting on it."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"tier": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SupportTierRef",
+								"description": "The tier it's at."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"tiers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SupportTierRef"
+						},
+						"description": "The tiers that apply to it, lowest first."
+					}
+				}
 			},
 			"EventEndpointView": {
 				"type": "object",
@@ -78417,6 +79029,122 @@
 					}
 				}
 			},
+			"SupportTier": {
+				"type": "object",
+				"required": ["id", "orgId", "name", "description", "position", "version", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization whose tiers these are (usually your MSP)."
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Its place, lowest (Tier 1) first."
+					},
+					"queueId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The queue escalated tickets go to."
+					},
+					"queueName": {
+						"type": ["string", "null"]
+					},
+					"teamId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The team escalated tickets are assigned to."
+					},
+					"teamName": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"SupportTierInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"queueId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A queue of the tier's organization or one above it."
+					},
+					"teamId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SupportTierOrder": {
+				"type": "object",
+				"required": ["orgId", "ids"],
+				"properties": {
+					"ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Each of the organization's tiers once, lowest (Tier 1) first."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"SupportTierRef": {
+				"type": "object",
+				"description": "A tier, briefly.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"queueName": {
+						"type": ["string", "null"]
+					},
+					"teamName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"Swept": {
 				"type": "object",
 				"description": "What a sweep removed.",
@@ -79268,6 +79996,14 @@
 					},
 					"statusName": {
 						"type": "string"
+					},
+					"tierId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The support tier it's at: the one it was escalated to, else the one\nits queue is mapped to (none if neither)."
+					},
+					"tierName": {
+						"type": ["string", "null"]
 					},
 					"title": {
 						"type": "string"

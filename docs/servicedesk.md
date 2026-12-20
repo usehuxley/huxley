@@ -189,6 +189,20 @@ A service queue is where tickets wait to be picked up. It belongs to an organiza
 
 Set them up under **Settings → Service Queues**, which needs `servicedesk:configure`. Archiving a queue removes it from lists and from new tickets. Tickets already in it stay there until they're moved.
 
+## Support tiers and escalation
+
+**Support tiers** are the levels a ticket can be escalated through, such as Tier 1 (the helpdesk), Tier 2 (engineers) and Tier 3 (specialists and vendors). Keep them under **Settings → Support Tiers**, which needs `servicedesk:configure`. Each tier belongs to an organization (usually your MSP, like its queues) and has a **queue**, a **team**, or both: where escalated tickets go and who they're assigned to. A tier's queue is one of its organization's or one above it. Tiers are in order, lowest first; move them up and down to change it. A ticket uses the tiers of the nearest organization at or above its own that has any.
+
+**Which tier a ticket is at.** The tier it was escalated to; otherwise the (lowest) tier its queue belongs to; otherwise none. Moving a ticket to another queue by hand forgets the tier it was escalated to, so it follows its queue again. The ticket page shows its tier under **Details**.
+
+**Escalating** moves a ticket up one tier: to the tier above the one it's at or, when it's at no tier, to the second tier (a ticket at no tier counts as being at the first). The ticket takes the new tier's queue (it keeps its own when the tier has none) and the new tier's team (none when the tier has none), nobody is assigned until someone there picks it up, and the reason goes on its activity. There's nothing above the top tier, and closed tickets can't be escalated.
+
+**Escalating, or asking to.** People with `ticket:escalate` (owners and administrators, or a role you give it to, such as a service desk lead) see **Escalate** on the ticket page, and escalate directly with a reason. Everyone else who works the ticket (`ticket:write`) sees **Request Escalation** instead: they give a reason, and the request waits on the ticket, shown at the top of its page. One request waits per ticket; whoever asked can withdraw it.
+
+Those who may escalate it are told (`ticket.escalation_requested`): the ones in the next tier's team or queue when any of them may, otherwise everyone who may. They find waiting requests under **Tickets → Escalation Requests** (`GET /api/v1/tickets?escalation=requested`), and on the ticket **Approve** (which escalates it) or **Decline** with a note. Whoever asked hears the outcome (`ticket.escalation_decided`). Escalating a ticket directly approves a request waiting on it.
+
+**From workflows.** The `core.ticket.escalate` step escalates a ticket in the same way, so workflows can escalate on, say, an SLA breach (see [workflows.md](workflows.md)). Nothing escalates automatically unless you build such a workflow. Escalations emit `ticket.escalated`; requests `ticket.escalation_requested`, and declined or withdrawn requests `ticket.escalation_closed`.
+
 ## Dispatch
 
 A queue's **dispatch** setting says how its new tickets are assigned:
@@ -366,22 +380,23 @@ Each note shows whether it was emailed, and to whom, or why sending failed. A fa
 
 ## In workflows
 
-Workflows can open, read, find, update and dispatch tickets and add notes, with the `core.ticket.*` steps (see [workflows.md](workflows.md)). Like the other record steps, they work with the run's organization and those below it. They refuse to write values derived from secrets.
+Workflows can open, read, find, update, dispatch and escalate tickets and add notes, with the `core.ticket.*` steps (see [workflows.md](workflows.md)). Like the other record steps, they work with the run's organization and those below it. They refuse to write values derived from secrets.
 
 ## Permissions
 
 | Permission | Allows | Built-in roles |
 |---|---|---|
 | `ticket:read` | Seeing tickets, their notes and their activity | Technician, Read-only |
-| `ticket:write` | Creating and working tickets: editing, notes, status, assignment | Technician |
-| `servicedesk:configure` | Setting up queues, SLA policies and mailboxes (instance-wide) | Owner, Admin |
+| `ticket:write` | Creating and working tickets: editing, notes, status, assignment, asking for escalation | Technician |
+| `ticket:escalate` | Escalating tickets to the next support tier, and approving or declining escalation requests | Owner, Admin |
+| `servicedesk:configure` | Setting up queues, support tiers, SLA policies and mailboxes (instance-wide) | Owner, Admin |
 | `mailbox:ingest` | Posting email to mailboxes (instance-wide) | Owner, Admin |
 
 ## API
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/v1/tickets` | List tickets. Filter with `orgId`, `queueId`, `assignee` (a person's id, `me` or `none`), `state` (`open`, the default, or `resolved`, `closed` or `all`), `priority` (e.g. `p1,p2`) and `search` (title or number) |
+| `GET /api/v1/tickets` | List tickets. Filter with `orgId`, `queueId`, `assignee` (a person's id, `me` or `none`), `state` (`open`, the default, or `resolved`, `closed` or `all`), `priority` (e.g. `p1,p2`), `escalation=requested` (only tickets with an escalation request waiting) and `search` (title or number) |
 | `POST /api/v1/tickets` | Create a ticket |
 | `GET /api/v1/tickets/{id}` | Read a ticket |
 | `POST /api/v1/tickets/bulk` | Change up to 100 tickets at once: `ids`, `changes` (`priority`, `queueId`, `assigneeUserId`, `assigneeTeamId`) and `status`. Reports each ticket |
@@ -405,6 +420,11 @@ Workflows can open, read, find, update and dispatch tickets and add notes, with 
 | `GET /api/v1/my-work` | Your tickets (with why they need attention), your teams' unclaimed tickets, and what's unassigned in your queues |
 | `GET`, `POST /api/v1/queues`, and `GET`, `PUT`, `DELETE /api/v1/queues/{id}` | Read and manage queues, including `dispatch` (`manual`, `round_robin`, `load` or `skills`) |
 | `GET /api/v1/servicedesk/types` | Read ticket types, their statuses and allowed changes |
+| `GET`, `POST /api/v1/servicedesk/tiers`, `PUT`, `DELETE /api/v1/servicedesk/tiers/{id}`, and `PUT /api/v1/servicedesk/tiers/order` | Read and keep support tiers, and put an organization's in order |
+| `GET /api/v1/tickets/{id}/escalation` | A ticket's tier, the next one, the request waiting, and whether you may escalate or ask |
+| `POST /api/v1/tickets/{id}/escalate` | Escalate a ticket (`reason`) |
+| `POST`, `DELETE /api/v1/tickets/{id}/escalation-request` | Ask for escalation (`reason`); withdraw your request |
+| `POST /api/v1/tickets/{id}/escalation-request/approve`, `…/decline` | Approve (escalating it) or decline (with a `note`) the request waiting |
 | `GET /api/v1/servicedesk/priority-matrix` | Read the priority table |
 | `GET /api/v1/search/tickets?q=…&orgId=…` | Tickets by meaning: `{ available, message, hits: [{ id, reference, title, orgName, statusName, score }] }` |
 

@@ -404,6 +404,25 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.ticket.escalate',
+		label: 'Escalate a ticket',
+		description:
+			'Move it up to the next support tier: its queue and team, with nobody assigned (e.g. on an SLA breach).',
+		group: 'Data',
+		module: 'servicedesk',
+		template: { with: { ticket_id: '', reason: '' } },
+		fields: [
+			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression', hint: 'On its activity' },
+			{
+				path: 'with.if_possible',
+				label: 'Only if possible',
+				kind: 'expression',
+				hint: 'true: at the top tier (or without tiers), leave it alone instead of failing'
+			}
+		]
+	},
+	{
 		type: 'core.mail.fetch',
 		label: 'Fetch mail',
 		description:
@@ -1808,6 +1827,8 @@ export function summary(step: Step): string {
 			return text(isStep(step.with) ? step.with.body : '');
 		case 'core.ticket.dispatch':
 			return text(isStep(step.with) ? (step.with.strategy ?? "by the queue's dispatch") : '');
+		case 'core.ticket.escalate':
+			return text(isStep(step.with) ? (step.with.reason ?? 'to the next tier') : '');
 		case 'core.ticket.from_email':
 			return text(isStep(step.with) ? step.with.email_id : '');
 		case 'wait_for_callback':

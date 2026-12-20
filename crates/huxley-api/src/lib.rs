@@ -50,6 +50,7 @@ mod engine_project_pack_routes;
 mod engine_project_page_routes;
 mod engine_project_routes;
 pub mod entity_routes;
+pub mod escalation_routes;
 pub mod expense_routes;
 mod folder_routes;
 mod form_routes;

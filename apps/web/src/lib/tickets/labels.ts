@@ -34,6 +34,11 @@ export const VIEWS = [
 	{ value: 'mine', label: 'Assigned to Me', query: { assignee: 'me', state: 'open' } },
 	{ value: 'unassigned', label: 'Unassigned', query: { assignee: 'none', state: 'open' } },
 	{ value: 'open', label: 'All Open', query: { state: 'open' } },
+	{
+		value: 'escalations',
+		label: 'Escalation Requests',
+		query: { escalation: 'requested', state: 'open' }
+	},
 	{ value: 'resolved', label: 'Resolved', query: { state: 'resolved' } },
 	{ value: 'closed', label: 'Closed', query: { state: 'closed' } }
 ] as const;

@@ -1243,6 +1243,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.ticket.escalate';
+			with: TicketEscalate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.mail.fetch';
 			with?: MailFetch;
 	  }
@@ -3780,6 +3811,23 @@ export interface TicketNote {
 export interface TicketDispatch {
 	reassign?: unknown;
 	strategy?: unknown;
+	ticket_id: unknown;
+}
+/**
+ * A ticket to escalate (`core.ticket.escalate`) to the next support tier:
+ * it takes that tier's queue and team and loses its assignee, with
+ * `reason` on its activity. A ticket at no tier goes to the second tier.
+ * A request waiting on it is approved. At the top tier, without tiers, or
+ * once the ticket is closed the step fails with `input`, unless
+ * `if_possible` is true: then it's left alone. Output: `{ escalated,
+ * ticket, reason }`; `reason` (when not escalated) says why.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "TicketEscalate".
+ */
+export interface TicketEscalate {
+	if_possible?: unknown;
+	reason?: unknown;
 	ticket_id: unknown;
 }
 /**

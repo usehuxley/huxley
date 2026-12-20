@@ -37,6 +37,7 @@ use crate::{ApiError, ApiResult, AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(crate::triage_routes::routes())
+        .merge(crate::escalation_routes::routes())
         .merge(crate::recommend_routes::routes())
         .merge(crate::suggestion_routes::routes())
         .merge(crate::change_routes::routes())
@@ -145,17 +146,22 @@ pub(crate) fn map(e: DeskError) -> ApiError {
     }
 }
 
-fn db_err(e: impl std::fmt::Display) -> ApiError {
+pub(crate) fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-async fn allow(state: &AppState, authed: &Authed, permission: &str, org_id: Uuid) -> ApiResult<()> {
+pub(crate) async fn allow(
+    state: &AppState,
+    authed: &Authed,
+    permission: &str,
+    org_id: Uuid,
+) -> ApiResult<()> {
     require_module_at(state, MODULE, org_id).await?;
     authed.require_at(state, permission, org_id).await
 }
 
 /// The organization a record belongs to (404 if there's none).
-async fn owner(state: &AppState, table: &str, id: Uuid) -> ApiResult<Uuid> {
+pub(crate) async fn owner(state: &AppState, table: &str, id: Uuid) -> ApiResult<Uuid> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -170,7 +176,7 @@ async fn owner(state: &AppState, table: &str, id: Uuid) -> ApiResult<Uuid> {
     org.ok_or_else(ApiError::not_found)
 }
 
-async fn scoped<T>(
+pub(crate) async fn scoped<T>(
     state: &AppState,
     scope: &OrgScope,
     f: impl AsyncFnOnce(&mut sqlx::PgConnection) -> Result<T, DeskError>,
@@ -398,7 +404,7 @@ pub async fn create_ticket(
 
 /// The desk's configuration lists are for people who work tickets: those
 /// holding `ticket:read` somewhere the module is on.
-async fn ticket_reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
+pub(crate) async fn ticket_reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
     match authed
         .module_scope(state, permissions::TICKET_READ, MODULE)
         .await?
@@ -409,7 +415,7 @@ async fn ticket_reader(state: &AppState, authed: &Authed) -> ApiResult<()> {
 }
 
 /// The ticket's organization, after checking the module and `permission`.
-async fn ticket_access(
+pub(crate) async fn ticket_access(
     state: &AppState,
     authed: &Authed,
     id: Uuid,
