@@ -1,35 +1,103 @@
 # Xero
 
-The **Xero** pack (`huxley/xero`), published by Huxley in the [pack registry](packs.md#integration-packs), syncs approved invoices and credit memos to a Xero organisation (see [Invoicing](./billing.md#accounting-sync)).
+The Xero pack connects Huxley's invoicing to your Xero organisation. Once it's set up, approved invoices and credit memos appear in Xero on their own, payments recorded in Xero show up in Huxley, and approved expense reports can become bills to pay people back.
 
-## Setting it up
+**Who this is for:** finance staff and administrators who connect Huxley to Xero and keep the two in step.
 
-1. In the [Xero developer portal](https://developer.xero.com/app/manage), create a **Web app**. Add Huxley's OAuth redirect URL (shown when you add the connection) as its redirect URI.
-2. Install **Xero** at your MSP, from **Integrations → From pack registries** or **Settings → Packs** (or upload its `.hxpack` there).
-3. Add a connection to the **Xero** integration with key `xero` and the app's client ID and secret, then sign in. Use a Xero user with the Standard or Adviser role.
+**Before you start:**
 
-   The integration asks for offline access, accounting transactions, contacts and settings. If your app was created with Xero's newer, narrower scopes, edit the connection's scopes to their equivalents for invoices, credit notes, contacts and settings.
-4. Find the organisation's tenant ID: run the integration's **listConnections** action, or use the `tenantId` Xero shows for the connection. Set it as the organization variable `xero_tenant_id` at your MSP.
-5. Publish **Fetch Xero lists** and run it. It reads customer contacts, items with a code, tax rates and tracking options into datasets, then runs nightly.
-6. Publish **Sync invoices to Xero**, set **Settings → Billing → Accounting sync** to `xero`, and match under **Billing → Accounting**. Tracking options are what Huxley calls classes.
+- The **Invoicing** module must be on, and you should know how [invoicing](billing.md) works in Huxley.
+- You need to install packs (`pack:install`), create connections (`connection:manage`), publish workflows (`workflow:publish`), and keep billing settings (`billing:configure`). An administrator usually has all of these.
+- You need a Xero login with the **Standard** or **Adviser** role in the organisation, and access to the [Xero developer portal](https://developer.xero.com/app/manage).
+- Your Huxley's web address must be set in the server configuration (`auth.public_url`), so Xero can send you back after signing in.
 
-## What it does
+## How it works
 
-When an invoice is to be synced, the workflow creates an authorised **invoice** in Xero (or an authorised **credit note**, for a credit memo):
-- the matched contact;
-- one line item per invoice line, with the matched item code, quantity, unit price and tax rate, and the tracking option if one is matched;
-- the invoice number;
-- the dates and the currency;
-- amounts exclusive of tax.
+Huxley decides what to bill and drafts the invoices. When an invoice is approved, the pack creates it in Xero:
 
-Xero's ID and number are recorded on the invoice, with a link to open it in Xero, and the invoice is marked sent. If Xero refuses it, its validation messages go to the sync error queue.
+- an authorised **invoice** (or an authorised **credit note**, for a credit memo) for the matched contact;
+- one line item per invoice line, with the matched item code, quantity, unit price and tax rate, and the tracking option if you match one;
+- Huxley's invoice number, the dates and the currency, with amounts exclusive of tax.
 
-Items need a sales account in Xero, since lines carry the item code and not an account code. Xero calculates tax. Huxley doesn't.
+Xero works out the tax. Huxley doesn't calculate tax. Lines carry the item code rather than an account code, so **every item you match needs a sales account in Xero**.
 
-## Payment status
+Xero's number and a link to the invoice are saved on the Huxley invoice, and it's marked sent.
 
-Publish **Update invoice status from Xero**. Every hour it reads what's still due on synced invoices that aren't paid, and records it. The first time, it also fetches each invoice's online invoice link for the client portal. See [payment status and credit hold](./billing.md#payment-status-and-credit-hold).
+## Set it up
 
-## Expense reports
+### 1. Create an app in Xero's developer portal
 
-Publish **Send expense reports to Xero**. An approved report sent to accounting becomes an authorised **bill** (amounts tax included) to the person's contact, one line per expense to be paid back, on the expense account matched to its category. **Fetch lists** also reads contacts and expense accounts for matching. See [paying expenses back](./expenses.md#paying-expenses-back).
+1. In the [Xero developer portal](https://developer.xero.com/app/manage), create a **Web app**.
+2. Set its redirect URI to your Huxley's address followed by `/integrations/oauth/callback`, for example `https://huxley.example.com/integrations/oauth/callback`.
+3. Copy the app's **Client ID** and **Client secret**.
+
+### 2. Install the pack
+
+Install the pack at your MSP (the top organization), either way:
+
+- **Engine → Integrations → Add Integration**, find **Xero** in the catalog and click **Review**; or
+- **Settings → Packs**, under your registry.
+
+Check the review and click **Install**. Without access to the registry, download `huxley-xero.hxpack` from [packs.usehuxley.io](https://packs.usehuxley.io) and upload it under **Settings → Packs → Install a pack**. See [Packs](packs.md#from-a-registry).
+
+### 3. Connect to Xero
+
+1. Go to **Engine → Integrations**, open **Xero** and click **Manage**.
+2. Under **Connections**, fill in the new connection:
+   - **Connection name**: `Xero`. The pack's workflows look for a connection with the key `xero`, which Huxley makes from this name, so use exactly this.
+   - **Organization**: your MSP.
+   - **Client ID** and **Client secret** from step 1.
+   - **Scopes**: leave it empty to ask for the integration's scopes (offline access, accounting transactions, contacts and settings). If your Xero app was created with Xero's newer, narrower scopes, use their equivalents for invoices, credit notes, contacts and settings.
+3. Click **Create Connection**, then **Sign In** next to it, and sign in to Xero. Choose the organisation to connect.
+
+<Screenshot alt="The Xero integration page, Connections card: a connection named Xero at the MSP showing Healthy, and the new-connection form with Connection name, Organization, Authentication, Client ID, Client secret and Scopes fields and the Create Connection button" />
+
+### 4. Tell Huxley which Xero organisation to use
+
+Every call to Xero names the organisation by its **tenant ID**.
+
+1. Find the tenant ID with the integration's `xero/listConnections` action: in a new workflow, add a step that calls it, click **Test Run the Draft**, and copy the `tenantId` from the step's output.
+2. Go to **Engine → Variables**, click **Add Variable**, and add `xero_tenant_id` at your MSP with the tenant ID as its value. See [Variables and secrets](workflows.md#variables-and-secrets).
+
+### 5. Turn on the workflows
+
+The pack installs four workflows. They arrive published, but with their automatic triggers switched off, so nothing runs until you're ready. For each one you want, open it under **Engine → Workflows**, select **Start** on the canvas, tick **Starts runs** on its trigger, and publish.
+
+| Workflow | What it does | Trigger |
+|---|---|---|
+| **Fetch Xero lists** | Reads your customer and supplier contacts, items with a code, tax rates, expense accounts and tracking options so you can pick them when matching. | Every 24 hours |
+| **Sync invoices to Xero** | Creates approved invoices and credit notes in Xero. | When an invoice is to be synced |
+| **Update invoice status from Xero** | Reads what's still owed on synced invoices. | Every hour |
+| **Send expense reports to Xero** | Creates bills for approved expense reports. | When a report is sent to accounting |
+
+Then run **Fetch Xero lists** once by hand: open it and click **Run**.
+
+### 6. Point billing at Xero and match your lists
+
+1. In **Settings → Billing → Accounting sync**, set **Accounting system** to `xero`. Tick **Sync each invoice as soon as it's approved** if you want that, and click **Save**.
+2. In **Business → Billing → Accounting**, match your clients to Xero contacts, your products and kinds of line to items, and your tax codes to tax rates. Xero's **tracking options** are what Huxley calls **Classes**; matching them is optional. See [Accounting sync](billing.md#accounting-sync).
+
+You're ready. Approve an invoice and check its **Accounting** card says **Synced** with an **Open in** link.
+
+<Video title="Connecting Xero" summary="90–120s: install the pack from Add Integration, create the Xero connection and sign in, add the xero_tenant_id variable, switch on the four workflows, run Fetch Xero lists, set Accounting system to xero, match a client and an item, approve an invoice and open it in Xero" />
+
+## Reconcile day to day
+
+- **Check for failed syncs.** The **Accounting** button on **Business → Billing** shows a count when invoices have failed. Open **Accounting → Sync errors**, read Xero's validation messages, fix the cause, and click **Retry**. A common cause is an item with no sales account in Xero.
+- **New clients and products** need matching before their invoices can sync. An invoice with something unmatched fails straight away and says what to match. If the contact or item is new in Xero too, run **Fetch Xero lists** first, or wait for the nightly run.
+- **Payments.** Record payments in Xero as usual. Every hour Huxley reads what's still due, shows it on the invoice, marks paid invoices **Paid**, and keeps **Accounting → Receivables** up to date. See [Payment status and credit hold](billing.md#payment-status-and-credit-hold).
+- **Client payments online.** Huxley fetches each invoice's online invoice link, and clients see a **Pay** button in the portal.
+- **Don't edit a synced invoice in Xero** to correct it. Make a credit memo in Huxley instead, so both stay in step.
+
+## Pay back expenses through Xero
+
+With **Send expense reports to Xero** switched on, **Send to Accounting** on an approved expense report creates an authorised **bill** (amounts tax included) to the person's contact, one line per expense to be paid back, on the expense account matched to its category.
+
+First match each person to their contact (**People (suppliers)**) and each category to an expense account (**Expense accounts**) in **Business → Billing → Accounting**. See [Paying expenses back](expenses.md#paying-expenses-back).
+
+## Technical details
+
+- Pack: `huxley/xero`, published by Huxley in the [pack registry](packs.md#integration-packs). Its source is in the Huxley repository under `packs/xero`.
+- Integration key `xero`; the workflows call it through the connection with key `xero`, sending the `xero-tenant-id` header from the organization variable `xero_tenant_id`.
+- The sync workflow is triggered by the `invoice.sync_requested` event and reports back with `core.invoice.sync_result`. The expense workflow is triggered by `expense_report.sync_requested` and reports back with `core.expense.sync_result`. The status workflow uses `core.invoice.unpaid` and `core.invoice.status`.
+- The lists are kept in the datasets `xero-customers`, `xero-suppliers`, `xero-accounts`, `xero-items`, `xero-tax-codes` and `xero-classes`.

@@ -1,18 +1,27 @@
 # Workforce
 
-The **Workforce** module (`workforce`) describes your people:
+Workforce is where Huxley keeps track of your people: what they can do (skills), what they're certified in, when they work, when they're away, and the time they submit each week. [Dispatch](servicedesk.md#dispatch) uses it to send work to people who can do it and are there to do it.
 
-- the skills they have, and at what level
-- the certifications they hold, and when they expire
-- what different kinds of work require of them
+**Who this is for:** everyone on staff (to keep your own skills, certifications, hours and time off, and to submit your timesheet), team leads (to approve time off and timesheets), and managers or HR who keep the skills and certifications lists.
 
-It also records when people are available: their working hours and time off. [Dispatch](servicedesk.md#dispatch) uses all of this to send work to people who can do it and are there to do it. Timesheets come later.
+**Before you start:**
 
-Turn it on under **Settings → Modules**.
+- The **Workforce** module must be on (**Settings → Modules**).
+- To see the **People** pages you need **see people's skills and certifications** (`workforce:read`). Technicians have it.
+- Keeping the **Skills** and **Certifications** lists, verifying skills and approving time off needs **manage workforce** (`workforce:manage`).
+- Submitting your own timesheet needs `timesheet:submit`; reviewing your team's needs `timesheet:approve` and being a team lead.
 
-## Skills
+The pages are under **Business → Team**: **People**, **Skills**, **Certifications** and **Timesheets**. You see only the ones your permissions allow.
 
-The skills catalog lists what your team can do, such as *Exchange Online*, *Intune* or *Firewalls*, in categories you choose. Keep it under **Business → Skills** (`workforce:manage`). Each person has a level in a skill:
+## Keep your own record
+
+Your own record holds your skills, certifications, working hours and time off. To open it, click your account button at the bottom of the rail, choose **Profile and Security**, and click **Your Skills and Certifications →**. You can also find yourself on **Business → Team → People**.
+
+<Screenshot alt="A person's record under People: the Skills card with three rated skills and a Verify button, the Certifications card with one Valid and one Expiring soon badge, the Working hours card, and the Time off card with a request Waiting for approval" />
+
+### Rate your skills
+
+Each skill has a level from 1 to 4:
 
 | Level | Meaning |
 |---|---|
@@ -21,164 +30,214 @@ The skills catalog lists what your team can do, such as *Exchange Online*, *Intu
 | 3 | Proficient |
 | 4 | Expert |
 
-**Self-assessed or verified.** People set their own levels, and those are self-assessed. Someone with `workforce:manage` can verify a person's level, which records who verified it and when. If the person changes their level again, it goes back to self-assessed. Nobody can verify their own level.
+1. On your record, under **Skills**, pick a skill in **Add a skill**.
+2. Choose a **Level** and click **Add**.
+3. To change a level later, pick a new one from the skill's list. It saves straight away.
 
-## Certifications
+Levels you set yourself are *self-assessed*. A manager can verify them (see below). If you change a verified level, it goes back to self-assessed.
 
-The certifications catalog lists certifications by vendor, such as Microsoft *AZ-104* or Cisco *CCNA*. A certification can have a validity period in months. Keep it under **Business → Certifications** (`workforce:manage`).
+### Add a certification
 
-**What people hold.** For each certification a person holds, Huxley records:
+1. On your record, under **Certifications**, click **Add**.
+2. Choose the **Certification**, and fill in **Earned**, **Expires**, **Credential ID** and **Verification link** (a link starting `https://` where someone can check it).
+3. Click **Save**.
 
-- when they earned it
-- when it expires (worked out from the validity if you leave it out)
-- a credential ID
-- a link where it can be checked (`https://`)
+If you leave **Expires** empty, Huxley works it out from the certification's validity period. Each certification shows as **Valid**, **Expiring soon** (within 30 days) or **Expired**. When you renew one, click **Edit** next to it and change the dates; it becomes valid again. **Remove** deletes it.
 
-People add their own certifications. Managers can add anyone's.
+### Set your working hours
 
-**States.** Each held certification shows as *valid*, *expiring* (within 30 days) or *expired*. Renewing one, by changing its dates, makes it valid again.
+1. On your record, under **Working hours**, pick your **Time zone**.
+2. Set your **Hours** for each weekday.
+3. Click **Save Hours**. **Remove Hours** clears them.
 
-**Expiry events.** Huxley announces expiry so workflows can act on it, for example by reminding the person and their lead:
+Someone without working hours counts as available at any time.
 
-- `certification.expiring` once, 30 days before.
-- `certification.expired` once, when it lapses.
+### Request time off
 
-The event names the person, the certification and its expiry date.
+1. On your record, under **Time off**, click **Request**.
+2. Fill in **From** and **To (inclusive)**, choose the **Kind** (**Vacation**, **Sick**, **Training** or **Other**) and add a **Note** if you like.
+3. Click **Request**. It shows as **Waiting for approval** until a manager approves or declines it.
 
-## Availability
+You can't approve your own time off. To cancel time off that hasn't ended, click **Cancel** next to it.
 
-**Working hours.** A person's hours per weekday, in their time zone. People set their own hours, and managers can set anyone's. Someone without hours set counts as available at any time.
+## Submit your timesheet {#timesheets}
 
-**Time off.** Each booking has dates (inclusive), a kind (vacation, sick, training or other) and a note.
+A **timesheet** is your logged time for one period, weekly from Monday unless your administrator changed it. You log time on tickets and in **Home → My Time** (see [Service desk](servicedesk.md)); the timesheet collects it for your lead to approve.
 
-- **Your own:** you request it, and a manager approves or declines it. Nobody decides their own.
-- **Someone else's:** a manager booking it approves it at once.
-- **Cancelling:** you can cancel time off that hasn't ended.
-- **Events:** each step emits an event, so workflows can notify people or update calendars. The events are `time_off.requested`, `time_off.approved`, `time_off.declined` and `time_off.cancelled`.
+1. Go to **Home → My Time**. The timesheet card at the top shows each day's logged time against what your working hours expect, and entries without notes. Use the arrows to move between weeks.
+2. When the period is done, add a **Note for your lead** if you like and click **Submit Timesheet**.
+3. While it's submitted, you can't add, change or delete time on its days. To change something, click **Withdraw to Change It**, fix it, and submit again.
+4. If your lead rejects it, their comment tells you what to change. Fix it and click **Resubmit**.
 
-**Where it shows.** The **People** page marks who is away today. Managers also see the requests waiting for them there.
+Approved time stays locked. A reviewer can reopen it if it needs to change.
 
-**Calendars.** People's busy time comes from their work calendars, so dispatch, the dispatch board and capacity planning know when they're actually free (ADR-061). Set it up under **Settings → Calendars**:
+<Screenshot alt="Home → My Time with the timesheet card at the top: seven days with logged and expected hours, two entries flagged with no notes, the Note for your lead field and the Submit Timesheet button" />
 
-- **Microsoft 365:** choose a Microsoft Graph connection (its app needs `Calendars.Read`, or `Calendars.ReadBasic.All`). Everyone is read at their email, or at the calendar address you set for them. Up to 20 people are read per call, from their free/busy schedule, so private events show only as busy.
-- **An iCalendar feed:** for anything else, paste the feed's address, such as Google Calendar's *secret address in iCal format*. It's kept sealed and never shown again. Recurring events, exceptions and moved occurrences are followed.
-- **Not synced:** for someone whose calendar shouldn't be read.
-- **Subjects:** only free/busy is kept, unless you choose to keep event subjects. Private events' subjects are never kept.
+## Review timesheets
 
-Install the **Calendar sync** pack to read calendars every five minutes, from a day back to 60 days ahead. Each person's last sync, or why it failed, shows on the settings page.
+Team leads review the timesheets of the people in their teams. Someone with `workforce:manage` reviews timesheets for people nobody leads. Nobody reviews their own.
 
-**Appointments in people's calendars.** Turn on *Put booked appointments in people's calendars* (the connection's app then needs `Calendars.ReadWrite`), and the Calendar sync pack's *Put appointments in calendars* workflow keeps them in step:
+1. Go to **Business → Team → Timesheets**. **To Review** lists submitted timesheets; **Rejected** and **Approved** show the others.
+2. Click a person's timesheet. You see **Days** (logged, billable and expected time per day), **Entries**, and **History**.
+3. Click **Approve** to lock the time, or type a **Comment** saying what to change and click **Reject**.
+4. To reopen a submitted or approved timesheet, type a **Comment** with the reason and click **Reopen**. It goes back to open and through review again.
 
-- **Booked:** the event is created in the person's Microsoft 365 calendar, with the ticket's reference and title as its subject, the client as its location, and a link back to the ticket.
-- **Moved:** the same event moves.
-- **Given to someone else:** it leaves the first person's calendar and goes into theirs.
-- **Cancelled:** it's removed. If someone deletes it from their calendar by hand, the next change writes it again.
+Every step is recorded in the timesheet's history and the audit log (**Settings → Audit Log**).
 
-Huxley's own events aren't counted as busy time on top of the appointments they are.
+<Video title="Submitting and approving a timesheet" summary="45–60s: a technician opens My Time, checks the days, submits with a note; the lead opens Business → Team → Timesheets, opens it from To Review, rejects with a comment; the technician fixes an entry and resubmits; the lead approves" />
 
-**Conflicts.** When a sync finds busy or out-of-office time overlapping one of someone's upcoming appointments, it raises `calendar.conflict` once for that clash. A workflow can then tell the dispatcher (payload: `ticketId`, `userId`, `appointmentStartsAt`, `appointmentEndsAt`, `busyStartsAt`, `busyEndsAt`, `busyStatus`).
+## Approve time off
 
-**What busy time changes:**
+When someone asks for time off, it shows on **Business → Team → People** under **Time off waiting for approval**.
 
-- Someone busy at a moment, or out of office, isn't offered for work then. Dispatch skips them, and who-fits ranks them below people who are free. Tentative and working-elsewhere time doesn't block.
-- The **dispatch board** shows busy time beside appointments.
-- **Capacity** subtracts busy and out-of-office hours from each day's working hours.
+1. Click **Review** next to the request. The person's record opens.
+2. Under **Time off**, click **Approve** or **Decline**.
 
-## Timesheets
+When you book time off for someone else (open their record and click **Book** under **Time off**), it's approved straight away.
 
-A **timesheet** is a person's time for a period, weekly from Monday by default. **My Time** shows each week's timesheet:
+**Who sees why.** Others' time off shows only as "Time off", with no kind or note, unless you can see reasons (`time_off_reason:read`) or manage workforce. People always see their own.
 
-- each day's logged time against the hours their working schedule expects (time off counts as expected-free)
-- entries without notes
-- the timesheet's status and history
+## Find who has which skills
 
-**The flow:**
+**Business → Team → People** has three tabs:
 
-1. **Submit.** At the end of the period, the person submits it with an optional note for their lead. While it's submitted, their time entries on its days can't be added, changed or deleted. They can **withdraw** it to make changes.
-2. **Review.** Their reviewer opens it from **Timesheets** in the sidebar and sees the days, entries and history.
-   - **Approve:** the time stays locked.
-   - **Reject:** needs a comment saying what to change. The time can change again, and they resubmit.
-3. **Reopen.** A reviewer can reopen a submitted or approved timesheet, with a reason. It goes back to open and through review again. Everything is recorded in the timesheet's history and the audit log.
+- **People**: everyone, with how many skills and certifications they have. Badges show **Away today** and certifications **expiring soon**.
+- **Skills Matrix**: a grid of people against skills, grouped by category. Each cell shows the level; a tick means a manager verified it.
+- **Skill Gaps** (managers only): where your team is thin. See [Skill gaps](#skill-gaps).
 
-**Who reviews:**
-- The person's **team lead**: a member marked **Lead** on the team's settings page, holding `timesheet:approve`.
-- For people no one leads, anyone with `workforce:manage`.
-- Nobody reviews their own.
+Click a name to open the person's record. Managers can change anyone's record there, and click **Verify** next to someone's skill level to confirm it. Nobody can verify their own.
 
-**Events:** `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened` and `timesheet.withdrawn`, so workflows can notify people.
+## Plan capacity
 
-**Settings** (on **Timesheets**, with `workforce:manage`):
-- **Periods:** weekly, or every two weeks, from a day you choose.
-- **Bill only approved time:** billing previews, an [agreement's usage](agreements.md), then count only time on approved timesheets. Allowances are still used up by all covered time, in order. The usage API also takes `approvedOnly` directly.
+**Desk → Projects → Capacity** (with the **Projects** module) shows, for each person and week, the hours they're booked against the hours they can work. Capacity is their working hours, less time off and busy time in their calendar. Booked time is their appointments plus their project tasks' remaining estimates, spread over the tasks' dates. Weeks over capacity show in red.
 
-**Reminders:** the built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it at your MSP and switch on their triggers. They're ordinary workflows, so you can change their schedules, wording and rules.
-- **Remind people to submit their timesheets:** every weekday at 9:00, it tells people whose last timesheet isn't submitted, or was rejected and not resubmitted. From three days late, it tells their team leads too.
-- **Remind people about days logged short:** every morning, it tells people who logged less yesterday than their working hours expect, unless they were on time off.
-- **Remind people to add notes to their time:** on Fridays, it tells people how many of this period's entries have no notes.
+Pick a **Team** and click **Show**, or **Everyone**. The arrows move six weeks at a time. See [Projects](projects.md).
 
-They use the `core.timesheet.check` step: see [the step reference](workflows.md).
+## Skill gaps {#skill-gaps}
 
-**Payroll export:** **Timesheets → Payroll export** downloads a CSV for a date range. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays without a schedule).
+The **Skill Gaps** tab on **Business → Team → People** (`workforce:manage`) shows where your team is thin:
 
-## What work requires
-
-A queue, a ticket type or a single ticket can require:
-
-- **Skills at a minimum level.** These are weighed: someone at *working* level in a skill that needs *proficient* meets two-thirds of that requirement.
-- **Certifications.** These are hard requirements: the certification must be held and unexpired.
-
-**Fit.** `GET /api/v1/workforce/fit?queueId=…&ticketTypeId=…&at=…` ranks people for a kind of work at a moment (`at`, default now):
-
-1. People holding every required certification.
-2. Then people who are available: not on approved time off that day, and within their working hours.
-3. Then by how well their skills meet the required levels.
-
-Each person's entry lists what they're missing, and why they're unavailable (`away` or `off_hours`).
-
-**A ticket's own needs:** `PUT /api/v1/workforce/requirements/ticket/{ticketId}` sets what one ticket needs, on top of its queue's and type's. It needs `ticket:write` on the ticket. A skill asked for twice counts at the higher level. Dispatch and [recommendations](servicedesk.md#who-should-take-it) weigh them.
-
-## Skill gaps
-
-**People → Skill Gaps** (`workforce:manage`) shows where your team is thin (ADR-049):
-
-- **What to act on:** a line per finding, most serious first:
+- **What to act on**: one line per finding, most serious first:
   1. work nobody is qualified for
   2. certifications expiring soon that would leave work with nobody qualified
   3. work only one person can do
   4. recent tickets worked without their requirements
-  5. other certifications expiring in 60 days
-- **Who can do the work:** each queue and ticket type with requirements, and who meets all of them, out of its members (or everyone).
-- **Work done without its requirements:** of the last 200 tickets resolved in 90 days, which requirements their assignees didn't meet, and who.
-- **Certifications expiring in 60 days,** with the work nobody else is qualified for.
+  5. other certifications expiring within 60 days
+- **Who can do the work**: each queue and ticket type with requirements, and who meets all of them.
+- **Work done without its requirements**: of the last 200 tickets resolved in 90 days, which requirements their assignees didn't meet.
+- **Certifications expiring in 60 days**, with the work nobody else is qualified for.
 
-The built-in **Skill Gaps** pack sends administrators this summary every Monday when there's anything in it. The `core.workforce.insights` step (with `days`) gives workflows the same findings. `GET /api/v1/workforce/insights?days=…` returns them too.
+The built-in **Skill gaps** pack emails administrators this summary every Monday when there's something in it.
+
+## For administrators
+
+### Keep the skills list
+
+1. Go to **Business → Team → Skills** (needs `workforce:manage`).
+2. Click **New Skill**, give it a **Name**, a **Category** (for example Microsoft 365, Networking, Security) and a **Description**, and click **Save**.
+3. **Edit** changes a skill. **Archive** retires it.
+
+People then rate themselves against these skills.
+
+### Keep the certifications list
+
+1. Go to **Business → Team → Certifications** (needs `workforce:manage`).
+2. Click **New Certification** and fill in **Vendor** (for example Microsoft), **Code** (for example AZ-104), **Name** (for example Azure Administrator), **Valid for (months)** and **Description**. Click **Save**.
+3. **Edit** changes it. **Archive** retires it.
+
+<Screenshot alt="Business → Team → Certifications with the New Certification dialog open: Vendor Microsoft, Code AZ-104, Name Azure Administrator, Valid for (months) 12" />
+
+### Set what work requires {#what-work-requires}
+
+A queue, a ticket type or a single ticket can require:
+
+- **Skills at a minimum level.** These are weighed: someone at *working* level in a skill that needs *proficient* meets two-thirds of that requirement.
+- **Certifications.** These are hard requirements: only people holding the certification, unexpired, get the work.
+
+To set a queue's requirements: go to **Settings → Service Queues**, click **Requirements** on the queue, choose skills and levels under **Skills, at least at a level** and certifications under **Certifications**, and click **Save**. Set the queue's assignment to **By skills** so dispatch picks whoever fits best. Ticket-type and single-ticket requirements are set through the API (below).
+
+When Huxley ranks people for work it puts, in order: people holding every required certification; then people who are available (not on approved time off, and within their working hours, and not busy in their calendar); then people whose skills best meet the levels. [Recommendations](servicedesk.md#who-should-take-it) use the same ranking.
+
+### Make someone a team lead
+
+Team leads review their team's timesheets. Go to **Settings → Teams**, open the team, and click **Make Lead** next to a member. They also need `timesheet:approve`.
+
+### Timesheet settings and payroll
+
+On **Business → Team → Timesheets**, people with `workforce:manage` also see:
+
+- **Settings**: **Periods** (**Weekly** or **Every two weeks**), **A period starts on** (the first day of a period), and **Bill only approved time**. With that ticked, billing previews and an [agreement's usage](agreements.md) count only time on approved timesheets. Click **Save**.
+- **Payroll export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
+
+The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it and switch on their triggers; you can change their schedules and wording like any workflow:
+
+- **Remind people to submit their timesheets**: every weekday at 9:00, for people whose last timesheet isn't submitted or was rejected. From three days late, their team leads are told too.
+- **Remind people about days logged short**: every morning, for people who logged less yesterday than their hours expect, unless they were on time off.
+- **Remind people to add notes to their time**: on Fridays, with how many of this period's entries have no notes.
+
+### Connect work calendars {#availability}
+
+Huxley can read people's work calendars so dispatch, the dispatch board and capacity know when they're actually free. Set it up under **Settings → Calendars** (needs `workforce:manage`):
+
+1. Choose the **Microsoft 365 connection**: a Microsoft Graph integration whose app has `Calendars.Read` (or `Calendars.ReadBasic.All`). Only free/busy is read, so private events show only as busy.
+2. Tick **Keep event subjects (never private ones)** if you want subjects kept.
+3. Tick **Put booked appointments in people's calendars (needs Calendars.ReadWrite)** to write appointments back. Click **Save**.
+4. Under **People**, set each person's **Source**: **Microsoft 365** (read at their email, or at the **Calendar address** you set), **iCalendar feed** (paste the **Feed URL**, such as Google Calendar's secret iCal address; it's stored sealed and never shown again) or **Not synced**. Click **Save**.
+5. Install the built-in **Calendar sync** pack. It reads calendars every five minutes, from a day back to 60 days ahead. Each person's last sync, or why it failed, shows on the settings page.
+
+**What busy time changes:**
+
+- Someone busy or out of office at a moment isn't offered for work then. Tentative and working-elsewhere time doesn't block.
+- The **dispatch board** shows busy time beside appointments.
+- **Capacity** subtracts busy and out-of-office hours.
+
+**Appointments in calendars.** With write-back on, the Calendar sync pack's **Put appointments in calendars** workflow creates an event in the person's Microsoft 365 calendar when an appointment is booked (subject: the ticket reference and title; location: the client; with a link to the ticket), moves it when the appointment moves, moves it between calendars when it's reassigned, and removes it when it's cancelled. Huxley's own events aren't counted as extra busy time.
+
+**Conflicts.** When a sync finds busy or out-of-office time overlapping someone's upcoming appointment, it raises `calendar.conflict` once for that clash, so a workflow can tell the dispatcher.
 
 ## Permissions
 
 | Permission | Allows | Built-in roles |
 |---|---|---|
-| `workforce:read` | Seeing people's skills and certifications, and requirements (granted at the root or at a provider: a grant at a client organization isn't enough) | Technician, Read-only |
-| `time_off_reason:read` | Seeing why people are away: the kind of time off (e.g. sick) and its notes. Without it, others' time off shows its dates as **private**, here and on the dispatch board. People always see their own, and `workforce:manage` (who decides time off) sees everyone's | Owners and admins |
-| `workforce:manage` | Keeping the catalogs, verifying skills, keeping anyone's records, setting requirements (instance-wide); reviewing timesheets of people no one leads, timesheet settings, the payroll export | Owner, Admin |
-| `timesheet:submit` | Seeing and submitting your own timesheets | Technician |
-| `timesheet:approve` | Reviewing the timesheets of people in teams you lead | Owner, Admin |
+| `workforce:read` | See people's skills, certifications and availability. Must be granted at the root or at a provider; a grant at a client organization isn't enough | Technician, Read-only |
+| `time_off_reason:read` | See the kind of others' time off (for example sick) and its notes. Without it, others' time off shows as private, here and on the dispatch board | Owner, Admin |
+| `workforce:manage` | Keep the skills and certifications lists, verify skills, keep anyone's record, decide time off, set requirements, review timesheets of people nobody leads, timesheet settings, payroll export, **Settings → Calendars** | Owner, Admin |
+| `timesheet:submit` | See and submit your own timesheets | Technician |
+| `timesheet:approve` | Review the timesheets of people in teams you lead | Owner, Admin |
 
-Everyone can keep their own skills and certifications.
+Everyone can keep their own skills, certifications, hours and time off.
 
-## API
+## Technical details
+
+### Events
+
+Workflows can react to these events, for example to remind someone or update a calendar:
+
+- `certification.expiring` (once, 30 days before) and `certification.expired` (once, when it lapses), naming the person, the certification and its expiry date.
+- `time_off.requested`, `time_off.approved`, `time_off.declined`, `time_off.cancelled`.
+- `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`, `timesheet.withdrawn`.
+- `calendar.conflict`, with `ticketId`, `userId`, `appointmentStartsAt`, `appointmentEndsAt`, `busyStartsAt`, `busyEndsAt` and `busyStatus`.
+
+Workflow steps: `core.timesheet.check` finds whom to remind about timesheets, and `core.workforce.insights` (with `days`) returns the skill-gap findings. See [the step reference](workflows.md).
+
+### API
+
+See the [API reference](https://docs.usehuxley.io/api/reference/) for request and response shapes.
 
 | Method and path | What it does |
 |---|---|
-| `GET`, `POST /api/v1/workforce/skills`; `PUT`, `DELETE /api/v1/workforce/skills/{id}` | The skills catalog |
-| `GET`, `POST /api/v1/workforce/certifications`; `PUT`, `DELETE …/{id}` | The certifications catalog |
-| `GET /api/v1/workforce/people`, `GET …/people/{userId}` | People, and one person's skills and certifications |
+| `GET`, `POST /api/v1/workforce/skills`; `PUT`, `DELETE …/skills/{id}` | The skills list |
+| `GET`, `POST /api/v1/workforce/certifications`; `PUT`, `DELETE …/certifications/{id}` | The certifications list |
+| `GET /api/v1/workforce/people`, `GET …/people/{userId}`; `GET /api/v1/workforce/matrix` | People, one person's record, and the skills matrix |
 | `PUT …/people/{userId}/skills/{skillId}` | Set a level, with `{ level, verified }`. A `null` level removes the skill |
-| `POST …/people/{userId}/certifications`; `PUT`, `DELETE …/certifications/{id}` | Certifications someone holds |
-| `GET`, `PUT /api/v1/workforce/requirements/{queue or ticket_type}/{id}` | What work requires |
-| `GET /api/v1/workforce/fit` | Who fits a queue or ticket type, best first |
+| `POST …/people/{userId}/certifications`; `PUT`, `DELETE …/certifications/{heldId}` | Certifications someone holds |
+| `GET`, `PUT /api/v1/workforce/requirements/{queue, ticket_type or ticket}/{id}` | What work requires. Setting a ticket's needs `ticket:write` on the ticket; a skill asked for twice counts at the higher level |
+| `GET /api/v1/workforce/fit?queueId=…&ticketTypeId=…&at=…` | Who fits a kind of work at a moment, best first, with what each person is missing and why they're unavailable (`away` or `off_hours`) |
+| `GET /api/v1/workforce/insights?days=…` | Skill-gap findings |
 | `GET`, `PUT …/people/{userId}/schedule` | Working hours. `null` removes them |
-| `POST …/people/{userId}/time-off`; `GET /api/v1/workforce/time-off` | Request or book time off, and list it (by `userId` and `status`) |
-| `POST /api/v1/workforce/time-off/{id}/decision`, `…/cancel` | Approve or decline it, with `{ approve, note }`; cancel it |
+| `POST …/people/{userId}/time-off`; `GET /api/v1/workforce/time-off` | Request or book time off; list it (by `userId` and `status`) |
+| `POST /api/v1/workforce/time-off/{id}/decision`; `…/cancel` | Approve or decline (`{ approve, note }`); cancel |
+| `GET`, `PUT /api/v1/workforce/calendars/settings`; `GET /api/v1/workforce/calendars`; `PUT …/calendars/people/{userId}` | Calendar settings, sync status, and each person's source |
 | `GET /api/v1/timesheets/mine?date=` | Your timesheet for the period containing a day |
 | `POST /api/v1/timesheets/submit` | Submit yours: `{ periodStart, note }` |
 | `GET /api/v1/timesheets?status=`; `GET …/{id}` | Timesheets you review (submitted by default), and one timesheet |

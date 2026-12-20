@@ -1,91 +1,121 @@
 # Agreements
 
-An **agreement** (the `contracts` module) records what a client has agreed to: what it covers, the rates for billable time, and the recurring fee. Huxley uses agreements to work out whether each time entry on a ticket is covered or billable (ADR-039). Agreements are on the client's **Agreements** tab.
+An agreement records what a client has signed up for: which work it covers, the hourly rates for work it doesn't cover, and any recurring fee. Huxley uses it to decide whether each bit of time logged on a ticket is covered or billable, and billing uses it to build invoices.
 
-## Kinds
+**Who this is for:** account managers and billing staff who set up client agreements, and technicians who want to know whether their time on a ticket is covered.
 
-- **Managed services:** a fee covers some kinds of work, optionally up to a number of hours each calendar month. Work beyond the hours is overage, billed at the rates.
-- **Block hours:** the client buys a block of hours for the term, and covered work draws it down.
-- **Time and materials** and **project:** all billable work is billed at the rates.
+**Before you start:**
 
-## What an agreement holds
+- The **Contracts** module must be on (it also holds the [product catalog](catalog.md)).
+- To see agreements you need **view agreements** (`agreement:read`) at the client. Technicians and read-only users have it.
+- To add or change them you need **manage agreements** (`agreement:manage`).
 
-- **Name, status and term.**
-  - The status is *draft*, *active* or *cancelled*. The term has a start and an optional end.
-  - An agreement applies on a day when it's active and the day is within its term.
-- **Coverage**, for managed and block hours:
-  - All work types, or chosen ones.
-  - Optionally, kinds of asset. Time is then covered only on tickets linked to an asset of one of those types, which needs the Assets module.
-  - Hours included a month (managed; empty means unlimited), or the hours in the block.
-- **Rates:** a default hourly rate, and rates for particular work types.
-- **A billing increment** in minutes. Billable time on each entry rounds up to it.
-- **Recurring lines:** catalog products (from this client's catalog or one above it, in the agreement's currency) or free text. Each has a quantity, a price (empty means the product's price) and a billing cycle. Billing will turn them into invoice lines.
-- **An SLA policy** for the client's new tickets (see [SLA](#sla)).
-- **A priority**, renewal settings and notes.
+## Kinds of agreement
 
-Drafts can be deleted. Agreements that have been active are cancelled instead, so time billed under them stays explained.
+Pick the kind that matches the contract you signed:
 
-## How time is evaluated
+| Kind | What it means |
+|---|---|
+| **Managed services** | A recurring fee covers some kinds of work, optionally up to a number of hours each calendar month. Work beyond those hours is **overage**, billed at the agreement's rates. |
+| **Block hours** | The client buys a block of hours for the term. Covered work draws the block down. |
+| **Time and materials** | All billable work is billed at the agreement's rates. |
+| **Project** | Like time and materials, for a single piece of project work. |
 
-Each entry on a ticket falls under **one** agreement, or none:
+## See a client's agreements
 
-1. Huxley looks at the agreements that apply on the entry's day, at the ticket's client or an organization above it, such as your MSP. The nearest comes first, then the lowest priority number, then the oldest.
-2. The first one that covers the entry (its work type, and asset types if set) is used.
-3. Otherwise, the first time-and-materials or project agreement bills it.
-4. Otherwise, the first agreement is used, and the work is outside its coverage.
+1. Go to **Clients → Clients** and open the client.
+2. Click the **Agreements** tab. The tab shows how many agreements the client has.
+
+Each agreement shows its kind, its status (**Draft**, **Active** or **Cancelled**), its term, what it covers, its rates, its recurring lines and its SLA. Active agreements also show **This month**: the hours covered and billable so far, and every time entry with its outcome (see [How time is decided](#how-time-is-decided)).
+
+<Screenshot alt="A client's Agreements tab: a Managed services agreement marked Active, with its coverage line, rates, a recurring line, and 'This month: 6 h covered, 1.5 h billable' above a list of time entries with Covered and Overage badges" />
+
+## Add an agreement
+
+1. Open the client and click the **Agreements** tab.
+2. Click **New Agreement**.
+3. Fill in the basics:
+   - **Agreement name**, **Kind** and **Currency**.
+   - **Status**: leave it as **Draft** while you set it up, and change it to **Active** when it should start counting.
+   - **Starts**, and **Ends** (leave **Ends** empty if it's ongoing).
+4. For **Managed services** and **Block hours**, fill in **What it covers**:
+   - Leave **All work types** ticked, or untick it and choose the work types the agreement covers.
+   - Optionally tick asset types. Time is then covered only on tickets linked to an asset of one of those types. This needs the Assets module.
+   - **Hours included a month** (managed services; leave it empty for unlimited) or **Hours in the block** (block hours).
+5. Under **Rates for billable time (per hour)**, set the **Default rate**. Click **A Rate for a Work Type** to charge a different rate for a particular work type.
+6. Set the **Billing increment (minutes)**. Billable time on each entry rounds up to it, for example to 15 minutes.
+7. Under **Recurring lines (the fee)**, click **Add a Line** for each recurring charge. Pick a **Product** from the catalog or type a **Description**, then set the **Quantity**, the **Unit price** (leave it empty to use the product's price) and how often it's **Billed**: **Monthly**, **Quarterly** or **Annual**.
+8. Optionally choose an **SLA** for the client's new tickets (see [SLA](#sla)), a **Priority** (lower goes first when several agreements apply), the **Renewal notice (days)**, and tick **Renews automatically**.
+9. Add any **Notes** and click **Save**.
+
+<Video title="Setting up a managed services agreement" summary="45–60s: open a client, Agreements tab, New Agreement, choose Managed services, untick All work types and pick two, set 10 hours a month and a default rate, add a monthly recurring line from the catalog, set Active and Save" />
+
+## Change, cancel or delete an agreement
+
+Click the agreement's name on the **Agreements** tab to open it, make your changes and click **Save**.
+
+- To end an agreement, set its **Status** to **Cancelled**. Agreements that have been active are cancelled rather than deleted, so time already billed under them stays explained.
+- A **Draft** agreement can be removed with **Delete Draft**.
+
+## How time is decided
+
+Every time entry on a ticket falls under **one** agreement, or none.
+
+1. Huxley looks at the agreements that apply on the day the work was done: active, within their term, at the ticket's client or an organization above it. The nearest organization comes first, then the lowest **Priority**, then the oldest.
+2. The first one that covers the entry (its work type, and its asset types if any are set) is used.
+3. If none covers it, the first **Time and materials** or **Project** agreement bills it.
+4. Otherwise the first agreement is used, and the work counts as outside its coverage.
 
 Each entry then gets an **outcome**:
 
 | Outcome | Meaning |
 |---|---|
-| Covered | Within coverage and the allowance |
-| Partly covered | The allowance ran out during it: the rest is billable |
-| Overage | Covered work, but the allowance is used up |
-| Billable | Outside coverage, or a time-and-materials or project agreement |
-| Not billable | The entry is marked non-billable |
-| No agreement | No agreement applies |
+| **Covered** | Within the agreement's coverage and allowance. |
+| **Partly covered** | The allowance ran out during this entry; the rest is billable. |
+| **Overage** | Covered work, but the allowance is already used up. |
+| **Billable** | Outside coverage, or under a time-and-materials or project agreement. |
+| **Not billable** | The entry is marked non-billable. |
+| **No agreement** | No agreement applies. Billing charges it at your default hourly rate. |
 
-**Allowances are used in order:** by the day worked, then by when the entry was logged. Logging earlier work later moves it ahead of later work. Billable minutes round up to the increment, and the amount is the hours times the work type's rate, or the default rate.
+Things to know:
 
-**Outcomes are worked out each time you look,** so edits to entries, agreements, rates or asset links show straight away. When billing arrives, invoicing will keep the outcomes it billed.
+- **Allowances are used in order** of the day worked, then when the entry was logged. Logging earlier work late moves it ahead of later work.
+- **Billable amounts** are the billable hours (rounded up to the billing increment) times the work type's rate, or the default rate.
+- **Outcomes are worked out each time you look**, so changes to time entries, agreements, rates or asset links show straight away. Once time is invoiced, the invoice keeps what it billed.
 
-**Where outcomes show up:**
-- On a ticket, each time entry shows its outcome, its agreement, and the billable time and amount.
-- On the client's Agreements tab, each active agreement shows this month's covered and billable time and amount, entry by entry.
-
-## A typical setup
-
-- A **time-and-materials agreement at your MSP** with your standard rates bills any client's work that nothing else covers.
-- A **managed agreement on each managed client** covers the work types in their plan.
-
-## Permissions
-
-- `agreement:read` at the client's organization: see its agreements, their usage, and how its tickets' time falls under them. Technicians and read-only users have it.
-- `agreement:manage`: add, change, cancel and delete agreements.
-
-Changes are audited (`agreement.created`, `.updated`, `.deleted`).
-
-## API
-
-- `/api/v1/agreements`:
-  - `GET` lists, filtered by `orgId`.
-  - `POST` takes `{ "orgId", "agreement": { … } }`.
-  - `GET`, `PUT` (with the `version` you read) and `DELETE` work on `/{id}`.
-- `GET /api/v1/agreements/{id}/usage?from=&to=`: the entries that fell under it, with totals (default: this month).
-- `GET /api/v1/tickets/{id}/time-coverage`: each time entry on a ticket, evaluated.
+On a ticket, each time entry shows its outcome, the agreement and the billable time and amount.
 
 ## SLA
 
-An agreement can name an **SLA policy**. While it's in force, new tickets at its client, and at organizations below, get that policy.
-- **Against assignments:** it applies unless a policy is set on an organization nearer the ticket. On the same organization, the agreement wins.
-- **Which agreement:** when several agreements bind policies, the nearest wins, then the lowest priority number.
-- **Existing tickets** keep the terms they were opened under.
+An agreement can name an **SLA** policy. While the agreement is in force, new tickets at its client, and at organizations below it, get that SLA.
+
+- An SLA set directly on an organization nearer the ticket wins. On the same organization, the agreement wins.
+- When several agreements name an SLA, the nearest wins, then the lowest priority number.
+- Existing tickets keep the SLA they were opened under.
+
+See [Service desk](servicedesk.md) for SLAs themselves.
 
 ## Renewals
 
-- **Notice:** once per term, when an active agreement is within its **renewal notice** (30 days by default) of its end date, Huxley announces `contract.renewal_due`. The event carries the agreement, its end date, days left and whether it renews automatically. Workflows can use it to remind account managers or open a renewal.
-- **Automatic renewal:** an agreement that **renews automatically** rolls on to a new term of the same length the day after it ends. Its allowances start afresh. Huxley announces `contract.renewed`, and the renewal is audited.
+- **Renewal notice:** once per term, when an active agreement comes within its **Renewal notice (days)** of its end date (30 by default), Huxley sends the `contract.renewal_due` event. A workflow can use it to remind the account manager or open a renewal.
+- **Renews automatically:** the agreement rolls on to a new term of the same length the day after it ends, and its allowances start again. Huxley sends `contract.renewed` and records the renewal in the audit log.
 
-## Billing previews
+## For administrators
 
-An agreement's usage can count only time on approved timesheets: pass `approvedOnly=true`, or turn on **Bill only approved time** in the timesheet settings (see [Timesheets](workforce.md#timesheets)).
+- **Your standard rate.** Time with no agreement is billed at the **Default hourly rate** in **Settings → Billing**. You don't need an agreement just to bill ordinary work. See [Invoicing](billing.md#for-administrators).
+- **A typical setup** is a **Managed services** agreement on each managed client covering the work types in their plan, with other work billed at your default rate or a client-specific **Time and materials** agreement.
+- **Agreements at your MSP.** The **Agreements** tab is only on client pages. To add an agreement at your MSP (for example a time-and-materials agreement that covers every client below it), use the API.
+- **Only approved time.** Two separate settings decide this. **Bill only approved time** under **Business → Timesheets** makes the agreement usage shown here count only time on approved timesheets. **Bill only time on approved timesheets** in **Settings → Billing** does the same for billing runs. Set them the same way. See [Timesheets](workforce.md#timesheets).
+- Changes are recorded in the audit log as `agreement.created`, `agreement.updated` and `agreement.deleted`.
+
+## API
+
+See the [API reference](https://docs.usehuxley.io/api/reference/) for the full schemas.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/agreements?orgId=` | Lists an organization's agreements. |
+| `POST /api/v1/agreements` | Adds one: `{ "orgId", "agreement": { … } }`. |
+| `GET`, `PUT`, `DELETE /api/v1/agreements/{id}` | Reads, changes (send the `version` you read) or deletes a draft. |
+| `GET /api/v1/agreements/{id}/usage?from=&to=` | The time entries that fell under it, with totals. Defaults to this month. Add `approvedOnly=true` to count only approved timesheets. |
+| `GET /api/v1/tickets/{id}/time-coverage` | Each time entry on a ticket, with its outcome. |
