@@ -1,40 +1,85 @@
-# Folders
+# Folders and tags
 
-Workflows, forms, scripts, datasets, [snippets](snippets.md), reports, report blocks, widgets and shared dashboards can each be organized into folders (personal dashboards stay out of them). Each kind has its own folders. On its list page, a folder's subfolders are the first rows of the table: click one to open it, and use the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`). **Folders / Flat list** switches between browsing folders and one list of everything below the folder (remembered in your browser, per list).
+Folders and tags keep the things you build in the Engine tidy. **Folders** file each kind of item, such as workflows or forms, in a tree, like folders on your computer. **Tags** are labels that cut across folders, such as "Onboarding" or "Microsoft 365", so you can find related items wherever they're filed.
 
+**Who this is for:** automation builders, and anyone browsing the Engine's lists.
+
+**Before you start:** you see a kind's folders if you can see that kind of item, and you change them if you can change it. See [Permissions](#permissions). Creating new tags needs permission to create, rename and delete tags (`tag:manage`).
+
+## How folders work
+
+- Workflows, forms, scripts, snippets, datasets, reports, report blocks, widgets and shared dashboards each have their **own folder tree**, on their list page under **Engine**. Personal dashboards stay out of folders.
 - **Folders belong to an organization** and can be nested. An item is in one folder of its kind and organization, or none.
-- **Permissions** are those of the items they hold, at the folder's organization:
+- **Deleting a folder never deletes an item.** What was in it moves up a level.
+- **The System folder** comes first in each tree. It holds the items installed from Huxley's built-in packs, each pack in a subfolder named after it, such as **System / ConnectWise Automate**. It and its pack folders can't be renamed, moved or deleted, and you can't add anything to them. You can still edit the items in them.
+- **The Packs folder** comes next, with a package icon. What other [packs](packs.md) install goes into **Packs / _pack name_**. These are ordinary folders: rename, move or delete them like any other (a later install makes them again if needed).
 
-  | Folders of | See them        | Make, rename, move, delete them; move items |
-  | ---------- | --------------- | ------------------------------------------- |
-  | Workflows  | `workflow:read` | `workflow:write`                            |
-  | Forms      | `form:submit`   | `form:manage`                               |
-  | Scripts    | `script:read`   | `script:manage`                             |
-  | Datasets   | `dataset:read`  | `dataset:manage`                            |
-  | Snippets   | `snippet:read`  | `snippet:manage`                            |
+## Browse folders
 
-- **New Folder** makes one in the folder you're in. In a folder, **Rename or Move** and **Delete Folder** change it. Deleting a folder moves what was in it up a level. It never deletes an item.
-- **Moving items:** drag a row onto a folder row or the breadcrumb, or tick several and press **Move To…** in the bar that appears.
-- **Search and filters** list every match in the folder you're in and below it, each labelled with its folder.
-- **The System folder** of each kind holds the items installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's always listed first, even before a built-in pack has installed anything of that kind (it's made then, in the installing organization). It and its pack folders can't be renamed, moved or deleted, and you can't add folders or other items to them. Built-in items stay where they are, but can still be edited as usual.
-- **Other packs:** what a pack installs goes into **Packs** / _pack name_, in each kind's tree, so the top level isn't crowded by installed packs. **Packs** is always listed after System, with a package icon, even while it's empty. Both are ordinary folders: rename, move or delete them like any other (a later install makes them again if needed). Folders made at the top level by earlier installs were moved under Packs.
-- **Counts include subfolders:** a folder row's number counts everything below it.
+1. Open a list, such as **Engine → Workflows**.
+2. Folders are the first rows of the table. Click one to open it. Each folder row counts everything below it.
+3. Use the breadcrumb above the title to go back up.
+
+**Folders** / **Flat list** (above the table, on the right) switches between browsing folders and one list of everything below the folder you're in. Huxley remembers your choice for each list.
+
+Searching or filtering lists every match in the folder you're in and below it, each labelled with its folder.
+
+<Screenshot alt="Engine → Workflows inside a folder: the breadcrumb above the title, subfolder rows with their item counts at the top of the table, workflow rows below with tags and a project chip, and the Folders / Flat list switch and New Folder button" />
+
+## Create, rename or delete a folder
+
+- **New folder:** open the folder you want it in, click **New Folder**, type the **Folder name** and click **Save**.
+- **Rename or move:** open the folder, click **Rename or Move**, change the **Folder name** or the folder it's **Inside**, and click **Save**.
+- **Delete:** open the folder and click **Delete Folder**. Its contents move up a level.
+
+## Move items into a folder
+
+- **Drag** a row onto a folder row, or onto a folder in the breadcrumb.
+- Or open a row's ⋮ menu and choose **Move To…**.
+- To move several, tick them and click **Move To…** in the bar that appears.
+
+<Video title="Organising workflows with folders and tags" summary="45s: on Engine → Workflows, make an Onboarding folder, drag two workflows into it, tick both and add the tag Microsoft 365, then filter the list by that tag" />
 
 ## Tags
 
-Workflows, forms, scripts, datasets, snippets, reports, report blocks, widgets and shared dashboards can also carry **tags**: the same shared tags as organizations, managed under **Settings → Fields & Tags** (anyone with `tag:manage` can make one). Tags cut across folders and organizations, and they aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too. Personal dashboards take no tags, as they stay out of folders and projects (`409`): share one first.
+Tags are shared across Huxley: the same tags as organizations use, managed under **Settings → Fields & Tags**. Tags aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
 
-- Each row shows its tags; click one to list just those. The **Tags** filter chooses several, with how many items carry each.
-- **+ Tag** on a row (when you point at it), or tick several and press **Tags…**: tick or untick tags for them. With `tag:manage`, **New tag** makes one as it's applied.
-- An item's own page (a form's **Edit** page) has a **Tags** button at the top, showing how many it has. It opens the same Tags drawer as the list: tick tags on and off, or add one by name (with `tag:manage`, a new tag).
-- Seeing and changing an item's tags takes the same permissions as its folders (the table above).
-- In files, tags travel by name: [Git sync](git-sync.md#what-s-written) and `huxley sync pull` write them as `tags` (a workflow's as `metadata.tags`), and `huxley sync push` and `huxley workflows push` set them from the files.
+- **One item from its list:** point at the row and click **+ Tag**, then tick or untick tags.
+- **Several items:** tick them and click **Tags…** in the bar that appears.
+- **From the item's own page:** click **Tags** at the top of its editor (it shows how many it has).
+- **A new tag:** with `tag:manage`, type it under **New tag** in the tags panel; it's made and applied at once.
 
-## Projects
+To find tagged items, click a tag on any row, or use the **Tags** filter to choose several. It shows how many items carry each.
 
-[Engine projects](engine-projects.md) group items you work on together, across kinds and folders. They sit beside folders: an item keeps its folder when it joins a project. Each row shows its project, and clicking it opens the project's page, which lists the project's items. **Add to Project…** and **Remove from Project** are in each row's ⋮ menu and in the bar for selected items.
+## Engine projects
 
-## API
+[Engine projects](engine-projects.md) group items you work on together, across kinds and folders. They sit beside folders: an item keeps its folder when it joins a project. Each row shows its project; click it to open the project's page. **Add to Project…** and **Remove from Project** are in each row's ⋮ menu and in the bar for selected items.
+
+## Reference
+
+### Permissions
+
+Folder permissions are those of the items they hold, at the folder's organization. Seeing and changing an item's tags takes the same permissions.
+
+| Folders of | See them | Make, rename, move, delete them; move items |
+| --- | --- | --- |
+| Workflows | `workflow:read` | `workflow:write` |
+| Forms | `form:submit` | `form:manage` |
+| Scripts | `script:read` | `script:manage` |
+| Datasets | `dataset:read` | `dataset:manage` |
+| Snippets | `snippet:read` | `snippet:manage` |
+| Reports, report blocks | `report:read` | `report:manage` |
+| Widgets, dashboards | `dashboard:read` | `dashboard:manage` |
+
+### Tags in files
+
+In files, tags travel by name: [Git sync](git-sync.md) and `huxley sync pull` write them as `tags` (a workflow's as `metadata.tags`), and `huxley sync push` and `huxley workflows push` set them from the files. Personal dashboards take no tags (`409`): share one first.
+
+### Addresses
+
+The folder you're in is in the address (`?folder=`).
+
+### API
 
 |                                        |                                                                                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |

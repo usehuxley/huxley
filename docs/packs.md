@@ -1,109 +1,137 @@
 # Packs
 
-A **pack** bundles integrations, workflows, forms, scripts, snippets, knowledge templates, workflow templates, datasets, compliance frameworks and advisory standards so they can be shared between instances, by Huxley, MSPs and the community (design doc §6.6, ADR-028). This page covers installing, exporting and signing packs, the built-in packs, and the format.
+A pack is a ready-made bundle of automation you can install into Huxley in one go: an integration with the workflows that use it, a form and the workflow it starts, or a whole process such as onboarding a new starter. Huxley publishes packs, and MSPs and the community can make their own and share them between Huxley servers.
 
-## Installing a pack
+**Who this is for:** administrators and automation builders who install, upgrade or share packs. The [For administrators](#for-administrators) section covers setting up registries and trusted keys on the server. Pack authors should also read [Writing packs](pack-authoring.md).
 
-In **Settings → Packs**, choose the organization, then upload a `.hxpack`. Before anything changes, you see the review:
+**Before you start:**
 
-- what it adds, and for each item whether it **adds** it, **updates** something this pack installed before, or **conflicts** with something else of the same key
-- **what's in each item**: **View** opens it as the pack has it, before anything is installed. A workflow shows on a read-only canvas (select a step for its settings) and as YAML, a form as it'll be filled in and as JSON, and scripts, snippets, integrations and the rest as their files. The API's review lists each item's `files` (path, language, text).
-- **where it connects**: the hosts of its integrations and of literal URLs in its HTTP and GraphQL steps
-- the **scripts** it adds, which run in sandboxes on your runners
-- **who signed it**, with a warning if it's unsigned or signed by a key this instance doesn't trust
+- You need to **install packs** (`pack:install`) in the organization you install into. Owners and administrators have it.
+- You also need permission to create each kind of thing the pack adds, such as **manage integrations** (`integration:manage`), **manage forms** (`form:manage`), **manage scripts** (`script:manage`), **manage datasets** (`dataset:manage`), **edit workflows** (`workflow:write`), and **manage engine projects** (`engine_project:manage`) for a pack that brings a project. A pack never lets you do more than you could by hand.
 
-Things to know about installing:
+## What a pack can contain
 
-- **Workflows arrive published, with their triggers switched off.** Only `manual` triggers stay on, so nothing runs on its own: switch a trigger on (select **Start** on the canvas, then **Starts runs**) and publish to put it to work. A workflow with problems, or one that calls an integration action the organization doesn't have, stays a draft to fix. Each version installed is noted "From pack …".
-- **Where they go:** a built-in pack's workflows go into a folder named after the pack inside the organization's System folder, and another pack's into a folder named after the pack inside a top-level **Packs** folder (see [Folders](folders.md)). Their forms, scripts, snippets and datasets are filed the same way, in each kind's own folders.
-- **Engine projects:** a pack can carry an [engine project](engine-projects.md) (its key, name and description) and the project's knowledge pages. The review's **Engine project** section says what happens:
-  - **Makes the project** when the organization has none with its key. The pack's items go in it, and its pages are written.
-  - **Puts the items in the project** when the organization has one with that key already. Its name and description stay as they are. Items already in another project stay there. Pages it doesn't have yet are added, and a page it has with the same slug stays as it is (**Stays**, "A page here already has this slug").
-  - An **archived** project with the key blocks the install until it's restored.
-  - Each page is listed with **Adds**, **Updates**, **No changes** or **Stays**, and **View** opens it as the pack has it (with **What changes** when it differs from the page here).
-- **Packs never overwrite** what they didn't install. A conflict blocks the install until you rename or remove the other item.
-- **Upgrading** (uploading a newer version) updates what the pack installed, in place:
-  - forms, scripts, snippets, reports and report blocks get a new published version, unless they're unchanged
-  - workflows get a new published version: triggers that are on in the live version stay on, and new ones arrive off
-  - integration specs are updated. When the pack's overlay differs from yours, the review shows both (under **View**) and you choose: tick **Replace this integration's overlay with the pack's**, or leave it unticked to keep yours. The API takes them as `replaceOverlays` (integration keys) when installing.
-  - the pack's templates are replaced, and its knowledge templates updated (keeping the category chosen here)
-  - dataset definitions are changed to match (new columns added); their rows are kept
-  - items an older version had and the new one doesn't are listed under **No longer in the pack**. They stay as they are; tick **Archive it** for a workflow, form, script or snippet you no longer want (`archiveRemoved`)
-  - **unpublished changes are kept:** a workflow, form, script or snippet with a draft that isn't published is left as it is, draft and all, and not upgraded. Tick **Replace them with the pack's version** to upgrade it anyway (`replaceDrafts`); drafts keep no history, so that draft is gone
-  - **your settings are kept:** a form's name, description and where it's offered (Action, portal), and a snippet's name and description, stay as you set them. Tick to take the pack's (`replaceSettings`); **View** shows both. A snippet's format always follows its content
-  - tags the installed version gave an item and the new one doesn't come off; tags you added stay
-  - **knowledge pages the pack wrote** are updated, unless they were changed here since (any save, or a rename, counts). Those stay as they are and the review says so ("Changed here since the pack installed it"). Pages a newer version no longer has stay too, listed as "No longer in the pack". Pages never have drafts, so there's nothing to choose: the pack's page is written only over its own, untouched copy
-  - the review marks items **changed here** since the pack installed them: published changes are replaced by a new version (yours stay in the history), and a knowledge template's changes are replaced
-- **What an upgrade changes:** each updated item says how many of its files change (or **No changes**), and **View** opens on **What changes**: every changed file as installed and as the pack has it, line by line (structured files are compared as YAML, so only real changes show; a workflow is compared as it'll be installed, triggers switched as they'll be). A workflow also shows what it changes in its inputs and outputs and the workflows that call it that would break; an integration, the actions added, removed, renamed or changed and the published workflows it would break. Items like that are marked **Breaking**. The API's review has these as each item's `changes`, `workflowImpact` and `integrationImpact`.
-- **Warnings before upgrading:** the review says when the version is **older** than the one installed or the **same** one, and when it's signed by **another key** than the installed version, or not signed when the installed one was (or isn't the built-in pack when the installed one was). Check with the publisher before going ahead.
-- **Newer versions:** an installed pack shows **Update available** when a built-in pack or a configured registry offers a newer version, and the built-in list's button says **Review the update to …**.
-- **Rolling back:** each version installed in an organization is kept (the five most recent). An installed pack offers **Roll Back to …** for the earlier ones: the earlier version is checked again and reviewed like any other (marked older than the one installed, with what would change), and **Roll Back** installs it. Items keep their own histories too. The API is `GET /api/v1/packs/history?orgId=` and `POST /api/v1/packs/history/{id}/review?orgId=`.
-- **Where versions came from:** each version a pack saves, and each workflow draft it adds, records the pack and its version. Version histories show it ("From Widgets 1.3.0"), and a workflow draft edited after install says so ("edited here").
-- **Permissions:** installing needs `pack:install` _and_ the permissions for what the pack adds (`integration:manage`, `form:manage`, `script:manage`, `dataset:manage`, `workflow:write`, and `engine_project:manage` for a pack with a project). A pack never lets anyone do more than they could by hand.
-- Installs are audited (`pack.installed`). Uploads are kept for a day, for reviewing.
+A pack can bring integrations, workflows, forms, scripts, snippets, reports and report blocks, dashboard widgets and dashboards, knowledge templates, workflow templates, dataset definitions, compliance frameworks, advisory standards, and an [engine project](engine-projects.md) with its knowledge pages.
 
-To trust your own or a partner's signing key, list it in the server config:
+It never contains connections, passwords or other secrets: after installing, you create your own [connections](integrations.md#connect-an-integration). Datasets come as their columns only, never their rows.
 
-```toml
-[packs]
-trusted_keys = ["hxfp_…"]
-```
+**Who made it.** Every pack shows one of these:
 
-Or set `HUXLEY_PACKS__TRUSTED_KEYS='["hxfp_…"]'` in the environment.
+- **Built in:** shipped inside Huxley itself.
+- **Signed, trusted:** signed by a publisher this Huxley server trusts, such as Huxley.
+- **Signed by an unknown key:** signed, but by a publisher your server doesn't know. Check with the publisher before installing.
+- **Unsigned:** nobody vouches for it. Install it only if you trust where it came from.
 
-The API is `POST /api/v1/packs/uploads?orgId=` (the raw file; it returns the review), `POST /api/v1/packs/uploads/{id}/install`, and `GET /api/v1/packs?orgId=`.
+## Install a pack
 
-## From a registry
+You can install a pack from a registry (an online catalog of packs) or from a `.hxpack` file. Either way, you see a full review of what it will do before anything changes.
 
-A **pack registry** is a folder of packs on a web server, with an index listing them (ADR-093). An MSP might host one for its own packs, and a community registry can host shared ones. Configure the registries an instance browses:
+### From a registry
 
-```toml
-[[packs.registries]]
-url = "https://packs.contoso.example/index.json"
-key = "hxfp_…"   # optional: the registry key's fingerprint; then its index must be signed by it
-```
+A **pack registry** is an online catalog of packs. Huxley's community registry is [packs.usehuxley.io](https://packs.usehuxley.io), and your MSP may host its own. Each registry your server is set up with appears as a card on **Settings → Packs**, listing its packs with their versions, who published them, whether they're signed by a trusted key, and whether they're installed here.
 
-Or `HUXLEY_PACKS__REGISTRIES='[{url="https://packs.contoso.example/index.json", key="hxfp_…"}]'`. With Docker Compose, set `HUXLEY_PACK_REGISTRIES` and `HUXLEY_PACK_TRUSTED_KEYS` in `.env` instead.
+1. Go to **Settings → Packs**. If you look after several organizations, choose the **Organization** to install into at the top right.
+2. Find the pack on its registry's card, choose a **Version** (the newest is first), and click **Review**.
+3. Read the review (see [Read the review](#read-the-review)) and click **Install**.
 
-The community registry is at [packs.usehuxley.io](https://packs.usehuxley.io), which shows its registry key and the key its packs are signed with. While Huxley is pre-release, it's there for testing.
+For integrations, **Engine → Integrations → Add Integration** lists the same registry packs; **Review** there opens the same review.
 
-Each registry gets a card in **Settings → Packs** listing its packs. For each one it shows:
+If no registry cards appear, your server has none set up. An administrator adds one in the server's configuration: see [Registries](#registries). Until then, you can download a pack from the registry's website and [install it from a file](#from-a-file).
 
-- the versions it offers, newest first;
-- who published it, and whether it's signed by a key this instance trusts;
-- what's installed in the organization, and when a newer version is available.
+<Screenshot alt="Settings → Packs with the Organization picker at the top right, the Installed here card listing two packs with Signed, trusted badges and one 'Update available' badge, and below it the packs.usehuxley.io registry card with a Signed index badge, listing Microsoft Graph and Slack each with a Version dropdown and a Review button" />
 
-**Review** downloads the version you pick and shows the same review as an upload, so everything above about installing applies. A registry adds two checks of its own:
+### From a file
 
-- **The download must match the index.** The index lists every pack's SHA-256, and a file that doesn't match is refused. So is a file whose manifest names a different pack or version.
-- **The index can be signed.** With `key` set, Huxley fetches `index.json.sig` and refuses the index unless the registry's key signed it, so nobody can swap packs or hashes in transit or on the server. Packs keep their own signatures too. Trust (`packs.trusted_keys`) is about who wrote a pack; the registry key is about where its list came from.
+1. Go to **Settings → Packs** and choose the **Organization**.
+2. Under **Install a pack**, choose the **Pack file** (a `.hxpack`) and click **Review**.
+3. Read the review and click **Install**.
 
-Indexes are cached for five minutes. The API is `GET /api/v1/packs/registry?orgId=` and `POST /api/v1/packs/registry/review?orgId=`, with `{ registry, key, version }`.
+### Read the review
 
-### Hosting a registry
+The review shows, before anything changes:
 
-Put your signed `.hxpack` files in a folder and index it:
+- **Who made it:** its key, publisher and trust badge, with a warning if it's unsigned or signed by an unknown key.
+- **What it adds:** every item, marked as added, updated (something this pack installed before) or a **conflict** with something else of the same key. **View** opens an item as the pack has it: a workflow on a read-only canvas and as YAML, a form as it will look, and other items as their files.
+- **Engine project:** if the pack brings one, whether it makes a new project or puts the items in the one you already have with that key, and each knowledge page it adds or updates.
+- **Where it connects:** the internet hosts its integrations and HTTP steps call.
+- **Scripts it adds:** these run in sandboxes on your [script runners](runners.md).
 
-```sh
-huxley pack index ./packs --base-url https://packs.contoso.example --name "Contoso packs" --key registry.key
-```
+**Conflicts block the install.** Packs never overwrite something they didn't install. If you already have something with the same key, rename or remove it first. An archived engine project with the pack's project key blocks it too, until you restore it.
 
-That checks each pack as an install would, then writes:
+<Screenshot alt="A pack review: the title 'Review ConnectWise Automate 1.1.0', a Signed, trusted badge, the What it adds list with an integration, two workflows and a dataset each with a View button, the Where it connects list showing one host, and the Install button" />
 
-- `index.json`: every version of every pack, with its SHA-256, size, signer and contents;
-- `index.json.sig`: the index's signature, written only with `--key`.
+### After installing
 
-Serve the folder over HTTPS from anything that serves static files: object storage, GitHub Pages, nginx. Re-run the command when you add a version, and keep old versions in the folder so instances can still review them.
+- **Workflows arrive published, with their automatic triggers switched off.** Nothing runs on its own until you choose. Only manual triggers are on. To put a workflow to work, open it, select **Start** on the canvas, switch on its trigger, and publish. A workflow with problems, or one that calls an integration action the organization doesn't have, stays a draft for you to fix.
+- **Where things go:** a built-in pack's items go in a folder named after the pack inside the organization's **System** folder; any other pack's go in a folder named after it inside a top-level **Packs** folder. See [Folders](folders.md).
+- **Connections:** integrations arrive **Not connected**. [Create a connection](integrations.md#connect-an-integration), using the connection name the pack's instructions give, if any.
+
+<Video title="Installing a pack from the registry" summary="45–60s: open Settings → Packs, pick ConnectWise Automate on the registry card, click Review, look through What it adds and Where it connects, Install, then open the installed workflow and switch on its schedule trigger" />
+
+## Upgrade a pack
+
+When a registry or a newer Huxley offers a newer version, the installed pack shows **Update available**. A built-in pack's button reads **Review the Update to** the new version.
+
+1. Click **Review** on the newer version (or upload the newer file).
+2. The review says **Upgrades** the installed version, and for each item how many of its files change, or **No changes**. **View** opens on **What changes**: each changed file, before and after, line by line. Items that could break workflows that use them are marked **Breaking**.
+3. Make any choices the review asks for (below), then click **Upgrade**.
+
+An upgrade updates what the pack installed, in place. Your own work is protected:
+
+- **Unpublished changes are kept.** A workflow, form, script or snippet with an unpublished draft is left alone, draft and all. Tick its **Replace them with the pack's version** box to upgrade it anyway; the draft is then lost.
+- **Your settings are kept.** A form's name, description and where it's offered, and a snippet's name and description, stay as you set them unless you tick to use the pack's.
+- **Your integration changes are kept.** If you renamed, grouped or hid an integration's actions, tick **Replace this integration's overlay with the pack's** only if you want the pack's versions instead.
+- **Triggers you switched on stay on.** New triggers arrive off.
+- **Changed here:** the review marks items you changed since the pack installed them. Their new published version replaces your changes, which stay in the item's history.
+- **Knowledge pages** the pack wrote are updated, unless they were changed here since; then yours stays.
+- **Items no longer in the pack** are listed and left as they are. Tick **Archive it** for a workflow, form, script or snippet you no longer want.
+- **Datasets** gain new columns and keep their rows.
+
+**Warnings.** The review warns when the version is **older** than the one installed, when it **reinstalls** the same version, and when it's signed by a **different key** from the installed version (or not signed when the installed one was). Check with the publisher before going ahead.
+
+## Roll back a pack
+
+Huxley keeps the five most recent versions installed in each organization. Under **Installed here**, click **Roll Back to** an earlier version. You get the usual review, marked as older than the one installed, and **Roll Back** installs it.
 
 ## Built-in packs
 
-Some packs ship inside the Huxley binary: `huxley/servicedesk-email`, the service desk's _Poll mailboxes_, _Email to ticket_ and _Email replies_ workflows, `huxley/servicedesk-dispatch`, its _Dispatch tickets_ workflow, `huxley/servicedesk-notifications`, which tells technicians about assignments, replies and SLAs, `huxley/servicedesk-chat`, which posts urgent tickets and missed SLAs to Slack or Teams, `huxley/servicedesk-search`, which embeds tickets for searching by meaning, and `huxley/knowledge-search`, which does the same for published articles, and `huxley/timesheet-reminders` (see [Timesheets](workforce.md#timesheets)). They ship inside the binary, so they're trusted by construction, and the review labels them **Built in**.
+These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-in packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
-Review one under **Settings → Packs → Built-in packs**. It's recorded as an installed pack, so when a newer Huxley ships a newer version, it arrives as an upgrade you review.
+| Pack | What it does |
+|---|---|
+| Service desk email (`huxley/servicedesk-email`) | Fetches mail for your service desk mailboxes, turns it into tickets and replies, and emails your replies back |
+| Service desk dispatch (`huxley/servicedesk-dispatch`) | Assigns new tickets by their queue's dispatch setting |
+| Service desk notifications (`huxley/servicedesk-notifications`) | Tells technicians about assignments, requester replies and SLA targets |
+| Service desk chat alerts (`huxley/servicedesk-chat`) | Posts urgent tickets and missed SLAs to Slack or Microsoft Teams |
+| Service desk search by meaning (`huxley/servicedesk-search`) | Embeds tickets so they can be searched by meaning |
+| Knowledge search by meaning (`huxley/knowledge-search`) | The same for published knowledge articles |
+| AI triage (`huxley/ai-triage`) | Suggests a queue, priority and skills for new client tickets |
+| AI ticket insights (`huxley/ai-ticket-insights`) | Keeps a short AI summary and suggested next step on each ticket |
+| AI auto-documentation (`huxley/ai-auto-documentation`) | Drafts a resolution note, a knowledge article and a time entry when a ticket is resolved |
+| AI sentiment (`huxley/ai-sentiment`) | Judges the tone of client messages for client health |
+| Satisfaction surveys (`huxley/csat`) | Asks requesters how it went when their ticket is resolved |
+| Net promoter surveys (`huxley/nps`) | Asks contacts the net promoter question every quarter |
+| Client health (`huxley/client-health`) | Scores each client's health every morning |
+| Change approvals (`huxley/change-approvals`) | Routes submitted changes to the change advisory board and client approvers |
+| Project scope approvals (`huxley/project-scope-approvals`) | Sends project scope changes to the client's approvers |
+| AI project status reports (`huxley/project-status-reports`) | Drafts a weekly status report for each active project |
+| Calendar sync (`huxley/calendar-sync`) | Reads people's busy time from Microsoft 365 or calendar feeds |
+| Timesheet reminders (`huxley/timesheet-reminders`) | Reminds people about unsubmitted or incomplete timesheets |
+| Skill gaps (`huxley/skill-gaps`) | Weekly report on skill gaps and expiring certifications |
+| Quote review (`huxley/quote-review`) | Sends quotes submitted for review to their reviewers |
+| Presales scoping (`huxley/presales-scoping`) | Drafts an opportunity's scope of work with AI |
+| Sales email logging (`huxley/sales-email-logging`) | Logs sales mailbox email as activities on deals |
+| Invoice review (`huxley/invoice-review`) | Sends invoices submitted for review to their reviewers |
+| Expense approval (`huxley/expense-approval`) | Sends expense reports to the person's team leads |
+| Receipt reading (`huxley/receipt-reading`) | Has AI read receipts added to expenses, for the person to confirm |
+| Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back |
+| Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |
+| MSP standards library (`huxley/advisory-standards`) | A starting library of standards to review clients against |
+| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due |
 
 ## Integration packs
 
-Integrations don't ship inside Huxley. Huxley publishes its own as packs in the community registry, [packs.usehuxley.io](https://packs.usehuxley.io), signed by its publisher key:
+Integrations don't ship inside Huxley. Huxley publishes them as packs in the community registry, [packs.usehuxley.io](https://packs.usehuxley.io), signed by Huxley's publisher key:
 
 - `huxley/msgraph`: Microsoft Graph, for Microsoft 365, Entra ID and Intune. Mailbox polling, calendar sync and the Microsoft 365 compliance tests use it.
 - `huxley/slack`: Slack.
@@ -111,105 +139,95 @@ Integrations don't ship inside Huxley. Huxley publishes its own as packs in the 
 - `huxley/immybot`: ImmyBot (see [ImmyBot](immybot.md)).
 - `huxley/quickbooks` and `huxley/xero`: accounting sync (see [QuickBooks Online](quickbooks.md) and [Xero](xero.md)).
 
-With the registry configured ([From a registry](#from-a-registry)), they're listed under **Integrations → From pack registries** and in **Settings → Packs**. Without one, for example on an instance with no internet access, download the `.hxpack` from the registry's site and upload it under **Settings → Packs**: the review is the same, and it's trusted once the publisher key is in `packs.trusted_keys`. Their source lives in the Huxley repository under `packs/`.
+On a server with no internet access, download the `.hxpack` from the registry's website and [install it from a file](#from-a-file). It shows as **Signed, trusted** once Huxley's publisher key is in your server's trusted keys (see [Trust a publisher key](#trust-a-publisher-key)).
 
-## Exporting a pack
+## Export a pack
 
-**Settings → Packs → Export a pack** bundles the organization's integrations (with their overlays), workflows (their drafts), forms, scripts, snippets, reports and report blocks (their published versions), knowledge templates (without their category) and datasets (their columns and primary key, never their rows) into an unsigned `.hxpack`. Connections, credentials and secrets are never included. Exporting needs `pack:install`, plus read access to what you export.
+To copy your own automation to another Huxley server, or share it:
 
-An [engine project's](engine-projects.md#making-a-pack-of-a-project) **Pack** tab exports the same way, with the project's items and everything they need found and ticked for you. With **Include project and knowledge pages** ticked (it is to start with), the pack also carries the project and its knowledge pages (`projectId` in the API).
+1. Go to **Settings → Packs** and choose the **Organization**.
+2. Under **Export a pack**, fill in the **Pack key** (`owner/name`, lowercase, such as `contoso/onboarding`), **Pack name**, **Version** (such as `1.0.0`), **Publisher** and **Description**.
+3. Tick the items to include.
+4. Click **Download Pack**.
 
-To sign it, use your key:
+The pack contains your workflows' drafts, the published versions of forms, scripts, snippets, reports and report blocks, integrations with their action changes, knowledge templates (without their category) and dataset definitions (never their rows). Connections and secrets are never included. A dashboard you choose brings the widgets it places and the datasets they read, when they belong to your organization.
 
-```sh
-huxley pack sign onboarding-1.0.0.hxpack --key contoso-packs.key
-```
+To export everything in an engine project, with everything it needs found and ticked for you, use the project's **Pack** tab instead: see [Make a pack of a project](engine-projects.md#making-a-pack-of-a-project).
 
-A dashboard you choose brings the library widgets it places and the datasets they read, when they're your organization's: install it elsewhere and it shows the same numbers. Widgets found from an organization above stay out; the installing organization needs its own.
+Exported packs are unsigned. To sign one, see [Signing](#signing-and-trust).
 
-The API is `POST /api/v1/packs/export`.
+## For administrators
 
-## The format
+These settings live in the Huxley server's configuration, not in the web app. See [Configuration](configuration.md) for where configuration goes.
 
-A `.hxpack` file is a zip:
+### Registries
 
-```text
-manifest.json              what it is, what it adds, and every file's SHA-256
-signature.json             optional: an Ed25519 + ML-DSA-65 signature over manifest.json
-integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
-workflows/<key>.yaml       an HWF workflow
-forms/<key>.yaml           a form document (kind: Form; spec: schema, ui, action_for, portal, portal_category)
-scripts/<key>.yaml         a script document (kind: Script; spec: language, parameters), with scripts/<key>.ps1, .py or .js
-snippets/<key>.yaml        a snippet document (kind: Snippet; spec: format, content) (see Snippets)
-reports/<key>.yaml         a report document (kind: Report; spec: record, page, parameters, data, blocks or template) (see Reports)
-report-blocks/<key>.yaml   a report block document (kind: ReportBlock; spec: blocks or template)
-widgets/<key>.yaml         a dashboard widget document (kind: Widget; spec: query, fixedRange, visual, size, portal)
-dashboards/<key>.yaml      a shared dashboard (kind: Dashboard; spec: range, cells), installed after the widgets it places
-kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags } (see Knowledge base)
-templates/<key>.yaml       a template, in the built-in templates' format
-datasets/<key>.json        a dataset its workflows write to: { name, description, tags, columns, primaryKey }
-frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog (see Compliance)
-standards/<key>.json       advisory standards: {"standards": [...]} (see Advisory)
-knowledge/<NN>-<slug>.md   the engine project's knowledge pages, in order (needs the manifest's project)
-docs/…                     anything you'd like to include for readers
-```
-
-The manifest's optional `project` is the engine project the items go in: `{ "key": "new-starters", "name": "New starters", "description": "…" }`. Its knowledge pages are `knowledge/<NN>-<slug>.md`, as [Git sync](git-sync.md#engine-projects) writes them: `NN` keeps their order (`01`, `02`, …), and each file starts with YAML frontmatter, the page's `title` (and its `slug`, if the file's name doesn't give it), then the page's markdown:
-
-```markdown
----
-title: Conventions
----
-- Keys are kebab-case.
-```
-
-Forms, scripts and snippets are documents with the same envelope as a workflow ([ADR-130](adr/0130-item-documents.md)): `apiVersion: usehuxley.io/v1`, `kind`, `metadata` (`key`, which must match the file's name, `name`, `description`, `tags`) and `spec`:
-
-```yaml
-apiVersion: usehuxley.io/v1
-kind: Form
-metadata:
-  key: new-starter
-  name: New starter
-  tags: [Onboarding]
-spec:
-  schema:
-    type: object
-    required: [name]
-    properties:
-      name: { type: string, title: Their name }
-  ui:
-    order: [name]
-  action_for: contact
-```
-
-`metadata.tags` are optional [tag](folders.md#tags) names. Installing adds them to the item, making any tag the instance doesn't have yet, and leaves tags people added there alone. Exporting writes each item's tags.
-
-The manifest's `key` is `<owner>/<name>` (lowercase, e.g. `contoso/onboarding`), and its `version` is semver. Because the manifest lists every file's hash and the signature covers the manifest's exact bytes, any change to any file is caught, knowledge pages and the project block included.
-
-**Reading a pack is strict.** It must be at most 20 MB and 500 files. Every path must stay in those folders, every listed file must be there with its hash, and there can be no files the manifest doesn't list.
-
-## Signing and trust
+Add the registries your server browses. With Docker Compose, set this in `.env`:
 
 ```sh
-huxley pack keygen --out contoso-packs.key     # keep this file secret
-# prints hxfp_…: the key's fingerprint, which instances trust
+HUXLEY_PACK_REGISTRIES='[{url="https://packs.usehuxley.io/index.json", key="hxfp_…"}]'
+```
+
+Otherwise, in the configuration file:
+
+```toml
+[[packs.registries]]
+url = "https://packs.contoso.example/index.json"
+key = "hxfp_…"   # optional: the registry key's fingerprint; the index must then be signed by it
+```
+
+or the environment variable `HUXLEY_PACKS__REGISTRIES` with the same value as above. [packs.usehuxley.io](https://packs.usehuxley.io) shows its registry key and the key its packs are signed with. While Huxley is pre-release, it's there for testing.
+
+A registry adds two checks to every install:
+
+- **The download must match the index.** The index lists each pack's SHA-256 hash, and a file that doesn't match, or whose manifest names a different pack or version, is refused.
+- **The index can be signed.** With `key` set, Huxley fetches `index.json.sig` and refuses the index unless the registry's key signed it, so nobody can swap packs or hashes in transit or on the server. The registry card then shows **Signed index**.
+
+The registry key is about where the list came from; trusted keys (below) are about who wrote each pack. Indexes are cached for five minutes.
+
+### Trust a publisher key
+
+To show a publisher's packs (your own, a partner's, or Huxley's on an offline server) as **Signed, trusted**, add their key fingerprint. With Docker Compose, in `.env`:
+
+```sh
+HUXLEY_PACK_TRUSTED_KEYS='["hxfp_…"]'
+```
+
+Or in the configuration file:
+
+```toml
+[packs]
+trusted_keys = ["hxfp_…"]
+```
+
+or `HUXLEY_PACKS__TRUSTED_KEYS='["hxfp_…"]'`.
+
+### Host your own registry
+
+A registry is just a folder of signed `.hxpack` files with an index, served over HTTPS from anything that serves static files: object storage, GitHub Pages or nginx.
+
+```sh
+huxley pack index ./packs --base-url https://packs.contoso.example --name "Contoso packs" --key registry.key
+```
+
+This checks each pack as an install would, then writes `index.json` (every version of every pack, with its SHA-256, size, signer and contents) and, with `--key`, `index.json.sig`. Re-run it when you add a version, and keep old versions in the folder so servers can still review them.
+
+## Technical details
+
+### Signing and trust
+
+```sh
+huxley pack keygen --out contoso-packs.key        # keep this file secret
+# prints hxfp_…: the key's fingerprint, which servers trust
 huxley pack fingerprint --key contoso-packs.key   # prints it again later
+huxley pack sign onboarding-1.0.0.hxpack --key contoso-packs.key   # sign or re-sign a pack
 ```
 
-Signatures are hybrid: Ed25519 and ML-DSA-65, a post-quantum algorithm, and both must verify (ADR-120). A signature stays sound as long as either algorithm holds. The public key travels inside each signature; instances only need its fingerprint (`hxfp_…`, a SHA-256 of the public key).
+`huxley pack sign` also takes `--publisher` (default: the manifest's publisher) and `--out` (default: in place).
 
-A pack is one of:
+Signatures are hybrid: Ed25519 and ML-DSA-65, a post-quantum algorithm, and both must verify (ADR-120). The public key travels inside each signature; servers only need its fingerprint (`hxfp_…`, a SHA-256 of the public key). A broken signature fails outright.
 
-- **trusted**: signed by a key the instance trusts (Huxley's, or one in `packs.trusted_keys`)
-- **signed by an unknown key**
-- **unsigned**
-
-A broken signature fails. Installing any pack shows what it adds and needs an admin's approval, and packs that aren't trusted say so.
-
-## Building one
-
-For what makes a good pack (keys, versions, upgrades, what to leave out), see [Writing packs](./pack-authoring.md).
+### Building a pack from a folder
 
 Make a folder with `pack.yaml`, which is the manifest without `files`, and the content folders:
 
@@ -232,5 +250,70 @@ project:              # optional: an engine project, with knowledge/<NN>-<slug>.
 ```sh
 huxley pack build ./hello --out hello.hxpack --key contoso-packs.key
 huxley pack inspect hello.hxpack --trust hxfp_…
-huxley pack sign hello.hxpack --key contoso-packs.key   # sign (or re-sign) an existing pack
 ```
+
+Without a Huxley server installed, the standalone `huxley-pack` command takes the same subcommands; see [Writing packs](pack-authoring.md#test-it).
+
+### The format
+
+A `.hxpack` file is a zip:
+
+```text
+manifest.json              what it is, what it adds, and every file's SHA-256
+signature.json             optional: an Ed25519 + ML-DSA-65 signature over manifest.json
+integrations/<key>.yaml    an OpenAPI spec (plus optional <key>.overlay.json)
+workflows/<key>.yaml       an HWF workflow
+forms/<key>.yaml           a form document (kind: Form; spec: schema, ui, action_for, portal, portal_category)
+scripts/<key>.yaml         a script document (kind: Script; spec: language, parameters), with scripts/<key>.ps1, .py or .js
+snippets/<key>.yaml        a snippet document (kind: Snippet; spec: format, content)
+reports/<key>.yaml         a report document (kind: Report)
+report-blocks/<key>.yaml   a report block document (kind: ReportBlock)
+widgets/<key>.yaml         a dashboard widget document (kind: Widget)
+dashboards/<key>.yaml      a shared dashboard (kind: Dashboard), installed after the widgets it places
+kb-templates/<key>.yaml    a knowledge template: { name, description, title, body, visibility, tags }
+templates/<key>.yaml       a workflow template
+datasets/<key>.json        a dataset definition: { name, description, tags, columns, primaryKey }
+frameworks/<key>.json      a compliance framework: a Huxley framework document or an OSCAL catalog
+standards/<key>.json       advisory standards: {"standards": [...]}
+knowledge/<NN>-<slug>.md   the engine project's knowledge pages, in order (needs the manifest's project)
+docs/…                     anything you'd like to include for readers
+```
+
+- The manifest's `key` is `<owner>/<name>` (lowercase), and its `version` is semver.
+- The optional `project` is the engine project the items go in: `{ "key", "name", "description" }`. Its knowledge pages start with YAML frontmatter giving the page's `title` (and `slug`, if the file name doesn't give it), then the page's markdown; `NN` keeps their order.
+- Forms, scripts and snippets are documents with the same envelope as a workflow (ADR-130): `apiVersion: usehuxley.io/v1`, `kind`, `metadata` (`key`, which must match the file name, `name`, `description`, `tags`) and `spec`.
+- `metadata.tags` are [tag](folders.md#tags) names. Installing adds them, making any tag the server doesn't have yet, and leaves tags people added alone; an upgrade takes off tags the new version no longer gives.
+- **Reading a pack is strict:** at most 20 MB and 500 files; every path must be in the folders above; every listed file must be there with its hash; and no unlisted files are allowed. Because the signature covers the manifest's exact bytes and the manifest lists every file's hash, any change to any file is caught.
+
+```yaml
+# forms/new-starter.yaml
+apiVersion: usehuxley.io/v1
+kind: Form
+metadata:
+  key: new-starter
+  name: New starter
+  tags: [Onboarding]
+spec:
+  schema:
+    type: object
+    required: [name]
+    properties:
+      name: { type: string, title: Their name }
+  ui:
+    order: [name]
+  action_for: contact
+```
+
+### API
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/packs?orgId=` | Installed packs |
+| `POST /api/v1/packs/uploads?orgId=` | Upload a `.hxpack` (the raw file); returns the review |
+| `POST /api/v1/packs/uploads/{id}/install` | Install a reviewed upload; takes `replaceOverlays`, `replaceDrafts`, `replaceSettings` and `archiveRemoved` for the upgrade choices |
+| `GET /api/v1/packs/registry?orgId=` | The configured registries and their packs |
+| `POST /api/v1/packs/registry/review?orgId=` | Review a registry pack (`{ registry, key, version }`) |
+| `GET /api/v1/packs/history?orgId=`, `POST /api/v1/packs/history/{id}/review?orgId=` | Earlier versions, for rolling back |
+| `POST /api/v1/packs/export` | Export a pack |
+
+The review lists each item's `files`, and for upgrades its `changes`, `workflowImpact` and `integrationImpact`. Installs are audited as `pack.installed`. Uploads are kept for a day, for reviewing.

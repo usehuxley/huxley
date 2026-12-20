@@ -1,6 +1,14 @@
 # Writing packs
 
-A pack shares automation between Huxley instances: an integration with the workflows that use it, a form and the workflow it starts, or a whole onboarding process. This guide covers making one others can install with confidence. [Packs](./packs.md) covers the format and the commands.
+A pack shares automation between Huxley servers: an integration with the workflows that use it, a form and the workflow it starts, or a whole onboarding process. This guide is about making a pack that others can review and install with confidence, and upgrade safely later.
+
+**Who this is for:** automation builders and developers who publish packs for their own clients, partners or the community. To install packs, see [Packs](packs.md), which also covers the file format and the commands.
+
+**Before you start:**
+
+- To export a pack from Huxley you need to **install packs** (`pack:install`) and read access to what you export.
+- To build and sign packs from a folder you need the `huxley` command, or the standalone `huxley-pack` command (see [Test it](#test-it)).
+- A test organization, or a test server, to install your pack into before you share it.
 
 ## Shape it
 
@@ -16,7 +24,7 @@ A pack shares automation between Huxley instances: an integration with the workf
 
 ## Integrations and their overlays
 
-An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take from the vendor as it is. How Huxley presents and calls it goes in an optional **overlay** beside it, `integrations/<key>.overlay.json` (see [your edits (overlays)](integrations.md#your-edits-overlays)):
+An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take from the vendor as it is. How Huxley presents and calls it goes in an optional **overlay** beside it, `integrations/<key>.overlay.json` (see [Tidy up the actions](integrations.md#tidy-up-the-actions)):
 
 ```json
 {
@@ -38,7 +46,7 @@ An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take fr
 }
 ```
 
-- **`actions`**, by operation key: a friendlier `name`, a `description`, a `group` for the action picker, `hidden` to leave it out of the picker (it still works where it's used), and `pagination` so `all_pages` and `each_page` can follow a list action's pages. The styles are `next_url`, `link_header`, `cursor`, `page`, `offset` and `relay`, each with `items`, `has_more`, `stop_when` and `headers` (see [Pagination](integrations.md#your-edits-overlays)). **Detect** on the action's Edit form, on a test instance, gives a starting point.
+- **`actions`**, by operation key: a friendlier `name`, a `description`, a `group` for the action picker, `hidden` to leave it out of the picker (it still works where it's used), and `pagination` so `all_pages` and `each_page` can follow a list action's pages. The styles are `next_url`, `link_header`, `cursor`, `page`, `offset` and `relay`, each with `items`, `has_more`, `stop_when` and `headers` (see [Paging styles](integrations.md#paging-styles)). **Detect** under the action's **Edit** on a test server gives a starting point (see [Set up paging for a list action](integrations.md#set-up-paging-for-a-list-action)).
 - **`rateLimit`**: the most calls per connection in a window, which steps then wait for instead of hitting the vendor's limit.
 - **Ship one with every list action's paging set**, even where the importer guessed it, so it doesn't depend on the guess, and names and groups that read well in the picker: installers see your overlay first.
 
@@ -46,7 +54,7 @@ A new install gets your overlay. Installers can then edit theirs, so on an upgra
 
 ## Declaring events
 
-If the vendor can call back when something happens, declare its events in the overlay, under `events` (or in the spec as a top-level `x-huxley-events`; the overlay's wins). Each connection then gets its own inbound URL, and workflows react with `integration_event` triggers (see [integration events](integrations.md#integration-events)). The schema is [`schemas/integration-events/v1.json`](../schemas/integration-events/v1.json).
+If the vendor can call back when something happens, declare its events in the overlay, under `events` (or in the spec as a top-level `x-huxley-events`; the overlay's wins). Each connection then gets its own inbound URL, and workflows react with `integration_event` triggers (see [Receive events from another system](integrations.md#receive-events-from-another-system) and [How events are handled](integrations.md#how-events-are-handled)). The schema is [`schemas/integration-events/v1.json`](https://github.com/usehuxley/huxley/tree/main/schemas/integration-events).
 
 ```json
 {
@@ -218,11 +226,13 @@ The app registration needs the permission for each resource (`User.Read.All`, `G
 
 ## From an engine project
 
-If the pack's items are an [engine project](engine-projects.md), open the project's **Pack** tab. It lists the project's items and everything they need (the scripts they run, the workflows they call, their forms, snippets, datasets, integrations and knowledge templates), ticks what this organization has of them, and says what the installer will need: built-in packs, items it can't bring, and the variables to set. Fill in the pack's key, name and version and **Download Pack**. See [making a pack of a project](engine-projects.md#making-a-pack-of-a-project).
+If the pack's items are an [engine project](engine-projects.md), open the project under **Engine → Studio** and choose its **Pack** tab. It lists the project's items and everything they need (the scripts they run, the workflows they call, their forms, snippets, datasets, integrations and knowledge templates), ticks what this organization has of them, and says what the installer will need: built-in packs, items it can't bring, and the variables to set. Fill in the **Pack key**, **Pack name** and **Version** and click **Download Pack**. See [making a pack of a project](engine-projects.md#making-a-pack-of-a-project).
+
+<Screenshot alt="An engine project's Pack tab in Engine → Studio: the Pack key, Pack name, Version, Publisher and Description fields, the list of the project's items and what they need with tickboxes, the Include project and knowledge pages tickbox, the Before you download notes listing variables to set, and the Download Pack button" />
 
 **Include project and knowledge pages** (ticked to start with) puts the project in the pack too: its key, name and description in the manifest's `project`, and its knowledge pages as `knowledge/<NN>-<slug>.md`. Installers then get the project, with the items in it and its pages as the context for their assistant. Keep the pages about the automation (what it's for, its conventions, what to watch out for), not about one customer: they go to everyone who installs the pack. In a pack's source folder, add the `project` block to `pack.yaml` and the pages under `knowledge/` (see [the format](packs.md#the-format)).
 
-**Settings → Packs → Export a pack** does the same for items you pick one by one. Either way, datasets go in as their columns and primary key, never their rows.
+**Settings → Packs**, under **Export a pack**, does the same for items you pick one by one (see [Export a pack](packs.md#export-a-pack)). Either way, datasets go in as their columns and primary key, never their rows.
 
 ## Make it safe to review
 
@@ -280,4 +290,4 @@ Publish the fingerprint it prints (`hxfp_…`) where installers can check it: yo
 ## Share it
 
 - **With a few instances:** send the `.hxpack`, which they upload.
-- **With many,** or your own clients: host a registry. It's a folder on any static web server, indexed with `huxley pack index` (see [Hosting a registry](./packs.md#hosting-a-registry)).
+- **With many,** or your own clients: host a registry. It's a folder on any static web server, indexed with `huxley pack index` (see [Host your own registry](packs.md#host-your-own-registry)).

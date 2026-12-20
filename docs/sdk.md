@@ -1,10 +1,23 @@
 # TypeScript SDK
 
-`@usehuxley/sdk` writes workflows in TypeScript. They compile to HWF, the same format the visual editor saves, so they run the same way, open on the canvas, and sync with `huxley workflows` (ADR-016). The engine only ever runs HWF.
+The TypeScript SDK lets developers write Huxley workflows as code, with an editor's autocomplete and type checking, instead of in the visual editor. What you write compiles to the same workflow format the visual editor saves, so the result runs the same way, opens on the canvas, and can be edited there too.
 
-HWF `usehuxley.io/v1` is frozen: later changes only add (ADR-042). The SDK's types are generated from the published schema, so a workflow that compiles today keeps compiling and running.
+**Who this is for:** developers and automation builders comfortable with TypeScript, Git and the command line. If you build workflows in the browser, you don't need this page: see [Workflows](workflows.md).
 
-## A workflow
+**Before you start:**
+
+- Node.js 24 or later. It runs TypeScript directly, so there's no compile step or bundler.
+- The `huxley` command-line tool, for validating, testing and publishing.
+- An API token (your profile → **API tokens**) with **view workflows** (`workflow:read`), **edit workflows** (`workflow:write`) and, to publish, **publish workflows** (`workflow:publish`).
+- The SDK package, `@usehuxley/sdk`, lives in the Huxley repository under `packages/sdk`. It isn't published to npm yet, so reference it from a checkout of the repository.
+
+## How it fits together
+
+Huxley runs workflows written in **HWF**, the Huxley Workflow Format (`usehuxley.io/v1`), a YAML or JSON document. The SDK is a set of TypeScript functions that produce HWF. You write `*.workflow.ts` files, build them to HWF, and publish the result with `huxley workflows push`, just like hand-written HWF files (see [Workflows as code](workflows.md#workflows-as-code)).
+
+HWF `usehuxley.io/v1` is frozen: later changes only add to it (ADR-042). The SDK's types are generated from the published schema, so a workflow that compiles today keeps compiling and running.
+
+## Write a workflow
 
 ```ts
 // greet.workflow.ts
@@ -32,51 +45,57 @@ export default workflow({
 });
 ```
 
-- **`step(id, type, fields)`** makes any step. `type` is one of HWF's step types, and `fields` is typed for it, so your editor completes and checks them.
-- **Control flow:** `when` (if), `choose` (switch), `forEach`, `parallel` and `attempt` (try, with `catch` and `finally`).
-- **Triggers:** `trigger.manual()`, `trigger.schedule({ cron | interval })`, or `trigger.of(type, fields)` for any trigger type.
-- **Inputs:** `defineInputs({ … })` with `input.string | integer | number | boolean | array | object`. Inputs are required unless `.optional()`. It returns the JSON Schema and a reference to each input.
+## Build and publish
 
-## Expressions
+Name files `*.workflow.ts` (one workflow, or a list of them, as the default export) and `*.form.ts`. Then:
 
-Steps read each other through `{{ … }}` expressions ([Expressions](expressions.md)). The SDK writes them for you:
+```sh
+huxley-sdk build src --out dist --forms dist-forms   # TypeScript → HWF JSON
+huxley workflows validate dist                       # check them, without a server
+huxley workflows test dist                           # fixture tests (*.test.yaml next to them)
+huxley workflows push dist --publish                 # save and publish them
+```
+
+`huxley workflows build [src] --out dist [--forms dir]` runs the project's `huxley-sdk build` for you, for pipelines that already use the `huxley` command.
+
+- **The output is deterministic:** the same sources always give the same bytes, so builds diff cleanly in Git.
+- **Folders:** workflows keep their source folders, so `push` files them into the same [folders](folders.md). Each file is named by its workflow's key, and the same key twice is an error.
+- **CI:** [`examples/sdk/github-actions.yml`](https://github.com/usehuxley/huxley/tree/main/examples/sdk) builds, validates, tests and diffs pull requests, and publishes pushes to `main`.
+
+## Example project
+
+[`examples/sdk`](https://github.com/usehuxley/huxley/tree/main/examples/sdk) has the built-in timesheet reminders pack rewritten with the SDK. A test checks that they compile to exactly the pack's YAML. Copy the folder to start a repository of your own.
+
+## Reference
+
+### Steps and control flow
+
+- **`step(id, type, fields)`** makes any step. `type` is one of HWF's step types (see the [step reference](workflows.md)), and `fields` is typed for it, so your editor completes and checks them.
+- **Control flow:** `when(id, condition, then, otherwise?)` (if), `choose` (switch), `forEach`, `parallel` and `attempt` (try, with `catch` and `finally`).
+- **Triggers:** `trigger.manual()`, `trigger.schedule({ cron | interval, inputs? })`, or `trigger.of(type, fields)` for any trigger type, such as `trigger.of('event', { … })`.
+- **Inputs:** `defineInputs({ … })` with `input.string | integer | number | boolean | array | object`. Inputs are required unless `.optional()`. It returns the JSON Schema (`.schema`) and a reference to each input (`.refs`).
+- **`workflow({ key, name, description?, tags?, triggers?, inputs?, steps, outputs?, onError?, onSuccess?, onCancel?, finally?, settings? })`** returns the HWF document. `onError`, `onSuccess`, `onCancel` and `finally` are the completion handlers (shown on the canvas as **On failure**, **Always** and so on).
+
+### Expressions
+
+Steps read each other's results through `{{ … }}` [expressions](expressions.md). The SDK writes them for you:
 
 | Write | Becomes |
 |---|---|
 | `ref.steps.fetch.output.body.items[0]` | `{{ steps.fetch.output.body.items[0] }}` |
 | `ref.at('person').email` (a loop variable) | `{{ person.email }}` |
-| ``text`Hello ${ref.inputs.name}` `` (or a template string) | `Hello {{ inputs.name }}` |
+| ``text`Hello ${ref.inputs.name}` `` | `Hello {{ inputs.name }}` |
 | ``expr`${ref.steps.find.output.people} \| length` `` | `{{ steps.find.output.people \| length }}` |
 
 A reference used as a whole value becomes `{{ path }}`. Inside `expr`, references are bare paths in one expression, and other values are inlined as JSON. Raw `{{ … }}` text works anywhere too.
 
-## Forms
+### Forms
 
-`form({ key, name, fields })` with `field.text | email | date | choice | choices | number | yesNo` makes a pack form (`forms/<key>.yaml`, a `kind: Form` document). Fields can be shown only for certain answers (`showIf`), offered as an Action (`actionFor`), or offered in the client portal (`portal`, `portalCategory`).
+`form({ key, name, description?, fields, actionFor?, portal?, portalCategory? })` makes a [form](forms.md) document (`kind: Form`), written to the `--forms` folder. Fields are `field.text | email | date | choice | choices | number | yesNo`, each with `label`, `help`, `placeholder` and `required`, and `showIf: { field, equals: [...] }` to show a field only for certain answers. `actionFor` offers it as an Action on a `client`, `contact` or `ticket`; `portal` offers it in the client portal.
 
-## Building and publishing
+### Typed integration actions
 
-Name files `*.workflow.ts` (one workflow, or a list, as the default export) and `*.form.ts`. Then:
-
-```sh
-huxley-sdk build src --out dist --forms dist-forms   # TypeScript → HWF JSON
-huxley workflows validate dist                       # check them
-huxley workflows test dist                           # fixture tests (*.test.yaml next to them)
-huxley workflows push dist --publish                 # sync with the server
-```
-
-- **Node 24 runs the TypeScript directly:** no compile step or bundler is needed.
-- **The output is deterministic:** the same sources always give the same bytes, so builds diff cleanly in Git.
-- **Folders:** workflows keep their source folders, so `push` files them into the same [folders](workflows.md#folders). Each file is named by its workflow's key, and the same key twice is an error.
-- **Git sync:** CI can build and push in the same pipeline ([Publishing from Git](workflows.md#publishing-from-git)). Add `pnpm install` and `pnpm build` before `validate`.
-
-## Examples
-
-[`examples/sdk`](../examples/sdk) has the built-in timesheet reminders pack written with the SDK. A test checks that they compile to exactly the pack's YAML. Copy the folder to start a repository of your own.
-
-## Typed integration actions
-
-`huxley workflows codegen` writes TypeScript for the organization's integration actions: each action's input and output types, and a builder that makes its `integration.action` step.
+`huxley workflows codegen` writes TypeScript for the organization's [integration](integrations.md) actions: each action's input and output types, and a builder that makes its `integration.action` step.
 
 ```sh
 huxley workflows codegen --out integrations.ts   # uses HUXLEY_SERVER, HUXLEY_TOKEN, HUXLEY_ORG
@@ -102,5 +121,3 @@ export default workflow({
 - **Types:** inputs are checked against the action's parameters and body. Values may also be expressions (a reference, or `{{ … }}`). The output types (`MsgraphListUsersOutput`, …) describe what the action returns.
 - **Step options** such as `retry`, `timeout`, `if`, `connection` and `all_pages` go in the third argument.
 - **Commit the file**, and run codegen again when integrations change. The types follow the integration versions the organization uses (its own, or the nearest above it).
-
-`huxley workflows build [src] --out dist` runs the project's `huxley-sdk build`, for pipelines that already use the `huxley` command.

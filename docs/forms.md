@@ -1,37 +1,178 @@
 # Forms
 
-A form is a set of questions people answer to start workflows (design doc §6.8). Find forms under **Forms**: fill one in, or create and edit them with `form:manage`.
+A form is a set of questions people answer to start a workflow. Someone fills it in, and Huxley passes their answers to every workflow that listens for that form. Use forms for requests such as "New starter", "Reset MFA" or "Laptop request", so the person asking gives the workflow exactly what it needs.
 
-## Building a form
+**Who this is for:** automation builders who create forms, and technicians who fill them in. Forms can also be offered to your clients' contacts in the [client portal](portal.md) and through public links.
 
-A form's editor is laid out like the workflow editor. The form is drawn on a canvas, as people will see it, with a side panel on the right.
+**Before you start:**
 
-- **Add a field:** click **Add a Field** at the bottom, or a **+** between two fields. The side panel lists the kinds of answer to pick from: text, long text, email, secret, number, whole number, date, date and time, checkbox, choice, or multiple choice.
-- **Edit a field:** click it. The side panel shows its label, type, whether it's required, help text and a placeholder, its choices (fixed, or from an integration), and when it's shown.
-- **Move a field:** drag it, or select it and use its arrows. Its tools also **Duplicate** and remove it.
-- **Form settings:** with nothing selected (or after clicking the form's title on the canvas), the side panel shows its details and any fields that need fixing.
-- **Preview:** switch the canvas to **Preview** to fill the form in as people will. Fields shown only for some answers come and go; nothing is submitted.
+- To fill in forms you need permission to fill in forms (`form:submit`). Technicians usually have it.
+- To create, change, publish, archive or delete forms you need permission to create and change forms (`form:manage`).
+- A form only does something once a [workflow](workflows.md) has a form trigger for it. You can build the form first and the workflow after.
 
-Each field has a **name in workflows**, which a workflow reads as `inputs.<name>`. It's made from the label until you change it, and uses lowercase letters, digits and underscores.
+## How forms work
 
-**Code** (next to **Design** and **Preview** at the canvas's top right) shows the definition behind the fields as YAML (`schema` and `ui`, as in the form's [file](adr/0130-item-documents.md)), with a live preview beside it, for anything the designer doesn't cover, such as `minLength`, `pattern` or `minimum`. The designer keeps those settings when you switch back to **Design**.
+- **Fields** are the questions: text, numbers, dates, choices and so on. **Layout** items (headers, dividers and callouts) sit between them and ask nothing.
+- **Drafts and versions.** Your changes to the fields are a **draft** until you publish them. People always fill in the latest **published version**, so you can work on a form without disturbing anyone. A new form can't be filled in until its first version is published.
+- **Where it's offered.** Every form can be filled in from **Engine → Forms**. You can also offer it as an **Action** on a client, contact or ticket page, in the client portal, or through a public link.
+- **What happens on submit.** Huxley checks the answers, then starts every published workflow in the form's organization that has a trigger for the form. Each submission is kept with the runs it started.
 
-**Submissions** and **Versions** open from the editor's top bar; **Public links** is in its **…** menu, along with **Fill It In**, **Archive**, **Restore** and **Delete…**. Deleting a form removes its versions, links and submissions too. It's refused while an active workflow has a form trigger on it: the confirmation lists which, and archiving them first lets it go (`DELETE /api/v1/forms/{id}`, 409 with `usedBy`).
+## Fill in a form
 
-### Drafts and versions
+1. Go to **Engine → Forms**.
+2. Click the form's name.
+3. If you look after more than one organization, choose who it's **For**: your own organization or a client below it.
+4. Answer the questions and click **Submit**.
 
-The fields are a **draft** until they're published, like a workflow ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)):
+Huxley shows the workflow runs it started, or says **Saved. No workflows are listening for this form yet.** if none are set up. If an answer is wrong, the problem is shown next to its field.
 
-- **Save Draft** keeps the fields without changing what people fill in.
-- **Publish** makes the saved fields the next version, with optional release notes. That version is what's filled in: on the Forms page, as an Action, in the client portal and through public links. Each submission records the version it answered.
-- A new form can't be filled in, or offered as an Action or in the portal, until it's published.
-- Its name, description, and where it's offered (**Details**, in the side panel when no field is selected) change at once, without a version.
+You can filter the list with **Shown In** (**Client portal**, **Actions on records**, **Staff only**) and **Status** (**Active**, **Archived**).
 
-The API is `PUT /api/v1/forms/{id}/draft` (with the `revision` you loaded), `POST /api/v1/forms/{id}/publish`, `GET /api/v1/forms/{id}/versions`, and `PUT /api/v1/forms/{id}` for the details. Creating with `"publish": true` publishes version 1 at once.
+<Screenshot alt="Engine → Forms list showing the System and Packs folders first, then forms with their Version, Shown in (Portal and Action on chips) and Updated columns, and the New Form button at the top right" />
 
-## Definition
+## Create a form
 
-A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
+1. Go to **Engine → Forms** and click **New Form**.
+2. Type a **Name**. The **Key** is made from it as you type; it's how workflows and packs refer to the form, so change it now if you want a different one.
+3. If you work in several organizations, choose the **Organization** that owns the form. Clients below it can use it too.
+4. Optionally pick a **Project** to put it in (see [Engine projects](engine-projects.md)).
+5. Click **Create**. The form opens in the designer.
+
+## Design the form
+
+The designer shows the form on a canvas as people will see it, with a side panel on the right.
+
+- **Add a field.** Click **Add a Field** at the bottom of the canvas, or the **+** between two fields. Pick a type from **What goes here?**.
+- **Change a field.** Click it. The side panel shows its **Label**, **Type**, whether it's required, **Help** (shown under it), **Placeholder** (shown inside it until it's filled in), and its choices or limits.
+- **Move a field.** Drag it by its handle, or use **Move up** and **Move down** in its tools. Its tools also **Duplicate** and **Remove** it.
+- **Form settings.** Click the form's title on the canvas (or press `Esc`) to see the form's **Details** and any fields that need fixing.
+
+Each field has a **Name in workflows**. It's made from the label until you change it, and uses lowercase letters, digits and underscores. A workflow reads the answer as `inputs.<name>`, for example `inputs.start_date`.
+
+The field types are:
+
+| Group | Types |
+|---|---|
+| **Text** | **Text**, **Long text**, **Email**, **Phone number**, **URL**, **Secret** (a password or PIN) |
+| **Numbers** | **Number**, **Whole number**, **Slider** |
+| **Dates and times** | **Date**, **Date and time**, **Time** |
+| **Choices** | **Checkbox**, **Switch**, **Choice** (one of a list), **Multiple choice** (any of a list) |
+| **Layout** | **Header**, **Divider**, **Callout** (a note, with a **Look** of Information, Success, Warning or Danger) |
+
+<Screenshot alt="The form designer: the canvas with a header and four fields, the field picker 'What goes here?' open between two fields, and the side panel on the right showing a selected Choice field's Label, Name in workflows and Choices" />
+
+### Show a question only for some answers
+
+1. Select the field.
+2. Under **When it's shown**, set **Show only when** to another field, and **…is** to the answer (or answers) that show it.
+
+A hidden question isn't required, and its answer is dropped, so the workflow never gets answers to questions the person didn't see.
+
+### Fill a choice list from an integration
+
+A **Choice** or **Multiple choice** field can look its choices up live, for example the users in a client's Microsoft 365.
+
+1. Select the field and, under **Choices**, tick **From an integration**.
+2. Pick the **Integration** and its **Action**. Only read-only actions are offered, so filling in the form never changes anything.
+3. If the action takes inputs, give each a value. **Use…** fills in an answer to another question or who's filling it in.
+4. Set **List in the response**, **Value of each** and **Label of each** to say where the choices are in the response.
+5. Optionally choose **Keep Choices For** (5 minutes to 1 day) so the form opens faster. **Refresh Choices** looks them up again now.
+
+Forms whose choices come from an integration can't be offered in the client portal or through public links.
+
+### Try it out
+
+Switch the canvas to **Preview** (top right, next to **Design** and **Code**) to fill the form in as people will. Questions shown only for some answers come and go. Nothing is submitted.
+
+**Code** shows the form's definition as YAML with a live preview beside it, for settings the designer doesn't cover. See [The form definition](#the-form-definition).
+
+## Publish your changes
+
+1. Click **Save Draft** (or press `Ctrl+S`). The draft is kept, but people still fill in the published version.
+2. Click **Publish v**_n_. Optionally add **Release notes**, then click **Publish Version** _n_.
+
+The header shows **Not published** for a form that has never been published, and **Draft not published** when you have saved changes that aren't live yet. **Versions** lists every published version, with **Live** on the one in use.
+
+The form's **Name**, **Description** and where it's offered are **Details**. They change as soon as you click **Save Details**, without a new version.
+
+<Video title="Building and publishing a form" summary="60–90s: New Form, add a Text and a Choice field, make one show only for an answer, Preview it, Save Draft, Publish v1, then fill it in from Engine → Forms" />
+
+## Offer a form as an Action
+
+An **Action** is a form technicians run from a record's page, such as **Reset MFA** on a contact or **Add to a group** on a client.
+
+1. Open the form in the designer and click the form's title to see **Details**.
+2. Set **Offered as an Action on** to **Clients**, **Contacts** or **Tickets**.
+3. Click **Save Details**.
+
+The form now shows in the **Actions** card on those pages, for records in the form's organization and below. Click **Run** next to it to fill it in for that record. The workflow gets the record as `trigger.context` (see [What a workflow gets](#what-a-workflow-gets)). Run from a ticket, the contact is the ticket's requester, and the ticket's history notes which Action was run.
+
+## Offer a form in the client portal
+
+1. In **Details**, tick **Offer in the client portal**.
+2. Optionally type a **Portal category**, such as "Accounts", to group forms in the portal.
+3. Click **Save Details**.
+
+Your clients' contacts see it under **Request Something** in the [client portal](portal.md). The workflows run as each workflow's run-as service account, not as the contact.
+
+## Share a public link
+
+A public link lets anyone fill the form in without signing in, for example from a client's intranet.
+
+1. In the designer, open the **More** menu (**…**) and click **Public Links…**.
+2. Type a **Link name** (who it's for, such as "Contoso staff"), and optionally when it **Expires**.
+3. Click **Make a Link**. Copy the link now: it's shown only once.
+
+**Turn Off** next to a link stops it at once. Each link is for one organization, the runs act as each workflow's run-as service account, and the person submitting only sees that their answers were sent.
+
+::: warning
+A public link can be used by anyone who has it. Don't ask for anything on a public form that you wouldn't accept from a stranger.
+:::
+
+## See what was submitted
+
+Click **Submissions** in the designer's top bar to see recent submissions, who sent them and the runs they started. Answers to **Secret** fields are never stored; they show as `«redacted»`.
+
+## Archive or delete a form
+
+In the **…** menu, **Archive** stops a form from being filled in; **Restore** brings it back. **Delete…** removes the form with its versions, links and submissions. Huxley won't delete a form while an active workflow still has a trigger for it: the confirmation lists those workflows, so you can change or archive them first. Forms installed from built-in packs can't be deleted.
+
+## Connect a form to a workflow
+
+A workflow starts from a form with a **form trigger**. In the workflow's visual editor, add a **Form** trigger and pick the form; in YAML:
+
+```yaml
+triggers:
+  - type: form
+    form: laptop-request    # the form's key
+```
+
+The workflow's inputs should match the form's fields. A workflow whose inputs don't fit the answers doesn't start, and the person submitting is told which one. See [Workflows](workflows.md).
+
+## Reference
+
+This section is for automation builders who edit the YAML or use the API.
+
+### What a workflow gets
+
+When a form is submitted:
+
+- The answers are the workflow's `inputs`, by each field's name in workflows.
+- The run happens in the organization the form was filled in **for**. It acts as the person who submitted it, or, from the portal or a public link, as the workflow's run-as service account.
+- `trigger.form` is the form's key and `trigger.submission` the submission's id.
+- From an Action or the portal, `trigger.context` holds the record:
+
+| `trigger.context.…` | |
+|---|---|
+| `client` | `id`, `name`, `kind` |
+| `contact` | `id`, `name`, `first_name`, `last_name`, `email`, `phone`, `mobile`, `external_ids` (for example `entra`) |
+| `ticket` | `id`, `reference`, `title`, `priority`, `status`, `type`, `queue`, `assignee` |
+
+A **Secret** answer is kept encrypted in the run, even if the workflow doesn't mark that input secret, and masked like other [secrets](workflows.md).
+
+### The form definition
+
+A form is a **JSON Schema** of its answers (`schema`, an object) plus **UI hints** (`ui`). **Code** in the designer shows both as YAML.
 
 | Field | Schema |
 |---|---|
@@ -39,15 +180,16 @@ A form is a **JSON Schema** of its answers (an object), plus **UI hints**.
 | Long text | a string, with the hint `{ "widget": "textarea" }` |
 | Email, URL, date, date and time, time | a string with `format: email \| uri \| date \| date-time \| time` |
 | Phone number | a string with a `pattern`, and the hint `{ "widget": "phone" }` |
+| Secret | `{ "type": "string", "writeOnly": true }` |
 | Choice | a string with `enum` |
-| Several choices | `{ "type": "array", "items": { "type": "string", "enum": [...] } }` |
+| Multiple choice | `{ "type": "array", "items": { "type": "string", "enum": [...] } }` |
 | Number, whole number | `number`, `integer`, with `minimum`, `maximum`, … |
 | Slider | a `number` or `integer` with `minimum` and `maximum`, and the hint `{ "widget": "slider", "step": 1 }` |
 | Checkbox, switch | `boolean`; a switch has the hint `{ "widget": "switch" }` |
 
-`title` is a field's label, and `required` lists the fields that must be answered. UI hints can set `order` (the fields' order) and, per field, `widget`, `help` and `placeholder`. The editor shows a live preview as you change it.
+`title` is a field's label, and `required` lists the fields that must be answered. UI hints can set `order` (the fields' order) and, per field, `widget`, `help`, `placeholder`, `show_if` and `options_from`. The designer keeps settings it doesn't show, such as `minLength`, when you switch back to **Design**.
 
-Headers, dividers and callouts go between the questions. They ask nothing, so they live only in the UI hints: under a name of their own (listed in `order` where they go) with `display`:
+Headers, dividers and callouts live only in the UI hints, under a name of their own listed in `order`, with `display`:
 
 ```yaml
 ui:
@@ -59,41 +201,9 @@ ui:
 
 A callout's `tone` is `info`, `success`, `warning` or `danger`. Headers and callouts can have a `show_if` too.
 
-## Actions
+**Conditional questions:** `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values. With no value, the field shows once the other field is answered. A multiple-choice field matches if any of its answers does. Huxley works out what's hidden again on submit, including fields hidden by hidden fields.
 
-A form can be an **Action**: something technicians run on a client, a contact or a ticket, such as *Reset MFA* or *Add to a group*. In the form's editor, set **Offered as an Action on** to clients, contacts or tickets. A form that isn't an Action is filled in from **Forms** as usual.
-
-**Where Actions show.** On a client's, contact's or ticket's page, the **Actions** card lists the Actions for that kind of record. It lists those owned by the record's organization or one above it. Choosing one opens the form for that record's organization, and says what it runs on.
-
-**What workflows get.** The workflows it starts get the answers as `inputs`, and the record as `trigger.context`:
-
-| `trigger.context.…` | |
-|---|---|
-| `client` | `id`, `name`, `kind` |
-| `contact` | `id`, `name`, `first_name`, `last_name`, `email`, `phone`, `mobile`, `external_ids` (e.g. `entra`) |
-| `ticket` | `id`, `reference`, `title`, `priority`, `status`, `type`, `queue`, `assignee` |
-
-Run from a ticket, the contact is its requester, and the ticket's history records which Action was run. Huxley checks that the contact or ticket belongs to the organization the form is for, and that you can see it.
-
-**From the API.** Through the API, send `context: { contactId, ticketId }` with the submission (`POST /api/v1/forms/{id}/submissions`). A pack's form can be an Action too, with `action_for` in its file's `spec`.
-
-## In the client portal
-
-Tick **Offer in the client portal** in the editor (or `portal: true`, with an optional `portal_category`, in the `spec` of a pack's form file) to list the form under **Request Something** in the client portal. Contacts of the form's organization and those below it can fill it in. The runs act as each workflow's run-as account, and get the contact and their company as `trigger.context`. Such forms can't look choices up through an integration. See [the client portal](portal.md#requests).
-
-## Secret answers
-
-A **Secret (password)** field, which is `{ "type": "string", "writeOnly": true }` in the schema, is for answers such as a temporary password or a PIN. It shows as a password box. The stored submission keeps only `«redacted»`, and the runs it starts keep the answer encrypted, even if the workflow doesn't mark that input secret. Workflows read it as `inputs.<name>`, with the same masking as secrets (see [workflows](workflows.md#variables-and-secrets)).
-
-## Questions that depend on answers
-
-A field can be shown only when another field's answer is one of some values. In the designer, select the field and use **Show only when … is …** in the side panel. In the YAML, use the UI hint `"show_if": { "field": "kind", "equals": "existing" }`, or `"in": [...]` for several values; with no value, the field is shown once the other field is answered. A multiple-choice field matches if any of its answers does.
-
-A hidden field isn't required, and **its answer is dropped**, also when what hides it is itself hidden. Huxley decides this again when the form is submitted, so a workflow never sees answers to questions the person wasn't shown.
-
-## Choices from an integration
-
-A choice field can take its choices from a **read-only (GET) integration action**, such as the users in a Microsoft 365 tenant. In the designer, select the field, tick **From an integration** under its choices, then pick the **Integration** and its **Action** from those the form's organization can use. In the YAML, use the hint:
+### Choices from an integration or a dataset
 
 ```json
 "options_from": {
@@ -107,69 +217,38 @@ A choice field can take its choices from a **read-only (GET) integration action*
 }
 ```
 
-- `items` is where the list is in the response, as a dot-separated path; leave it out if the response is the list.
-- `value` and `label` are paths within each item.
-- `connection` is optional; the default is the nearest connection the organization may use, as for actions.
+- `items` is where the list is in the response, as a dot-separated path; leave it out if the response is the list. `value` and `label` are paths within each item.
+- `connection` is optional; the default is the nearest connection the organization may use.
+- Only GET actions are allowed. Up to 1,000 choices per field. On submit, Huxley checks the answer against the current (or cached) choices.
+- The action's inputs (`with`) can use `{{ … }}` expressions reading `answers.<field>` (another question's answer so far), `user.id`, `user.email`, `user.name` and `org.id`. Anything else, or the field's own answer, is refused when the form is saved. A field whose inputs read other answers waits for them ("Answer “Department” first.") and looks its choices up again when they change. An input that reads an answer lets the person filling in choose it, so only do that where it's safe.
+- `cache` is `<n>m`, `<n>h` or `<n>d`, from a minute to a day. Cached choices are kept per organization and per value of the inputs (and per person when the inputs read `user`), never shared between organizations, and shared by every API server. Changing `options_from` looks them up afresh; expired ones are removed by the daily [retention sweep](operations.md#data-retention).
 
-The choices are looked up for the organization the form is being filled in for, with up to 1,000 per field. On submit, Huxley looks them up again (or uses the cached ones, below), so an answer must be one of the current choices. Actions other than GET are refused, so filling a form in can't change anything.
+Choices can also come from a [dataset](datasets.md): `options_from: { dataset, filters, value, label }`, from the rows of the form's organization and those below it.
 
-### The action's inputs
+### Pack form files
 
-If the action has inputs (its parameters), the designer lists them under the action; required ones are marked. Each takes a value, or an expression in `{{ … }}` (the same Jinja as in workflows) that reads:
+In a pack's form file, `spec.action_for` (`client`, `contact` or `ticket`) makes the form an Action, and `portal: true` with an optional `portal_category` offers it in the portal. See [Pack authoring](pack-authoring.md).
 
-| Name | What it is |
+### Public link details
+
+Links look like `/f/hxf_…`; only a hash is kept. They're limited to 30 requests a minute per client address. A workflow whose run-as account is disabled doesn't start. While a form has active links, a version that looks choices up through an integration can't be published.
+
+### API
+
+| | |
 |---|---|
-| `answers.<field>` | The answer to another question on the form, so far. |
-| `user.id`, `user.email`, `user.name` | The person filling the form in. |
-| `org.id` | The organization it's being filled in for. |
+| `POST /api/v1/forms/{id}/submissions` | Submit answers; send `context: { contactId, ticketId }` to run it as an Action |
+| `PUT /api/v1/forms/{id}/draft` | Save the draft, with the `revision` you loaded |
+| `POST /api/v1/forms/{id}/publish` | Publish the draft as the next version |
+| `GET /api/v1/forms/{id}/versions` | Published versions |
+| `PUT /api/v1/forms/{id}` | Change the details (name, description, Action, portal) |
+| `DELETE /api/v1/forms/{id}` | Delete; `409` with `usedBy` while an active workflow has a trigger for it |
 
-The **Use…** menu next to each input fills in one of these. A field whose inputs read other answers waits for them ("Answer “Department” first.") and looks its choices up again when they change. Anything else (secrets, variables, other names) is refused when the form is saved, as is an input that reads the field's own answer. A lookup reading an answer lets whoever fills the form in choose that input, so only pass answers to inputs where that's fine.
+Creating a form with `"publish": true` publishes version 1 at once. See the [API reference](https://docs.usehuxley.io/api/reference/).
 
-### Caching the choices
-
-`cache` keeps an action's choices for a while, so the form opens without waiting for the vendor's API: in the designer, **Keep Choices For** (5 minutes, 15 minutes, 1 hour or 1 day). In the YAML it's `<n>m`, `<n>h` or `<n>d`, from a minute to a day; leave it out to look the choices up every time.
-
-- Choices are kept **per organization** they were looked up for, and per value of the inputs (so per department, in the example above). When the inputs read `user`, they're kept **per person** too. They are never shared between organizations.
-- Changing anything in the field's `options_from` looks them up afresh; the old ones expire on their own.
-- **Refresh Choices** under the field looks them up again now (and keeps the new ones).
-- They're kept in the database, so every API server shares them. Expired ones are removed by the daily [retention sweep](operations.md#data-retention).
-- Submitting checks the answer against the same cached choices the person saw.
-
-## Public links
-
-In a form's editor, open **Public links** from the **…** menu, and make a link that anyone can use to fill the form in **without signing in**, for example on a client's intranet or website.
-
-- **One organization:** each link is for one organization, the form's or one below it, and can have an expiry. The link (`/f/hxf_…`) is shown once; only a hash of it is kept. **Turn Off** stops it at once.
-- **Who the runs act as:** each workflow's **run-as service account** (or no one), as webhooks do, never a person. A workflow whose run-as account is disabled doesn't start.
-- **What submitters see:** only that their answers were sent, nothing about the runs. Submissions record the link they came through.
-- **Rate limit:** 30 requests a minute per client address.
-- **No looked-up choices:** forms that look choices up through an integration can't have public links, because the lookup would show integration data to anyone with the link. While a form has active links, a version that looks choices up can't be published.
-
-Making and turning off links needs `form:manage`.
-
-## Starting workflows
-
-A workflow listens for a form with a trigger:
-
-```yaml
-triggers:
-  - type: form
-    form: laptop-request    # the form's key
-```
-
-When someone submits the form:
-
-- The answers are checked against the form. Problems are shown next to their fields.
-- Every published workflow in the **form's organization** with a trigger for the form starts, with the answers as its inputs.
-- The runs happen in the organization the form was filled in **for**: the form's organization or one below it, such as a client. They act as the person who submitted it.
-- A workflow whose inputs don't match the answers doesn't start, and the submitter is told which one.
-- Each submission is kept with its runs. People who manage the form see recent submissions on its edit page.
-
-## Permissions
+### Permissions
 
 | Permission | Allows |
 |---|---|
-| `form:submit` | Filling in forms (technicians have it) |
-| `form:manage` | Creating, editing, publishing, archiving, restoring and deleting forms |
-
-Choices can also come from a [dataset](datasets.md): `options_from: { dataset, filters, value, label }`.
+| `form:submit` | Filling in forms |
+| `form:manage` | Creating, editing, publishing, archiving, restoring and deleting forms, and making public links |

@@ -1,61 +1,83 @@
 # ImmyBot
 
-The **ImmyBot** pack (`huxley/immybot`), published by Huxley in the [pack registry](packs.md#integration-packs), connects Huxley to your ImmyBot instance. Install it from **Integrations → From pack registries**, or upload it under **Settings → Packs**. It brings:
+The ImmyBot pack connects Huxley to your ImmyBot instance. It keeps ImmyBot's computers in Huxley as your clients' [assets](assets.md), and lets technicians run ImmyBot maintenance on a computer from a ticket, with the outcome saved on the ticket.
 
-- **The `immybot` integration**, with these actions:
-  - `listTenants`
-  - `listComputers` (pages with `skip` and `take`; `filter`, `tenantId`)
-  - `getComputer`, `isComputerOnline`, `reinventoryComputer`
-  - `runMaintenance`: start sessions on computers or whole tenants
-  - `getSession`, `getSessionLogs`, `cancelSession`
-  - `latestActionsForComputer`
-- **The *Run ImmyBot maintenance on a computer* workflow.**
-  - It starts a session on a computer: a full run of what's deployed to it, or just detection or inventory, optionally with Windows updates.
-  - It waits up to 30 minutes and, given a ticket, adds the outcome and the session's last log lines to it as an internal note.
-  - Its outputs are `session_id`, `status` and `passed`.
-  - Reboots are suppressed unless you choose otherwise. If the computer already has a session running, it follows that one.
-- **The *Sync ImmyBot computers* workflow and the *ImmyBot computers* dataset.** Every hour, the workflow reads every computer into the dataset and runs your asset mappings on it (see [Computers as assets](#computers-as-assets)).
+**Who this is for:** administrators setting up the connection. Once it's set up, technicians use it from tickets without needing this page.
 
-The integration covers the operations the pack uses. ImmyBot's full API, over 500 operations, is described at `https://<instance>.immy.bot/swagger`. Import that spec as a separate integration if you need the rest; the connection details below work for it too.
+**Before you start:**
 
-## Setting it up
+- You need to **install packs** (`pack:install`), **manage integrations** (`integration:manage`), **manage datasets** (`dataset:manage`) and **edit workflows** (`workflow:write`) to install the pack, and **manage connections** (`connection:manage`) to connect it. Owners and administrators have all of these.
+- To turn computers into assets, the **Assets** module must be on, and you need to **set up assets** (`cmdb:configure`) for **Settings → Asset Sync**.
+- Admin access to ImmyBot and to your Microsoft Entra admin center.
 
-1. **Register an app** in your Entra admin center, with default settings, and add a client secret. Note its client (application) ID and the secret's value.
-2. **Let it into ImmyBot.**
-   - In Entra, under **Enterprise applications**, open the app and copy its **object ID**. This is not the application ID.
-   - In ImmyBot, under **People**, add a person with that object ID as their **AD External ID**.
-   - Create a user from that person and give it admin rights.
-3. **Install the pack** under **Settings → Packs**, and switch on the workflows' triggers.
-4. **Make a connection** on the integration's page with the key **`immybot`** (the workflows use it) and the scheme **entra**:
-   - **instance**: your ImmyBot subdomain, `acme` for `acme.immy.bot`
-   - **tenant**: your Entra tenant's ID or primary domain
-   - **Client ID** and **Client secret**: the app's
-   - **Scopes**: leave empty. Huxley asks for `https://<instance>.immy.bot/.default`.
+## What the pack adds
 
-Huxley gets a token from Entra when it needs one and reuses it until it nearly expires. ImmyBot allows 120 requests a minute per credential.
+The **ImmyBot** pack (`huxley/immybot`) is published by Huxley in the community [pack registry](packs.md#integration-packs). It brings:
 
-## Computers as assets
+- **The `immybot` integration**, for tenants, computers and maintenance sessions.
+- **The *Sync ImmyBot computers* workflow** and the **ImmyBot computers** dataset. Every hour, the workflow reads every computer from ImmyBot into the dataset and runs your asset mappings on it.
+- **The *Run ImmyBot maintenance on a computer* workflow.** It starts a maintenance session on a computer, waits up to 30 minutes, and, given a ticket, adds the outcome and the session's last log lines to it as an internal note.
 
-1. **Publish *Sync ImmyBot computers*** (at your MSP), and run it once to fill the **ImmyBot computers** dataset. Its columns are:
-   - `id`, `name`, `tenant_id`, `tenant_name`
-   - `online`, `onboarding`, `os`, `manufacturer`, `model`, `serial`
-   - `domain`, `ip`, `last_user`, `primary_user_email`
-   - `pending_reboot`, `os_end_of_life`
-2. **Tell Huxley which client is which.** On each client, add an organization variable `immybot_tenant_id` holding the client's tenant ID in ImmyBot.
-3. **Add a mapping** under **Settings → Asset Sync**:
-   - **Dataset:** *ImmyBot computers*, with source `immybot`.
-   - **Match keys:** match by *Id in the source* from `id`, then *Serial number* from `serial`.
-   - **Fields:** fill in the name, serial number and manufacturer from their columns.
-   - **Each asset belongs to:** *the organization whose variable matches a column*, with column `tenant_id` and variable `immybot_tenant_id`.
-4. Check it with **Preview**. Each hourly sync then updates the assets too.
+## Set it up
 
-If you use both ImmyBot and ConnectWise Automate, map one of them as the source of new assets. Give the other the same match keys, with **Create assets** off, so each computer stays one asset.
+1. **Register an app in Entra.** In your Entra admin center, register an app with the default settings and add a client secret. Note the app's client (application) ID and the secret's value. The app needs no Microsoft Graph permissions.
+2. **Let the app into ImmyBot.**
+   1. In Entra, under **Enterprise applications**, open the app and copy its **object ID**. This is not the application ID.
+   2. In ImmyBot, under **People**, add a person with that object ID as their **AD External ID**.
+   3. Create a user from that person and give it admin rights.
+3. **Install the pack.** Go to **Engine → Integrations → Add Integration**, click **Review** on **ImmyBot**, then **Install**. (Or upload the `.hxpack` under **Settings → Packs**; see [Install a pack](packs.md#install-a-pack).)
+4. **Create the connection.** Open the **ImmyBot** integration and, under **Connections**, fill in:
+   - **Connection name:** `immybot`. The pack's workflows look for a connection with exactly this name.
+   - **Organization:** your MSP.
+   - **Client ID** and **Client secret:** the Entra app's.
+   - **Scopes:** leave empty. Huxley asks for `https://<instance>.immy.bot/.default`.
+   - **instance:** your ImmyBot subdomain, such as `acme` for `acme.immy.bot`.
+   - **tenant:** your Entra tenant's ID or primary domain, such as `contoso.onmicrosoft.com`.
 
-## Running maintenance from a ticket
+   Then click **Create Connection**. See [Connect an integration](integrations.md#connect-an-integration).
 
-Make *Run ImmyBot maintenance on a computer* an [Action](forms.md) on tickets, or start it from another workflow. **Detection** reports what maintenance would change without changing anything, which is useful before a full run.
+Huxley gets a token from Entra when it needs one and reuses it until it nearly expires. ImmyBot accepts the token because the app is an ImmyBot user. ImmyBot allows 120 requests a minute per credential.
 
-## Good to know
+<Screenshot alt="The ImmyBot integration's Connections card with the new connection form filled in: Connection name 'immybot', Organization set to the MSP, Client ID, Client secret, an empty Scopes field, instance 'acme' and tenant 'contoso.onmicrosoft.com', and the Create Connection button" />
 
-- **Where the API details come from.** The integration follows the OpenAPI spec published by an ImmyBot instance (API v1). It's tested against a mock server, not a live instance.
-- **Tokens:** the app needs no Microsoft Graph permissions for this. ImmyBot accepts the token because the app is an ImmyBot user.
+## Turn computers into assets
+
+1. **Run the sync once.** Go to **Engine → Workflows**, open *Sync ImmyBot computers* (in the **Packs → ImmyBot** folder), switch on its schedule trigger, publish, and run it once. It fills the **ImmyBot computers** dataset.
+2. **Tell Huxley which client is which.** On each client organization, add a [variable](workflows.md) named `immybot_tenant_id` holding that client's tenant ID in ImmyBot.
+3. **Add a mapping.** Go to **Settings → Asset Sync** and click **New Mapping**:
+   - **Dataset:** *ImmyBot computers*; **Source:** `immybot`.
+   - **Match existing assets by (in order):** **Id in the source** from the `id` column, then **Serial number** from `serial`.
+   - **Fill in from:** the name, serial number and manufacturer from their columns.
+   - **Each asset belongs to:** **The organization whose variable matches a column**, with **Column** `tenant_id` and **Organization variable** `immybot_tenant_id`.
+   - Click **Save**.
+4. Click **Preview** beside the mapping to check what it would do, then **Sync Now**.
+
+Each hourly sync then updates the assets too.
+
+::: tip
+If you use both ImmyBot and [ConnectWise Automate](cwautomate.md), let one of them create new assets. Give the other's mapping the same match keys with **Create assets for rows that match none** unticked, so each computer stays one asset.
+:::
+
+## Run maintenance from a ticket
+
+Make *Run ImmyBot maintenance on a computer* an [Action](forms.md) on tickets, or start it from another workflow or by hand from **Engine → Workflows**. It asks for:
+
+- **ImmyBot computer ID**
+- **What to run:** `full` (everything deployed to the computer), `detection` (report what maintenance would change, without changing anything; useful before a full run) or `inventory`
+- **Also install Windows updates** (off by default)
+- **Reboots:** `Suppress` (the default), `Prompt`, `Normal` or `Force`
+- **Ticket (to add the outcome to)**, optional
+
+If the computer already has a session running, the workflow follows that one instead of starting another. Its outputs are `session_id`, `status` and `passed`.
+
+<Video title="Running ImmyBot maintenance from a ticket" summary="45–60s: on a ticket, choose the Run ImmyBot maintenance action, enter the computer ID, pick detection, submit, then show the run finishing and the internal note on the ticket with the outcome and log lines" />
+
+## Technical details
+
+**Actions:** `listTenants`; `listComputers` (pages with `skip` and `take`; `filter`, `tenantId`); `getComputer`, `isComputerOnline`, `reinventoryComputer`; `runMaintenance` (start sessions on computers or whole tenants); `getSession`, `getSessionLogs`, `cancelSession`; `latestActionsForComputer`.
+
+**Dataset columns:** `id`, `name`, `tenant_id`, `tenant_name`, `online`, `onboarding`, `os`, `manufacturer`, `model`, `serial`, `domain`, `ip`, `last_user`, `primary_user_email`, `pending_reboot` and `os_end_of_life`.
+
+**The rest of ImmyBot's API.** The integration covers the operations the pack uses. ImmyBot's full API, over 500 operations, is described at `https://<instance>.immy.bot/swagger`. [Import that spec](integrations.md#import-your-own-api) as a separate integration if you need the rest; the same connection details work for it.
+
+**Where the details come from.** The integration follows the OpenAPI spec an ImmyBot instance publishes (API v1). It's tested against a mock server, not a live instance.

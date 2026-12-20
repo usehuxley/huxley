@@ -1,6 +1,275 @@
 # Workflows
 
-A workflow is a document in the Huxley Workflow Format (HWF, ADR-004): what starts it, the steps it runs, and what it returns. Build it in the visual editor or as YAML (both edit the same draft), publish it, and Huxley runs it durably: every step's result is recorded before the next starts, so runs survive crashes and restarts (ADR-003, ADR-021). The JSON Schema is in [`schemas/hwf/v1.json`](../schemas/hwf/v1.json); expressions are described in [expressions.md](expressions.md).
+A workflow automates a job: when something happens, such as a schedule coming round, a form being filled in, a ticket being created or another system calling Huxley, it carries out a list of steps for you and records exactly what it did. This page explains how to find, build, test, publish and run workflows, and ends with the full reference for the workflow format.
+
+**Who this is for:** automation builders, and anyone who runs or looks after workflows. If you've never built one, do [Your first workflow](getting-started.md) first.
+
+**Before you start:**
+
+- The **Engine** space on the rail holds everything on this page. You see what your permissions allow, in the organizations where you have them:
+
+  | You want to… | Permission |
+  |---|---|
+  | See workflows, their runs and variables | View workflows (`workflow:read`) |
+  | Create and edit drafts, and test-run them | Edit workflows (`workflow:write`) |
+  | Publish, archive, restore and delete workflows | Publish workflows (`workflow:publish`) |
+  | Start, cancel and resume runs of published versions | Run workflows (`workflow:run`) |
+  | Set variables and secrets | Manage variables (`variable:manage`) |
+
+- Permissions are granted per organization and apply to the organizations below it. The **Technician** role can view and run workflows; **Owner** and **Administrator** can do everything.
+
+## How workflows work
+
+A few ideas come up everywhere in the engine:
+
+- **Triggers** decide when a workflow runs: by hand, on a schedule, from a webhook, on an event in Huxley, from a form, and more. A workflow can have several.
+- **Steps** are what it does, top to bottom. A step can call an API, open a ticket, ask AI a question, wait for someone's approval, repeat for each item in a list, and so on. Each step's result is kept, and later steps can read it.
+- **Inputs** are what a workflow is given when it starts (for example a user's email address). **Outputs** are what it hands back at the end.
+- **Expressions** are small formulas in `{{ }}` that fill in values as the workflow runs, such as `{{ inputs.email }}` or `{{ steps.lookup.output.name }}`. See [Expressions](expressions.md).
+- **Drafts and versions.** You edit a **draft**. **Publishing** turns the draft into the next numbered **version**, which can never change afterwards. Triggers always run the published version, so editing the draft is safe.
+- **Runs.** Each time a workflow runs, Huxley records a **run**: every step's input, output, timing and errors. Each step's result is saved before the next starts, so a run carries on where it was if the server restarts.
+
+Under the hood, a workflow is a document in the **Huxley Workflow Format (HWF)**, written in YAML. The visual editor and the code view edit the same document; the [reference](#reference) at the end describes it.
+
+## Find a workflow
+
+Go to **Engine → Workflows**. The list shows, for each workflow:
+
+- **Version**: the published version, with **Draft v…** when the draft has changes that aren't published yet.
+- **Live triggers**: what starts the published version, such as a schedule, a webhook or a form. **Manual only** means it only runs when someone starts it.
+- **Last run** and **Runs, 7 days**: how it's been doing (test runs don't count).
+
+<Screenshot alt="Engine → Workflows: the list with Version, Live triggers, Last run and Runs, 7 days columns, a folder row at the top, the search box, the Tags, Trigger and Status filters, and the New Workflow button" />
+
+To narrow the list:
+
+- Type in the search box to search names, keys, tags and triggers.
+- Use the **Tags**, **Trigger** and **Status** filters. **Status** picks published, unpublished changes, never published or archived workflows. Click a tag on a row to show only that tag.
+- Click a folder to open it, and the breadcrumb above the title to go back up. Searching or filtering looks through the folder you're in and every folder below it.
+
+### Organize workflows into folders and tags
+
+Folders and tags keep a long list manageable. You need Edit workflows (`workflow:write`) in the folder's organization.
+
+- **Make a folder:** click **New Folder** in the folder you're in.
+- **Rename, move or delete a folder:** open it and use **Rename or Move** or **Delete Folder**. Deleting a folder moves what was in it up a level; it never deletes a workflow.
+- **Move workflows:** drag a row onto a folder row or onto the breadcrumb. Or tick several rows and click **Move To…**.
+- **Tag workflows:** point at a row and click **+ Tag**, or tick several rows and click **Tags…**. In the editor, use **Tags** in the top bar.
+
+The **System** folder holds workflows installed from Huxley's built-in packs, one subfolder per pack (for example **System / ConnectWise Automate**). You can edit, publish and archive those workflows, but you can't rename, move or delete the System folders or add folders to them. Workflows from other [packs](packs.md) go into **Packs / *pack name***, which you can reorganize freely. See [Folders and tags](folders.md) for more.
+
+## Create a workflow
+
+1. Go to **Engine → Workflows** and click **New Workflow**.
+2. Type a **Name**. Huxley makes the **Key** from it; change it if you like. The key is how forms, other workflows and packs refer to the workflow, and must be unique in the organization.
+3. If you work in more than one organization, pick the **Organization** it belongs to. A workflow can see and act on its organization and the organizations below it.
+4. Optionally pick an engine **Project** to put it in (see [Engine projects](engine-projects.md)).
+5. Click **Create**. The editor opens with a draft that has one example step.
+
+### Start from a template
+
+Templates are ready-made workflows you fill in and adjust. Go to **Engine → Workflows**, click **New Workflow**, then click **Start From a Template Instead**.
+
+The built-in templates include:
+
+- **Request and notify**: a form, and a workflow that tells your team about each request.
+- **Form that runs a script**: a form whose answers become a library script's parameters.
+- **Approve, then call an API**: a webhook, an approval, then an HTTP request.
+- **Scheduled health check**: calls a web address on a schedule and alerts when it fails.
+- **Compliance tests** for Microsoft 365, Entra ID, Intune and the Huxley agent, such as *MFA is enforced in Entra ID*, for [Compliance](compliance.md) control tests.
+
+Pick one, give the workflow a **Name** and **Key**, pick its **Organization**, fill in what the template asks for (such as who to tell or which script to run) and click **Create Draft**. You get a draft, plus the template's form if it has one, to review and publish. Using a template needs Edit workflows (`workflow:write`), and Manage forms (`form:manage`) if it includes a form.
+
+**Your own templates.** In a workflow's editor, **⋯ → Save as Template…** saves its draft as a template for its organization and every organization below. Give it a **Template name**, an optional **Category** and **Description**, and click **Save as Template**. If a form starts the workflow, the form is saved with it. This needs Publish workflows (`workflow:publish`). You can delete your own templates from the template gallery.
+
+## Build a workflow in the editor
+
+Open a workflow from **Engine → Workflows** to edit it. The editor has a bar along the top, the canvas in the middle and a side panel on the right.
+
+<Screenshot alt="The workflow editor for a workflow with an If step: the top bar (name, problem count, Runs, Tags, Versions, Save Draft, Run, Publish, ⋯), the canvas with Start, steps branching into Then and Else and meeting again, Finish, and the If the run fails column; the selected step's settings in the side panel" />
+
+**The top bar:**
+
+- The workflow's name, with a pencil to rename it or change its description. A count of **problems** appears when something would stop it publishing; click it to see them.
+- **Runs** and **Versions** open its recent runs and published versions. **Tags** sets its tags.
+- **Save Draft** (or `Ctrl+S` / `⌘S`) saves your changes. **Discard** throws away unsaved changes.
+- **Run** starts it (see [Test a draft](#test-a-draft) and [Run a workflow](#run-a-workflow)).
+- **Publish v…** publishes the saved draft as the next version.
+- **⋯** holds **Runs As…**, **Save as Template…**, **Archive…** (or **Restore**) and **Delete…**.
+
+**Design and Code.** The switch at the top right of the canvas changes between **Design** (the flow chart) and **Code** (the same draft as YAML). Save before switching.
+
+With nothing selected, the side panel shows the workflow's **Overview**: its description, its problems (click one to go to its step), who its runs act as, the published version's triggers (a webhook's address, a schedule's next run, the last failure), its recent runs and its versions.
+
+### Add, change and remove steps
+
+1. Point at any line on the canvas and click **+**.
+2. The side panel shows **Add a step**. Type in **Find a step** (for example `ticket`, `AI` or `HTTP`), or browse the groups: **Actions**, **Data**, **Control flow** and **Finish**. Steps that belong to a module your organization hasn't turned on aren't offered.
+3. Click a step type. It's inserted where you clicked, and selected.
+4. Fill in its settings in the side panel. Each step has a **Step id**: other steps read its result as `steps.<id>.output`.
+5. Click **Save Draft**.
+
+To change a step, click it. Settings every step has, such as a display name, **Only if** (a condition), **Timeout**, **Retry** and **Continue if it fails**, are folded under **Name, condition, timeout and retries**. **Move Up**, **Move Down** and **Delete Step** are at the bottom of the panel.
+
+<Screenshot alt="The Add a step side panel with the Find a step box and the Actions group listing HTTP request, GraphQL request, Run script, Send email and more" />
+
+**Expression fields** are small code editors. Inside `{{ }}` they suggest what the step can read: the workflow's inputs, steps that have run by then, loop items, variables, filters and functions. Mistakes, such as a step that hasn't run yet, are underlined as you type. **Preview with the Last Run** shows what the field would give, using the workflow's most recent run (a test run is enough).
+
+**Branches and loops.** **If**, **Switch**, **Parallel**, **For each** and **Try** steps split into labelled branches that meet again below. Click **+** inside a branch to add steps to it. **Switch** and **Parallel** have **Add Case** or **Add Branch** in their settings. A **For each** loop ends with a dashed **Next item** line back to its start.
+
+The canvas only lets you build what the format allows, so connections follow from the order and nesting of the steps. Scroll or drag to move around, and use the controls at the bottom left to zoom, flip the flow between top-to-bottom and left-to-right, and show or hide the minimap.
+
+### Set the outputs
+
+Click **Finish** at the bottom of the canvas. Under **Outputs**, each output has a name and a value (usually an expression such as `{{ steps.lookup.output.id }}`). **Add Output** adds one. Workflows that run this one read them as `steps.<id>.output.<name>`, and a webhook that waits for the run answers with them.
+
+### Handle failures and other endings
+
+Steps in a **completion handler** run after the main steps are done:
+
+- **If the run fails** (always shown): runs when a step failed and nothing caught the error, for example to notify someone. The run still counts as failed.
+- **Add Handler** (top left of the canvas) adds **If the run succeeds**, **If the run is cancelled** or **Always** (runs last, however the run ended).
+
+An added handler with no steps has a remove button. See [Completion handlers](#completion-handlers) for exactly when each runs.
+
+### Choose what starts it
+
+Click **Start** at the top of the canvas. The side panel, **What starts this workflow**, lists its triggers.
+
+1. Under **Add a trigger**, choose a type: **Manual**, **Schedule**, **Webhook**, **Event**, **Poll**, **Integration event**, **Form** or **MCP tool**.
+2. Fill in its settings, for example a schedule's **Cron** or **Interval**, or a form's **Form key**.
+3. Save and publish. Trigger changes take effect when you publish.
+
+Every workflow can be started by hand, whether or not it lists **Manual**. To pause a trigger without removing it, clear **Starts runs**; it's shown as **Off**. **Remove Trigger** deletes it.
+
+| Trigger | Starts a run when… |
+|---|---|
+| **Manual** | Someone clicks **Run**, or calls the API. |
+| **Schedule** | A time comes round: a **Cron** expression (such as `0 7 * * 1-5` for 7am on weekdays) or an **Interval** (such as `15m`), in the organization's time zone unless you set another. **Inputs** gives each scheduled run its inputs. |
+| **Webhook** | Another system sends a request to the workflow's own web address, shown in the Overview. |
+| **Event** | Something happens in Huxley, such as `ticket.created`, in the workflow's organization or below. **Only if** narrows it down. |
+| **Poll** | An integration's list (for example new users in Microsoft 365) has new or changed items, checked every so often. |
+| **Integration event** | A connected system sends Huxley an event, such as a device going offline. |
+| **Form** | Someone submits the [form](forms.md) with this key. Its answers are the inputs. |
+| **MCP tool** | An AI client or [the assistant](assistant.md) calls it as a tool (see [MCP server](mcp.md)). |
+
+The [trigger reference](#triggers) has every setting.
+
+### Edit as YAML
+
+Click **Code** at the top right of the canvas to edit the draft as YAML, with completion from the workflow schema. Problems are listed under the editor as you type. Click **Design** to go back (save first). The [reference](#reference) describes every field.
+
+## Test a draft
+
+A **test run** runs the saved draft without publishing it. It's real: steps that change other systems really change them, so test against test data where you can.
+
+1. Click **Save Draft**, and fix any problems (a draft with problems can't be tested).
+2. Click **Run**.
+3. In **Inputs**, type the inputs as JSON, for example `{ "email": "ada@example.com" }`.
+4. Click **Test Run the Draft**. The run page opens and follows the run live.
+
+On the run page, **Run Again From Here** on a top-level step starts a new test run of the current draft from that step. The steps before it keep this run's results, so you don't repeat slow steps or ones that change things.
+
+Test runs need Edit workflows (`workflow:write`).
+
+## Publish a workflow
+
+1. Save the draft and fix any problems.
+2. Click **Publish v…** (for example **Publish v3**).
+3. Read what the dialog says publishing changes (see below), and optionally type **Release notes**.
+4. Click **Publish Version …**.
+
+The new version replaces the previous one for every trigger straight away. Runs already going carry on with the version they started with. Every version is kept: **Versions** lists them, marks the **Live** one, and lets you compare any two versions, or a version and the draft.
+
+**Changes other workflows rely on.** A workflow's inputs and outputs are what other workflows depend on when they run it as a step. The publish dialog lists what the draft changes in them. A change is **breaking** when a workflow that calls this one could now fail or miss what it reads: a new required input, an input or output removed, or a type or list of allowed values that got narrower. If a breaking change affects a published workflow that calls this one, the dialog lists it and what breaks, and you tick **Publish anyway: I'll update the workflows that call it** to go ahead. Breaking versions are marked **Breaking** in **Versions**.
+
+<Screenshot alt="The Publish version dialog listing changes to inputs and outputs since the last version, one breaking change, a calling workflow with what breaks in it, the Release notes field and the 'Publish anyway' checkbox" />
+
+## Run a workflow
+
+To run the published version by hand:
+
+1. Open the workflow and click **Run**.
+2. Fill in **Inputs** as JSON (or leave `{}` if it takes none).
+3. Click **Run Version …**.
+
+A run you start acts as you, so it can only do what you're allowed to do. You need Run workflows (`workflow:run`).
+
+## Follow and fix runs
+
+### The run page
+
+Each run has its own page. It draws the run on its workflow: the path it took is green and a step that failed is red. While the run is going, the page follows it live. Below, each step lists its **Input**, **Output** or **Error**, and any retries.
+
+- **Cancel** stops a running run: nothing new starts, and workflows it started stop too.
+- **Resume** restarts a failed run after you've fixed the cause (for example a missing permission in another system). Steps that succeeded aren't run again.
+- **Run Again From Here** starts a test run of the draft from that step (see [Test a draft](#test-a-draft)).
+- **Explain with AI**, on a failed run, asks your organization's [AI provider](ai.md) what went wrong, the likely cause and what to do. It sends the failed step's definition, input (with secrets already hidden) and error. Nothing is saved.
+
+Very large inputs and outputs (over 256 KB by default) show their size and a download link instead.
+
+<Screenshot alt="The run page of a failed run: the run graph with the path in green and the failed step in red, the steps list with the failed step's Error expanded, and the Resume button" />
+
+### Engine → Runs
+
+**Engine → Runs** has two views:
+
+- **All Runs**: every run you can see, newest first. Filter by **All**, **Running**, **Failed**, **Succeeded** or **Cancelled**, and search by workflow name. Click a run to see its graph and steps beside the list.
+- **Failures**: failed runs of published versions over the last 24 hours, 7 days or 30 days, grouped by workflow, the step that failed and the message (numbers and IDs are ignored, so "quota 12 exceeded" and "quota 99 exceeded" group together). Each group shows how often it happened and, when the cause is recognisable, a hint: a rate limit, refused credentials, a timeout, an expression mistake, a blocked address or a server error. Click a group to open its latest run on the failed step, with **Explain with AI**.
+
+<Video title="Finding and fixing a failed run" summary="60–90s: open Engine → Runs → Failures, pick a group, read the failed step's error, click Explain with AI, fix the workflow's draft, test it, publish, then Resume the failed run" />
+
+### Engine → Overview
+
+**Engine → Overview** shows what the engine has been doing over the last 24 hours, 7 days or 30 days: the number of runs, the success rate, failures, typical run times (compared with the period before), what's running or waiting now, runs over time, the top failures, each workflow's figures and what started the runs. It counts runs of published versions in the organizations where you can view workflows; test runs aren't counted.
+
+## Use variables and secrets
+
+**Variables** hold values your workflows share, such as a site address, a client's tenant ID or a threshold, so you don't repeat them in every workflow. **Secrets** are variables for passwords and API keys: they're encrypted, never shown again once saved, and hidden in run history.
+
+Variables are inherited down the organization tree: set one at your MSP and every client gets it, unless a client sets its own value. You can **lock** a variable so organizations below can't change it.
+
+**Add a variable:**
+
+1. Go to **Engine → Variables**.
+2. Pick the **Organization** to set it in.
+3. Click **Add Variable**, type a **Name**, pick a **Type** (choose **Secret** for passwords and keys), fill in the **Value** and an optional **Description**.
+4. Click **Add Variable**.
+
+The page shows each variable's value at each organization: **Set here**, **Override**, **Inherited**, or **Not set, but used** when a workflow reads one that has no value. Click a variable to change its value, override it for an organization, or see which workflows use it under **Used by**. **Copy** copies the expression to paste into a step.
+
+<Screenshot alt="Engine → Variables: the Organization picker, a list of variables with Set here, Override and Inherited badges, a secret shown as hidden, and the Add Variable button" />
+
+In steps, read variables as `{{ vars.<name> }}` and secrets as `{{ secrets.<name> }}`. You need Manage variables (`variable:manage`) to change them. Variables can also be set on an organization's page under **Settings**.
+
+**Secret inputs.** An input marked `writeOnly: true` in the workflow's inputs, such as a password typed into a form, is treated like a secret: kept encrypted with the run and shown as `«redacted»`.
+
+## Choose who a workflow's runs act as
+
+A run you start by hand acts as you. Runs started by a schedule, webhook, event or public form act as the workflow's **run-as** service account, or as no one if none is set. Workflows started by another workflow act as their parent. What a run may do is limited by who it acts as.
+
+1. In the editor, click **⋯ → Runs As…**.
+2. Pick a **Service account**, or **No identity**.
+3. Click **Save**.
+
+Setting it needs Publish workflows (`workflow:publish`) and Manage service accounts (`service_account:manage`), since whoever hands out an account's identity can act as it. If the service account is disabled, the workflow's triggers start nothing until it's enabled again or changed. Service accounts are managed under **Settings → Service Accounts** (see [Users and access](accounts.md)).
+
+## Archive, restore or delete a workflow
+
+- **Archive** (**⋯ → Archive…**) stops a workflow's triggers and runs, and keeps its history. Its webhook stops answering. **⋯ → Restore** brings the published version's triggers back.
+- **Delete** (**⋯ → Delete…**, or **Delete…** in a row's ⋮ menu) removes the workflow with its draft, versions and triggers. Its past runs stay in **Runs**.
+
+Deleting is refused while something still relies on the workflow, and Huxley lists what: an active form trigger, another active workflow that runs it as a step, or a run still going. Archived workflows don't count, so archive the caller first if you're removing both. Built-in workflows can't be deleted. Both need Publish workflows (`workflow:publish`).
+
+## Scripts in workflows
+
+The **Run script** step runs a PowerShell, Python or JavaScript script from **Engine → Scripts** on one of your [runners](runners.md), in a sandbox. The **Run a script on devices** step runs an approved script on computers with the [Huxley agent](agents.md). See [Scripts and runners](runners.md) for writing scripts and setting up runners.
+
+## Reference
+
+The rest of this page is reference material for the workflow format. The HWF JSON Schema is at [`/schemas/hwf/v1.json`](/schemas/hwf/v1.json): point your editor at it to get completion in workflow files.
+
+### The workflow document
 
 ```yaml
 apiVersion: usehuxley.io/v1
@@ -8,6 +277,7 @@ kind: Workflow
 metadata:
   key: onboard-user            # unique in the organization
   name: Onboard user
+  tags: [onboarding]           # optional; used by files and packs
 spec:
   inputs:                      # JSON Schema; runs are checked against it
     type: object
@@ -31,182 +301,315 @@ spec:
       with: { to: "role:admin", title: "Created {{ inputs.email }}" }
   outputs:
     id: "{{ steps.create.output.body.id }}"
+  on_error:                    # optional completion handlers
+    - id: alert
+      type: core.notify
+      with: { to: "role:admin", title: "Onboarding failed: {{ error.message }}" }
+  settings:
+    timeout: 1h                # the whole run
+    concurrency: 5             # runs beyond this wait their turn
 ```
 
-## The editor
+- **`inputs`**: a JSON Schema of what the workflow takes. Runs are checked against it.
+- **`triggers`**: what starts it (below).
+- **`steps`**: run in order. Each step's result is `steps.<id>.output`.
+- **`outputs`**: what the run returns.
+- **`on_error`**, **`on_success`**, **`on_cancel`**, **`finally`**: [completion handlers](#completion-handlers).
+- **`settings`**: a run `timeout` and a `concurrency` limit.
 
-A workflow's page is its editor. The canvas fills the page, with a side panel beside it, and everything else opens from the bar along the top:
-
-- **Visual | YAML** switches between the canvas and the draft as YAML. Both edit the same draft, so switching asks you to save first.
-- **Save Draft** (or Ctrl/⌘+S) saves the draft; the bar says when there are unsaved changes. A problem count next to the name lists what would stop it publishing.
-- **Runs** and **Versions** open the recent runs and the published versions (with **Compare Versions**) in a drawer.
-- **Run** asks for the inputs and starts the published version, or a test run of the saved draft.
-- **Publish** shows what the saved draft changes in the workflow's inputs and outputs, and who that breaks, before it publishes the next version.
-- **⋯** holds **Runs As…**, **Save as Template…**, **Archive…** (or **Restore**) and **Delete…**.
-
-With nothing selected, the side panel is the workflow's overview: its problems (each one goes to its step), who triggered runs act as, the published version's triggers (a webhook's address, the next run or check, the last failure), recent runs and versions.
-
-## The visual editor
-
-The canvas (**Design**, at its top right) shows the workflow as a flow chart, from **Start** at the top:
-
-- **Branches:** `if`, `switch`, `parallel`, `foreach` and `try` steps fan out into labelled branches that meet again below.
-- **Completion handlers:** **If the run fails** always has its own column. **Add Handler** (top left) adds **If the run succeeds**, **If the run is cancelled** or **Always**, each in a column of its own. An added handler with no steps has a remove button on its start.
-- **Adding steps:** select **+** on any connection, find a step type in the side panel (type to filter), and it's inserted there.
-- **Editing steps:** select a step to edit it in the side panel. The settings every step has (display name, **Only if**, timeout, retries) are folded under **Name, condition, timeout and retries**. **Move Up**, **Move Down** and **Delete Step** are at the bottom.
-- **Outputs:** select **Finish** to name what the workflow returns and set each one's value (usually an expression). Workflows that run this one read them as `steps.<id>.output.<name>`.
-- **Loops:** a for each's body ends at a loop marker, with a dashed **Next item** line back to the step: the next item starts over from there.
-- **Triggers:** select **Start** to add, change, switch off or remove what starts the workflow. Start lists them, with switched-off ones marked *(off)*.
-- **Expressions:** expression and JSON fields are code editors. Inside `{{ }}` they complete what the step can read (its inputs, the steps that have run by then and their outputs, loop items, run variables, filters and functions). A problem in the field, such as a syntax error or a step that hasn't run yet, is underlined as you type, with the same message publishing would give.
-- **Problems:** shown as a badge on the step they belong to.
-
-Connections follow from the order and nesting of the steps, so the canvas can't build a workflow the format doesn't allow. Scroll or drag to move around, zoom with the controls at the bottom left, and use the minimap for large workflows. Two more buttons there flip the flow between top to bottom and left to right, and show or hide the minimap; your browser remembers both. **Code**, at the canvas's top right, edits the same draft as YAML.
-
-## Lifecycle
-
-- **Draft:** saved at any time, even with problems; the editor lists what would stop it publishing, with where each problem is.
-- **Publish:** makes the draft the next immutable version, after checking its structure, every expression (unknown names, references to steps that can't have run yet), and every `integration.action` step (the integration exists for the workflow's organization and has the action). Runs always pin to a version, and to the integration versions current when they start.
-- **Test run:** runs the draft without publishing it (needs edit rights).
-- **Archive:** stops triggers and runs; history stays. Restore brings the published version's triggers back.
-- **Delete:** removes the workflow with its draft, versions and triggers; its past runs stay in **Runs**. It's refused while something still relies on it, and the confirmation lists what: an active form trigger on it, another active workflow calling it as a subworkflow (in its published version or its draft, in its organization or below), or a run still going. Archived workflows don't count, so archive a caller (or this workflow, which switches its triggers off) first. Built-in workflows can't be deleted. A pack that installed it forgets it, so installing the pack again makes it anew. **Delete…** is in the editor's **⋯** menu and each row's ⋮ menu, with `workflow:publish`. The API is `DELETE /api/v1/workflows/{id}` (409 with `usedBy`). The same goes for [forms](forms.md), scripts and [snippets](snippets.md), each with its own manage permission.
-- **Compare** any two versions, or a version and the draft.
-- **Interface changes:** a workflow's inputs and outputs are what other workflows rely on when they call it. Next to **Publish**, the page lists what the saved draft changes in them since the published version. A change is **breaking** when a caller that worked could now fail or miss what it reads:
-  - a new required input (without a default), or an input made required
-  - an input or output removed
-  - a type that doesn't widen, or fewer allowed values
-
-  Additions, and types or values that widen, are listed but don't break.
-- **Callers:** with a breaking change, the page also lists the published workflows that call this one as a subworkflow (in its organization, or one above or below), and what would break in each: a required input a step doesn't pass, a removed input it passes, inputs passed as one expression, or a removed output it reads. You confirm before publishing a change that breaks one. Each version keeps its list of changes, and breaking versions are marked in the history (ADR-114). The API is `GET /api/v1/workflows/{id}/impact`.
-
-## The Workflows page
-
-The Workflows page lists workflows in a table:
-
-- **Version:** the published version, with **Draft v…** when the draft has changes that aren't published (or before the first publish).
-- **Live triggers:** the published version's switched-on triggers other than Manual: a schedule's cron or interval, an event's type, a polled action, and so on. **Manual only** when there are none.
-- **Last run** of a published version (test runs of the draft don't count), and **Runs, 7 days**.
-
-Search looks through names, keys, tags and triggers. **Tags**, **Trigger** and **Status** (published, unpublished changes, never published, archived) filter the list. Clicking a tag on a row shows only that tag. Searching or filtering lists every match in the folder you're in and below it, saying which folder each is in. **Flat list** lists everything below the folder without searching. The API is `GET /api/v1/workflows`: each workflow comes with `triggers`, `lastRun`, `runs7d` and `draftChanged`.
-
-## Folders
-
-Folders organize the Workflows page. A folder's subfolders are the first rows of its table, with how many workflows each holds (counting its subfolders). Click one to open it, and the breadcrumb above the title to go back up. The folder you're in is in the address (`?folder=`), so you can link to it.
-
-- **Folders belong to an organization** and can be nested. A workflow is in one folder of its organization, or none.
-- **Making, renaming, moving and deleting folders** needs `workflow:write` at the folder's organization. **New Folder** makes one in the folder you're in. In a folder, **Rename or Move** and **Delete Folder** change it. Deleting a folder moves what was in it up a level; it never deletes a workflow.
-- **Moving workflows:** drag a row onto a folder row or onto the breadcrumb. Or tick several and press **Move To…** in the bar that appears. You can also use `POST /api/v1/folders/move` (`{ "kind": "workflow", "itemIds": [...], "folderId": ... }`).
-- **Tagging:** **+ Tag** on a row (when you point at it), or tick several and press **Tags…**, to add, remove or make tags.
-- **The System folder** holds the workflows installed from Huxley's built-in packs, each pack's in a subfolder named after it (**System / ConnectWise Automate**, for example). It's made in an organization the first time one is installed there.
-  - It and its pack folders can't be renamed, moved or deleted, and you can't add folders to them.
-  - They hold only built-in workflows, and those stay where they are.
-  - They can still be edited, published and archived as usual.
-- **Other packs:** a pack's new workflows go into **Packs** / *pack name*, so installed packs don't crowd the top level. You can rename, move or delete those folders like any other.
-
-The API is `/api/v1/folders` with `kind` `workflow` (forms, scripts and datasets have folders too: see [Folders](folders.md)). Each workflow has a `folderId`, and `GET /api/v1/workflows?folderId=` lists one folder's workflows.
-
-## Templates
-
-**Workflows → start from a template** lists ready-made workflows:
-
-- **Request and notify:** a form, and a workflow that tells your team about each request.
-- **Form that runs a script:** a form whose answers become a library script's parameters.
-- **Approve, then call an API:** a webhook, an approval, then an HTTP request.
-- **Scheduled health check:** calls a URL on a schedule and alerts when it fails.
-
-You fill in a few **bindings**, such as who to tell or which script, and get a **draft**, plus the template's form if it has one, to review and publish. Binding values are checked (recipients, URLs, script keys) and inserted as values, so they can't change the workflow's structure or become expressions. Using a template needs `workflow:write`, and `form:manage` when it includes a form. The API is `GET /api/v1/templates` and `POST /api/v1/templates/{key}/use`.
-
-**Your own templates.** **Save as Template…** (in a workflow's **⋯** menu) saves its draft as a template of its organization. That needs `workflow:publish`. The template is offered there and in every organization below, next to the built-ins. If a form starts the workflow, the form is saved too, and each use of the template gets its own copy, with the workflow's trigger pointing at it. Delete one from the gallery. The API is `POST /api/v1/workflows/{id}/template`, `GET /api/v1/templates?orgId=…` and `DELETE /api/v1/templates/{id}`.
-
-## Triggers
+### Triggers
 
 | Type | Starts a run when… |
 |---|---|
-| `manual` | Someone runs it from the app or the API. (Always possible, listed or not.) |
-| `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. Missed times run once, then the schedule continues. |
-| `webhook` | `POST /hooks/{id}` arrives (the URL is on the workflow page and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. The run gets the request's headers (`trigger.headers`, without `Authorization` and cookies) and query (`trigger.query`); values whose names look like credentials (tokens, secrets, passwords, signatures, API keys, and the trigger's signature header) are kept as `«redacted»`, since Huxley has already checked the request. |
+| `manual` | Someone runs it from the app or the API. Always possible, listed or not. |
+| `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. `inputs` are given to each run. Missed times run once, then the schedule continues. |
+| `webhook` | `POST /hooks/{id}` arrives (the address is in the workflow's Overview and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. The run gets the request's headers (`trigger.headers`, without `Authorization` and cookies) and query (`trigger.query`); values whose names look like credentials are kept as `«redacted»`. |
 | `event` | A domain event matches `event` (e.g. `org.created`, or `org.*`) in the workflow's organization or below, and the `filter` expression is true. The run happens in the event's organization. |
-| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the overview's live triggers. |
-| `integration_event` | A callback from an integration's vendor arrives on a connection's URL (see [integration events](integrations.md#integration-events)): `integration` (its key), `event` (a type, `prefix.*`, `*`, or a list of them), optional `connection` (a connection key; default: any connection to it in the workflow's organization or below) and `filter`. The run happens in the connection's organization. `trigger` (and `event` in the filter) holds `type`, `payload` (the event), `connection` (`id`, `key`, `name`), `integration`, `id` and `received_at`. The workflow can't need inputs. Only events received after the trigger was first published count; **Replay Event** in the connection's inbox sends an older one again. |
-| `form` | Someone submits the form with this `form` key. The answers are the inputs, and the run happens in the organization it was submitted for, acting as the submitter. See [forms.md](forms.md). |
-| `mcp_tool` | Offers the published workflow as a tool in the [MCP server](mcp.md#your-workflows-as-tools) and the assistant, named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
+| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. |
+| `integration_event` | A callback from an integration's vendor arrives on a connection's address (see [Integrations](integrations.md)): `integration` (its key), `event` (a type, `prefix.*`, `*`, or a list), optional `connection` (default: any connection to it in the workflow's organization or below) and `filter`. The run happens in the connection's organization. `trigger` holds `type`, `payload`, `connection` (`id`, `key`, `name`), `integration`, `id` and `received_at`. The workflow can't need inputs. Only events received after the trigger was first published count; **Replay Event** in the connection's inbox sends an older one again. |
+| `form` | Someone submits the form with this `form` key, in the workflow's organization. The answers are the inputs (`inputs.<name>`), the run happens in the organization the form was submitted for, and it acts as the person who submitted it. `trigger` holds `form`, `submission` and `context` (the record, for a form run as an Action). A submission that doesn't fit the workflow's inputs doesn't start it. See [Forms](forms.md). |
+| `mcp_tool` | Offers the published workflow as a tool to the [MCP server](mcp.md) and [the assistant](assistant.md), named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
 
-Any trigger but `manual` can be switched off with `disabled: true` (in the visual editor, clear **Starts runs**). It stays in the workflow and in the overview's live triggers, marked **Off**, but starts no runs once published: a webhook answers 404 and keeps its address for when it's switched back on, an integration event trigger no longer matches (the events are still recorded), and a schedule or poll starts counting from when it is (a poll's first check again only records what's there).
+Every trigger can have an `id` (runs read it as `trigger.id`). Any trigger but `manual` can be switched off with `disabled: true`. It stays in the workflow, marked **Off**, but starts no runs once published: a webhook answers 404 and keeps its address, an integration event trigger no longer matches (events are still recorded), and a schedule or poll starts counting again when it's switched back on.
 
-## Steps
+### Steps
 
-| Type | What it does |
+Every step type, as the editor's **Add a step** panel lists them. This list is generated from the editor's step catalog; a step that needs a module is offered only while that module is on.
+
+#### Actions
+
+| In the editor | Type | What it does | Needs module |
+|---|---|---|---|
+| **HTTP request** | `http.request` | Call an API. |  |
+| **GraphQL request** | `graphql.request` | Query or change data through a GraphQL API. |  |
+| **Run script** | `script` | Run a library script in a sandboxed runner. |  |
+| **Send email** | `core.email` | Email any address through the instance’s mail server. |  |
+| **Run a script on devices** | `core.agent.run_script` | Run an approved library script on Huxley agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself. |  |
+| **Ask how it went** | `core.csat.survey` | Ask a resolved ticket’s requester to rate it (by email with one-click links, and in the portal), unless their company opted out or sampling leaves it out. | Client experience |
+| **Ask the net promoter question** | `core.nps.send` | Ask contacts here and below who raised a ticket lately (and weren’t asked lately) how likely they are to recommend you, by email and in the portal. | Client experience |
+| **Decide a change** | `core.change.decide` | Record whether a submitted change is approved or rejected, by whom, and why. | Service desk |
+| **Decide a scope change** | `core.project.scope.decide` | Record whether a project scope change is approved (adding its hours to the budget) or rejected. | Projects |
+| **Decide a quote review** | `core.quote.review` | Record whether a quote submitted for review is approved, sent back for changes, or rejected. | Sales |
+| **Decide an invoice review** | `core.invoice.review` | Record whether an invoice submitted for review is approved (which approves the invoice), sent back for changes, or rejected. | Billing |
+| **Record an invoice sync** | `core.invoice.sync_result` | Record how syncing an invoice to the accounting system went: its ID there when it synced (the invoice is then sent), or why it didn't (it joins the sync error queue). | Billing |
+| **List unpaid synced invoices** | `core.invoice.unpaid` | The invoices synced to an accounting system that are not known to be paid, least recently checked first, for reading their status. | Billing |
+| **Record invoice payment status** | `core.invoice.status` | Record what the accounting system says is due and paid on invoices (by its IDs); paid invoices raise invoice.paid and clients' balances and credit holds are worked out again. | Billing |
+| **Read an expense's receipt** | `core.expense.read_receipt` | Have AI read the receipt on an expense (amount, tax, date, vendor) for the person to confirm; it never changes the expense by itself. | Expenses |
+| **Decide an expense report** | `core.expense.report_decide` | Record whether a submitted expense report is approved (its expenses are locked), sent back for changes, or rejected. | Expenses |
+| **Record an expense report sync** | `core.expense.sync_result` | Record how sending an expense report to the accounting system went: the bill's ID there, or why it didn't go. | Billing |
+| **Record a control test** | `core.grc.record_test` | Keep what a compliance control test found as evidence. A pass counts for the test’s validity period; a failure raises control.failed. | Compliance |
+| **Find expiring evidence** | `core.grc.expiring_evidence` | Compliance evidence about to expire, once per piece, with each program owner to tell. | Compliance |
+| **Find risk reviews due** | `core.grc.risk_reviews` | Risks whose review is due, and client risk acceptances expiring or lapsed, once each, with each risk owner to tell. | Compliance |
+| **Find policy reviews due** | `core.grc.policy_reviews` | Published policies whose review is due, once each, with how many people have not read them and each owner to tell. | Compliance |
+| **Find vendor reviews due** | `core.grc.vendor_reviews` | Vendors whose review is due and vendor documents (SOC 2 reports, insurance certificates) about to expire, once each, with each owner to tell. | Compliance |
+| **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
+| **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
+| **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, as activities on their deals. | Sales |
+| **Read a scope to draft** | `core.scope.context` | Gather an opportunity scope's discovery, the client's environment and past scopes, as text for AI. | Sales |
+| **Keep a drafted scope** | `core.scope.write` | Store the sections and open questions AI drafted (sections people edited are left alone). | Sales |
+| **Sync calendars** | `core.calendar.sync` | Read people's busy time from Microsoft 365 or their calendar feeds. | Workforce |
+| **Put an appointment in a calendar** | `core.calendar.write` | Write an appointment to its person's calendar, or update or remove it. | Workforce |
+| **Gather project status** | `core.project.status` | What happened on a project (or every active one) lately, for a status report. | Projects |
+| **Save a status report** | `core.project.report` | Save a status report on a project, optionally shared with the client. | Projects |
+| **Email a report** | `core.report.send` | Email a report as a PDF (or a record’s PDF, such as an invoice), or a dashboard as a PDF, Excel or CSV attachment, with this organization’s numbers. |  |
+| **Draft a knowledge article** | `core.kb.draft` | Draft an article (tagged ai-draft) and submit it for review, linked to a ticket if you like. | Knowledge base |
+| **Suggest time** | `core.time.suggest` | Suggest a time entry to whoever worked a ticket (unless they logged time on it); they log or dismiss it from My time. | Service desk |
+| **Record ticket insight** | `core.ticket.insight` | Show a summary, the people, devices, applications and errors a ticket mentions, and a next step on the ticket. | Service desk |
+| **Apply triage** | `core.triage.apply` | Record an AI triage answer and apply it while no one has worked the ticket (or record it in an accuracy evaluation). | Service desk |
+| **Score client health** | `core.health.compute` | Score each client here and below for today, from satisfaction, NPS, SLA misses, reopened tickets, ticket volume and renewals; declining clients raise an event. | Client experience |
+| **Ask AI** | `ai.prompt` | Send a prompt to your AI provider; the answer is text. |  |
+| **Classify with AI** | `ai.classify` | Have AI pick one of your labels for some text. |  |
+| **Extract with AI** | `ai.extract` | Have AI pull structured data out of some text. |  |
+| **Notify** | `core.notify` | Tell people in the app and by email. |  |
+| **Announce** | `core.announce` | Show clients an announcement in the portal, and tell staff. |  |
+| **Integration action** | `integration.action` | Call an action of an imported integration. |  |
+| **Run workflow** | `subworkflow` | Run another workflow and use its outputs. |  |
+
+#### Data
+
+| In the editor | Type | What it does | Needs module |
+|---|---|---|---|
+| **Query a dataset** | `dataset.query` | Read rows of a dataset: this organization’s and those below it. |  |
+| **Find contacts** | `core.contact.find` | Look contacts up by email or an external id, such as their Entra ID. | Clients and contacts |
+| **Add or update a contact** | `core.contact.upsert` | Update the contact with this email (or external id), or add them. | Clients and contacts |
+| **Get company details** | `core.company.get` | An organization’s company details, sites and account team. | Clients and contacts |
+| **Update company details** | `core.company.update` | Change status, relationship, website, phone or notes; the rest stays. | Clients and contacts |
+| **Open a ticket** | `core.ticket.create` | Open a ticket for an organization; the SLA applies as usual. | Service desk |
+| **Get a ticket** | `core.ticket.get` | Read a ticket, and its notes if asked. | Service desk |
+| **Find tickets** | `core.ticket.find` | Tickets here and below, by queue, assignee, state or search. | Service desk |
+| **Update a ticket** | `core.ticket.update` | Change fields, assignment or status; what’s left out stays. | Service desk |
+| **Add a ticket note** | `core.ticket.note` | An internal (default), public or resolution note. | Service desk |
+| **Dispatch a ticket** | `core.ticket.dispatch` | Assign it by its queue's dispatch: round-robin, by load or by skills. | Service desk |
+| **Escalate a ticket** | `core.ticket.escalate` | Move it up to the next support tier: its queue and team, with nobody assigned (e.g. on an SLA breach). | Service desk |
+| **Fetch mail** | `core.mail.fetch` | Fetch new mail from IMAP and Microsoft 365 mailboxes; each new message raises email.received. | Service desk |
+| **Embed tickets** | `core.ticket.embed` | Embed new and changed tickets with the embeddings provider, so they can be searched by meaning. | Service desk |
+| **Sync assets** | `core.asset.sync` | Run a dataset → asset mapping: rows become assets, matched and kept up to date. | Assets |
+| **Get a device task** | `core.agent.get_task` | A Huxley agent task: its status, exit code and output. |  |
+| **List devices** | `core.agent.list_devices` | Huxley agent devices in this organization and below. |  |
+| **Get a device’s inventory** | `core.agent.get_inventory` | Hardware, OS, disks, network and software a Huxley agent device last reported. |  |
+| **Get agent evidence** | `core.agent.get_evidence` | For GRC control tests and audits: the Huxley agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it. |  |
+| **Record a warranty** | `core.asset.set_warranty` | Record a warranty a vendor lookup found for an asset; the same reference is updated, not repeated. | Assets |
+| **Embed articles** | `core.kb.embed` | Embed newly published knowledge base articles, so they can be searched by meaning and suggested on tickets. | Knowledge base |
+| **Read a knowledge template** | `core.kb.template` | A knowledge template by key (here or the nearest organization above), for an AI step to write to. found is false if there is none. | Knowledge base |
+| **Find skill gaps** | `core.workforce.insights` | Find work few people are qualified for, recent tickets worked without their requirements, and certifications about to expire. | Workforce |
+| **Recommend who takes it** | `core.dispatch.recommend` | Rank who should take a ticket by skills, certifications, availability, load, history and familiarity with the client, with reasons. | Service desk |
+| **Triage options** | `core.triage.options` | List the queues (with descriptions) and priorities a ticket can be triaged to, for an AI step. | Service desk |
+| **Record sentiment** | `core.sentiment.record` | Store how a client message sounds, -2 (very negative) to 2 (very positive), with a reason: it feeds client health. | Client experience |
+| **Email a reply** | `core.ticket.email_reply` | Email a public note to the ticket’s requester, threaded so their answer comes back to the ticket. | Service desk |
+| **Email to ticket** | `core.ticket.from_email` | Open a ticket from a received email, or add it to the ticket it replies to. Skips auto-replies and loops. | Service desk |
+| **Write to a dataset** | `dataset.upsert` | Add or update rows (by the dataset’s key), or replace an organization’s rows. |  |
+| **Transform** | `transform` | Compute a value with an expression. |  |
+| **Set variables** | `set_var` | Set run variables (run.vars). |  |
+
+#### Control flow
+
+| In the editor | Type | What it does | Needs module |
+|---|---|---|---|
+| **Approval** | `approval` | Pause until someone approves, rejects or (if allowed) asks for changes. |  |
+| **Wait for callback** | `wait_for_callback` | Pause until another system calls a single-use URL. |  |
+| **Wait** | `wait` | Pause for a while or until a time. |  |
+| **If** | `if` | Branch on a condition. |  |
+| **Switch** | `switch` | Choose a branch by value. |  |
+| **For each** | `foreach` | Repeat steps for every item of a list. |  |
+| **Parallel** | `parallel` | Run branches at the same time. |  |
+| **Try** | `try` | Handle errors from a group of steps. |  |
+
+#### Finish
+
+| In the editor | Type | What it does | Needs module |
+|---|---|---|---|
+| **Return** | `return` | Finish the run with outputs. |  |
+| **Fail** | `fail` | Stop the run with an error. |  |
+
+#### Only in YAML
+
+These step types work in the format but aren't offered in the **Add a step** panel yet; add them in **Code**. They're used by built-in packs.
+
+| Type | What it does | Needs module |
+|---|---|---|
+| `core.timesheet.check` | Find whom to remind about timesheets. | Workforce |
+| `core.scope.estimate_context` | Gather what estimating a sales scope reads. | Sales |
+| `core.scope.write_estimate` | Keep a drafted estimate for a sales scope. | Sales |
+
+### Step settings and outputs
+
+What each step takes (under `with`, unless noted) and what it returns as `steps.<id>.output`.
+
+#### General
+
+| Type | Settings and output |
 |---|---|
-| `http.request` | Calls an API. Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
-| `graphql.request` | Sends a GraphQL query or mutation: `with`: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). It's POSTed as JSON under the same egress rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`, with the `errors` and `status`) unless `allow_errors`; one that isn't GraphQL fails like `http.request`. With `paginate` it follows the pages, such as relay `pageInfo` (see [Paging](#paging)). |
-| `core.notify` | Notifies `user:<id>`, `team:<id>`, `role:<key>` (holders at the run's organization), in the app and by email, as each person's preferences for its `kind` say. `kind` is `workflow.notification` (the default), or a service desk kind: `ticket.assigned`, `ticket.replied` or `ticket.sla`. `exclude` lists user ids to leave out, such as whoever made the change. Sent exactly once. |
-| `core.announce` | Sends an [announcement](accounts.md#sending-notifications) ([ADR-135](adr/0135-announcements.md)): client contacts see it in the portal, with a banner until they dismiss it or it expires. `with`: `title`, `body` (Markdown), `severity` (`info`, the default, `warning` or `critical`), `link` (a path in the portal or app, or an `https://` address), `email: true` to also email it, an expiry (`expires_in`, such as `3d`, or `expires_at`, a timestamp), and who: `clients` is `all` or client organization ids (with their sub-organizations), `admins_only: true` keeps to their client admins, and `staff` is `everyone` or `user:<id>`, `team:<id>`, `role:<key>`. Clients are only ever those of the run's organization and below it where the portal is on: `all` at a client means that client and its sites, at a provider its clients, and naming any other organization fails the step (`kind: scope`). Only a workflow at the top organization may announce to staff. Output: `{announcement_id, staff_recipients, client_recipients}`. Sent exactly once; it shows in **Notifications → Sent** as sent by the workflow. |
-| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>`, inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [integrations.md](integrations.md#calling-actions). |
-| `subworkflow` | Runs another published workflow (found by key here or in an organization above) and, by default, waits for its outputs. |
-| `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and those below it. Output: `{ contacts, total }`. Needs the [Clients and contacts](crm.md) module. |
-| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id` (default: the run's organization), or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
-| `core.company.get` | An organization's company details and sites (`org_id`, default the run's). Output: `{ company, sites }`. |
-| `core.company.update` | Changes company details (`status`, `relationship`, `website`, `phone`, `notes`); the rest stays. Output: `{ company }`. |
-| `core.ticket.embed` | Embeds tickets at the run's organization and below whose embedding is missing or out of date (their title or description changed, they moved organization, or the embeddings provider's model changed), newest changes first, up to `limit` (default 200), with each organization's embeddings provider. Does nothing without pgvector in the database. A provider that fails is reported without failing the step. Output: `{ available, embedded, errors: [{ org_id, error }] }`. Needs the [Service desk](servicedesk.md#search-by-meaning) module. |
-| `core.timesheet.check` | Finds whom to remind about timesheets. `check` is `unsubmitted` (the last period that ended at least `days_late` days ago, default 1, still open or rejected, for people who log time or have a schedule), `under_logged` (a `date`, default yesterday, logged under the schedule, not on time off) or `missing_notes` (this period's entries without notes). Output: `{ check, people: [{ user_id, person, email, period_start, period_end, status, logged_minutes, expected_minutes, missing_notes, days_late, leads, recipient, lead_recipients }] }`; `recipient` and `lead_recipients` go straight into `core.notify`'s `to`. Needs the workforce module. |
-| `core.calendar.sync` | Reads people's busy time from Microsoft 365 (free/busy, through the connection set under Settings → Calendars) and from iCalendar feeds, replacing their busy blocks from a day back to 60 days ahead. `user_id` syncs one person. Raises `calendar.conflict` once for each new clash with an upcoming appointment. Output: `{ people, blocks, failed: [{ user_id, error }], conflicts }`. Needs the workforce module (see [Calendars](workforce.md#availability)). |
-| `core.calendar.write` | Puts an appointment (`appointment_id`) in its person's Microsoft 365 calendar when writing back is on: created when booked, moved with it, moved to the new person's calendar when it changes hands, removed when cancelled. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
-| `core.csat.survey` | Asks a resolved ticket's requester how it went (the `cx` module; see [Satisfaction surveys](csat.md)). `with: { ticket }`. Output: `{sent, skipped, survey, emailed}`. |
-| `core.nps.send` | Asks contacts of the run's organization and below how likely they are to recommend you (the `cx` module; see [net promoter surveys](csat.md#net-promoter-surveys)). `with: { campaign, limit }` (optional). Output: `{asked, emailed, campaign}`. |
-| `core.health.compute` | Scores the client companies of the run's organization and below for today (the `cx` module; see [Client health](health.md)); declining ones raise `client.health_declining`, and falling sentiment `client.sentiment_declining`. Output: `{companies, declining}`. |
-| `core.sentiment.record` | Stores a client message's sentiment, -2 to 2 with a reason (the `cx` module; see [Client health](health.md#sentiment)). Output: `{id, org_id, ticket_id, score}`. |
-| `core.triage.options` | The queues (with descriptions) at a ticket's organization or above, and the priorities, for an AI step (see [AI triage](servicedesk.md#ai-triage)). Output: `{queues, queue_names, priority_keys, guide}`. |
-| `core.triage.apply` | Records an AI triage answer (`queue`, `priority`, `reason`): with `ticket_id`, kept and applied while no one has changed the ticket; with `evaluation_id` and `sample_id`, recorded in an accuracy evaluation. Output: `{mode, applied, queue_id, priority}`. |
-| `core.dispatch.recommend` | Who should take a ticket, best first, with reasons and cautions (see [Who should take it](servicedesk.md#who-should-take-it)). Output: `{recommendations, top}`. |
-| `core.workforce.insights` | Skill gaps now: coverage of each queue's and ticket type's requirements, recent work done without them, and certifications expiring within `days` (default 60) (the `workforce` module; see [Skill gaps](workforce.md#skill-gaps)). Output: `{coverage, unqualified, expiring, summary}`. |
-| `core.ticket.insight` | Shows a ticket's AI `summary`, its `entities` (`{people, devices, applications, errors}`) and a `next_step` on the ticket (see [Ticket insights](servicedesk.md#ticket-insights)). Output: the insight. |
-| `core.kb.draft` | Drafts a knowledge article (`title`, Markdown `body`) tagged `ai-draft`, submits it for review unless `submit` is false, and links it to `ticket_id` (the `knowledge` module). With `template` (a [knowledge template](knowledge.md#templates)'s key), the article takes the template's category, visibility and tags, and its title when `title` is empty. Output: `{article_id, status}`. |
-| `core.kb.template` | Reads the [knowledge template](knowledge.md#templates) with key `template`, at the run's organization (or `org_id`) or the nearest one above. Output: `{found, key, name, description, title, body, visibility, tags}`; `found` is false, and the rest null, when there's none. |
-| `core.time.suggest` | Suggests `minutes` on a ticket to `user_id` (default its assignee) unless they logged time on it; they log or dismiss it from My time (see [Auto-documentation](servicedesk.md#auto-documentation)). Output: `{suggestion}`. |
-| `core.report.send` | Emails a [report](reports.md#delivery) as a PDF: `report` (a report's key, found from the run's organization up, or a record kind such as `invoice` for that kind's PDF), with `params`, or for `record_id`. Or a shared or prebuilt dashboard (`dashboard_id`), with the numbers of the run's organization and below over `range`, as `format` (`pdf`, `xlsx` or `csv`; a PDF on landscape `paper`, `a4` or `letter`) (see [Download and email](analytics.md#download-and-email)). Sent to `to`: `user:`, `team:` or `role:` entries, or email addresses. Output: `{sent, file_name}`. |
-| `core.change.decide` | Records a submitted change's decision (`decision`: approved or rejected, `by`, `comment`), raising `change.approved` or `change.rejected` (see [Change management](changes.md)). Output: the change. |
-| `core.project.scope.decide` | Records a submitted project scope change's decision (`scope_change_id`, `decision`: approved or rejected, `by`, `comment`). An approved change's hours are added to the budget; raises `project.scope_change_approved` or `project.scope_change_rejected` (see [Projects](projects.md)). Output: the scope change. |
-| `core.quote.review` | Records a quote review's decision (`review_id` from `quote.submitted_for_review`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Only the quote's open review counts; a changed quote fails it with `kind: conflict`. Raises `quote.approved`, `quote.changes_requested` or `quote.rejected` and tells the quote's owner (see [Sales](sales.md#internal-review)). Output: the review state. |
-| `core.sales.log_email` | Logs an email from a sales mailbox (`email_id`) as activities on each contact it's from or to (on their client's latest open opportunity) and on open leads with those addresses; each once. Output: `{logged, unmatched: [address]}` (see [Sales](sales.md#logging-email)). |
-| `core.scope.context` | Gathers what drafting a scope reads (`scope_id`): the opportunity, its discovery numbered [1], [2]…, the client's environment and agreements, and past approved scopes of the same kind. Output: `{text, sections, sources}` (see [Sales](sales.md#scoping)). |
-| `core.scope.write` | Keeps a drafted Scope of Work (`scope_id`, `sections: [{key, body, sources}]`, `questions: [{section, question}]`), leaving sections people edited alone; or, with `error`, records that drafting failed. Output: `{written}`. |
-| `core.scope.estimate_context` | Gathers what estimating a scope reads (`scope_id`): its Scope of Work, the client's environment, project templates and the hours logged on past projects' tasks, plus numbered labour roles and catalog products to pick from. Output: `{text, roles, products}`. |
-| `core.scope.write_estimate` | Keeps a drafted estimate (`scope_id`, `tasks: [{phase, name, role, low, likely, high, milestone, deliverable}]`, `items: [{product, name, quantity, basis, alternate}]`, `risk`), keeping rows people edited; or, with `error`, records that estimating failed. Output: the estimate. |
-| `core.project.status` | What happened on one project (`project_id`) or every active project in the run's organization and below, over the last `days` (default 7). Output: `{ projects: [{ project_id, name, client, status, period_start, period_end, health, health_reasons, budget_hours, used_hours, burn_percent, hours_in_period, tasks_done, tasks_total, completed, waiting, overdue, milestones_reached, milestones_upcoming, scope_changes_pending, manager_recipient }] }`; `manager_recipient` goes straight into `core.notify`'s `to` (see [Projects](projects.md#status-reports)). |
-| `core.project.report` | Saves a status report on a project: `project_id`, `body` (Markdown), `client_visible` (default false), `period_start`, `period_end`, `author` (default "AI status reports"). Raises `project.status_report`. Output: the report. |
-| `core.asset.sync` | Runs dataset → asset mapping rules: give `mapping_id` for one rule, or `dataset` (a dataset's key) for every rule on it that's on. The dataset's rows become assets, matched, updated and created by each rule, in one transaction per rule. Put it after the step that fills the dataset. Output: `{ rows, created, updated, unchanged, skipped, problems: [{ row, reason }] }`, summed over the rules, plus `mappings` (how many ran) given `dataset`. Needs the [Assets](assets.md#syncing-from-datasets) module. |
-| `core.asset.set_warranty` | Records a warranty a lookup found for an asset at the run's organization or below: `asset_id`, `source` (the lookup's name, e.g. `dell`), `ends_on` (`YYYY-MM-DD`), and optionally `starts_on`, `kind` (`manufacturer`, `extended`, `support`, `other`), `provider`, `reference`, `notes`. A warranty the same lookup recorded with the same reference is updated. Output: the warranty. Needs the [Assets](assets.md#warranties) module. |
-| `core.kb.embed` | Embeds published knowledge base articles at the run's organization and below whose embedding is missing or out of date (their published title or text changed, they moved organization, or the provider's model changed), up to `limit` (default 200), with each organization's embeddings provider. Does nothing without pgvector. Output: `{ available, embedded, errors: [{ org_id, error }] }`. Needs the [Knowledge base](knowledge.md#search-by-meaning) module. |
-| `core.mail.fetch` | Fetches new mail from the enabled IMAP and Microsoft 365 mailboxes at the run's organization and below (or just `mailbox_id`), up to `limit` per mailbox (default 50). Each new message is kept and raises `email.received`. A mailbox that can't be reached is reported, and its error kept on it, without failing the step. Output: `{ mailboxes: [{ mailbox_id, address, fetched, new } or { mailbox_id, address, error }] }`. Needs the [Service desk](servicedesk.md#email) module. |
-| `core.ticket.email_reply` | Emails a public note (`note_id`, from `ticket.note_added`) to its ticket's requester, from the mailbox the ticket's mail came to (else the nearest at its organization or above). The subject has the ticket's `[HX#…]` token, and the message continues the email thread. Internal notes, notes from the requester, and notes already sent are skipped. Output: `{ sent: true, to, message_id }` or `{ sent: false, reason }`. Needs email set up for the instance. |
-| `core.ticket.create` | Opens a ticket at `org_id` (default: the run's organization) with `title` and optionally `description`, `type`, `impact`, `urgency`, `priority`, `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` and `source` (default `workflow`). The SLA applies as usual. Output: `{ ticket }`. Needs the [Service desk](servicedesk.md) module, as do the other ticket steps. |
-| `core.ticket.get` | Reads a ticket (`ticket_id`), with its notes if `notes` is true. Output: `{ ticket, notes }`. |
-| `core.ticket.find` | Finds tickets at the run's organization and below (or `org_id`'s): by `queue_id`, `assignee` (a person's id, or `none`), `state` (`open`, the default, or `resolved`, `closed` or `all`), `search` and `priority` (e.g. `p1,p2`), most urgent first, at most `limit` (default 50). Output: `{ tickets, total }`. |
-| `core.ticket.update` | Changes a ticket as it is now: `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id` and `assignee_team_id` (`null` clears), then `status`, with `resolution` where the status needs one. Output: `{ ticket }`. |
-| `core.ticket.note` | Adds a note (`body`) of `kind` `internal` (the default), `public` or `resolution`. Notes from workflows aren't emailed to the requester. Output: `{ note }`. |
-| `core.ticket.dispatch` | Assigns a ticket (`ticket_id`) by its queue's [dispatch](servicedesk.md#dispatch) setting, or by `strategy` (`round_robin`, `load` or `skills`). A ticket that's already assigned is left alone unless `reassign` is true. Output: `{ assigned, assignee, strategy, reason, considered }`. `reason` is `dispatched`, or why nobody was chosen: `assigned`, `no_queue`, `manual` or `nobody_available`. |
-| `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next [support tier](servicedesk.md#support-tiers-and-escalation): it takes that tier's queue and team and loses its assignee, with `reason` on its activity. A request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` (when not escalated) says why. |
-| `core.ticket.from_email` | Turns a received email (`email_id`, from `email.received`) into ticket work, following its mailbox's rules. It skips automatic mail and loops, adds a reply to the ticket it belongs to (reopening a resolved one), or opens a ticket for the sender, with the email's attachments on it. Output: `{ outcome, detail, ticket_id, created, attachments }`. Running it again for the same email changes nothing. Needs the [Service desk](servicedesk.md#email) module. |
-| `transform` | Computes a value. |
-| `set_var` | Sets run variables, read as `run.vars.<name>`. |
-| `approval` | Pauses until one of the `approvers` (`user:<id>`, `team:<id>`, `role:<key>` at the run's organization, or client contacts in the portal: `contact:<id>`, `client_approvers`) approves or rejects under **Approvals** (contacts: in the [portal](portal.md#approvals)). They're notified with a link. The first decision counts. With `changes: true` they may also **request changes**. Output: `{decision: approved \| rejected \| changes_requested, by: {id, name}, comment, decided_at}`. `expires` (default `7d`) fails it with `kind: timeout`. |
-| `core.email` | Emails any address through the instance's own email (**Settings → Email**). `with`: `to` (an address or a list, at most 20; each gets their own copy), `subject`, `text`, and optionally `html` (otherwise the text, escaped). Output: `{sent, to}`. Fails with `kind: email` if mail isn't set up. For Microsoft Teams, post to a channel's **Workflows** webhook URL with `http.request`; for Slack, use the built-in Slack integration. |
-| `dataset.query` | Reads rows of a [dataset](datasets.md): the run's organization's dataset with key `with.dataset`, or the nearest above it. Only rows of the run's organization and those below it are read. `with`: `filters` (column values rows must equal), `org_id` (one organization's rows only), `order_by` (a column; `-column` descending), `limit` (default 100, at most 1000). Output: `{rows, total}`. |
-| `dataset.upsert` | Writes rows to a dataset. `with`: `dataset`, `rows` (a list of objects of column values), `org_id` (the organization they belong to: the run's, which is the default, or one below it), `replace` (`true` replaces all of that organization's rows), `map` (build each row from an item of `rows`: column → dot path into the item, e.g. `{ upn: userPrincipalName, city: address.city }`). Rows whose key exists are updated. Rows can't contain secrets or anything derived from them. Output: `{written}`. |
-| `ai.prompt`, `ai.classify`, `ai.extract` | Ask the organization's [AI provider](ai.md): a prompt answered with `{text, model}`; one of `labels` for some `text` (`{label, model}`); or data from `text` as a JSON `schema` describes it. `model` overrides the provider's model, and `system` or `instructions` guide it. They refuse input carrying secrets. Failures have `kind: ai`. |
-| `wait_for_callback` | Pauses until another system calls a single-use URL, then continues with the request (`method`, `query`, `content_type`, `body`) as output. `send` tells the other system the URL (`{{ callback.url }}`) with an integration action (`action`, `with`) or an HTTP request (`request`). `expires` (default `24h`) is how long it waits before failing with `kind: timeout`. Needs `auth.public_url`. |
-| `script` | Runs the published version of the library script `script` (this organization's, or the nearest one above with that key; a script that's never been published isn't found) with the parameters in `with`, which are checked against the script's parameter schema. A runner picks it up and runs it in a sandbox. Output: what the script returns, which is PowerShell's pipeline output or Python's `result` variable. `timeout` (default `15m`) includes waiting for a runner. A failed script fails the step with `kind: script`, its `exit_code`, and the end of its `logs`. `env` sets environment variables, which can come from variables or secrets. `connections` (`NAME: <integration>` or `<integration>/<connection>`) gives the script a connection's credentials, fetched when it starts: `NAME_URL`, and `NAME_TOKEN` (OAuth 2.0 or bearer), `NAME_KEY` (API key), or `NAME_USERNAME` and `NAME_PASSWORD` (basic). Secret values and credentials are never put in the parameters, and are scrubbed from the output and logs. See [runners](runners.md). |
+| `http.request` | Calls an API: `method`, `url`, `headers`, `query`, `body`, `body_type` (`json`, `form` or `text`). Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
+| `graphql.request` | Sends a GraphQL query or mutation: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). Same address rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`) unless `allow_errors`. With `paginate` it follows the pages, such as relay `pageInfo`. |
+| `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>` (on the step), inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [Integrations](integrations.md). |
+| `subworkflow` | Runs another published workflow (`workflow`: its key, found here or in an organization above) with inputs in `with`, and by default (`wait`) waits for its outputs. |
+| `script` | Runs the published version of the library script `script` (this organization's, or the nearest above with that key) with the parameters in `with`, checked against the script's parameter schema. A runner runs it in a sandbox. Output: what the script returns (PowerShell's pipeline output, Python's `result`, JavaScript's default export). `timeout` (default `15m`) includes waiting for a runner. A failed script fails the step with `kind: script`, its `exit_code` and the end of its `logs`. `env` sets environment variables, which can come from variables or secrets. `connections` (`NAME: <integration>` or `<integration>/<connection>`) gives the script a connection's credentials: `NAME_URL`, and `NAME_TOKEN` (OAuth 2.0 or bearer), `NAME_KEY` (API key), or `NAME_USERNAME` and `NAME_PASSWORD` (basic). Secrets are scrubbed from the output and logs. See [Scripts and runners](runners.md). |
+| `core.email` | Emails any address through the instance's own email (**Settings → Email**): `to` (an address or a list, at most 20; each gets their own copy), `subject`, `text`, and optionally `html`. Output: `{sent, to}`. Fails with `kind: email` if mail isn't set up. For Microsoft Teams, post to a channel's **Workflows** webhook address with `http.request`; for Slack, use the built-in Slack integration. |
+| `core.notify` | Notifies `to`: `user:<id>`, `team:<id>`, `role:<key>` (holders at the run's organization) or a list, in the app and by email as each person's preferences say. `title`, `message`, `url` (a path in the app). `kind` is `workflow.notification` (default), `ticket.assigned`, `ticket.replied` or `ticket.sla`. `exclude` lists user ids to leave out. Sent exactly once. |
+| `core.announce` | Sends an announcement: client contacts see it in the portal, with a banner until they dismiss it or it expires. `title`, `body` (Markdown), `severity` (`info`, `warning` or `critical`), `link`, `email: true` to also email it, `expires_in` (such as `3d`) or `expires_at`, and who: `clients` (`all` or client organization ids), `admins_only: true` for their client admins only, and `staff` (`everyone` or `user:`/`team:`/`role:` entries). Clients are only ever those of the run's organization and below where the portal is on. Only a workflow at the top organization may announce to staff. Output: `{announcement_id, staff_recipients, client_recipients}`. |
+| `core.report.send` | Emails a [report](reports.md) as a PDF: `report` (a report's key, or a record kind such as `invoice` for that kind's PDF) with `params`, or for `record_id`. Or a dashboard (`dashboard_id`) over `range`, as `format` (`pdf`, `xlsx` or `csv`; a PDF on `paper` `a4` or `letter`). Sent to `to`: `user:`, `team:` or `role:` entries, or email addresses. Output: `{sent, file_name}`. |
+| `transform` | Computes a value: `output` (on the step) is any value; strings may be expressions. |
+| `set_var` | Sets run variables (`vars` on the step), read later as `run.vars.<name>`. |
+| `dataset.query` | Reads rows of a [dataset](datasets.md) (`dataset`: its key, here or the nearest above). Only rows of the run's organization and below are read. `filters` (column values rows must equal), `org_id`, `order_by` (a column; `-column` for descending), `limit` (default 100, at most 1000). Output: `{rows, total}`. |
+| `dataset.upsert` | Writes rows to a dataset: `dataset`, `rows` (a list of objects), `org_id` (default the run's, or one below it), `replace: true` to replace all of that organization's rows, `map` (column → dot path into each item, e.g. `{ upn: userPrincipalName }`). Rows whose key exists are updated. Rows can't contain secrets. Output: `{written}`. |
+
+#### Control flow and finishing
+
+| Type | Settings and output |
+|---|---|
+| `approval` | Pauses until one of the `approvers` decides: `user:<id>`, `team:<id>`, `role:<key>` at the run's organization, or client contacts in the portal (`contact:<id>`, `client_approvers`). They're notified with a link and decide under **Home → Approvals** (contacts in the [portal](portal.md)). `title` and `message` explain what's asked. The first decision counts. With `changes: true` they may also ask for changes. Output: `{decision: approved \| rejected \| changes_requested, by: {id, name}, comment, decided_at}`. `expires` (default `7d`) fails it with `kind: timeout`. |
+| `wait_for_callback` | Pauses until another system calls a single-use address, then continues with the request (`method`, `query`, `content_type`, `body`) as output. `send` tells the other system the address (`{{ callback.url }}`) with an integration action (`action`, `with`) or an HTTP request (`request`). `expires` (default `24h`) fails it with `kind: timeout`. Needs `auth.public_url` set on the server. |
 | `wait` | Pauses for a `duration` or `until` a time. |
-| `if`, `switch` | Run one block depending on a condition or a value. |
-| `foreach` | Runs its steps for each item (`as` names the item; `concurrency` runs several at once). Output: the last step's output for each item. |
-| `parallel` | Runs branches at once; `join: any` finishes with the first to succeed. |
-| `try` | Runs `catch` if its steps fail (with `error`), and `finally` either way. |
-| `return`, `fail` | End the run with outputs, or with an error. |
+| `if` | Runs `then` when `condition` is true, else `else`. |
+| `switch` | Runs the `cases` entry whose `when` equals `value`, else `default`. |
+| `foreach` | Runs its `steps` for each of `items` (`as` names the item, default `item`; `concurrency` runs up to 50 at once). Output: the last step's output for each item. |
+| `parallel` | Runs `branches` at the same time; `join: any` finishes with the first to succeed. |
+| `try` | Runs `catch` if its `steps` fail (with `error` in scope), and `finally` either way. |
+| `return` | Ends the run with `outputs`. |
+| `fail` | Ends the run with an error (`message`). |
 
-Every step has an `id` (unique in the workflow; others read its result as `steps.<id>.output`) and can have `if` (skip unless true), `timeout`, `retry` (`max_attempts`, `backoff: fixed | exponential | jitter`, `delay`, `max_delay`, `on`: statuses like `429`, `4xx`, `5xx`, `timeout`, `network`), `continue_on_error`, and `trust_ai` (act on AI output without an approval; see [Prompt injection](ai.md#prompt-injection)). Completion handlers run after the steps (see [Completion handlers](#completion-handlers)). `spec.settings` takes a run `timeout` and a `concurrency` limit (runs beyond it wait their turn).
+#### Service desk
 
-## Completion handlers
+These need the [Service desk](servicedesk.md) module.
 
-Four blocks of steps can run once the run's own steps are done:
+| Type | Settings and output |
+|---|---|
+| `core.ticket.create` | Opens a ticket at `org_id` (default the run's organization) with `title` and optionally `description`, `type`, `impact`, `urgency`, `priority`, `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` and `source` (default `workflow`). The SLA applies as usual. Output: `{ ticket }`. |
+| `core.ticket.get` | Reads a ticket (`ticket_id`), with its notes if `notes` is true. Output: `{ ticket, notes }`. |
+| `core.ticket.find` | Finds tickets at the run's organization and below (or `org_id`'s) by `queue_id`, `assignee` (an id, or `none`), `state` (`open`, the default, `resolved`, `closed` or `all`), `search` and `priority` (e.g. `p1,p2`), most urgent first, at most `limit` (default 50). Output: `{ tickets, total }`. |
+| `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` (`null` clears), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
+| `core.ticket.note` | Adds a note (`body`) of `kind` `internal` (default), `public` or `resolution`. Notes from workflows aren't emailed to the requester. Output: `{ note }`. |
+| `core.ticket.dispatch` | Assigns a ticket (`ticket_id`) by its queue's dispatch setting, or by `strategy` (`round_robin`, `load` or `skills`). An assigned ticket is left alone unless `reassign` is true. Output: `{ assigned, assignee, strategy, reason, considered }`; `reason` is `dispatched`, or why nobody was chosen: `assigned`, `no_queue`, `manual` or `nobody_available`. |
+| `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next support tier: it takes that tier's queue and team and loses its assignee, with `reason` on its activity. An escalation request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` says why when it wasn't escalated. |
+| `core.ticket.email_reply` | Emails a public note (`note_id`, from `ticket.note_added`) to the ticket's requester, from the mailbox the ticket's mail came to (else the nearest at its organization or above), threaded so their answer comes back to the ticket. Internal notes, notes from the requester and notes already sent are skipped. Output: `{ sent: true, to, message_id }` or `{ sent: false, reason }`. |
+| `core.ticket.from_email` | Turns a received email (`email_id`, from `email.received`) into ticket work, following its mailbox's rules: skips automatic mail and loops, adds a reply to the ticket it belongs to (reopening a resolved one), or opens a ticket for the sender, with the attachments. Output: `{ outcome, detail, ticket_id, created, attachments }`. Running it again for the same email changes nothing. |
+| `core.mail.fetch` | Fetches new mail from the enabled IMAP and Microsoft 365 mailboxes at the run's organization and below (or just `mailbox_id`), up to `limit` per mailbox (default 50). Each new message raises `email.received`. A mailbox that can't be reached is reported without failing the step. Output: `{ mailboxes: [...] }`. |
+| `core.ticket.embed` | Embeds tickets whose embedding is missing or out of date, newest changes first, up to `limit` (default 200), with each organization's embeddings provider, so they can be searched by meaning. Does nothing without pgvector. Output: `{ available, embedded, errors }`. |
+| `core.triage.options` | The queues (with descriptions) at a ticket's organization or above, and the priorities, for an AI step. Output: `{queues, queue_names, priority_keys, guide}`. |
+| `core.triage.apply` | Records an AI triage answer (`queue`, `priority`, `reason`): with `ticket_id`, applied while no one has worked the ticket; with `evaluation_id` and `sample_id`, recorded in an accuracy evaluation. Output: `{mode, applied, queue_id, priority}`. |
+| `core.dispatch.recommend` | Who should take a ticket, best first, by skills, certifications, availability, load, history and familiarity with the client, with reasons and cautions. Output: `{recommendations, top}`. |
+| `core.ticket.insight` | Shows a ticket's AI `summary`, its `entities` (`{people, devices, applications, errors}`) and a `next_step` on the ticket. Output: the insight. |
+| `core.time.suggest` | Suggests `minutes` on a ticket to `user_id` (default its assignee) unless they logged time on it; they log or dismiss it from **My Time**. Output: `{suggestion}`. |
+| `core.change.decide` | Records a submitted change's decision (`decision`: approved or rejected, `by`, `comment`), raising `change.approved` or `change.rejected` (see [Changes and problems](changes.md)). Output: the change. |
+
+#### Clients, contacts and satisfaction
+
+| Type | Settings and output |
+|---|---|
+| `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and below. Output: `{ contacts, total }`. Needs [Clients and contacts](crm.md). |
+| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
+| `core.company.get` | An organization's company details, sites and account team (`org_id`, default the run's). Output: `{ company, sites }`. |
+| `core.company.update` | Changes `status`, `relationship`, `website`, `phone` or `notes`; the rest stays. Output: `{ company }`. |
+| `core.csat.survey` | Asks a resolved ticket's requester (`ticket`) how it went, unless their company opted out or sampling leaves it out (see [Satisfaction and NPS](csat.md)). Output: `{sent, skipped, survey, emailed}`. |
+| `core.nps.send` | Asks contacts who raised a ticket lately how likely they are to recommend you; optional `campaign`, `limit`. Output: `{asked, emailed, campaign}`. |
+| `core.health.compute` | Scores client companies of the run's organization and below for today (see [Client health](health.md)); declining ones raise `client.health_declining`, and falling sentiment `client.sentiment_declining`. Output: `{companies, declining}`. |
+| `core.sentiment.record` | Stores a client message's sentiment, -2 to 2 with a reason; it feeds client health. Output: `{id, org_id, ticket_id, score}`. |
+
+#### Sales and projects
+
+| Type | Settings and output |
+|---|---|
+| `core.quote.review` | Records a quote review's decision (`review_id` from `quote.submitted_for_review`, `decision`: approved, changes_requested or rejected, `by`, `comment`). A changed quote fails it with `kind: conflict`. Raises `quote.approved`, `quote.changes_requested` or `quote.rejected` (see [Sales and quoting](sales.md)). |
+| `core.sales.log_email` | Logs an email from a sales mailbox (`email_id`) as activities on the contacts it's from or to and on open leads with those addresses, each once. Output: `{logged, unmatched}`. |
+| `core.scope.context` | Gathers what drafting a scope reads (`scope_id`): the opportunity, its discovery numbered [1], [2]…, the client's environment and agreements, and past approved scopes. Output: `{text, sections, sources}`. |
+| `core.scope.write` | Keeps a drafted Scope of Work (`scope_id`, `sections: [{key, body, sources}]`, `questions: [{section, question}]`), leaving sections people edited alone; or, with `error`, records that drafting failed. Output: `{written}`. |
+| `core.scope.estimate_context` | Gathers what estimating a scope reads (`scope_id`): its Scope of Work, the client's environment, project templates, past hours, and numbered labour roles and catalog products. Output: `{text, roles, products}`. |
+| `core.scope.write_estimate` | Keeps a drafted estimate (`scope_id`, `tasks`, `items`, `risk`), keeping rows people edited; or, with `error`, records that estimating failed. Output: the estimate. |
+| `core.project.scope.decide` | Records a project scope change's decision (`scope_change_id`, `decision`, `by`, `comment`). An approved change's hours are added to the budget (see [Projects](projects.md)). Output: the scope change. |
+| `core.project.status` | What happened on one project (`project_id`) or every active one over the last `days` (default 7): health, budget burn, tasks, milestones, scope changes and a `manager_recipient` for `core.notify`. Output: `{ projects: [...] }`. |
+| `core.project.report` | Saves a status report on a project: `project_id`, `body` (Markdown), `client_visible` (default false), `period_start`, `period_end`, `author`. Raises `project.status_report`. Output: the report. |
+
+#### Billing and expenses
+
+| Type | Settings and output |
+|---|---|
+| `core.invoice.review` | Records an invoice review's decision (`review_id`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Approving it approves the invoice (see [Invoicing](billing.md)). |
+| `core.invoice.sync_result` | Records how syncing an invoice (`invoice_id`) to the accounting system went: `ok`, and its `remote_id`, `remote_number` and `remote_url` there (the invoice is then sent), or `error` (it joins the sync error queue). |
+| `core.invoice.unpaid` | The invoices synced to an accounting system (`target`, such as `quickbooks` or `xero`) not known to be paid, least recently checked first, at most `limit`. |
+| `core.invoice.status` | Records what the accounting system (`target`) says about invoices: `statuses`, a list of `{ remote_id, amount_due, amount_paid, status, pay_url }`. Paid invoices raise `invoice.paid`, and clients' balances and credit holds are worked out again. |
+| `core.expense.read_receipt` | Has AI read the receipt on an expense (`expense_id`; optional `model`): amount, tax, date and vendor, for the person to confirm. It never changes the expense by itself (see [Expenses](expenses.md)). |
+| `core.expense.report_decide` | Records an expense report's decision (`report_id`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Approved reports' expenses are locked. |
+| `core.expense.sync_result` | Records how sending an expense report (`report_id`) to accounting went: `ok`, and the bill's `remote_id`, `remote_number` and `remote_url`, or `error`. |
+
+#### Compliance and advisory
+
+| Type | Settings and output |
+|---|---|
+| `core.grc.record_test` | Keeps what a control test (`test_id`) found as evidence: `passed`, `summary`, `data`. A pass counts for the test's validity period; a failure raises `control.failed` (see [Compliance](compliance.md)). |
+| `core.grc.expiring_evidence` | Compliance evidence expiring within `days`, once per piece, with each program owner to tell. |
+| `core.grc.risk_reviews` | Risks whose review is due within `days`, and client risk acceptances expiring or lapsed, once each, with each risk owner to tell. |
+| `core.grc.policy_reviews` | Published policies whose review is due within `days`, once each, with how many people haven't read them and each owner to tell. |
+| `core.grc.vendor_reviews` | Vendors whose review is due, and vendor documents (SOC 2 reports, insurance certificates) expiring within `days`, once each, with each owner to tell. |
+| `core.advisory.record_check` | Keeps what an automatic check found about a client's (`org_id`) alignment with a standard (`standard`): `aligned`, `summary`, `data`. A drift to misaligned raises `standard.misaligned` (see [Advisory](advisory.md)). |
+| `core.advisory.reviews_due` | Creates the next QBR, EBR or security review for clients whose tier's cadence says one is due, and finds overdue action items. |
+
+#### Assets and the Huxley agent
+
+| Type | Settings and output |
+|---|---|
+| `core.asset.sync` | Runs dataset → asset mapping rules: `mapping_id` for one rule, or `dataset` (a key) for every rule on it that's on. Rows become assets, matched and kept up to date. Put it after the step that fills the dataset. Output: `{ rows, created, updated, unchanged, skipped, problems }`. Needs [Assets](assets.md). |
+| `core.asset.set_warranty` | Records a warranty a lookup found for an asset: `asset_id`, `source` (e.g. `dell`), `ends_on` (`YYYY-MM-DD`), and optionally `starts_on`, `kind` (`manufacturer`, `extended`, `support`, `other`), `provider`, `reference`, `notes`. The same lookup and reference updates the warranty rather than adding another. |
+| `core.agent.list_devices` | [Huxley agent](agents.md) devices in the run's organization and below, optionally by `status` (`active`, `pending`, `quarantined`, `revoked`) and `os` (`windows`, `macos`, `linux`). |
+| `core.agent.run_script` | Runs an approved library `script` on agent `devices` (a list of ids, up to 25, of one client) with `parameters`, and by default (`wait`) waits for each to finish. `timeout_secs`; `expires_in_minutes` is how long an offline device may still start it. Each device checks the approvals and its policy itself. |
+| `core.agent.get_task` | An agent task (`task_id`): its status, exit code and output. |
+| `core.agent.get_inventory` | The hardware, OS, disks, network and software a device (`device_id`) last reported. |
+| `core.agent.get_evidence` | For compliance control tests and audits: the agent signing root, signed policy rules, the organization's (`org_id`) controls, approvers and devices, and what ran with who approved it over `days` (1 to 366, default 30). |
+
+#### Workforce and knowledge
+
+| Type | Settings and output |
+|---|---|
+| `core.timesheet.check` | Finds whom to remind about timesheets. `check` is `unsubmitted` (the last period that ended at least `days_late` days ago, default 1, still open or rejected), `under_logged` (a `date`, default yesterday, logged under the schedule) or `missing_notes`. Output: `{ check, people: [...] }`, each with `recipient` and `lead_recipients` to pass to `core.notify`. Needs [Workforce](workforce.md). |
+| `core.calendar.sync` | Reads people's busy time from Microsoft 365 and iCalendar feeds, a day back to 60 days ahead (`user_id` for one person). Raises `calendar.conflict` for each new clash with an upcoming appointment. Output: `{ people, blocks, failed, conflicts }`. |
+| `core.calendar.write` | Puts an appointment (`appointment_id`) in its person's Microsoft 365 calendar when writing back is on: created, moved, or removed with it. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
+| `core.workforce.insights` | Skill gaps: coverage of each queue's and ticket type's requirements, recent work done without them, and certifications expiring within `days` (default 60). Output: `{coverage, unqualified, expiring, summary}`. |
+| `core.kb.draft` | Drafts a knowledge article (`title`, Markdown `body`) tagged `ai-draft`, submits it for review unless `submit` is false, and links it to `ticket_id`. With `template` (a knowledge template's key), it takes the template's category, visibility and tags. Output: `{article_id, status}`. Needs [Knowledge base](knowledge.md). |
+| `core.kb.template` | Reads the knowledge template with key `template`, at the run's organization (or `org_id`) or the nearest above. Output: `{found, key, name, description, title, body, visibility, tags}`; `found` is false when there's none. |
+| `core.kb.embed` | Embeds published articles whose embedding is missing or out of date, up to `limit` (default 200), so they can be searched by meaning and suggested on tickets. Output: `{ available, embedded, errors }`. |
+
+#### AI
+
+| Type | Settings and output |
+|---|---|
+| `ai.prompt` | Asks the organization's [AI provider](ai.md): `prompt`, optional `system` (instructions) and `model`. Output: `{text, model}`. |
+| `ai.classify` | Has AI pick one of `labels` for some `text`. Output: `{label, model}`. |
+| `ai.extract` | Has AI pull data out of `text`, shaped as a JSON `schema` describes. |
+
+AI steps refuse input carrying secrets, and their failures have `kind: ai`. See [AI providers and steps](ai.md) for every setting and for acting on AI output safely.
+
+### Settings every step has
+
+| Setting | In the editor | What it does |
+|---|---|---|
+| `id` | **Step id** | Unique across the workflow and its handlers. Others read the result as `steps.<id>.output`. |
+| `name` | **Display name** | Shown on the canvas and run page instead of the id. |
+| `if` | **Only if** | Skip the step unless this is true. |
+| `timeout` | **Timeout** | How long one attempt may take, such as `30s` or `5m`. |
+| `retry` | **Retry** | `max_attempts`, `backoff` (`fixed`, `exponential` or `jitter`), `delay`, `max_delay`, and `on`: what to retry, such as `429`, `4xx`, `5xx`, `timeout` or `network`. |
+| `continue_on_error` | **Continue if it fails** | Carry on with the next step even if this one fails. |
+| `trust_ai` | (YAML only) | Act on AI output without an approval; see [AI providers and steps](ai.md). |
+
+### Completion handlers
 
 | Block | Shown as | Runs | In scope |
 |---|---|---|---|
@@ -215,26 +618,13 @@ Four blocks of steps can run once the run's own steps are done:
 | `spec.on_cancel` | If the run is cancelled | When someone cancels a run that has started. Its steps in flight are cancelled first. The run ends cancelled whatever these steps do. Cancelling again stops them. | |
 | `spec.finally` | Always | Last, after whichever of the above ran (or none). If a step here fails, a run that would have succeeded fails; a failed or cancelled run stays as it was. | `outcome`, `outputs`, `error` |
 
-`outcome` is `succeeded`, `failed` or `cancelled`. In `finally`, `outputs` is null unless the run succeeded and `error` is null unless something failed, so test them first: `{{ error.message if error }}`.
+`outcome` is `succeeded`, `failed` or `cancelled`. In `finally`, `outputs` is null unless the run succeeded and `error` is null unless something failed, so test them first: `{{ error.message if error }}`. `return` isn't allowed in `on_success`, `on_cancel` or `finally`; in `on_error` it ends the block. A cancelled run that hasn't started, or one already running `finally`, ends at once. A run that goes over its `settings.timeout` fails without running any handler.
 
-`return` isn't allowed in `on_success`, `on_cancel` or `finally`: the outputs are already set. In `on_error` it ends the block. Step ids are unique across the steps and every handler.
+### Paging
 
-A cancelled run that hasn't started, or one already running `finally`, ends at once. A run that goes over its `settings.timeout` fails without running `on_error`, `on_success` or `finally`. See [ADR-125](adr/0125-completion-handlers.md).
+APIs return long lists a page at a time. Three steps can follow the pages for you: `http.request` and `graphql.request` with `paginate`, and `integration.action` with the pagination set on its integration (see [Integrations](integrations.md)).
 
-## Paging
-
-APIs return long lists a page at a time. Three steps can follow the pages for you: `http.request` and `graphql.request` with `paginate`, and `integration.action` with the pagination set on its integration (see [Pagination](integrations.md#your-edits-overlays)).
-
-`paginate` takes the same styles as an integration's pagination:
-
-- `next_url`
-- `link_header`
-- `cursor` (in a query parameter, or a POST body with `body_field`)
-- `page`
-- `offset`
-- `relay` (GraphQL `pageInfo`)
-
-Any style also takes `items`, `has_more`, `stop_when` and `headers`. For GraphQL, paths start at the response body, so they begin with `data.`. A next-page URL must stay on the first request's server.
+`paginate` takes a `style`: `next_url`, `link_header`, `cursor` (in a query parameter, or a POST body with `body_field`), `page`, `offset` or `relay` (GraphQL `pageInfo`). Any style also takes `items`, `has_more`, `stop_when` and `headers`. For GraphQL, paths start at the response body, so they begin with `data.`. A next-page address must stay on the first request's server.
 
 **Every page at once.** The step's output is `{ items, pages, truncated }`. `max_pages` defaults to 20, at most 100; `truncated` says it stopped there. For an action, set `all_pages: true`.
 
@@ -253,15 +643,7 @@ Any style also takes `items`, `has_more`, `stop_when` and `headers`. For GraphQL
   paginate: { style: relay, page_info: data.viewer.issues.pageInfo, items: data.viewer.issues.nodes }
 ```
 
-**One page at a time.** Add `each_page`: its steps run once per page, with `page` in scope:
-
-- `page.items`: this page's list.
-- `page.number`: from 1.
-- `page.count`: how many items.
-
-Only the current page is kept, so a sync can read far more than fits in one output. `max_pages` defaults to 1000, at most 10,000, and the run's `timeout` still applies.
-
-The step's output is `{ pages, items_seen, truncated }`. Steps inside `each_page` can't be read after it. Use `set_var`, or write each page somewhere, such as with `dataset.upsert`.
+**One page at a time.** Add `each_page` (in the editor, the **Each page** block): its steps run once per page, with `page.items` (this page's list), `page.number` (from 1) and `page.count` in scope. Only the current page is kept, so a sync can read far more than fits in one output. `max_pages` defaults to 1000, at most 10,000, and the run's `timeout` still applies. The step's output is `{ pages, items_seen, truncated }`. Steps inside `each_page` can't be read after it: use `set_var`, or write each page somewhere, such as with `dataset.upsert`.
 
 ```yaml
 - id: computers                    # ImmyBot, with offset pagination set on listComputers
@@ -276,63 +658,19 @@ The step's output is `{ pages, items_seen, truncated }`. Steps inside `each_page
         replace: "{{ page.number == 1 }}"
 ```
 
-Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … on the run page). It's retried by the step's `retry`, and it waits for the integration's rate limit. The next page is fetched once the current page's steps are done.
+Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … on the run page), retried by the step's `retry` and paced by the integration's rate limit. If a worker restarts, the run carries on from the last page it recorded; resuming a failed run fetches the page that failed again, not the ones before it.
 
-If a worker restarts, the run carries on from the last page it recorded. Resuming a failed run fetches the page that failed again, not the ones before it. See [ADR-128](adr/0128-easier-pagination.md).
+### Variables and secrets
 
-## Variables and secrets
+Variables are `vars.<key>`; secrets are `secrets.<key>`. Any step input that used a secret is stored redacted (the real value is encrypted for the step to use), and secret values are masked in what such steps return. Inputs marked `writeOnly: true` behave the same way. See [Expressions](expressions.md#secrets).
 
-Organization variables are managed under **Engine → Variables** (pick an organization to see what it sets and inherits, and add, edit, override or remove them), and on each organization's settings page. They're inherited down the tree; a nearer organization can set its own, and an organization can lock a variable for those below it. Workflows read them as `vars.<key>`. Secret variables are encrypted, never shown again, and read only as `secrets.<key>`: any step input that used one is stored redacted (the real value is encrypted for the step to use), and secret values are masked in what such steps return.
+### Workflows as code
 
-**Secret inputs.** An input marked `writeOnly: true` in the workflow's input schema, such as a password or a PIN, is kept encrypted with the run. The run's inputs show `«redacted»`. Steps still read it as `inputs.<name>`, and reading it works like reading `secrets.*`: whatever used it is stored redacted, and its value is masked in what those steps return.
-
-## Runs
-
-The run page draws the run on its workflow (the path it took in green, the step it failed at in red; it follows a running run live, and selecting a step opens it below, with **Explain with AI** on a failed run, see below) and shows each step as it starts and finishes, with its input, output or error and attempts. Inputs and outputs over 256 KB (configurable) are kept in object storage: the page shows their size and a download link, and `GET /api/v1/runs/{id}/steps/{key}/{attempt}/{input|output}` returns them; expressions see the full value as usual. A failed run can be **resumed** after fixing the cause: steps that succeeded aren't run again. Running runs can be **cancelled**: nothing new starts, and subworkflows they started stop too. All runs are under **Runs**.
-
-**Runs** has two views. **All Runs** lists every run you can see, newest first, filtered by status, 50 to a page. Both views can be searched by workflow name (`GET /api/v1/runs?q=`). **Failures** groups the failed runs of published versions over the last 24 hours, 7 days or 30 days by workflow, the step that failed and the message (numbers and ids are ignored, so "quota 12 exceeded" and "quota 99 exceeded" group together). Each group shows how often it happened, when, and a hint when the cause is recognisable: a rate limit, refused credentials, a timeout, an expression, the egress policy, a server error. Picking a run (or a group, which shows its latest run) draws the run on its workflow. The path it took is green and the step it failed at is red, and it opens on that step. Selecting a step shows its input and output or error. **Explain with AI** sends the failed step's definition, input (secrets already redacted) and error, and the list of steps that ran, to the organization's AI provider ([AI](ai.md)), which says what happened, the likely cause and what to do. Nothing is saved, and the call counts against the provider's budget like any other. The API is `GET /api/v1/runs/{id}/insight` (the document the run ran, and where and why it failed) and `POST /api/v1/runs/{id}/explain`.
-
-## The Engine overview
-
-**Engine → Overview** shows what the engine has been doing over the last 24 hours, 7 days or 30 days: how many runs, the success rate (succeeded out of succeeded and failed), failures, the median and 95th-percentile run time, each compared with the period before; what's running, queued or waiting now; runs over time; the top failures; each workflow's runs, success rate and median time; and what started the runs. It counts runs of published versions in the organizations where you have `workflow:read`. Test runs of drafts aren't counted. The numbers come from `GET /api/v1/runs/stats?range=24h|7d|30d`, and the failures, grouped by workflow, the step that failed and the message (numbers and ids ignored), from `GET /api/v1/runs/failures`.
-
-## Running from a step
-
-On a run's page, **Run Again From Here** on a top-level step starts a **test run** of the current draft at that step. Every step before it keeps this run's results instead of running again, including loop iterations and secrets, which are re-encrypted for the new run. It also reuses this run's inputs. That's handy when iterating on a later step without re-running slow or side-effecting earlier ones. The API is `from: { runId, stepId }` on `POST /api/v1/workflows/{id}/runs` with `test: true`. Give `inputs` to change them.
-
-## Identity
-
-A run started by hand acts as whoever started it. Runs started by a schedule, webhook or event act as the workflow's **run-as** service account (set on the workflow page), or as no one if none is set; subworkflows act as their parent. The identity is `actor.id` in expressions and is recorded on the run. Setting it needs `workflow:publish` and `service_account:manage`, since whoever hands out an account's identity could act as it. If the account is disabled, triggers start nothing (a webhook answers 409) until it's re-enabled or changed.
-
-## Scripts
-
-**Scripts** is a library of PowerShell 7, Python 3 and JavaScript scripts. Like a workflow, a script has a draft and published, numbered versions: **Save Draft** keeps changes without affecting any step, and **Publish** makes the saved draft the version steps run ([ADR-122](adr/0122-drafts-for-forms-scripts-and-snippets.md)). Earlier versions open read-only from **Versions**. Every script has a JSON Schema of its parameters, which a step running it will ask for. A library at an organization is shared with the organizations below it.
-
-A script's editor is laid out like the workflow editor. The code editor is where the canvas would be: **Source** and **Parameters** switch between the script and its parameters schema. It highlights the language, completes the parameters as the script receives them (`$Name` in PowerShell, `inputs["name"]` in Python), and checks the schema as you type. The side panel shows the form a step will ask for and how to run the script from a workflow. The pencil by its name renames it or changes its description, at once and without a version (`PATCH /api/v1/scripts/{id}`).
-
-The `script` step runs them on [runners](runners.md), each script in a fresh rootless Podman container (design doc §6.9). A PowerShell script gets its parameters as `param(...)` arguments. A Python script gets them as the `inputs` dict and sets `result`. A JavaScript script (run with Node.js, as an ES module) can `export default` its result, or an `async` function of the inputs (`export default async ({ name }) => ({ greeting: `Hi ${name}` })`), or set `globalThis.result`. `fetch` works through the egress policy. Viewing scripts needs `script:read`, and changing them needs `script:manage`.
-
-**Delete…** (in a script's **⋯** menu or its row's ⋮ menu) deletes it with its versions, unless an active workflow runs it: then the confirmation lists which (`DELETE /api/v1/scripts/{id}`, 409 with `usedBy`).
-
-## Permissions
-
-| Permission | Allows |
-|---|---|
-| `workflow:read` | Viewing workflows, runs and variables |
-| `workflow:write` | Creating and editing drafts, test runs |
-| `workflow:publish` | Publishing, archiving, restoring, deleting |
-| `workflow:run` | Starting, cancelling and resuming runs of published versions |
-| `variable:manage` | Setting variables and secrets |
-
-All are granted per organization and inherited by the organizations below. Technicians have read and run; read-only users have read.
-
-## Workflows as code
-
-`huxley workflows` keeps workflows in files (HWF YAML or JSON), for example in a Git repository, and syncs them with a Huxley server (design doc §6.7). To write them in TypeScript, see the [TypeScript SDK](sdk.md).
+`huxley workflows` keeps workflows in files (HWF YAML or JSON), for example in a Git repository, and syncs them with a Huxley server. To write them in TypeScript, see the [TypeScript SDK](sdk.md). To sync every kind of item (forms, scripts, snippets and more), use [`huxley sync`](git-sync.md).
 
 ```sh
 export HUXLEY_SERVER=https://huxley.example.com
-export HUXLEY_TOKEN=hxp_…          # an API token: Profile → API tokens
+export HUXLEY_TOKEN=hxp_…          # an API token: your profile → API tokens
 export HUXLEY_ORG="Contoso MSP"    # the organization's name or id
 
 huxley workflows pull --dir workflows/           # write every workflow's draft as YAML
@@ -342,24 +680,21 @@ huxley workflows push workflows/                 # save them as drafts (creating
 huxley workflows push workflows/ --publish --notes "Release 12"
 huxley workflows run greet -i name=Ada           # run the published version, print its outputs
 huxley workflows run greet --draft -i name=Ada   # test-run the draft
+huxley workflows run greet --no-wait             # start it and print the run id
 huxley workflows test workflows/                 # run the *.test.yaml fixture tests
+huxley workflows codegen --out integrations.ts   # TypeScript types for your integration actions
+huxley workflows build src/ --out dist           # compile *.workflow.ts with @usehuxley/sdk
 ```
 
-Things to know:
-
-- **Exit codes:** `validate` and `diff` exit 1 when there are problems or differences, so they work as CI checks. `run` exits 1 if the run fails.
-- **Pulled files** use the same key order as the editor's Code view (other keys sorted), so they diff cleanly. They start with a `yaml-language-server` comment pointing at the HWF schema, so editors autocomplete them.
+- **Exit codes:** `validate` and `diff` exit 1 when there are problems or differences, so they work as CI checks. `run` exits 1 if the run fails, and `test` if any case fails.
+- **Pulled files** use the same key order as the editor's Code view, so they diff cleanly, and start with a `yaml-language-server` comment pointing at the HWF schema, so editors complete them.
 - **Matching:** files are matched to workflows by `metadata.key`. The same key in two files is an error.
-- **Folders are directories.**
-  - `pull` writes each workflow into its [folder](#folders)'s directory (`workflows/System/ConnectWise Automate/…`, `workflows/Ops/Daily/…`), and unfiled ones at the top. When a workflow has moved, its old file is removed.
-  - Given a directory, `push` files each workflow by where its file is, making folders as needed (top level: unfiled), and `diff` reports folders that differ. A file named on its own keeps its workflow where it is.
-  - Built-in workflows stay in their System folder whatever their file's directory: `push` says so and carries on.
-  - `validate`, `diff` and `push` look in subdirectories, but not hidden ones such as `.git`.
-- **Tags travel by name** as `metadata.tags`. `pull` writes the workflow's [tags](folders.md#tags), and `push` sets them to the file's (none if it has none). They aren't kept in the workflow's versions, so changing only tags needs no publish. New names become tags if the token has `tag:manage`; otherwise `push` reports them and carries on.
-- **Permissions:** `push` needs `workflow:write`, and `--publish` also needs `workflow:publish`. Use a token scoped to what CI needs.
+- **Folders are directories.** `pull` writes each workflow into its folder's directory (`workflows/System/ConnectWise Automate/…`), and unfiled ones at the top; when a workflow has moved, its old file is removed. Given a directory, `push` files each workflow by where its file is, making folders as needed, and `diff` reports folders that differ. A file named on its own keeps its workflow where it is. Built-in workflows stay in their System folder. Hidden directories such as `.git` are skipped.
+- **Tags travel by name** as `metadata.tags`. `push` sets the workflow's tags to the file's. They aren't part of versions, so changing only tags needs no publish. New names become tags if the token has `tag:manage`; otherwise `push` reports them and carries on.
+- **Permissions:** `push` needs `workflow:write`, and `--publish` also `workflow:publish`. Use a token scoped to what CI needs.
 - **Inputs:** `-i name=value` parses the value as JSON when it can (`-i count=3`, `-i 'tags=["a"]'`), and `--inputs-file` takes a JSON object.
 
-### Fixture tests
+#### Fixture tests
 
 A `*.test.yaml` file next to a workflow file describes test cases:
 
@@ -377,28 +712,38 @@ cases:
     expect: { status: failed, error: { kind: network } }
 ```
 
-How tests run:
+- Each case test-runs its copy of the workflow file on the server, without saving anything, so integrations, connections and variables behave as they do for real.
+- A mocked step doesn't run: it returns the given output. Mock a step inside a loop with its iteration indices, e.g. `inner[2][0]`.
+- `expect.status` defaults to `succeeded`. `outputs` and `error` match as subsets: every key you give must be there and equal; extra keys are fine.
+- `--timeout` sets how long one case may take (default 120 seconds).
+- `validate`, `diff` and `push` skip `*.test.yaml` files.
 
-- **On the server, without saving anything.** `huxley workflows test` test-runs each case's copy of the workflow file there, so integrations, connections and variables behave as they do for real.
-- **Mocks:** a mocked step doesn't run. It returns the given output, which later steps read as usual. Mock a step inside a loop with its iteration indices, e.g. `inner[2][0]`.
-- **Expectations:**
-  - `expect.status` defaults to `succeeded`.
-  - `outputs` and `error` match as subsets: every key you give must be there, equal, and extra keys are fine.
-- **Exit code:** the command exits 1 if any case fails.
-- **The API:** `POST /api/v1/workflows/test-runs` with `{ orgId, document, inputs, mocks }`. It needs `workflow:write`.
+#### Publishing from Git
 
-Folders passed to `validate`, `diff` and `push` skip `*.test.yaml` files.
-
-### Publishing from Git
-
-Keep workflows in a repository and let CI publish them. Pull requests validate, test and show the diff, and merges to the main branch publish. Ready-made pipelines are in [`examples/git-sync`](../examples/git-sync):
+Keep workflows in a repository and let CI publish them: pull requests validate, test and show the diff, and merges to the main branch publish. Ready-made pipelines are in [`examples/git-sync`](../examples/git-sync):
 
 - [GitHub Actions](../examples/git-sync/github-actions.yml)
 - [GitLab CI](../examples/git-sync/gitlab-ci.yml)
 - [Azure Pipelines](../examples/git-sync/azure-pipelines.yml)
 
-Each needs `HUXLEY_SERVER`, `HUXLEY_ORG` and a secret `HUXLEY_TOKEN`. The token should belong to a service account and be scoped to `workflow:read`, `workflow:write` and `workflow:publish`, plus the permissions for any other kinds the repository keeps. The pipelines use [`huxley sync`](git-sync.md#files-on-your-machine-huxley-sync), which handles forms, scripts, snippets, integrations and knowledge templates as well as workflows. The pipelines run the CLI from the `ghcr.io/usehuxley/huxley` image, so pin the version that matches your server. Each published version's notes record the commit.
+Each needs `HUXLEY_SERVER`, `HUXLEY_ORG` and a secret `HUXLEY_TOKEN`. The token should belong to a service account, scoped to `workflow:read`, `workflow:write` and `workflow:publish`, plus the permissions for any other kinds the repository keeps. The pipelines use [`huxley sync`](git-sync.md) and run the CLI from the `ghcr.io/usehuxley/huxley` image, so pin the version that matches your server. Each published version's notes record the commit. `push --publish` skips workflows whose file matches their published version, so a pipeline that pushes every file publishes only what changed.
 
-To start a repository from what's already in Huxley, run `huxley sync pull --dir .` (or `huxley workflows pull --dir workflows/` for drafts) and commit the result.
+To start a repository from what's in Huxley, run `huxley sync pull --dir .` and commit the result. To keep the repository up to date as people publish in Huxley, turn on [Git sync](git-sync.md).
 
-To keep the repository up to date as workflows are published in Huxley, turn on [Git sync](git-sync.md). It commits each publish in the same layout. `push --publish` skips workflows whose file matches their published version, so a pipeline that pushes every file publishes only what changed.
+### API
+
+The workflow endpoints are in the [API reference](https://docs.usehuxley.io/api/reference/). The ones the app uses most:
+
+| Endpoint | What |
+|---|---|
+| `GET /api/v1/workflows` | The list, with `triggers`, `lastRun`, `runs7d`, `draftChanged`; `?folderId=` for one folder. |
+| `POST /api/v1/workflows/{id}/runs` | Start a run. `test: true` runs the draft; `from: { runId, stepId }` reruns from a step. |
+| `POST /api/v1/workflows/test-runs` | Test-run a document without saving it (`orgId`, `document`, `inputs`, `mocks`). |
+| `POST /api/v1/workflows/{id}/preview` | Evaluate an expression against the last run (`expression`, optional `runId`). |
+| `GET /api/v1/workflows/{id}/impact` | What the draft changes in inputs and outputs, and which callers break. |
+| `DELETE /api/v1/workflows/{id}` | Delete; 409 with `usedBy` while something relies on it. |
+| `POST /api/v1/workflows/{id}/template` | Save as a template. `GET /api/v1/templates`, `POST /api/v1/templates/{key}/use`, `DELETE /api/v1/templates/{id}`. |
+| `GET /api/v1/runs` | Runs (`?q=` searches workflow names). `GET /api/v1/runs/failures` groups failures; `GET /api/v1/runs/stats?range=24h\|7d\|30d` feeds the Overview. |
+| `GET /api/v1/runs/{id}/insight`, `POST /api/v1/runs/{id}/explain` | Where and why a run failed; Explain with AI. |
+| `GET /api/v1/runs/{id}/steps/{key}/{attempt}/{input\|output}` | A large step input or output. |
+| `/api/v1/folders` | Folders (`kind: workflow`); `POST /api/v1/folders/move` moves items. |
