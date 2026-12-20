@@ -23,7 +23,8 @@ test.describe('organization settings', () => {
 		);
 
 		await page.goto('/settings/organizations');
-		await page.getByRole('button', { name: 'Add' }).first().click();
+		await page.getByRole('button', { name: 'Actions for E2E MSP' }).click();
+		await page.getByRole('menuitem', { name: 'Add Sub-Organization…' }).click();
 		await page.getByLabel('Name').fill(client);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByText(client)).toBeVisible();

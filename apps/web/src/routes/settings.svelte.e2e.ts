@@ -36,7 +36,12 @@ test.describe('settings (as the bootstrap owner)', () => {
 		);
 
 		// Create a client under the root organization (the first row).
-		await page.getByRole('button', { name: 'Add' }).first().click();
+		await page
+			.getByRole('tree', { name: 'Organizations' })
+			.getByRole('button', { name: /^Actions for / })
+			.first()
+			.click();
+		await page.getByRole('menuitem', { name: 'Add Sub-Organization…' }).click();
 		await page.getByLabel('Name').fill(orgName);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByText(orgName)).toBeVisible();
