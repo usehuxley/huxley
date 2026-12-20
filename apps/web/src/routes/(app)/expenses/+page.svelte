@@ -52,13 +52,18 @@
 				{#if !data.everyone && toPayBack > 0}{money(toPayBack, currency)} to be paid back.{/if}
 			</p>
 		</div>
-		{#if data.canWrite}
+		{#if data.canWrite || data.canConfigure}
 			<div class="ml-auto flex gap-2">
-				<Button href={resolve('/(app)/expenses/cards')}>Card Charges</Button>
-				<Button href={resolve('/(app)/expenses/reports')}>Reports</Button>
-				<Button variant="primary" onclick={() => (open = true)}>
-					<Plus size={16} /> Log an Expense
-				</Button>
+				{#if data.canConfigure}
+					<Button href={resolve('/(app)/expenses/categories')}>Expense Categories</Button>
+				{/if}
+				{#if data.canWrite}
+					<Button href={resolve('/(app)/expenses/cards')}>Card Charges</Button>
+					<Button href={resolve('/(app)/expenses/reports')}>Reports</Button>
+					<Button variant="primary" onclick={() => (open = true)}>
+						<Plus size={16} /> Log an Expense
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</div>

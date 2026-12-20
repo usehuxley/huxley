@@ -55,14 +55,15 @@ test.describe('workforce', () => {
 		const cert = `Endpoint Administrator ${stamp}`;
 		await signIn(page);
 
-		// The catalogs.
-		await page.goto('/settings/skills');
+		// The catalogs, under Business → Team.
+		await openFromMenu(page, 'Skills');
 		await page.getByRole('button', { name: 'New Skill' }).click();
 		let dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(skill);
 		await dialog.getByLabel('Category').fill('Microsoft 365');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText(skill)).toBeVisible();
+		await openFromMenu(page, 'Certifications');
 		await page.getByRole('button', { name: 'New Certification' }).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Vendor').fill('Microsoft');

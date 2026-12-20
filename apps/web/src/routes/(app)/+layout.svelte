@@ -277,6 +277,12 @@
 						label: 'Team',
 						items: [
 							...item(on('workforce') && can('workforce:read'), '/people', 'People'),
+							...item(on('workforce') && can('workforce:manage'), '/people/skills', 'Skills'),
+							...item(
+								on('workforce') && can('workforce:manage'),
+								'/people/certifications',
+								'Certifications'
+							),
 							...item(
 								on('workforce') && (can('timesheet:approve') || can('workforce:manage')),
 								'/timesheets',

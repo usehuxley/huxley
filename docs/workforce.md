@@ -12,7 +12,7 @@ Turn it on under **Settings → Modules**.
 
 ## Skills
 
-The skills catalog lists what your team can do, such as *Exchange Online*, *Intune* or *Firewalls*, in categories you choose. Each person has a level in a skill:
+The skills catalog lists what your team can do, such as *Exchange Online*, *Intune* or *Firewalls*, in categories you choose. Keep it under **Business → Skills** (`workforce:manage`). Each person has a level in a skill:
 
 | Level | Meaning |
 |---|---|
@@ -25,7 +25,7 @@ The skills catalog lists what your team can do, such as *Exchange Online*, *Intu
 
 ## Certifications
 
-The certifications catalog lists certifications by vendor, such as Microsoft *AZ-104* or Cisco *CCNA*. A certification can have a validity period in months.
+The certifications catalog lists certifications by vendor, such as Microsoft *AZ-104* or Cisco *CCNA*. A certification can have a validity period in months. Keep it under **Business → Certifications** (`workforce:manage`).
 
 **What people hold.** For each certification a person holds, Huxley records:
 

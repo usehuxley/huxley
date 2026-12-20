@@ -120,7 +120,7 @@
 	{:else if data.skills.length === 0}
 		<EmptyState
 			title="No skills yet"
-			description="Add skills under Settings → Skills & certifications, then people can rate themselves."
+			description="Add skills under Business → Skills, then people can rate themselves."
 		/>
 	{:else if data.view === 'matrix'}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">

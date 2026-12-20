@@ -96,9 +96,9 @@ The `expenses` analytics source has the details.
 
 ## Settings
 
-In **Settings → Expenses** (`expense:configure`):
-- **Categories:** each sets whether it's mileage or an amount; whether it's billed by default, and its markup; whether it's paid back by default; the limit over which entries are flagged; and whether a receipt is needed.
-- **Mileage rates:** per mile or kilometer, in a currency, from a day. A new rate from a later day takes over from then.
+With `expense:configure`:
+- **Categories**, kept with **Expense Categories** on the **Expenses** page: each sets whether it's mileage or an amount; whether it's billed by default, and its markup; whether it's paid back by default; the limit over which entries are flagged; and whether a receipt is needed.
+- **Mileage rates**, under **Settings → Mileage Rates**: per mile or kilometer, in a currency, from a day. A new rate from a later day takes over from then.
 
 Huxley comes with these categories:
 - Mileage (billable);

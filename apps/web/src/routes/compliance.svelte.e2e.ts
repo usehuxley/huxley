@@ -360,9 +360,11 @@ test.describe('risks', () => {
 		await api.dispose();
 
 		await signIn(page);
-		// Categories are a list kept in Settings → Compliance.
+		// Categories are a list kept from the Risks page.
 		const category = `Resilience ${stamp}`;
-		await page.goto('/settings/compliance');
+		await openFromMenu(page, 'Risks');
+		await page.getByRole('link', { name: 'Risk Categories' }).click();
+		await page.waitForURL('**/compliance/risks/categories');
 		await page.getByLabel('Add to Risk Categories').fill(category);
 		await page.getByLabel('Add to Risk Categories').press('Enter');
 		await expect(page.getByRole('list', { name: 'Risk Categories' })).toContainText(category);
