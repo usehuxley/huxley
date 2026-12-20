@@ -92,6 +92,11 @@
 				<Printer size={15} />
 				{pickedAssets.length ? `Print Tags (${pickedAssets.length})` : 'Print Tags'}
 			</Button>
+			{#if data.canConfigure}
+				<Button href={resolve('/(app)/assets/types')} variant="secondary">
+					<Shapes size={15} /> Asset Types
+				</Button>
+			{/if}
 			{#if data.canWrite}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with ?org= -->
 				<Button href={newHref} variant="primary"><Plus size={15} /> New Asset</Button>

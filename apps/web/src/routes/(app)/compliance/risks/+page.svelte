@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Building2, CircleDot, Flame, Plus } from '@lucide/svelte';
+	import { Building2, CircleDot, Flame, Plus, Tags } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -79,11 +79,18 @@
 				The risk register: each client's risks (and your own), scored before and after treatment.
 			</p>
 		</div>
-		{#if data.canManage}
-			<div class="ml-auto">
-				<Button variant="primary" onclick={() => (adding = true)}>
-					<Plus size={16} /> Add a Risk
-				</Button>
+		{#if data.canManage || data.canManageCategories}
+			<div class="ml-auto flex gap-2">
+				{#if data.canManageCategories}
+					<Button href={resolve('/(app)/compliance/risks/categories')}>
+						<Tags size={16} /> Risk Categories
+					</Button>
+				{/if}
+				{#if data.canManage}
+					<Button variant="primary" onclick={() => (adding = true)}>
+						<Plus size={16} /> Add a Risk
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</div>

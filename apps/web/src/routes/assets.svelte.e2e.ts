@@ -1,5 +1,6 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
+import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the cmdb module (the service-desk preset).
 const ownerEmail = process.env.E2E_EMAIL;
@@ -137,7 +138,10 @@ test.describe('assets', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto('/settings/asset-types');
+		// Asset types are kept from the Assets page.
+		await openFromMenu(page, 'Assets');
+		await page.getByRole('link', { name: 'Asset Types' }).click();
+		await page.waitForURL('**/assets/types');
 		await expect(page.getByRole('list', { name: 'Asset types' })).toContainText('Workstation');
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Type' }).click();

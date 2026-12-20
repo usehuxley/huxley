@@ -8,7 +8,12 @@ import type { Actions, PageServerLoad } from './$types';
 
 type TypeField = components['schemas']['AssetTypeField'];
 
+/** Asset types and their fields, kept by those with cmdb:configure. */
 export const load: PageServerLoad = async (event) => {
+	const { user } = await event.parent();
+	if (!user.activeModules.includes('cmdb')) error(404, 'Assets are turned off.');
+	if (!user.grantedPermissions.includes('cmdb:configure'))
+		error(403, 'You can’t keep the asset types.');
 	const { data, response } = await api(event).GET('/api/v1/asset-types');
 	if (response.status === 404) error(404, 'Assets are turned off.');
 	if (!data) error(503, 'Could not load the asset types.');

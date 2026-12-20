@@ -45,13 +45,6 @@ export const SETTINGS_SECTIONS = [
 		group: 'Clients'
 	},
 	{
-		key: 'compliance',
-		label: 'Compliance',
-		permission: 'grc:manage',
-		module: 'grc',
-		group: 'Security'
-	},
-	{
 		key: 'queues',
 		label: 'Service Queues',
 		permission: 'servicedesk:configure',
@@ -108,25 +101,11 @@ export const SETTINGS_SECTIONS = [
 		group: 'Development'
 	},
 	{
-		key: 'skills',
-		label: 'Skills & Certifications',
-		permission: 'workforce:manage',
-		module: 'workforce',
-		group: 'Workforce'
-	},
-	{
 		key: 'calendars',
 		label: 'Calendars',
 		permission: 'workforce:manage',
 		module: 'workforce',
 		group: 'Workforce'
-	},
-	{
-		key: 'asset-types',
-		label: 'Asset Types',
-		permission: 'cmdb:configure',
-		module: 'cmdb',
-		group: 'Assets'
 	},
 	{
 		key: 'asset-sync',
@@ -158,7 +137,7 @@ export const SETTINGS_SECTIONS = [
 	},
 	{
 		key: 'expenses',
-		label: 'Expenses',
+		label: 'Mileage Rates',
 		permission: 'expense:configure',
 		module: 'expenses',
 		group: 'Business'

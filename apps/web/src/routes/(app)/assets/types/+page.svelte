@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import { Plus, Trash2 } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
@@ -103,44 +104,55 @@
 		};
 </script>
 
-<PageTitle title="Asset types · Settings" />
+<PageTitle title="Asset Types · Assets" />
 
-<Card
-	title="Asset types"
-	description="Kinds of asset, each with its own fields. Built-in types can be extended, not removed."
->
-	{#snippet actions()}
-		<Button onclick={() => edit(null)}><Plus size={16} /> New Type</Button>
-	{/snippet}
-	<ul class="flex flex-col divide-y divide-border" aria-label="Asset types">
-		{#each data.types as t (t.id)}
-			<li class="flex items-center justify-between gap-3 py-2 first:pt-0">
-				<div class="min-w-0">
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-medium text-fg">{t.name}</span>
-						{#if t.isSystem}<Badge>Built in</Badge>{/if}
-						{#if t.archived}<Badge tone="neutral">Archived</Badge>{/if}
+<div class="flex flex-col gap-5">
+	<div class="flex flex-wrap items-end gap-4">
+		<div>
+			<a href={resolve('/(app)/assets')} class="text-sm text-fg-muted hover:text-fg">← Assets</a>
+			<h1 class="mt-1 text-[26px] leading-tight font-extrabold tracking-tight text-fg">
+				Asset Types
+			</h1>
+			<p class="mt-1 text-sm text-fg-subtle">
+				Kinds of asset, each with its own fields. Built-in types can be extended, not removed.
+			</p>
+		</div>
+		<div class="ml-auto">
+			<Button variant="primary" onclick={() => edit(null)}><Plus size={16} /> New Type</Button>
+		</div>
+	</div>
+
+	<Card>
+		<ul class="flex flex-col divide-y divide-border" aria-label="Asset types">
+			{#each data.types as t (t.id)}
+				<li class="flex items-center justify-between gap-3 py-2 first:pt-0">
+					<div class="min-w-0">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="text-sm font-medium text-fg">{t.name}</span>
+							{#if t.isSystem}<Badge>Built in</Badge>{/if}
+							{#if t.archived}<Badge tone="neutral">Archived</Badge>{/if}
+						</div>
+						<p class="text-xs text-fg-subtle">
+							{t.fields.length === 0 ? 'No fields' : t.fields.map((f) => f.label).join(', ')} · {t.assets}
+							assets
+						</p>
 					</div>
-					<p class="text-xs text-fg-subtle">
-						{t.fields.length === 0 ? 'No fields' : t.fields.map((f) => f.label).join(', ')} · {t.assets}
-						assets
-					</p>
-				</div>
-				<div class="flex shrink-0 gap-2">
-					<Button size="sm" onclick={() => edit(t)} aria-label="Edit {t.name}">Edit</Button>
-					{#if !t.isSystem && !t.archived}
-						<form method="POST" action="?/archive" use:enhance={done('Type archived.')}>
-							<input type="hidden" name="id" value={t.id} />
-							<Button size="sm" type="submit" variant="ghost">Archive</Button>
-						</form>
-					{/if}
-				</div>
-			</li>
-		{/each}
-	</ul>
-</Card>
+					<div class="flex shrink-0 gap-2">
+						<Button size="sm" onclick={() => edit(t)} aria-label="Edit {t.name}">Edit</Button>
+						{#if !t.isSystem && !t.archived}
+							<form method="POST" action="?/archive" use:enhance={done('Type archived.')}>
+								<input type="hidden" name="id" value={t.id} />
+								<Button size="sm" type="submit" variant="ghost">Archive</Button>
+							</form>
+						{/if}
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</Card>
+</div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New asset type'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Asset Type'}>
 	<form
 		method="POST"
 		action="?/save"

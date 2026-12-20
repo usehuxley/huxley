@@ -231,7 +231,7 @@ Each risk is scored on a **risk matrix**: likelihood × impact.
 
 The **heat map** shows how many risks sit at each likelihood and impact, by current score.
 
-A risk's **category** is picked from the **Risk Categories** list, which administrators with `grc:manage` keep under **Settings → Compliance** (API: `/api/v1/picklists/risk-categories`). Renaming a category renames it on the risks that use it.
+A risk's **category** is picked from the **Risk Categories** list, which administrators with `grc:manage` keep with **Risk Categories** on the **Risks** page (API: `/api/v1/picklists/risk-categories`). Renaming a category renames it on the risks that use it.
 
 An optional yearly loss estimate (low to high) can go on each risk.
 

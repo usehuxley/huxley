@@ -105,6 +105,38 @@ test.describe('expenses', () => {
 		await expect(internal).not.toContainText('No receipt');
 	});
 
+	test('expense categories are kept from the Expenses page', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/expenses', { data: { enabled: true } }));
+		await api.dispose();
+
+		await signIn(page);
+		await openFromMenu(page, 'Expenses');
+		await page.getByRole('link', { name: 'Expense Categories' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Expense Categories');
+		const list = page.getByRole('list', { name: 'Expense categories' });
+		await expect(list).toContainText('Meals');
+		await expect(async () => {
+			await page.getByRole('button', { name: 'New Category' }).click();
+			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
+		const dialog = page.getByRole('dialog', { name: 'New Expense Category' });
+		await dialog.getByLabel('Name').fill(`Training ${stamp}`);
+		await dialog.getByLabel('Flag over').fill('500');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(list).toContainText(`Training ${stamp}`);
+
+		// Mileage rates stay in Settings.
+		await page.goto('/settings/expenses');
+		await expect(page.getByRole('heading', { name: 'Mileage rates' })).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Expense categories' })).toHaveCount(0);
+	});
+
 	test('drafts are submitted as a report, which waits for approval', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({

@@ -42,6 +42,7 @@ export const load: PageServerLoad = async (event) => {
 		everyone,
 		canReadAll: user.grantedPermissions.includes('expense:read'),
 		canWrite: user.grantedPermissions.includes('expense:write'),
+		canConfigure: user.grantedPermissions.includes('expense:configure'),
 		me: user.id
 	};
 };

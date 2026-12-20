@@ -49,7 +49,9 @@ export const load: PageServerLoad = async (event) => {
 			overAppetite,
 			vendorId: vendorId ?? ''
 		},
-		canManage: user.grantedPermissions.includes('risk:manage')
+		canManage: user.grantedPermissions.includes('risk:manage'),
+		/** May keep the Risk Categories list. */
+		canManageCategories: user.grantedPermissions.includes('grc:manage')
 	};
 };
 
