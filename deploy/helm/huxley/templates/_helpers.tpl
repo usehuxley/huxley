@@ -175,6 +175,14 @@ app.kubernetes.io/component: {{ .component }}
 - name: HUXLEY_AGENTS__GATEWAY__HOSTS
   value: {{ printf "[%s]" (join "," .Values.agents.gateway.hosts) | quote }}
 {{- end }}
+{{- if .Values.customCss.staff }}
+- name: HUXLEY_UI__STAFF_CUSTOM_CSS
+  value: /etc/huxley/custom-css/staff.css
+{{- end }}
+{{- if .Values.customCss.portal }}
+- name: HUXLEY_UI__PORTAL_CUSTOM_CSS
+  value: /etc/huxley/custom-css/portal.css
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -198,6 +206,11 @@ app.kubernetes.io/component: {{ .component }}
   persistentVolumeClaim:
     claimName: {{ default (printf "%s-objects" (include "huxley.fullname" .)) .Values.storage.persistence.existingClaim }}
 {{- end }}
+{{- if or .Values.customCss.staff .Values.customCss.portal }}
+- name: custom-css
+  configMap:
+    name: {{ include "huxley.fullname" . }}-custom-css
+{{- end }}
 {{- end -}}
 
 {{- define "huxley.volumeMounts" -}}
@@ -206,6 +219,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- if .Values.storage.persistence.enabled }}
 - name: objects
   mountPath: /var/lib/huxley/objects
+{{- end }}
+{{- if or .Values.customCss.staff .Values.customCss.portal }}
+- name: custom-css
+  mountPath: /etc/huxley/custom-css
+  readOnly: true
 {{- end }}
 {{- end -}}
 
@@ -232,7 +250,7 @@ spec:
       labels:
         {{- include "huxley.selector" (dict "ctx" $ "component" .component) | nindent 8 }}
       annotations:
-        checksum/config: {{ include "huxley.env" $ | sha256sum | trunc 16 }}
+        checksum/config: {{ printf "%s%s" (include "huxley.env" $) (toJson $.Values.customCss) | sha256sum | trunc 16 }}
     spec:
       serviceAccountName: {{ include "huxley.serviceAccount" $ }}
       {{- with $.Values.imagePullSecrets }}

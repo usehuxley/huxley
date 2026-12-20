@@ -43,6 +43,9 @@ pub enum SettingKind {
     Days,
     /// A browser-tab icon as a `data:` URL (PNG, SVG or ICO, at most 32 KB).
     Favicon,
+    /// A colour theme: a JSON document checked by [`crate::theme::parse`]
+    /// and stored in its normal form.
+    Theme,
 }
 
 /// The largest image setting, as a `data:` URL.
@@ -52,7 +55,12 @@ pub const MAX_FAVICON_CHARS: usize = 44_000;
 
 /// Settings for the staff app as a whole: set only at the root
 /// organization, and not shown below it.
-pub const ROOT_ONLY: &[&str] = &[PLATFORM_NAME, PLATFORM_LOGO, PLATFORM_FAVICON];
+pub const ROOT_ONLY: &[&str] = &[
+    PLATFORM_NAME,
+    PLATFORM_LOGO,
+    PLATFORM_FAVICON,
+    PLATFORM_THEME,
+];
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -81,18 +89,20 @@ settings! {
         "Used for business hours, schedules, and dates in emails.";
     BRAND_NAME = "branding.name", "Branding", Text, None, "Brand name",
         "Shown to clients in the portal and emails. Defaults to the organization's name.";
-    BRAND_ACCENT = "branding.accent_color", "Branding", Color, Some("#4f46e5"), "Accent color",
-        "Buttons and links in the portal and emails.";
     BRAND_SUPPORT_EMAIL = "branding.support_email", "Branding", Email, None, "Support email",
         "Where clients are told to write for help.";
     BRAND_LOGO = "branding.logo", "Branding", Image, None, "Logo",
         "Shown in the client portal. PNG, JPEG, WebP or SVG, up to 200 KB.";
+    PORTAL_THEME = "branding.portal_theme", "Branding", Theme, None, "Portal theme",
+        "The client portal's colours, font and corners for this organization and those below. Without one, the portal uses Huxley's colours with an indigo accent.";
     PLATFORM_NAME = "platform.name", "Platform branding", Text, None, "Platform name",
         "Replaces Huxley in browser tab titles and on the staff sign-in page. Not shown to clients.";
     PLATFORM_LOGO = "platform.sign_in_logo", "Platform branding", Image, None, "Staff sign-in logo",
         "Shown on the staff sign-in pages instead of the Huxley robot. PNG, JPEG, WebP or SVG, up to 200 KB.";
     PLATFORM_FAVICON = "platform.favicon", "Platform branding", Favicon, None, "Favicon",
         "The staff app's browser tab icon instead of the Huxley robot. A square PNG, SVG or ICO, up to 32 KB.";
+    PLATFORM_THEME = "platform.theme", "Platform branding", Theme, None, "Staff theme",
+        "The staff app's colours, font and corners, for everyone who signs in to it. Clients don't see it.";
     PORTAL_DOMAIN = "portal.domain", "Branding", Hostname, None, "Portal domain",
         "The client portal's address for this organization and those below, e.g. support.example.com. Point it at the portal, and sign-in links use it.";
     CSAT_ENABLED = "csat.enabled", "Customer experience", Toggle, Some("true"), "Satisfaction surveys",
@@ -145,7 +155,18 @@ fn is_data_url(value: &str, types: &[&str], max: usize) -> bool {
 /// Checks and normalizes a value for `kind`.
 pub fn validate(kind: SettingKind, raw: &str) -> Result<String, String> {
     let value = raw.trim();
+    if kind == SettingKind::Theme {
+        // A document of its own, with its own messages.
+        crate::theme::parse(value).map(|theme| theme.to_json())
+    } else {
+        validate_value(kind, value)
+    }
+}
+
+/// Checks a value of any other kind.
+fn validate_value(kind: SettingKind, value: &str) -> Result<String, String> {
     let ok = match kind {
+        SettingKind::Theme => unreachable!("checked above"),
         SettingKind::Text => {
             !value.is_empty()
                 && value.chars().count() <= 100
@@ -233,6 +254,7 @@ pub fn validate(kind: SettingKind, raw: &str) -> Result<String, String> {
             SettingKind::Toggle => "Use true or false.",
             SettingKind::Percent => "Enter a whole percentage from 0 to 100.",
             SettingKind::Days => "Enter a number of days from 1 to 3,650.",
+            SettingKind::Theme => unreachable!("checked above"),
         }
         .into());
     }
@@ -440,6 +462,9 @@ pub struct PlatformBranding {
     pub sign_in_logo: Option<String>,
     /// The browser-tab icon, as a `data:` URL.
     pub favicon: Option<String>,
+    /// The staff theme as CSS, built from its validated values
+    /// (docs/theming.md); `None` with no theme.
+    pub theme_css: Option<String>,
 }
 
 /// The platform branding set at the root organization.
@@ -461,6 +486,10 @@ pub async fn platform_branding(conn: &mut PgConnection) -> OrgResult<PlatformBra
         name: get(PLATFORM_NAME),
         sign_in_logo: get(PLATFORM_LOGO),
         favicon: get(PLATFORM_FAVICON),
+        theme_css: crate::theme::render(
+            &crate::theme::stored(get(PLATFORM_THEME).as_deref()),
+            crate::theme::Target::Staff,
+        ),
     })
 }
 
@@ -538,6 +567,19 @@ mod tests {
         assert!(validate(SettingKind::Favicon, "data:image/jpeg;base64,/9j/4AAQ").is_err());
         let big = format!("data:image/png;base64,{}", "A".repeat(MAX_FAVICON_CHARS));
         assert!(validate(SettingKind::Favicon, &big).is_err());
+        assert_eq!(
+            validate(
+                SettingKind::Theme,
+                r##" {"light": {"accent": "#ABCDEF"}} "##
+            )
+            .unwrap(),
+            r##"{"light":{"accent":"#abcdef"}}"##
+        );
+        assert!(
+            validate(SettingKind::Theme, r#"{"light":{"accent":"red;}"}}"#)
+                .unwrap_err()
+                .contains("light.accent")
+        );
     }
 
     #[test]

@@ -218,11 +218,13 @@ pub(crate) async fn org_context(state: &AppState, org_id: Uuid) -> ApiResult<(Js
             .fetch_optional(&mut *tx)
             .await
             .map_err(db_err)?;
-    let brand = huxley_portal::branding::at(&mut tx, org_id)
+    let mut brand = huxley_portal::branding::at(&mut tx, org_id)
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     let (id, name) = org.ok_or_else(ApiError::not_found)?;
+    // A report's `brand` is its name, colour and logo, not the portal's CSS.
+    brand.theme_css = None;
     Ok((
         json!({ "id": id, "name": name }),
         serde_json::to_value(&brand).map_err(db_err)?,

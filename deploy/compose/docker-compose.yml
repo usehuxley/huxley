@@ -95,6 +95,11 @@ services:
       # Attachments. Back this up with the database (or set
       # HUXLEY_STORAGE__URL to an s3:// or az:// bucket instead).
       - huxley-objects:/var/lib/huxley/objects
+      # Custom CSS (unsupported; prefer themes, docs/theming.md): mount a file
+      # and set HUXLEY_UI__STAFF_CUSTOM_CSS (or _PORTAL_) to its path, e.g. in
+      # a docker-compose.override.yml:
+      #   volumes: [./branding/staff.css:/etc/huxley/staff.css:ro]
+      #   environment: { HUXLEY_UI__STAFF_CUSTOM_CSS: /etc/huxley/staff.css }
     depends_on:
       migrate: { condition: service_completed_successfully }
 

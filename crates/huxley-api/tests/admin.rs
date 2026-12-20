@@ -2040,14 +2040,14 @@ async fn org_settings_inherit_and_lock_over_http() {
     let tech = login(&app, &user(&pools, false).await).await;
     grant_role(&app, &owner, &tech, "technician", &client_id).await;
 
-    let msp_uri = format!("/api/v1/orgs/{msp_id}/settings/branding.accent_color");
-    let client_uri = format!("/api/v1/orgs/{client_id}/settings/branding.accent_color");
+    let msp_uri = format!("/api/v1/orgs/{msp_id}/settings/branding.portal_theme");
+    let client_uri = format!("/api/v1/orgs/{client_id}/settings/branding.portal_theme");
     let (status, _) = call(
         &app,
         "PUT",
         &msp_uri,
         Some(&owner),
-        Some(json!({ "value": "#123456", "locked": true })),
+        Some(json!({ "value": r##"{"light":{"accent":"#123456"}}"##, "locked": true })),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -2065,19 +2065,19 @@ async fn org_settings_inherit_and_lock_over_http() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["key"] == "branding.accent_color")
+        .find(|s| s["key"] == "branding.portal_theme")
         .unwrap();
-    assert_eq!(accent["value"], "#123456");
+    assert_eq!(accent["value"], r##"{"light":{"accent":"#123456"}}"##);
     assert_eq!(accent["source"]["id"], msp_id.as_str());
     assert_eq!(accent["lockedBy"]["id"], msp_id.as_str());
-    assert_eq!(accent["kind"], "color");
+    assert_eq!(accent["kind"], "theme");
 
     let (status, _) = call(
         &app,
         "PUT",
         &client_uri,
         Some(&tech),
-        Some(json!({ "value": "#000000" })),
+        Some(json!({ "value": r##"{"dark":{"bg":"#000000"}}"## })),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -2086,7 +2086,7 @@ async fn org_settings_inherit_and_lock_over_http() {
         "PUT",
         &client_uri,
         Some(&owner),
-        Some(json!({ "value": "#000000" })),
+        Some(json!({ "value": r##"{"dark":{"bg":"#000000"}}"## })),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{err}");
@@ -2127,7 +2127,7 @@ async fn org_settings_inherit_and_lock_over_http() {
         "PUT",
         &client_uri,
         Some(&owner),
-        Some(json!({ "value": "#000000" })),
+        Some(json!({ "value": r##"{"dark":{"bg":"#000000"}}"## })),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -2296,7 +2296,7 @@ async fn platform_branding_is_public_and_set_only_at_the_root() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["favicon", "name", "signInLogo"]);
+    assert_eq!(keys, ["favicon", "name", "signInLogo", "themeCss"]);
     assert_eq!(body["name"], name.as_str());
     assert_eq!(body["favicon"], favicon);
 
@@ -2337,4 +2337,259 @@ async fn platform_branding_is_public_and_set_only_at_the_root() {
     let (_, body) = call(&app, "GET", "/api/v1/auth/branding", None, None).await;
     assert_eq!(body["name"], Value::Null);
     assert_eq!(body["favicon"], Value::Null);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // bad themes, a good one, and who may set which
+async fn themes_are_validated_and_rendered_and_kept_to_their_orgs() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools);
+    let owner = login(&app, &user(&pools, true).await).await;
+    let staff_uri = format!("/api/v1/orgs/{root}/settings/platform.theme");
+
+    // Anything but allowlisted tokens with colour values is refused, with
+    // a message saying what's wrong.
+    for (theme, says) in [
+        (
+            json!({ "light": { "accent": "red; } body { display:none" } }),
+            "light.accent",
+        ),
+        (
+            json!({ "light": { "bg": "url(https://evil.example/x.png)" } }),
+            "isn't a colour",
+        ),
+        (json!({ "dark": { "fg": "var(--x)" } }), "dark.fg"),
+        (json!({ "light": { "fg": "/* */ #fff" } }), "isn't a colour"),
+        (
+            json!({ "light": { "shadow": "#000" } }),
+            "isn't a theme token",
+        ),
+        (json!({ "css": "body{}" }), "isn't part of a theme"),
+        (json!({ "font": "Papyrus" }), "“font” must be one of"),
+    ] {
+        let (status, err) = call(
+            &app,
+            "PUT",
+            &staff_uri,
+            Some(&owner),
+            Some(json!({ "value": theme.to_string() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{theme}");
+        let message = err["errors"][0]["message"].as_str().unwrap();
+        assert!(message.contains(says), "{theme}: {message}");
+    }
+    let huge = json!({ "light": { "accent": "#fff" }, "pad": " ".repeat(20_000) });
+    let (status, err) = call(
+        &app,
+        "PUT",
+        &staff_uri,
+        Some(&owner),
+        Some(json!({ "value": huge.to_string() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        err["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("16 KB")
+    );
+
+    // A valid one is stored in normal form, and its CSS is public (the
+    // sign-in page wears it).
+    let theme = json!({
+        "light": { "accent": "#0B7285", "bg": "rgb(250, 250, 250)" },
+        "dark": { "accent": "oklch(75% 0.12 210)" },
+        "radius": "large"
+    });
+    let (status, err) = call(
+        &app,
+        "PUT",
+        &staff_uri,
+        Some(&owner),
+        Some(json!({ "value": theme.to_string() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{err}");
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/orgs/{root}/settings"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let stored = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "platform.theme")
+        .unwrap();
+    assert_eq!(stored["kind"], "theme");
+    assert_eq!(
+        stored["value"],
+        r##"{"light":{"bg":"rgb(250 250 250)","accent":"#0b7285"},"dark":{"accent":"oklch(0.75 0.12 210)"},"radius":"large"}"##
+    );
+    let (status, branding) = call(&app, "GET", "/api/v1/auth/branding", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let css = branding["themeCss"].as_str().unwrap();
+    assert!(
+        css.starts_with("html:root{--hx-bg:rgb(250 250 250);--hx-accent:#0b7285;"),
+        "{css}"
+    );
+    assert!(css.contains("--hx-radius-card:0.75rem;"), "{css}");
+    assert!(
+        css.contains("html:root[data-theme='dark']{--hx-accent:oklch(0.75 0.12 210);"),
+        "{css}"
+    );
+
+    // The staff theme belongs to the top organization alone.
+    let body = json!({ "parentId": root, "kind": "client", "name": unique("Theme A") });
+    let (_, a) = call(&app, "POST", "/api/v1/orgs", Some(&owner), Some(body)).await;
+    let a = a["id"].as_str().unwrap().to_owned();
+    let body = json!({ "parentId": root, "kind": "client", "name": unique("Theme B") });
+    let (_, b) = call(&app, "POST", "/api/v1/orgs", Some(&owner), Some(body)).await;
+    let b = b["id"].as_str().unwrap().to_owned();
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/orgs/{a}/settings/platform.theme"),
+        Some(&owner),
+        Some(json!({ "value": "{}" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Someone who manages A's settings sets A's portal theme, not B's, and
+    // not the staff theme.
+    let lead = login(&app, &user(&pools, false).await).await;
+    let body =
+        json!({ "name": unique("Brander"), "permissions": ["org:read", "org:settings:manage"] });
+    let (status, role) = call(&app, "POST", "/api/v1/roles", Some(&owner), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{role}");
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&lead), None).await;
+    let grant = json!({ "userId": me["id"], "roleId": role["id"], "orgId": a });
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/role-assignments",
+        Some(&owner),
+        Some(grant),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let portal_theme = json!({ "value": r##"{"light":{"accent":"#aa0000"}}"## });
+    let (status, err) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/orgs/{a}/settings/branding.portal_theme"),
+        Some(&lead),
+        Some(portal_theme.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{err}");
+    for uri in [
+        format!("/api/v1/orgs/{b}/settings/branding.portal_theme"),
+        format!("/api/v1/orgs/{root}/settings/branding.portal_theme"),
+        staff_uri.clone(),
+    ] {
+        // Out of their reach: refused, or not even found.
+        let (status, _) = call(&app, "PUT", &uri, Some(&lead), Some(portal_theme.clone())).await;
+        assert!(
+            matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{uri}: {status}"
+        );
+        let (status, _) = call(&app, "DELETE", &uri, Some(&lead), None).await;
+        assert!(
+            matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{uri}: {status}"
+        );
+    }
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/orgs/{b}/settings"),
+        Some(&lead),
+        None,
+    )
+    .await;
+    assert!(matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+    ));
+    // And nothing changed there.
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/orgs/{b}/settings"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let b_theme = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "branding.portal_theme")
+        .unwrap();
+    assert!(b_theme["local"].is_null());
+
+    // Back to Huxley's own.
+    let (status, _) = call(&app, "DELETE", &staff_uri, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, branding) = call(&app, "GET", "/api/v1/auth/branding", None, None).await;
+    assert_eq!(branding["themeCss"], Value::Null);
+}
+
+#[tokio::test]
+async fn custom_css_from_the_config_is_served_as_css() {
+    let Some(pools) = pools().await else { return };
+    let dir = std::env::temp_dir().join(unique("huxley-css").replace(' ', "-"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("staff.css");
+    std::fs::write(&path, ".brand { letter-spacing: 0.02em; }\n").unwrap();
+    let custom = huxley_api::custom_css::CustomCss::load(&huxley_api::custom_css::UiConfig {
+        staff_custom_css: Some(path),
+        portal_custom_css: None,
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
+    let state = AppState::new(pools.app.clone(), auth, crypto, ApiConfig::default());
+    let app = router(AppState {
+        custom_css: std::sync::Arc::new(custom),
+        ..state
+    });
+    let get = async |uri: &str, etag: Option<&str>| {
+        let mut req = Request::get(uri);
+        if let Some(etag) = etag {
+            req = req.header("if-none-match", etag);
+        }
+        app.clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    };
+
+    // No session needed; it's CSS, as it was read.
+    let res = get("/api/v1/auth/custom.css", None).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "text/css; charset=utf-8");
+    assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+    let etag = res.headers()["etag"].to_str().unwrap().to_owned();
+    assert_eq!(etag.len(), 14);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], b".brand { letter-spacing: 0.02em; }\n");
+    let res = get("/api/v1/auth/custom.css", Some(&etag)).await;
+    assert_eq!(res.status(), StatusCode::NOT_MODIFIED);
+    // The portal has none configured.
+    let res = get("/api/portal/v1/custom.css", None).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }

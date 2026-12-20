@@ -551,6 +551,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/custom.css': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The client portal's custom stylesheet, as the operator configured it
+		 *     (404 without one).
+		 */
+		get: operations['portal_custom_css'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/dashboards': {
 		parameters: {
 			query?: never;
@@ -3776,6 +3796,26 @@ export interface paths {
 		post?: never;
 		/** Disconnects an app: its tokens stop working at once. */
 		delete: operations['disconnect'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/auth/custom.css': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The staff app's custom stylesheet, as the operator configured it (404
+		 *     without one). No session needed: the sign-in page uses it too.
+		 */
+		get: operations['staff_custom_css'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -25593,6 +25633,11 @@ export interface components {
 			name?: string | null;
 			/** @description The sign-in pages' logo, as a `data:` URL. */
 			signInLogo?: string | null;
+			/**
+			 * @description The staff theme as CSS, built from its validated values
+			 *     (docs/theming.md); `None` with no theme.
+			 */
+			themeCss?: string | null;
 		};
 		Policy: {
 			description: string;
@@ -25938,13 +25983,19 @@ export interface components {
 			name: string;
 		};
 		PortalBranding: {
-			/** @description `#rrggbb`. */
+			/** @description The theme's light-mode accent colour (CSS), for reports and emails. */
 			accentColor: string;
 			/** @description A `data:` URL, if a logo is set. */
 			logo?: string | null;
 			/** @description The brand name (the organization's name if none is set). */
 			name: string;
 			supportEmail?: string | null;
+			/**
+			 * @description The portal theme as CSS (docs/theming.md): the organization's own,
+			 *     else the nearest above it, else the built-in one. Built from
+			 *     validated values only. Not part of a report's `brand`.
+			 */
+			themeCss?: string | null;
 		};
 		PortalChangeAccess: {
 			role: components['schemas']['PortalRole'];
@@ -29864,7 +29915,8 @@ export interface components {
 			| 'toggle'
 			| 'percent'
 			| 'days'
-			| 'favicon';
+			| 'favicon'
+			| 'theme';
 		/**
 		 * @description The settings installed for an item a pack upgrades, to compare with the
 		 *     pack's.
@@ -30983,6 +31035,78 @@ export interface components {
 			body?: string | null;
 			heading?: string | null;
 		};
+		/**
+		 * @description A validated theme. Colours are kept in a normal form written by
+		 *     [`parse_color`].
+		 */
+		Theme: {
+			/** @description Dark-mode colours, by token. */
+			dark?: {
+				[key: string]: string;
+			};
+			font?: components['schemas']['ThemeFont'] | null;
+			/** @description Light-mode colours, by token. */
+			light?: {
+				[key: string]: string;
+			};
+			radius?: components['schemas']['ThemeRadius'] | null;
+		};
+		/**
+		 * @description The interface font, from those bundled with Huxley (no remote fonts).
+		 * @enum {string}
+		 */
+		ThemeFont:
+			'hanken-grotesk' | 'inter' | 'ibm-plex-sans' | 'atkinson-hyperlegible-next' | 'system';
+		/**
+		 * @description Corner rounding, from a fixed scale.
+		 * @enum {string}
+		 */
+		ThemeRadius: 'none' | 'small' | 'medium' | 'large' | 'extra-large';
+		/**
+		 * @description A design token a theme may set (`--hx-<name>` in
+		 *     `packages/ui/src/styles/theme.css`), for light and dark mode
+		 *     separately.
+		 * @enum {string}
+		 */
+		ThemeToken:
+			| 'bg'
+			| 'surface'
+			| 'surface-raised'
+			| 'surface-sunken'
+			| 'overlay'
+			| 'fg'
+			| 'fg-muted'
+			| 'fg-subtle'
+			| 'border'
+			| 'border-strong'
+			| 'ring'
+			| 'accent'
+			| 'accent-hover'
+			| 'accent-fg'
+			| 'accent-soft'
+			| 'eye'
+			| 'danger'
+			| 'danger-fg'
+			| 'danger-soft'
+			| 'warning'
+			| 'warning-soft'
+			| 'caution'
+			| 'success'
+			| 'success-soft'
+			| 'info'
+			| 'info-soft'
+			| 'rail'
+			| 'rail-raised'
+			| 'rail-fg'
+			| 'rail-fg-active'
+			| 'code-keyword'
+			| 'code-string'
+			| 'code-number'
+			| 'code-comment'
+			| 'code-variable'
+			| 'code-function'
+			| 'code-type'
+			| 'code-meta';
 		/**
 		 * @description A value from `from` up shows in `color` (the highest threshold reached
 		 *     wins).
@@ -33198,6 +33322,40 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	portal_custom_css: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The stylesheet */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/css': string;
+				};
+			};
+			/** @description Unchanged */
+			304: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description None configured */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
@@ -39298,6 +39456,40 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	staff_custom_css: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The stylesheet */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/css': string;
+				};
+			};
+			/** @description Unchanged */
+			304: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description None configured */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

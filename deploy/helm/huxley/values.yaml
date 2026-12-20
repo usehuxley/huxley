@@ -145,6 +145,14 @@ telemetry:
   environment: production
   otlpEndpoint: ""
 
+# Operator custom stylesheets for the staff app and the client portal,
+# loaded after the theme (docs/theming.md). Unsupported: class names and page
+# structure change between releases, so prefer organization themes. Each at
+# most 256 KB; the CSP still blocks other origins.
+customCss:
+  staff: ""
+  portal: ""
+
 # Extra environment for every Huxley process (any HUXLEY_* setting).
 extraEnv: []
 extraEnvFrom: []

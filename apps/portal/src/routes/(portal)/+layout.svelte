@@ -22,7 +22,8 @@
 		UsersRound
 	} from '@lucide/svelte';
 	import { AppShell, Button, type NavItem } from '@usehuxley/ui';
-	import { accentStyle, DEFAULT_BRANDING } from '#lib/branding.ts';
+	import { DEFAULT_BRANDING } from '#lib/branding.ts';
+	import ThemeStyle from '#lib/ThemeStyle.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -79,7 +80,9 @@
 	);
 </script>
 
-<div style={accentStyle(branding.accentColor)}>
+<ThemeStyle css={branding.themeCss} />
+
+<div>
 	<AppShell brand={branding.name} logo={branding.logo} {nav} currentPath={page.url.pathname}>
 		{#snippet topbar()}
 			<a

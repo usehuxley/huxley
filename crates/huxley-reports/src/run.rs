@@ -64,9 +64,11 @@ pub async fn org_context(conn: &mut PgConnection, org_id: Uuid) -> Result<(Json,
             .map_err(internal)?;
     let (id, name) =
         org.ok_or_else(|| RunError::Input("org".into(), "no such organization".into()))?;
-    let brand = huxley_portal::branding::at(conn, org_id)
+    let mut brand = huxley_portal::branding::at(conn, org_id)
         .await
         .map_err(internal)?;
+    // A report's `brand` is its name, colour and logo, not the portal's CSS.
+    brand.theme_css = None;
     Ok((
         json!({ "id": id, "name": name }),
         serde_json::to_value(&brand).map_err(internal)?,

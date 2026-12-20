@@ -133,6 +133,15 @@ See [Observability](observability.md).
 | `HUXLEY_TELEMETRY__LOG_FORMAT` | `json` | Log format on standard output: `json` or `pretty` |
 | `HUXLEY_TELEMETRY__LOG_FILTER` | `info` | Which logs to write, e.g. `info,huxley=debug`. `RUST_LOG` overrides it. |
 
+## Custom CSS
+
+Unsupported extra stylesheets for the web apps, read at startup. See [Custom CSS](theming.md#custom-css).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HUXLEY_UI__STAFF_CUSTOM_CSS` | (unset) | A CSS file (at most 256 KB) the staff app loads after its theme |
+| `HUXLEY_UI__PORTAL_CUSTOM_CSS` | (unset) | A CSS file (at most 256 KB) the client portal loads after its theme |
+
 ## The web apps
 
 The staff app and the client portal are Node servers with a few settings of their own.

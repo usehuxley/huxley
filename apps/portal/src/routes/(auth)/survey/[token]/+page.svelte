@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { accentStyle } from '#lib/branding.ts';
 	import RatingForm from '#lib/csat/RatingForm.svelte';
 	import { ratingText } from '#lib/csat/choices.ts';
+	import ThemeStyle from '#lib/ThemeStyle.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -13,10 +13,10 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<main
-	class="flex min-h-screen items-center justify-center bg-bg px-4"
-	style={accentStyle(s.branding.accentColor)}
->
+<!-- The company's own theme, over the portal address's. -->
+<ThemeStyle css={s.branding.themeCss} />
+
+<main class="flex min-h-screen items-center justify-center bg-bg px-4">
 	<div class="w-full max-w-md rounded-card border border-border bg-surface p-6 shadow-card">
 		{#if s.branding.logo}<img src={s.branding.logo} alt="" class="mb-4 h-8" />{/if}
 		<p class="text-sm text-fg-muted">{s.branding.name} · {s.reference}</p>

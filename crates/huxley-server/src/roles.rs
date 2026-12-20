@@ -226,6 +226,20 @@ async fn spawn_api(
     let state =
         huxley_api::AppState::new(db.clone(), auth, crypto.clone(), config.http.api.clone())
             .with_storage(storage.clone());
+    // The operator's custom stylesheets: a bad path stops startup.
+    let custom_css =
+        huxley_api::custom_css::CustomCss::load(&config.ui).map_err(|e| anyhow::anyhow!(e))?;
+    if custom_css.staff.is_some() || custom_css.portal.is_some() {
+        tracing::info!(
+            staff = custom_css.staff.is_some(),
+            portal = custom_css.portal.is_some(),
+            "custom CSS loaded"
+        );
+    }
+    let state = huxley_api::AppState {
+        custom_css: std::sync::Arc::new(custom_css),
+        ..state
+    };
     // The engine's settings (egress above all) apply to what the API does
     // with it too, such as fetching an integration event's signing key.
     let state = huxley_api::AppState {

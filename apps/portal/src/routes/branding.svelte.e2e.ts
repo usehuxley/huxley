@@ -31,7 +31,7 @@ test.describe('portal branding', () => {
 		const root = orgs.find((o) => o.parentId === null)!.id;
 		for (const [key, value] of [
 			['branding.name', 'E2E Support'],
-			['branding.accent_color', '#0b7285'],
+			['branding.portal_theme', JSON.stringify({ light: { accent: '#0b7285' } })],
 			['branding.logo', LOGO]
 		]) {
 			const set = await api.put(`/api/v1/orgs/${root}/settings/${key}`, { data: { value } });

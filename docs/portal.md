@@ -15,7 +15,7 @@ Contacts can sign in, see their tickets, raise new ones and reply, in your brand
 The portal wears your brand. Set it under **Settings → Organizations → (your MSP) → Settings → Branding**:
 
 - **Brand name:** shown on the sign-in page, in the sidebar and in page titles. It defaults to the organization's name.
-- **Accent color:** buttons, links and highlights. Text on it switches between white and near-black to stay readable.
+- **Portal theme:** the portal's colours (light and dark), font and corners, edited with a preview and contrast check. Set just an accent for buttons, links and highlights, and text on it switches between white and near-black to stay readable. See [Themes](theming.md).
 - **Logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the sign-in page and in the sidebar.
 - **Support email:** where contacts are told to write.
 
@@ -26,6 +26,7 @@ These are the portal's only. Your team's own app is branded separately, under **
 - **Platform name:** replaces "Huxley" in browser tab titles and on the staff sign-in page.
 - **Staff sign-in logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the staff sign-in pages instead of the Huxley robot.
 - **Favicon:** a square PNG, SVG or ICO up to 32 KB, the browser tab icon instead of the Huxley robot.
+- **Staff theme:** the staff app's colours, font and corners. See [Themes](theming.md).
 
 They can only be set on the top organization, and anyone can read them before signing in (`GET /api/v1/auth/branding`), as the sign-in page needs them.
 

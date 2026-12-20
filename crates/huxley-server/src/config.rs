@@ -59,6 +59,9 @@ pub struct Config {
     /// Checking for new releases (ADR-126). On by default.
     #[serde(default)]
     pub updates: huxley_updates::UpdatesConfig,
+    /// Operator custom stylesheets for the web apps (docs/theming.md).
+    #[serde(default)]
+    pub ui: huxley_api::custom_css::UiConfig,
     /// Apply migrations at startup. Convenient for single-node installs; larger
     /// deployments run `huxley migrate` as a separate step before rollout.
     #[serde(default)]
@@ -465,6 +468,31 @@ mod tests {
                 "postgres://huxley_gateway:pw@db/huxley"
             );
             assert!(!format!("{:?}", config.agents).contains("pw@"));
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn custom_css_paths_come_from_toml_and_env() {
+        figment::Jail::expect_with(|jail| {
+            let config = Config::from_figment(&figment(None, std::iter::empty()).unwrap()).unwrap();
+            assert!(config.ui.staff_custom_css.is_none());
+            assert!(config.ui.portal_custom_css.is_none());
+
+            jail.create_file(
+                "huxley.toml",
+                "[ui]\nportal_custom_css = \"/etc/huxley/portal.css\"\n",
+            )?;
+            jail.set_env("HUXLEY_UI__STAFF_CUSTOM_CSS", "/etc/huxley/staff.css");
+            let config = Config::load(None).unwrap();
+            assert_eq!(
+                config.ui.staff_custom_css.as_deref(),
+                Some(Path::new("/etc/huxley/staff.css"))
+            );
+            assert_eq!(
+                config.ui.portal_custom_css.as_deref(),
+                Some(Path::new("/etc/huxley/portal.css"))
+            );
             Ok(())
         });
     }

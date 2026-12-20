@@ -1,4 +1,6 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
+import { STYLE_NONCE_PLACEHOLDER, styleNonce, withStyleNonce } from '#lib/server/csp.ts';
+import { CUSTOM_CSS_PLACEHOLDER, customCssLink } from '#lib/server/custom-css.ts';
 
 /**
  * Security headers for every response. The Content Security Policy is set by
@@ -14,7 +16,20 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 export const handle: Handle = async ({ event, resolve }) => {
-	const response = await resolve(event);
+	// A nonce for the theme's style element (see lib/server/csp.ts and
+	// ThemeStyle.svelte).
+	const nonce = styleNonce();
+	const response = await resolve(event, {
+		transformPageChunk: async ({ html }) => {
+			const page = html.replaceAll(STYLE_NONCE_PLACEHOLDER, nonce);
+			// The operator's custom stylesheet, last in <head> (docs/theming.md).
+			return page.includes(CUSTOM_CSS_PLACEHOLDER)
+				? page.replace(CUSTOM_CSS_PLACEHOLDER, await customCssLink())
+				: page;
+		}
+	});
+	const policy = response.headers.get('content-security-policy');
+	if (policy) response.headers.set('content-security-policy', withStyleNonce(policy, nonce));
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
 		if (!response.headers.has(name)) response.headers.set(name, value);
 	}
