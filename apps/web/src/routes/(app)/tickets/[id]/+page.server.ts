@@ -14,6 +14,7 @@ import {
 	uploadReceipt
 } from '#lib/expenses/server.ts';
 import { addPart, closePart, partsFor } from '#lib/inventory/server.ts';
+import { escalationActions, escalationFor } from '#lib/tickets/escalation.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -144,6 +145,7 @@ export const load: PageServerLoad = async (event) => {
 		similar: similar.data ?? null,
 		parts,
 		expenses,
+		escalation: await escalationFor(event, event.params.id),
 		layout: layout.data?.value ?? null
 	};
 };
@@ -171,6 +173,7 @@ async function patch(
 }
 
 export const actions: Actions = {
+	...escalationActions,
 	addPart: (event) => addPart(event, 'ticket', event.params.id),
 	logExpense: (event) => logExpense(event, 'ticket', event.params.id),
 	uploadReceipt: (event) => uploadReceipt(event),

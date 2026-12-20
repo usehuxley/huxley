@@ -3917,6 +3917,73 @@
         },
         {
           "additionalProperties": false,
+          "description": "Escalate a ticket to the next support tier (the `servicedesk`\nmodule).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.ticket.escalate",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/TicketEscalate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Fetch new mail from IMAP and Microsoft 365 mailboxes (the `servicedesk`\nmodule).",
           "properties": {
             "continue_on_error": {
@@ -7625,6 +7692,19 @@
       "properties": {
         "limit": true
       },
+      "type": "object"
+    },
+    "TicketEscalate": {
+      "additionalProperties": false,
+      "description": "A ticket to escalate (`core.ticket.escalate`) to the next support tier:\nit takes that tier's queue and team and loses its assignee, with\n`reason` on its activity. A ticket at no tier goes to the second tier.\nA request waiting on it is approved. At the top tier, without tiers, or\nonce the ticket is closed the step fails with `input`, unless\n`if_possible` is true: then it's left alone. Output: `{ escalated,\nticket, reason }`; `reason` (when not escalated) says why.",
+      "properties": {
+        "if_possible": true,
+        "reason": true,
+        "ticket_id": true
+      },
+      "required": [
+        "ticket_id"
+      ],
       "type": "object"
     },
     "TicketFind": {

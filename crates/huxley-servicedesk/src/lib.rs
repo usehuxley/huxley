@@ -12,6 +12,7 @@ pub mod changes;
 pub mod config;
 pub mod dispatch;
 pub mod embeddings;
+pub mod escalation;
 pub mod insights;
 pub mod links;
 pub mod mail;

@@ -67,6 +67,18 @@ export function describe(
 			return `ran ${text(details.form)}`;
 		case 'merge':
 			return `merged ${text(details.merged)} into this ticket`;
+		case 'escalated': {
+			const to = details.from
+				? `from ${text(details.from)} to ${text(details.to)}`
+				: `to ${text(details.to)}`;
+			return `escalated the ticket ${to}${details.reason ? `: ${text(details.reason)}` : ''}`;
+		}
+		case 'escalation_requested':
+			return `asked to escalate the ticket to ${text(details.to)}: ${text(details.reason)}`;
+		case 'escalation_declined':
+			return `declined the escalation request: ${text(details.note)}`;
+		case 'escalation_withdrawn':
+			return 'withdrew the escalation request';
 		case 'note':
 			return details.kind === 'internal'
 				? 'added an internal note'

@@ -88,6 +88,10 @@ pub struct Ticket {
     /// The ticket this one was merged into (it's closed).
     pub merged_into_id: Option<Uuid>,
     pub merged_into_reference: Option<String>,
+    /// The support tier it's at: the one it was escalated to, else the one
+    /// its queue is mapped to (none if neither).
+    pub tier_id: Option<Uuid>,
+    pub tier_name: Option<String>,
 }
 
 pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number AS reference, t.number, t.org_id, \
@@ -101,7 +105,8 @@ pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number
     sla.response_breached_at, sla.resolution_due_at, sla.resolution_met, sla.resolution_breached_at, \
     coalesce(sla.resolution_clock_at IS NULL AND sla.resolution_met IS NULL \
              AND sla.targets -> t.priority ->> 'resolution' IS NOT NULL, false) AS sla_paused, \
-    t.merged_into_id, mi.number_prefix || '-' || mi.number AS merged_into_reference \
+    t.merged_into_id, mi.number_prefix || '-' || mi.number AS merged_into_reference, \
+    tier.id AS tier_id, tier.name AS tier_name \
     FROM sd_tickets t \
     JOIN organizations o ON o.id = t.org_id \
     JOIN sd_ticket_types ty ON ty.id = t.type_id \
@@ -111,7 +116,10 @@ pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number
     LEFT JOIN users u ON u.id = t.assignee_user_id \
     LEFT JOIN teams tm ON tm.id = t.assignee_team_id \
     LEFT JOIN sd_ticket_sla sla ON sla.ticket_id = t.id \
-    LEFT JOIN sd_tickets mi ON mi.id = t.merged_into_id";
+    LEFT JOIN sd_tickets mi ON mi.id = t.merged_into_id \
+    LEFT JOIN LATERAL (SELECT st.id, st.name FROM sd_support_tiers st \
+                        WHERE st.id = t.tier_id OR (t.tier_id IS NULL AND st.queue_id = t.queue_id) \
+                        ORDER BY st.position, st.id LIMIT 1) tier ON true";
 
 /// Present-or-null fields of an update: missing leaves the field alone,
 /// `null` clears it.
@@ -209,6 +217,8 @@ pub struct TicketFilter {
     pub search: Option<String>,
     /// Only these priorities, comma-separated: e.g. `p1,p2`.
     pub priority: Option<String>,
+    /// `requested`: only tickets with a pending escalation request.
+    pub escalation: Option<String>,
     /// 1 to 200 (default 50).
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -272,7 +282,13 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
                 .collect::<DeskResult<_>>()?,
         ),
     };
+    let escalation_requested = match filter.escalation.as_deref() {
+        None | Some("") => false,
+        Some("requested") => true,
+        Some(_) => return Err(DeskError::invalid("escalation", "requested")),
+    };
     let conditions = Conditions {
+        escalation_requested,
         categories: categories.iter().map(|c| (*c).to_owned()).collect(),
         org: filter.org_id,
         queue: filter.queue_id,
@@ -321,6 +337,7 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
 
 /// A ticket list's filters, as SQL conditions on `sd_tickets t`.
 struct Conditions {
+    escalation_requested: bool,
     categories: Vec<String>,
     org: Option<Uuid>,
     queue: Option<Uuid>,
@@ -364,6 +381,12 @@ impl Conditions {
             q.push(" AND t.priority = ANY(")
                 .push_bind(priorities.clone())
                 .push(")");
+        }
+        if self.escalation_requested {
+            q.push(
+                " AND EXISTS (SELECT 1 FROM sd_escalation_requests r \
+                   WHERE r.ticket_id = t.id AND r.status = 'pending')",
+            );
         }
     }
 }
@@ -474,6 +497,9 @@ pub(crate) async fn record(
         "status" => "ticket.status_changed",
         "assigned" => "ticket.assigned",
         "note" => "ticket.note_added",
+        "escalated" => "ticket.escalated",
+        "escalation_requested" => "ticket.escalation_requested",
+        "escalation_declined" | "escalation_withdrawn" => "ticket.escalation_closed",
         _ => "ticket.updated",
     };
     audit::record(
@@ -671,7 +697,8 @@ pub async fn update(
     let rows = sqlx::query(
         "UPDATE sd_tickets SET title = $3, description = $4, impact = $5, urgency = $6, priority = $7, \
                 priority_overridden = $8, queue_id = $9, requester_id = $10, assignee_user_id = $11, \
-                assignee_team_id = $12, version = version + 1, updated_at = now() \
+                assignee_team_id = $12, version = version + 1, updated_at = now(), \
+                tier_id = CASE WHEN queue_id IS DISTINCT FROM $9 THEN NULL ELSE tier_id END \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -1090,7 +1117,9 @@ pub async fn notes(conn: &mut PgConnection, id: Uuid) -> DeskResult<Vec<Note>> {
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub id: Uuid,
-    /// `created`, `updated`, `status`, `assigned` or `note`.
+    /// `created`, `updated`, `status`, `assigned`, `note`, `escalated`,
+    /// `escalation_requested`, `escalation_declined` or
+    /// `escalation_withdrawn`.
     pub kind: String,
     #[schema(value_type = Object)]
     pub details: Json,

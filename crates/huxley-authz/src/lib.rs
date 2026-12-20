@@ -296,6 +296,33 @@ pub async fn org_path(conn: &mut PgConnection, org_id: Uuid) -> AuthzResult<Stri
     row.map(|(p,)| p).ok_or(AuthzError::OrgNotFound)
 }
 
+/// The active people (not service accounts) who hold `permission` at an
+/// org: granted there, or above it and inherited, directly or through a
+/// team. For telling them about something they may act on; run in system
+/// scope.
+pub async fn holders(
+    conn: &mut PgConnection,
+    permission: &str,
+    org_id: Uuid,
+) -> AuthzResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT u.id FROM role_assignments a \
+           JOIN roles r ON r.id = a.role_id \
+           JOIN organizations o ON o.id = a.org_id AND o.status = 'active' \
+           JOIN organizations t ON t.id = $2 \
+           LEFT JOIN team_members m ON m.team_id = a.team_id \
+           JOIN users u ON u.id = coalesce(a.user_id, m.user_id) \
+          WHERE u.status = 'active' AND u.kind = 'human' \
+            AND r.permissions && ARRAY['*', $1]::text[] \
+            AND (a.org_id = t.id OR (a.inherit AND t.path <@ o.path)) \
+          ORDER BY u.id",
+    )
+    .bind(permission)
+    .bind(org_id)
+    .fetch_all(conn)
+    .await?)
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Role {

@@ -22,6 +22,19 @@ group('ticket activity', () => {
 			'merged this ticket into T-1'
 		);
 		expect(describe('note', { kind: 'public' })).toBe('replied');
+		expect(
+			describe('escalated', { from: 'Tier 1', to: 'Tier 2', reason: 'Needs networking' })
+		).toBe('escalated the ticket from Tier 1 to Tier 2: Needs networking');
+		expect(describe('escalated', { from: null, to: 'Tier 2', reason: null })).toBe(
+			'escalated the ticket to Tier 2'
+		);
+		expect(describe('escalation_requested', { to: 'Tier 2', reason: 'Stuck' })).toBe(
+			'asked to escalate the ticket to Tier 2: Stuck'
+		);
+		expect(describe('escalation_declined', { note: 'Try a reboot' })).toBe(
+			'declined the escalation request: Try a reboot'
+		);
+		expect(describe('escalation_withdrawn', {})).toBe('withdrew the escalation request');
 		expect(describe('sla', { clock: 'response', alert: 'breached' })).toBe(
 			'noted that the first response missed its SLA target'
 		);

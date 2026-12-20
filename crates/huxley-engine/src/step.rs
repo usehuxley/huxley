@@ -263,7 +263,8 @@ impl Engine {
             | Step::TicketFind(_)
             | Step::TicketUpdate(_)
             | Step::TicketNote(_)
-            | Step::TicketDispatch(_) => self
+            | Step::TicketDispatch(_)
+            | Step::TicketEscalate(_) => self
                 .ticket_step(step.type_name(), org_id, input, record.tainted)
                 .await
                 .into(),

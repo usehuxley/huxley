@@ -61,6 +61,8 @@ pub mod kinds {
     pub const TICKET_ASSIGNED: &str = "ticket.assigned";
     pub const TICKET_REPLIED: &str = "ticket.replied";
     pub const TICKET_SLA: &str = "ticket.sla";
+    pub const TICKET_ESCALATION_REQUESTED: &str = "ticket.escalation_requested";
+    pub const TICKET_ESCALATION_DECIDED: &str = "ticket.escalation_decided";
     pub const QUOTE_MENTIONED: &str = "quote.mentioned";
     pub const QUOTE_REVIEWED: &str = "quote.reviewed";
     pub const INVOICE_MENTIONED: &str = "invoice.mentioned";
@@ -164,6 +166,22 @@ pub mod kinds {
         Kind {
             key: TICKET_SLA,
             description: "A ticket of yours is close to, or past, an SLA target",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("servicedesk"),
+        },
+        Kind {
+            key: TICKET_ESCALATION_REQUESTED,
+            description: "Someone asked for a ticket you can escalate to be escalated",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("servicedesk"),
+        },
+        Kind {
+            key: TICKET_ESCALATION_DECIDED,
+            description: "Your request to escalate a ticket was approved or declined",
             in_app: true,
             email: true,
             mandatory: false,
