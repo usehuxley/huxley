@@ -97,7 +97,7 @@ export default defineConfig({
 					{ text: 'Advisory', link: '/advisory' },
 					{ text: 'Compliance', link: '/compliance' },
 					{ text: 'Reports', link: '/reports' },
-					{ text: 'Reporting data', link: '/analytics' },
+					{ text: 'Dashboards and reporting data', link: '/analytics' },
 					{ text: 'QuickBooks Online', link: '/quickbooks' },
 					{ text: 'Xero', link: '/xero' }
 				]
@@ -112,7 +112,7 @@ export default defineConfig({
 					{ text: 'Scripts and runners', link: '/runners' },
 					{ text: 'Datasets', link: '/datasets' },
 					{ text: 'Snippets', link: '/snippets' },
-					{ text: 'Folders', link: '/folders' },
+					{ text: 'Folders and tags', link: '/folders' },
 					{ text: 'Engine projects', link: '/engine-projects' },
 					{ text: 'Integrations', link: '/integrations' },
 					{ text: 'Git sync', link: '/git-sync' },
