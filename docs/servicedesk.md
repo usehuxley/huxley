@@ -1,320 +1,624 @@
 # Service desk
 
-The **Service desk** module (`servicedesk`) adds tickets: the requests and incidents your clients raise, worked by your technicians in service queues. It needs **Clients and contacts** (`crm`), which turns on with it.
+The service desk is where your clients' requests and problems become **tickets**, and where your technicians work them: reply to the requester, log time, escalate, and resolve. This page follows a ticket from start to finish, then covers how administrators set the service desk up.
 
-Turn it on under **Settings → Modules**. A provider organization can turn it off for itself and its clients. With it off, nothing here exists for them.
+**Who this is for:** technicians, dispatchers and service managers. The second part, [For service desk administrators](#for-service-desk-administrators), is for whoever sets up queues, tiers, SLAs and mailboxes. [Technical details](#technical-details) at the end lists events, permissions and the API.
 
-## Tickets
+**Before you start:**
 
-**Tickets** in the sidebar lists them by view (assigned to you, unassigned, all open, resolved, closed), with search and filters for priority and queue.
+- The **Service desk** module must be on (**Settings → Modules**). It turns on **Clients and contacts** with it.
+- To see tickets you need permission to view tickets (`ticket:read`). To create and work them you need permission to work tickets (`ticket:write`). The built-in **Technician** role has both.
+- To escalate tickets directly, or approve escalation requests, you need permission to escalate (`ticket:escalate`). Without it you can still ask for escalation.
 
-**Changing many at once.** Tick tickets on the list (or **Select all**) to change them together: assignee (you, someone, a team, or nobody), priority, queue and status. Each ticket is changed on its own, so one you can't change, or that can't take the status, is reported and the rest still change.
+## How tickets work
 
-**Who else is here.** A ticket's page shows who else has it open, and who's writing a note or reply, so two people don't answer the same requester. It updates every few seconds while you're on the page.
+A few words you'll see everywhere on the service desk:
 
-**Saved views.** **Save View** keeps the filters you have now under a name, as a tab after the built-in views. The filters are the view, priority, queue, client and search. A saved view is yours, unless you share it with everyone, which needs `servicedesk:configure` (shared views show a people icon). A view holds filters, not tickets, so each person sees the tickets they're allowed to. A ticket's page shows its conversation: replies, internal notes and every change, oldest first. The bar across the top has its title (the pencil edits the title and description), reference, status, priority and SLA clock, with **Assign to Me**, **Ask the Assistant** and **Merge**. The side panel on the right holds its status, properties (assignee, queue, requester, impact, urgency, priority), who should take it, SLA, details (client, type, requester, dates), time, appointments and linked tickets. The button at the right of the top bar hides or shows the panel, and the browser remembers which you chose.
+- **Ticket.** One request or problem from a client. It has a reference such as `T-1042`, a title, a description and a conversation. A ticket belongs to an organization, usually a client, and anyone who can see tickets for that client can see it.
+- **Type.** **Incident** (something is broken), **Service request** (someone needs something), **Problem** (the cause behind incidents) or **Change** (a planned change). Problems and changes are covered in [Changes and problems](changes.md).
+- **Requester.** The contact at the client who raised the ticket.
+- **Queue.** Where a ticket waits to be picked up, such as *Helpdesk* or *Network*. Your administrator sets up the queues and who works each one.
+- **Assignee.** The person, the team, or both, who has the ticket now.
+- **Status.** Where the ticket is in its life: **New**, **In progress**, **Waiting on client**, **Waiting on third party**, **Resolved** or **Closed**.
+- **Priority.** P1 (critical) to P4 (low). Huxley works it out from the ticket's **impact** (how many people or how much is affected) and **urgency** (how soon it matters). See [Priority](#priority).
+- **SLA.** The service level agreement: how soon the requester must get a first response, and how soon the ticket must be resolved. Huxley counts down both and warns you before a deadline. See [SLAs](#slas).
+- **Support tier.** The level of support a ticket is at, such as Tier 1 (helpdesk) or Tier 2 (engineers). Tickets move up a tier when they're escalated. See [Support tiers and escalation](#support-tiers-and-escalation).
 
-**Your layout.** Click a side panel section's heading to collapse or expand it. **Customize Layout** (the layout button in the top bar) arranges the page: drag the side panel's sections and the main column's cards, or use their arrows, to change their order; hide the ones you don't need and add them back from the Hidden list; **Reset to Default** puts everything back. The description always comes first and the conversation is always shown; the other cards can go above or below it. Sections that only some tickets have (such as SLA, Problem or Change) still only show on those tickets. Your layout and collapsed sections are kept for you, not per browser, so they apply on every ticket and every device you sign in from.
+Tickets arrive from your clients by email and the [client portal](portal.md), from your own staff, and from workflows and other systems.
 
-A ticket belongs to the organization it's for, usually a client, and is visible to the people who can see that organization. Each has:
+## Start your day in My Work
 
-- **A type and a status.** Incident, Service request, Problem or Change, each with its own statuses.
-- **A title and a description.**
-- **Impact, urgency and priority.** See [Priority](#priority).
-- **A queue, a requester and an assignee.** The requester is a contact at the ticket's organization. The assignee is a person, a team, or both.
-- **Where it came from:** web, email, portal, API, workflow or phone.
+**Home → My Work** shows what's yours, most urgent first.
 
-**Numbers.** Tickets are numbered from one sequence across the instance, with the organization's ticket prefix (**Settings → Organization settings → Numbering**), for example `ACME-1042`. A ticket keeps its number if the prefix changes later.
-
-**Editing.** Edits send back the `version` that was read. If someone changed the ticket in between, the edit is refused with `409` rather than overwriting their change.
-
-## My work
-
-**My Work** in the sidebar is a technician's start of the day:
-
-- **Assigned to me:** your open tickets, with what needs attention first:
-  1. **SLA missed:** a response or resolution target has passed.
-  2. **Requester replied:** their public note is the latest one.
-  3. **Due soon:** the next SLA target is within 4 hours.
-  4. **New:** not started yet.
+- **Assigned to me:** your open tickets. Those that need attention come first, in this order:
+  1. **SLA missed:** a first response or resolution deadline has passed.
+  2. **Requester replied:** the requester's reply is the latest thing on the ticket.
+  3. **Due soon:** the next SLA deadline is within 4 hours.
+  4. **New:** nobody has started on it yet.
 
   Within each group, the ticket due soonest comes first, then by priority and age.
 - **My teams:** open tickets assigned to a team you're in, but to nobody in it yet.
-- **Your queues:** each queue you're a member of (directly or through a team), with its unassigned open tickets, the most urgent first.
+- **Your queues:** one card for each queue you work (directly or through a team), with its unassigned open tickets. Click the card's link to see them all on the ticket list.
 
-`GET /api/v1/my-work` returns the same.
+<Screenshot alt="Home → My Work: the Assigned to me card with tickets grouped as SLA missed, Requester replied and Due soon, then the My teams card and a Helpdesk queue card with two unassigned tickets" />
 
-## Statuses
+## Find tickets
 
-Every status belongs to one of five categories: `new`, `open`, `pending`, `resolved` or `closed`. Views, SLAs and reports work with the category, so a status can be named anything.
+**Desk → Tickets** lists tickets. The tabs across the top are **views**:
 
-Incidents and service requests start with this workflow:
-
-| Status | Category | Notes |
-|---|---|---|
-| New | new | Where tickets start |
-| In progress | open | |
-| Waiting on client | pending | Pauses the SLA clock |
-| Waiting on third party | pending | Pauses the SLA clock |
-| Resolved | resolved | Needs a resolution note |
-| Closed | closed | |
-
-**What a status needs.** A status can require something before a ticket can enter it:
-
-- **A resolution note:** a ticket can only move to **Resolved** if it already has one, or if one is given with the change.
-- **An assignee:** the ticket must be assigned.
-
-**Allowed changes.** A type can limit which status may follow which. A type with no limits allows any change.
-
-**Timestamps.** Moving a ticket to a `resolved` or `closed` status records when it was resolved, and closing it records when it was closed. Reopening it clears both.
-
-## Priority
-
-Impact and urgency each run from 1 (high) to 3 (low). Together they set the priority:
-
-| Impact \ Urgency | 1 | 2 | 3 |
-|---|---|---|---|
-| **1** | P1 | P2 | P3 |
-| **2** | P2 | P3 | P4 |
-| **3** | P3 | P4 | P4 |
-
-You can choose a priority yourself instead. Your choice sticks when impact or urgency change later. Setting the priority to `auto` makes it follow the table again.
-
-## SLAs
-
-An SLA policy sets targets for each priority: how long until the first response, and until the ticket is resolved. Both are measured in business time.
-
-**Business hours.** A policy counts one of these:
-
-- **The client's site hours** (the default): the hours and timezone of the client's primary site. If that site has no hours, the policy's own hours apply.
-- **The policy's own hours**, in its timezone. Without one, it uses the organization's time zone setting.
-- **Around the clock.**
-
-**Holidays.** A policy can list holidays: days its clocks don't count, such as public holidays, written one a line in its **Holidays** box (`2026-12-25 Christmas Day`). They apply to whichever hours the policy uses, but not to around-the-clock policies. A ticket keeps the hours and holidays it was opened under, including holidays up to two years ahead, so holidays added later apply to new tickets only.
-
-**Which policy applies.** A policy can be set on any organization and applies to the organizations below it too. An [agreement](agreements.md#sla) in force can also bind one. The nearest wins, and an agreement wins over a policy set on the same organization. Without either, the default policy applies: the seeded **Standard** policy.
-
-| Priority | First response | Resolution |
-|---|---|---|
-| P1 | 30 minutes | 4 hours |
-| P2 | 1 hour | 8 hours |
-| P3 | 4 hours | 24 business hours |
-| P4 | 8 hours | 40 business hours |
-
-**How the clocks run:**
-
-- **Fixed terms.** A ticket keeps the terms it was opened under. Changing a policy affects new tickets only.
-- **Priority changes.** Changing a ticket's priority switches it to that priority's targets.
-- **First response.** This clock runs from creation, and the first public reply meets it. It doesn't pause.
-- **Resolution.** This clock pauses in waiting statuses (*Waiting on client*, *Waiting on third party*), stops when the ticket is resolved, and resumes if it's reopened.
-
-**Warnings and breaches.** At 75% of a target, and again when the target is missed, Huxley adds a line to the ticket's timeline. It also emits an event that workflows can be triggered by:
-
-- `ticket.sla_warning` for a warning.
-- `ticket.sla_breached` for a missed target.
-
-The event's `clock` field is `response` or `resolution`.
-
-**Setting up.** Managing policies and choosing them for organizations needs `servicedesk:configure`:
-
-- `GET`, `POST /api/v1/servicedesk/sla-policies`, and `PUT`, `DELETE /api/v1/servicedesk/sla-policies/{id}` manage policies.
-- `GET`, `PUT /api/v1/orgs/{id}/sla` reads or sets an organization's policy. Setting `null` makes it follow the one above.
-
-## Notes and history
-
-Notes are one of three kinds:
-
-- **Public:** the requester will see it, through the portal and email once those arrive.
-- **Internal:** for your team only.
-- **Resolution:** how the ticket was resolved.
-
-The first public note from a person sets the ticket's **first response** time.
-
-**History.** Every change appears on the ticket's activity timeline and in the audit log. Changes also emit events that workflows can be triggered by: `ticket.created`, `ticket.updated`, `ticket.status_changed`, `ticket.assigned` and `ticket.note_added`.
-
-## Time
-
-**Logging time.** Log time on a ticket from its **Time** card. Give the time spent (`45m`, `1h 30m`), the day, a work type, whether it's billable, and notes. The card shows each entry and the total. Everyone logs their own time and can delete their own entries. Logging time on a ticket needs `ticket:write` on it.
-
-**Work types.** These say what kind of work the time was, and whether it's billable by default. Set them up under **Settings → Work Types** (`servicedesk:configure`). Huxley starts with these:
-
-- **On tickets:** Remote support, Onsite, Project work and Travel.
-- **Non-ticket time:** Admin, Internal meeting and Training.
-
-A work type can be archived; its entries keep it.
-
-**My time.** **My Time** in the sidebar shows your week, day by day, with the total and how much is billable; the arrows move between weeks. Log time that isn't on a ticket there (admin, a meeting, a course, travel), and delete your entries.
-
-**Timers.** **Start Timer** on My time, or **Timer** on a ticket's Time card, counts while you work; stopping it fills in the time spent (whole minutes, rounded up) for you to log. A timer is kept in your browser, so it survives a reload or closing the tab, but not a switch to another browser.
-
-Timesheets, where people submit their week's time and a lead approves it, come with agreements.
-
-## Linked and merged tickets
-
-**Links.** On a ticket's page, **Linked tickets** connects it to another by reference (e.g. T-1042):
-
-- **Related:** related tickets, even at different clients.
-- **Parent and child:** for example, an outage and the tickets it caused.
-
-A ticket has at most one parent, and a ticket can't end up as its own parent. Each link shows on both tickets, and either side can remove it.
-
-**Merging.** **Merge** folds a duplicate into another ticket of the same organization:
-
-- The duplicate's notes, attachments and emails move to the other ticket.
-- The duplicate is closed, with a note that it was merged, and both tickets' histories say so.
-- Replies to the duplicate's emails, by its subject token or its message ids, go to the ticket it was merged into.
-
-## Ticket templates
-
-A template sets up a common ticket: its type, title, description, impact, urgency and queue. Examples are a new starter, a leaver, or a password reset. Set templates up under **Desk → Ticket Templates** (`servicedesk:configure`).
-
-On **New Ticket**, choose a template and its fields are filled in. Finish them (the title, say) and create the ticket. **Use** on a template opens New ticket with it chosen.
-
-## Canned responses
-
-Canned responses are replies and internal notes that technicians use again and again: a password reset, a request for more detail, a hand-off. Set them up under **Settings → Canned Responses** (`servicedesk:configure`), each with a name, an optional category, the kind of note it makes, and its text.
-
-On a ticket, **Insert a response** puts one in the note box, after anything already written, and switches to its kind. Edit it before sending if you need to. Its placeholders are filled in for the ticket and for you:
-
-| Placeholder | Becomes |
+| View | Shows |
 |---|---|
-| `{{requester.first_name}}`, `{{requester.name}}` | The requester's first or full name |
-| `{{ticket.reference}}`, `{{ticket.title}}` | The ticket's reference (e.g. T-1042) and title |
-| `{{client.name}}` | The ticket's organization |
-| `{{me.name}}`, `{{me.first_name}}` | Your name |
+| **Assigned to Me** | Your open tickets (the default) |
+| **Unassigned** | Open tickets nobody has |
+| **All Open** | Every open ticket you can see |
+| **Escalation Requests** | Open tickets waiting for someone to approve an escalation |
+| **Resolved** | Resolved tickets |
+| **Closed** | Closed tickets |
 
-A placeholder that isn't on the list is left as written.
+Under the tabs you can narrow the list:
 
-## Queues
+- **Search:** type words from the title, or a reference such as `T-1042`, and click **Search**.
+- **Priority:** for example **P1 and P2**.
+- **Queue:** one queue, or **All queues**.
 
-A service queue is where tickets wait to be picked up. It belongs to an organization, usually your MSP, and its members are people and teams.
+Each row shows the ticket's client, status, priority, assignee, a bar for its SLA, and when it last changed. An **SLA missed** badge marks tickets that are already late.
 
-Set them up under **Settings → Service Queues**, which needs `servicedesk:configure`. Archiving a queue removes it from lists and from new tickets. Tickets already in it stay there until they're moved.
+<Screenshot alt="Desk → Tickets with the Assigned to Me view selected, the search box, the priority and queue filters, Save View on the right, and a list of tickets with their status, priority, assignee and SLA bar" />
+
+### Save a view
+
+If you check the same filters every day, save them as your own view:
+
+1. Pick a view tab and set the filters you want.
+2. Click **Save View**.
+3. Type a **Name**, for example "Urgent, unassigned". Tick **Share with everyone** if you want your colleagues to have it too (you need permission to set up the service desk, `servicedesk:configure`, to share).
+4. Click **Save**.
+
+Your view appears as a tab after the built-in ones; shared views show a people icon. A view saves filters, not tickets, so everyone sees only the tickets they're allowed to. To remove one, open it and click **Delete View**.
+
+### Find tickets by meaning
+
+**By Meaning**, next to **Search**, finds tickets about the same thing even when they use other words: "the printer is out of paper" finds *Toner light is on*. Describe what you're looking for and click **Search**. Results show how close each one is, as a percentage.
+
+This needs setting up first; see [Search by meaning](#search-by-meaning).
+
+## Create a ticket
+
+1. Go to **Desk → Tickets** and click **New Ticket**.
+2. To start from a [template](#ticket-templates), choose it under **Template**. Its fields are filled in for you.
+3. Choose the **Client**, then the **Type**.
+4. Give the ticket a **Title** and a **Description**.
+5. Set the **Impact** and **Urgency** (**High**, **Medium** or **Low**). Huxley works out the priority from them.
+6. Optionally choose a **Queue**, the **Requester** and an **Assignee**.
+7. Under **Received by**, say how the request came in: **Web**, **Phone**, **Email**, **Portal**, **API** or **Workflow**.
+8. Click **Create Ticket**.
+
+The ticket gets its reference and its SLA deadlines straight away. If its queue assigns tickets automatically, it may be assigned to someone within a moment (see [Dispatch](#dispatch)).
+
+## Work a ticket
+
+Click a ticket to open it. Like other records, it opens as a tab in the top bar.
+
+<Screenshot alt="A ticket page: the top bar with the reference, title, status, priority and SLA badges and the Assign to Me, Ask the Assistant, Escalate, Merge and PDF buttons; the description and the conversation in the main column; the side panel with Status, Properties, Who Should Take It, SLA and Details" />
+
+The page has three parts:
+
+- **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, **Escalate** (or **Request Escalation**), **Merge** and **PDF**. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
+- **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change, oldest first) with the reply box under it. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
+- **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
+
+**Who else is here.** If someone else has the ticket open, a line at the top of the conversation says so, and says when they're writing a reply. Check it before you answer, so two people don't reply to the same requester.
+
+### Take a ticket
+
+Click **Assign to Me** in the top bar. To give it to someone else, use **Properties** (below) or **Who Should Take It**.
+
+### Reply to the requester or add an internal note
+
+The box under the conversation writes either kind of note:
+
+- **Reply:** the requester sees it. It's emailed to them, and they see it in the portal. Your first reply meets the ticket's first response deadline.
+- **Internal note:** only your team sees it. Internal notes have a lock badge and a yellow background in the conversation.
+
+1. Choose **Reply** or **Internal note**.
+2. Write it in the box.
+3. Click **Reply** (or **Add Note** for an internal note).
+
+Under a reply that was emailed you'll see who it was emailed to, or why sending failed. Replies that came from the requester by email have a **By email** badge.
+
+**Use a canned response.** If your team has saved responses, **Insert a response** above the box lists them. Choosing one adds its text to the box (after anything you've already written) and switches to its kind of note. Names, the ticket's reference and similar details are filled in for you. Edit it before you send it if you need to.
+
+### Change the status
+
+1. In the side panel, under **Status**, choose the new status. Only the statuses the ticket can move to next are offered.
+2. If you're resolving it, describe how under **Resolution**. A ticket can't be resolved without a resolution note.
+3. Click **Change Status**.
+
+While a ticket is **Waiting on client** or **Waiting on third party**, its resolution deadline is paused. Resolving it stops the clock, and reopening it starts the clock again.
+
+### Change the assignee, queue, requester or priority
+
+Under **Properties** in the side panel, change the **Assignee**, **Queue**, **Requester**, **Impact**, **Urgency** or **Priority**, then click **Save**.
+
+**Priority** is **From impact and urgency** unless you choose one yourself. A priority you choose stays, even if impact or urgency change later; choose **From impact and urgency** again to go back. Changing the priority changes the SLA deadlines to that priority's.
+
+### Edit the title or description
+
+Click the pencil next to the title in the top bar, change the **Title** or **Description**, and click **Save**.
+
+If someone else changed the ticket while you had it open, Huxley won't overwrite their change. Reload the page and make your change again.
+
+### Log time
+
+Under **Time** in the side panel:
+
+1. Type the time spent, such as `45m` or `1h 30m`.
+2. Check the day, and choose the **work type** (for example *Remote support* or *Onsite*).
+3. Optionally say what was done, and untick **Billable** if the time shouldn't be billed.
+4. Click **Log Time**.
+
+To time yourself instead, click **Timer** before you start. When you stop it, the time spent is filled in (in whole minutes, rounded up) for you to log. The timer is kept in your browser, so it survives a reload, but not a switch to another browser.
+
+The card lists each entry and the total. If the client has an [agreement](agreements.md), each entry shows how the agreement treats it, for example whether it's covered or billable. You can delete your own entries with the **×** next to them.
+
+**Time that isn't on a ticket.** **Home → My Time** shows your week, day by day, with your total and how much is billable. Log admin, meetings, training or travel there with **Log Time**, or use **Start Timer**. Under **Suggested from your tickets** you'll find time drafted for tickets you resolved without logging any (see [Auto-documentation](#auto-documentation)): check the minutes, choose a work type and click **Log It**, or **Dismiss** it.
+
+Submitting your week for approval happens on **Timesheets**; see [Workforce](workforce.md).
+
+### Book an appointment
+
+An appointment books someone for a ticket at a set time: an onsite visit, or a remote session the requester needs to attend.
+
+1. Under **Appointments** in the side panel, choose who.
+2. Set the day, the start time and how long (for example `1h`). Add notes if you like.
+3. Click **Book**.
+
+A booking can last up to 24 hours, and nobody can be booked twice at the same time, even for different clients. Click the **×** next to an appointment to cancel it. Appointments show on the [dispatch board](#use-the-dispatch-board).
+
+### Link related tickets
+
+Under **Linked Tickets** in the side panel:
+
+1. Type the other ticket's reference, such as `T-1042`.
+2. Choose how they're linked:
+   - **Related:** about the same thing, even at different clients.
+   - **Parent** or **Child:** for example, an outage (the parent) and the tickets it caused (its children). A ticket has at most one parent.
+   - **Problem (its cause)** or **Incident (caused by this)**: links an incident to the problem behind it. See [Changes and problems](changes.md).
+3. Click **Link**.
+
+The link shows on both tickets, and either side can remove it with the **×**.
+
+### Merge a duplicate
+
+When the same request arrives twice, merge the duplicate into the ticket you're keeping:
+
+1. Open the duplicate and click **Merge** in the top bar.
+2. Under **Merge into**, type the reference of the ticket to keep. It must be for the same client.
+3. Click **Merge**.
+
+The duplicate's notes, attachments and emails move to the other ticket, and the duplicate is closed with a note saying where it went. If the requester replies to the duplicate's emails, the reply goes to the ticket it was merged into.
+
+### Run an Action
+
+The **Actions** card lists the tasks your team has automated for tickets, such as *Reset MFA*. Click one, fill in its form, and it runs a workflow for the ticket's client and requester. The ticket's history records which Action was run. See [Forms](forms.md#actions).
+
+### Download a ticket as a PDF
+
+Click **PDF** in the top bar. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
+
+### Ask the assistant
+
+**Ask the Assistant** opens the [assistant](assistant.md) with this ticket as its subject, so you can ask it to summarize the ticket, suggest a next step or draft a reply. You need permission to use AI (`ai:use`).
+
+## Change many tickets at once
+
+On **Desk → Tickets**:
+
+1. Tick the tickets you want to change, or tick the box in the header to select all of them on the page.
+2. In the bar that appears, choose what to change: the assignee (**Me**, someone, a team, or **Nobody**), the priority, the queue or the status. Leave the others at "keep".
+3. Click **Apply**.
+
+Each ticket is changed on its own. If some can't be changed (for example, a ticket that can't move to that status), Huxley tells you how many, and changes the rest.
 
 ## Support tiers and escalation
 
-**Support tiers** are the levels a ticket can be escalated through, such as Tier 1 (the helpdesk), Tier 2 (engineers) and Tier 3 (specialists and vendors). Keep them under **Settings → Support Tiers**, which needs `servicedesk:configure`. Each tier belongs to an organization (usually your MSP, like its queues) and has a **queue**, a **team**, or both: where escalated tickets go and who they're assigned to. A tier's queue is one of its organization's or one above it. Tiers are in order, lowest first; move them up and down to change it. A ticket uses the tiers of the nearest organization at or above its own that has any.
+Your MSP may organise support in **tiers**, for example:
 
-**Which tier a ticket is at.** The tier it was escalated to; otherwise the (lowest) tier its queue belongs to; otherwise none. Moving a ticket to another queue by hand forgets the tier it was escalated to, so it follows its queue again. The ticket page shows its tier under **Details**.
+- **Tier 1:** the helpdesk, who take every ticket first.
+- **Tier 2:** engineers, for what Tier 1 can't fix.
+- **Tier 3:** specialists and vendors.
 
-**Escalating** moves a ticket up one tier: to the tier above the one it's at or, when it's at no tier, to the second tier (a ticket at no tier counts as being at the first). The ticket takes the new tier's queue (it keeps its own when the tier has none) and the new tier's team (none when the tier has none), nobody is assigned until someone there picks it up, and the reason goes on its activity. There's nothing above the top tier, and closed tickets can't be escalated.
+Each tier has a queue, a team, or both. **Escalating** a ticket moves it up one tier: into that tier's queue, to that tier's team, with nobody assigned until someone there picks it up.
 
-**Escalating, or asking to.** People with `ticket:escalate` (owners and administrators, or a role you give it to, such as a service desk lead) see **Escalate** on the ticket page, and escalate directly with a reason. Everyone else who works the ticket (`ticket:write`) sees **Request Escalation** instead: they give a reason, and the request waits on the ticket, shown at the top of its page. One request waits per ticket; whoever asked can withdraw it.
+**Which tier a ticket is at.** The **Tier** line under **Details** in the side panel shows it. A ticket is at the tier it was last escalated to. If it was never escalated, it's at the tier its queue belongs to, or at none. Moving a ticket to another queue by hand resets this, so it follows its new queue.
 
-Those who may escalate it are told (`ticket.escalation_requested`): the ones in the next tier's team or queue when any of them may, otherwise everyone who may. They find waiting requests under **Tickets → Escalation Requests** (`GET /api/v1/tickets?escalation=requested`), and on the ticket **Approve** (which escalates it) or **Decline** with a note. Whoever asked hears the outcome (`ticket.escalation_decided`). Escalating a ticket directly approves a request waiting on it.
+### Escalate a ticket
 
-**From workflows.** The `core.ticket.escalate` step escalates a ticket in the same way, so workflows can escalate on, say, an SLA breach (see [workflows.md](workflows.md)). Nothing escalates automatically unless you build such a workflow. Escalations emit `ticket.escalated`; requests `ticket.escalation_requested`, and declined or withdrawn requests `ticket.escalation_closed`.
+If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's top bar:
 
-## Dispatch
+1. Click **Escalate**.
+2. Under **Reason**, say what's been tried and why the ticket needs the next tier.
+3. Click **Escalate**.
 
-A queue's **dispatch** setting says how its new tickets are assigned:
+The ticket moves to the next tier's queue and team, nobody is assigned, and your reason goes on its history. A ticket at no tier escalates to the second tier. The button doesn't show for a ticket at the top tier, for closed tickets, or when no tiers are set up.
+
+### Ask for escalation
+
+If you work tickets but can't escalate them yourself, you'll see **Request Escalation** instead:
+
+1. Click **Request Escalation**.
+2. Under **Reason**, say what's been tried and why it needs the next tier.
+3. Click **Request Escalation**.
+
+The request shows in a banner at the top of the ticket, and the people who can approve it get a notification. You'll be notified when it's approved or declined. Only one request can wait on a ticket at a time. To take yours back, click **Withdraw** on the banner.
+
+### Approve or decline a request
+
+Requests reach the people who can escalate, starting with those in the next tier's team or queue. To see every request waiting, open the **Escalation Requests** view on **Desk → Tickets**.
+
+1. Open the ticket. The banner at the top says who asked, and when.
+2. Click **Approve** to escalate the ticket now, or click **Decline**, write a **Note** (for example, what to try first) and click **Decline**.
+
+Whoever asked is notified either way. Escalating a ticket directly also approves a request waiting on it.
+
+<Video title="Escalating a ticket" summary="45–60s: a technician opens a ticket, clicks Request Escalation and gives a reason; the banner appears; a service desk lead opens the Escalation Requests view, opens the ticket and clicks Approve; the Tier line under Details changes to Tier 2 and the ticket is unassigned in the Tier 2 queue" />
+
+Nothing escalates on its own. Your administrators can build a [workflow](workflows.md) that escalates tickets, for example when an SLA is missed; see [Escalating from workflows](#escalating-from-workflows).
+
+## Customise the ticket page layout
+
+You can arrange the ticket page to suit the way you work. Your layout applies to every ticket and follows you to any device you sign in on. It doesn't change anyone else's.
+
+**Collapse a section.** Click a heading in the side panel, such as **Appointments**, to fold it away. Click it again to open it. Huxley remembers which sections you've collapsed.
+
+**Hide the side panel.** The button at the far right of the top bar hides or shows the whole side panel. This choice is kept in your browser.
+
+**Rearrange the page:**
+
+1. Click **Customize Layout** (the layout button next to the side panel button in the top bar).
+2. The dialog has two lists, **Main Column** and **Side Panel**. To move a section, drag it, or use its **Move Up** and **Move Down** arrows.
+3. To hide a section you never use, click its **Hide** button. It moves to the **Hidden** list; click its add button there to bring it back.
+4. Click **Done**. Your changes are saved as you make them.
+
+Some sections can't move or be hidden: the **Description** always comes first, and the **Conversation** is always shown, marked **Always shown**. The other cards can go above or below it. Sections that only some tickets have, such as **SLA**, **Problem** or **Change**, still only appear on those tickets wherever you put them; the dialog says which tickets each one appears on.
+
+**Start again.** In **Customize Layout**, click **Reset to Default** to put every section back where it started, show any you hid, and expand any you collapsed.
+
+<Screenshot alt="The Customize Layout dialog: the Main Column list with Conversation marked Always shown and the Insight card being dragged above it, the Side Panel list with Move Up, Move Down and Hide buttons, a Hidden list with Appointments in it, and the Reset to Default and Done buttons" />
+
+## Use the dispatch board
+
+**Desk → Dispatch** shows who's booked, away or off for the week, one row per person.
+
+- Each day shows the person's appointments (click one to open its ticket), and, with the [Workforce](workforce.md) module, their working hours ("Off" on days they don't work) and their time off.
+- People appear once they're members of a queue or are booked on a ticket. Choose a **Queue** to see only its members.
+- Use the arrows to move between weeks.
+
+You see appointments on tickets you can see. Titles from people's calendars show only to the person themselves and to dispatchers (who can work tickets); everyone else sees the time as busy.
+
+<Screenshot alt="Desk → Dispatch: a week with one row per technician, appointment blocks linking to tickets, a day marked Off, a day of time off, and the Queue filter and week arrows at the top" />
+
+### Who should take it
+
+On an open ticket, the **Who Should Take It** section suggests the three people best placed to take it, each with a score out of 100, the reasons for it and any cautions. Click **Assign** next to someone to give them the ticket.
+
+The score adds up:
+
+| What's weighed | Points |
+|---|---|
+| Skills: how well they meet what the ticket needs | 40 |
+| Available now | 20 |
+| A lighter load than the others | 15 |
+| Tickets they've resolved in this queue in the last 90 days | 15 |
+| Tickets they've worked for this client in the last 180 days | 10 |
+
+- The skills needed are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)).
+- Someone missing a required certification scores at most 30 and comes after everyone qualified.
+- The people considered are the queue's members or, for a ticket with no queue members, everyone who can work tickets there.
+- Without the [Workforce](workforce.md) module, skills and availability aren't weighed.
+
+## Priority
+
+Impact and urgency each run from **High** (1) to **Low** (3). Together they give the priority:
+
+| Impact \ Urgency | High | Medium | Low |
+|---|---|---|---|
+| **High** | P1 · Critical | P2 · High | P3 · Medium |
+| **Medium** | P2 · High | P3 · Medium | P4 · Low |
+| **Low** | P3 · Medium | P4 · Low | P4 · Low |
+
+You can choose a priority yourself instead; see [Change the assignee, queue, requester or priority](#change-the-assignee-queue-requester-or-priority).
+
+## SLAs
+
+Each ticket gets two deadlines from its client's **SLA policy**, by priority:
+
+- **First response:** your first reply to the requester meets it. This clock never pauses.
+- **Resolution:** resolving the ticket meets it. This clock pauses while the ticket is **Waiting on client** or **Waiting on third party**.
+
+The **SLA** section of the side panel shows each deadline as **Due** (with how long is left), **Overdue**, **Met**, **Missed**, or **Paused while waiting**. A ticket's tab and list row show a countdown too.
+
+Deadlines count **business hours** (usually the client's site hours, without public holidays), unless the policy runs around the clock. A ticket keeps the targets and hours it was opened under, so later changes to a policy only affect new tickets. Changing a ticket's priority switches it to that priority's targets.
+
+The built-in **Standard** policy, which applies unless your administrators set another:
+
+| Priority | First response | Resolution |
+|---|---|---|
+| P1 | 30 minutes | 4 business hours |
+| P2 | 1 business hour | 8 business hours |
+| P3 | 4 business hours | 24 business hours |
+| P4 | 8 business hours | 40 business hours |
+
+At 75% of a deadline, and again when it's missed, Huxley adds a line to the ticket's history. With the [notifications pack](#notifications-and-chat-alerts), the assignee is notified too.
+
+## AI help on tickets
+
+These features use your organization's [AI provider](ai.md) and need a built-in pack installed (see [For service desk administrators](#for-service-desk-administrators)). If you don't see them, they aren't set up.
+
+### Ticket insights
+
+The **Insight** card on a ticket helps whoever picks it up:
+
+- **A summary** of at most 60 words, refreshed after each new note or reply, with the people, devices, applications and errors the ticket mentions, and a suggested **Next step**. Click **Refresh** to ask for a new one now. Only staff see summaries.
+- **Similar tickets:** the tickets closest in meaning to this one, among those you can see. These need [search by meaning](#search-by-meaning) set up, but no AI call.
+
+Knowledge articles suggested for the ticket appear in the **Knowledge** card; see [Knowledge base](knowledge.md).
+
+### Auto-documentation
+
+When you resolve a ticket, Huxley can draft its paperwork for you:
+
+- **A resolution summary:** an internal note, "Resolution summary (AI draft): …", with the cause and the fix.
+- **A knowledge article**, when the fix would help others. It's drafted, tagged `ai-draft`, linked to the ticket and submitted for review in the [knowledge base](knowledge.md). It's only published once a reviewer approves it.
+- **Suggested time**, when you logged no time on the ticket. It waits under **Suggested from your tickets** on **Home → My Time** until you **Log It** or **Dismiss** it. Suggestions never count toward timesheets or billing until you log them.
+
+### Triage
+
+With [AI triage](#ai-triage), tickets that clients raise by email or in the portal may arrive with a queue and priority already chosen.
+
+## For service desk administrators
+
+Everything in this part is under **Settings**, in the **Service desk** group, unless it says otherwise. It needs permission to set up the service desk (`servicedesk:configure`), which the built-in **Owner** and **Admin** roles have.
+
+Several service desk features run as workflows from **built-in packs**: email, dispatch, notifications, search by meaning and the AI features. To use one, go to **Settings → Packs**, install it from **Built-in packs**, then switch on its workflows' triggers (they arrive switched off). See [Packs](packs.md).
+
+### Set up queues
+
+1. Go to **Settings → Service Queues**.
+2. In **New queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
+3. Choose how new tickets are assigned under **Dispatch** (see [Dispatch](#dispatch)).
+4. Tick its **Members**: the people and teams who work it.
+5. Click **Create Queue**.
+
+Use **Edit** to change a queue and **Archive** to retire it. An archived queue is no longer offered for new tickets; tickets already in it stay until they're moved. With the Workforce module, **Requirements** sets the skills (at a minimum level) and certifications the queue's work needs.
+
+### Dispatch
+
+A queue's **Dispatch** setting says how its new tickets are assigned:
 
 | Setting | Who gets the ticket |
 |---|---|
 | **Manual** (the default) | Nobody automatically; someone picks it up. |
-| **Round-robin** | Members take turns: whoever dispatch hasn't given one of the queue's tickets for longest. |
-| **By load** | Whoever has the fewest open tickets (assigned to them and not resolved), then by turn. |
-| **By skills** | Whoever's skills best meet the queue's and ticket type's requirements, then by load and turn. Needs the [Workforce](workforce.md) module; without it, this works like *By load*. |
+| **Round-robin** | Members take turns: whoever hasn't had one of the queue's tickets for longest. |
+| **By load** | Whoever has the fewest open tickets, then by turn. |
+| **By skills** | Whoever's skills best fit the queue's and the ticket type's requirements, then by load and turn. Needs the [Workforce](workforce.md) module; without it, this works like **By load**. |
 
-The candidates are the queue's members: its people, and the people in its teams. With the Workforce module on, dispatch skips anyone missing a certification the work requires, on approved time off that day, or outside their working hours, whatever the setting. When nobody can take a ticket, it stays unassigned.
+The people considered are the queue's members and the people in its teams. With the Workforce module, dispatch also skips anyone missing a required certification, on approved time off that day, or outside their working hours. When nobody can take a ticket, it stays unassigned.
 
-Dispatch runs as a workflow, so it can be followed, changed or replaced like any other. The built-in **Service desk dispatch** pack (`huxley/servicedesk-dispatch`) adds *Dispatch tickets*. It runs when a ticket is created in a queue, or moved to another queue, without an assignee. Install it under **Settings → Packs → Built-in packs** and switch on its workflow's trigger. Its step, `core.ticket.dispatch`, can also be used in your own workflows, for example to dispatch by another strategy or to reassign.
+Automatic dispatch needs the built-in **Service desk dispatch** pack. Its *Dispatch tickets* workflow runs when a ticket without an assignee is created in a queue or moved to another queue. Each run's output says who was chosen, or why nobody was, and what was considered about each member.
 
-Each dispatch run's output says who was chosen, or why nobody was, and what was considered about each member: their open tickets, skill match, and why anyone was skipped.
+### Set up support tiers
 
-### Who should take it
+1. Go to **Settings → Support Tiers**.
+2. In **New Tier**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
+3. Choose its **Queue** (where escalated tickets go) and its **Team** (who escalated tickets are assigned to). You can choose one or both. With **No queue**, an escalated ticket keeps its queue; with **No team**, it has no team.
+4. Click **Add Tier**. A new tier goes on top of the others.
 
-An open ticket's page lists the three people best placed to take it, each with a score out of 100, the reasons and the cautions, and an **Assign** button (ADR-048). The score adds up:
+Tiers are listed lowest first. Use the up and down arrows to change the order, **Edit** to change a tier and **Delete** to remove one. A tier's queue must belong to its organization or one above it.
 
-| Part | Points |
-|---|---|
-| Skill match | 40 |
-| Available now | 20 |
-| Load: lighter than the others | 15 |
-| History: tickets resolved in this queue in 90 days | 15 |
-| Familiarity: the client's tickets worked in 180 days | 10 |
+Tickets use the tiers of the nearest organization at or above their own that has any, so tiers set up at your MSP apply to all your clients.
 
-- **Skills:** the requirements are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)).
-- **Certifications:** someone missing a required certification scores at most 30 and comes after everyone qualified.
-- **Candidates** are the queue's members, or without any, the people who may work tickets there.
-- **Without the Workforce module**, skills and availability aren't weighed.
+**Who can escalate.** Give permission to escalate (`ticket:escalate`) to whoever should escalate tickets and approve requests, for example a "Service desk lead" role (see [Users and access](accounts.md)). Owners and administrators have it already. Everyone else who works tickets gets **Request Escalation**.
 
-`GET /api/v1/tickets/{id}/recommendations?limit=…` (`ticket:read`) returns the same list, and the `core.dispatch.recommend` step gives it to workflows, for example to assign the top pick or to tell a dispatcher why.
+### Set up SLA policies
 
-## Appointments and the dispatch board
+1. Go to **Settings → SLA Policies** and click **New Policy**.
+2. Give it a **Name** and **Description**.
+3. Under **Targets**, set the **First response** and **Resolution** times for each priority.
+4. Choose which hours count under **Business hours**:
+   - **The client's site hours** (the usual choice): the opening hours and time zone of the client's primary site. Where a site has no hours, the hours below are used.
+   - **These hours:** the hours you set, in the **Time zone** you choose. With no time zone, the organization's time zone setting applies.
+   - **Around the clock:** every hour of every day counts.
+5. Under **Holidays**, list days the clocks don't count, one a line, a date then a name: `2026-12-25 Christmas Day`. Holidays don't apply to around-the-clock policies.
+6. Tick **The default policy** if it should apply everywhere no other policy is chosen.
+7. Click **Save Policy**.
 
-**Appointments.** An appointment books someone for work on a ticket at a set time: an onsite visit, or a remote session the requester needs to be at. Book one from the ticket's **Appointments** card with who, the day, the start and how long. A booking can last up to 24 hours, and nobody can be booked twice at once, even across clients. Booking, moving and cancelling show in the ticket's history. Booking needs `ticket:write` on the ticket.
+**Choose a policy for a client.** Go to **Settings → Organizations**, open the organization, and under **SLA policy** choose the **Policy** and click **Save**. A policy chosen for an organization applies to the organizations below it too. An [agreement](agreements.md#sla) can also set a client's SLA; the nearest one wins, and an agreement wins over a policy set on the same organization. Where nothing is chosen, the default policy applies.
 
-**The dispatch board.** **Dispatch** in the sidebar shows a week, one row per person:
+A ticket keeps the hours and holidays it was opened under (including holidays up to two years ahead), so changes to a policy only affect new tickets.
 
-- **Who's on it:** the members of a queue (or of every queue), and anyone with a booking that week.
-- **Each day shows:**
-  - their appointments, which link to the ticket
-  - their working hours, or "Off" on days they don't work
-  - their time off (both come from the [Workforce](workforce.md) module, when it's on)
+### Work types
 
-It needs `ticket:read`. You see the appointments on tickets you can read, and the members of queues in organizations where you can read tickets. Calendar event titles (where an organization keeps them) show only to the person themselves and to dispatchers, those with `ticket:write`; everyone else sees the time as busy.
+**Settings → Work Types** lists the kinds of work time is logged as. Click **New Work Type**, give it a **Name**, and choose:
 
-## Notifications
+- **Billable unless said otherwise:** whether its time starts out billable.
+- **Offered on tickets:** whether technicians can choose it on a ticket. Untick it for non-ticket time such as admin or training.
 
-The built-in **Service desk notifications** pack (`huxley/servicedesk-notifications`) tells technicians about their tickets. Each workflow notifies the person a ticket is assigned to or, when no person has it, everyone in its team:
+Huxley starts with *Remote support*, *Onsite*, *Project work* and *Travel* for tickets, and *Admin*, *Internal meeting* and *Training* for other time. **Archive** retires a work type; time already logged keeps it.
 
-| Workflow | When | Kind |
-|---|---|---|
-| *Notify on assignment* | A ticket is created with an assignee, or assigned. Whoever assigned it isn't told, and dispatch counts as nobody. | `ticket.assigned` |
-| *Notify on requester replies* | The requester replies by email. | `ticket.replied` |
-| *Notify on SLA warnings and breaches* | A ticket is close to an SLA target, or misses one. | `ticket.sla` |
+### Canned responses
 
-Install it under **Settings → Packs → Built-in packs** and switch on its workflows' triggers. They're ordinary workflows, so they can be changed: for example, to also post to a Teams or Slack channel. Each person chooses how they hear about each kind (in the app, by email, or neither) under **Notifications**.
+**Settings → Canned Responses** keeps replies and notes technicians use again and again: a password reset, a request for more detail, a hand-off.
 
-**Chat alerts.** The built-in **Service desk chat alerts** pack (`huxley/servicedesk-chat`) posts **urgent** (P1 and P2) new tickets, and tickets that **missed an SLA target**, to a team channel:
+1. Click **New Response**.
+2. Give it a **Name**, and a **Category** such as "Accounts" to group it.
+3. Under **Inserted as**, choose **Reply to the requester** or **Internal note**.
+4. Write the **Text**. Use placeholders for details that change:
 
-- *Ticket alerts in Slack* posts through the Slack integration to the channel in the organization variable `servicedesk_slack_channel` (e.g. `#service-desk`). The Slack app needs `chat:write` and to be in the channel. If Slack refuses (a wrong channel, say), the run fails and says why.
-- *Ticket alerts in Microsoft Teams* posts a card to a channel's incoming webhook. Make one with the channel's Workflows app (*Post to a channel when a webhook request is received*), and keep its URL as the organization secret `servicedesk_teams_webhook`.
+   | Placeholder | Becomes |
+   |---|---|
+   | `{{requester.first_name}}`, `{{requester.name}}` | The requester's first or full name |
+   | `{{ticket.reference}}`, `{{ticket.title}}` | The ticket's reference and title |
+   | `{{client.name}}` | The ticket's organization |
+   | `{{me.name}}`, `{{me.first_name}}` | The technician's name |
 
-Each does nothing until its variable or secret is set, so install the pack, publish the one you want, and set its channel.
+   Any other placeholder is left as written.
+5. Click **Save**.
 
-Ticket events carry `actorId` (who made the change; none for the system or a requester) and the assignee's `assigneeUserId` and `assigneeTeamId`. The SLA events carry the assignee too.
+### Ticket templates
 
-## Email
+A template sets up a common ticket, such as a new starter, a leaver or a password reset: its type, title, description, impact, urgency and queue.
 
-Mail sent to a service desk mailbox becomes tickets and replies.
+1. Go to **Desk → Ticket Templates** and click **New Template**.
+2. Give it a **Name**, then fill in the ticket's **Type**, **Title** (for example "New starter: ", for the technician to finish), **Description**, **Impact**, **Urgency** and **Queue**.
+3. Click **Save**.
 
-### Mailboxes
+Technicians choose it under **Template** on **New Ticket**, or click **Use** next to it on **Ticket Templates**.
 
-A mailbox belongs to an organization, usually your MSP, and has an address. **What it's for** is *Tickets* (the default) or *Sales email*. A sales mailbox never opens tickets: its messages are logged on contacts and deals instead (see [Sales](sales.md#logging-email)). A ticket mailbox's rules say what happens to its mail:
+### Email
 
-- **New tickets:** their type and queue.
-- **Unknown senders:** what happens when the sender isn't a contact:
-  - **Create a contact** (the default). The contact goes at the company whose contacts share the sender's email domain, or else at the mailbox's organization for unknown senders. Personal-mail domains such as gmail.com don't count.
-  - **Open the ticket without a requester**, in that organization.
-  - **Ignore the message.**
+Mail sent to a service desk mailbox becomes new tickets and replies, and your technicians' replies are emailed back.
+
+**Set it up:**
+
+1. Install the **Service desk email** built-in pack at your MSP, and switch on the triggers of its three workflows: *Poll mailboxes*, *Email to ticket* and *Email replies*.
+2. Go to **Settings → Mailboxes** and click **New Mailbox**.
+3. Fill in the mailbox (below) and click **Add Mailbox**.
+4. Send it a test email and check that a ticket appears.
+
+<Video title="Turning email into tickets" summary="60–90s: install the Service desk email pack and switch on its triggers, add an IMAP mailbox under Settings → Mailboxes, send it an email, see the new ticket, reply on the ticket and see the reply arrive in the mail client" />
+
+**A mailbox's settings:**
+
+- **Belongs to**, **Name** and **Address**.
+- **What it's for:** **Tickets** (each message opens or updates a ticket) or **Sales email**. A sales mailbox never opens tickets; its messages are filed on contacts and leads instead (see [Sales](sales.md#logging-email)).
+- **How mail arrives:**
+  - **Fetched over IMAP:** give the **IMAP server**, **Port**, **Security**, **Username**, **Password** and **Folder** (the inbox if empty). The password is encrypted and never shown again; leave it empty when saving to keep it.
+  - **Microsoft 365 (Microsoft Graph):** give the **Microsoft Graph connection** (empty for the one the organization uses), the **Mailbox** to read (a user or shared mailbox; empty for the address above) and the **Folder**. The connection comes from the Microsoft Graph pack (`huxley/msgraph`, from the [pack registry](packs.md#integration-packs)); its app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.
+  - **Forwarded to Huxley:** mail is posted to Huxley by your mail server's forwarding rule or a mail service's inbound webhook. The mailbox's page shows the address to post to. See [Posting email to a mailbox](#posting-email-to-a-mailbox).
+- **New tickets are** of this type, **In queue** this queue.
+- **When the sender isn't a contact:** **Add them as a contact** (at the company whose contacts share the sender's email domain, or else at the organization under **Otherwise, at**; personal domains such as gmail.com don't count), **Open the ticket without a requester**, or **Ignore the message**.
 - **Strip quoted replies and signatures** (on by default).
+- **Sending replies:** see below.
 
-**How mail arrives.** There are three ways.
+A mailbox's page shows its **Recent email**: what arrived and what became of it. **Archive Mailbox** stops it taking mail; its email and tickets stay.
 
-**Fetched over IMAP.** For an `imap` mailbox, give the server (`host`, `port`, `security`, `username`, `folder`) and a password. The password is encrypted with your organization's key and is never shown again; leave it out when saving to keep it.
+**What happens to each email:**
 
-- **Security:** `tls` (the default, port 993), `start_tls` (port 143), or `none` for a server on your own network.
-- **Folder:** `INBOX` by default.
-- **Polling:** the *Poll mailboxes* workflow fetches every minute.
-- **What gets fetched:**
-  - The first time, it takes the folder's unread messages, not its whole history.
-  - After that, it takes whatever is new, up to 50 messages per mailbox per run.
-- **Read flags:** fetched messages are marked read.
-- **Errors:** if a mailbox can't be reached (a wrong password, say), its error is kept on the mailbox, and the other mailboxes are still fetched.
+1. Out-of-office replies, bounces and list or bulk mail are skipped.
+2. Mail loops are stopped: mail from one of Huxley's own mailboxes, or more than 20 messages from one sender to a mailbox in an hour, is skipped.
+3. A reply to a ticket is found by the `[HX#1042]` token in its subject, or by the emails it answers. On an open ticket it becomes a reply from the requester; a resolved ticket reopens; a reply to a closed ticket opens a new ticket.
+4. Anything else opens a new ticket: the subject (without `Re:` or `Fwd:`) becomes the title, and the text the description.
+5. Attachments go on the ticket. Images shown inside the text don't.
 
-**Microsoft 365.** For a `graph` mailbox, Huxley reads the mail through Microsoft Graph, using a Microsoft Graph connection (Huxley's Microsoft Graph pack, `huxley/msgraph`, from the [pack registry](packs.md#integration-packs)). The connection's app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.
+IMAP and Microsoft Graph mailboxes are checked every minute, up to 50 messages a mailbox each time. The first time, only unread messages are fetched, not the whole history. Fetched messages are marked read. If a mailbox can't be reached (a wrong password, say), its error shows on the mailbox, and the others are still fetched.
 
-- **Settings:**
-  - **Connection:** its key, or empty for the one the organization uses.
-  - **Mailbox:** a user or shared mailbox's address, or empty for the mailbox's own address.
-  - **Folder:** empty for the inbox.
-- **Polling:** the *Poll mailboxes* workflow fetches every minute.
-- **What gets fetched:** each run takes the folder's unread messages, oldest first, up to 50 per mailbox per run. Each message is downloaded whole (as MIME, like IMAP), kept, and then marked read in Microsoft 365, so it isn't fetched again.
-- **Errors:** if Graph refuses (a missing permission, say), its error is kept on the mailbox, and the other mailboxes are still fetched.
+**Replies by email.** Every **Reply** written on a ticket is emailed to the requester, from the mailbox the ticket's mail came to (or the nearest mailbox at the ticket's organization or above). The subject carries the ticket's `[HX#1042]` token and the email continues the thread, so the requester's answer comes back to the same ticket. Internal notes, resolution notes and replies that came in by email aren't sent. Failed sends are retried.
 
-**Posted to Huxley.** For a `forward` mailbox, mail arrives by being posted to it, the way a mail server's forwarding rule or a mail service's inbound webhook would:
+How replies are sent, in order:
+
+- **The mailbox's own SMTP server**, if you tick **Send replies through this mailbox's own SMTP server** and give the **SMTP server**, **SMTP security** and **SMTP port** (and an **SMTP username** if it isn't the IMAP one). Replies then leave from the mailbox's own account, which its domain's SPF and DKIM usually already allow.
+- **Microsoft Graph**, for a Microsoft 365 mailbox without its own SMTP server. Replies are saved in the mailbox's **Sent Items**.
+- **Otherwise, Huxley's own email** (**Settings → Email**; see [Operations](operations.md#email)). That server must be allowed to send as the mailbox's address, or replies may be rejected or marked as spam.
+
+### Notifications and chat alerts
+
+The **Service desk notifications** built-in pack tells technicians about their tickets. Each workflow notifies the person the ticket is assigned to or, if no person has it, everyone in its team:
+
+| Workflow | When | Notification kind |
+|---|---|---|
+| *Notify on assignment* | A ticket is created with an assignee, or assigned, including by dispatch. Whoever made the assignment isn't told | `ticket.assigned` |
+| *Notify on requester replies* | The requester replies by email | `ticket.replied` |
+| *Notify on SLA warnings and breaches* | A ticket nears or misses an SLA deadline | `ticket.sla` |
+
+Each person chooses how they hear about each kind in their profile (see [Huxley basics](basics.md#notifications)). Escalation requests and their outcomes are always notified, without a pack.
+
+The **Service desk chat alerts** built-in pack posts urgent (P1 and P2) new tickets, and tickets that miss an SLA deadline, to a team channel:
+
+- *Ticket alerts in Slack* posts through the Slack integration to the channel in the organization variable `servicedesk_slack_channel` (for example `#service-desk`). The Slack app needs `chat:write` and must be in the channel.
+- *Ticket alerts in Microsoft Teams* posts a card to a channel's incoming webhook. Create one with the channel's Workflows app (*Post to a channel when a webhook request is received*) and keep its URL as the organization secret `servicedesk_teams_webhook`.
+
+Each does nothing until its variable or secret is set. Both packs' workflows are ordinary workflows, so you can change them.
+
+### AI triage
+
+The **AI triage** built-in pack suggests a queue and priority for each ticket a client raises by email or in the portal, using your [AI provider](ai.md) and your queues' descriptions.
+
+**Set it up:** install the pack, publish *Triage new tickets with AI*, and give every queue a description of what it handles.
+
+**What it does:** it picks a queue (or none), a priority and, with the [Workforce](workforce.md) module, the skills the ticket needs, with a one-line reason. If nobody has changed the ticket yet, it applies them: the queue (only if the ticket has none), the priority, and the skills (as the ticket's own requirements, if it has none, so [Who should take it](#who-should-take-it) weighs them). Otherwise it only records its suggestion.
+
+To only record suggestions for an organization, turn off **Apply AI triage automatically** in its **Organization settings** (**Settings → Organizations**, then the organization).
+
+**Check how well it works** under **Settings → AI Triage**:
+
+- **On live tickets:** how often its suggestions matched where resolved tickets ended up, over 90 days.
+- **Labeled samples:** examples with the right queue and priority. Click **Add Sample** to add one, or **Add Recently Resolved Tickets** to use tickets as your team left them.
+- **Accuracy evaluation:** **Run Evaluation** runs the published workflow on every sample and shows queue and priority accuracy against the **AI triage accuracy target** (an organization setting, 80% by default), with each miss and the AI's reason. Change the prompt or model, publish, and run it again to compare.
+
+### Search by meaning
+
+Search by meaning finds tickets by what they're about rather than their exact words. It powers **By Meaning** on the ticket list and the similar tickets in the **Insight** card.
+
+To set it up:
+
+1. **pgvector in the database.** Use a PostgreSQL image with pgvector, such as `pgvector/pgvector:0.8.2-pg18`, or install the `postgresql-18-pgvector` package; Huxley installs the extension when it's available. Without it, searching by meaning says so, and nothing is embedded or spent.
+2. **An embeddings provider** under **Settings → AI** (see [AI providers](ai.md#embeddings-provider)).
+3. **The Service desk search by meaning pack:** install it and publish *Embed tickets*. Every 5 minutes it embeds up to 200 new and changed tickets, so a backlog takes a few runs.
+
+A ticket's title and description (the first 8,000 characters) are embedded, and embedded again when they change, when the ticket moves organization, or when the provider's model changes. Merged tickets aren't embedded. A search is an AI call by the embeddings provider of the organization picked in the switcher: it's logged, counts toward the budget, and needs permission to use AI (`ai:use`) as well as to view tickets. You see only the nearest 20 tickets you may read.
+
+### AI insights and auto-documentation
+
+- [Ticket insights](#ticket-insights) need the **AI ticket insights** built-in pack, an AI provider, and for similar tickets, [search by meaning](#search-by-meaning).
+- [Auto-documentation](#auto-documentation) needs the **AI auto-documentation** built-in pack and an AI provider. To have its knowledge articles follow one of your [knowledge templates](knowledge.md#templates), set the organization [variable](workflows.md#variables-and-secrets) `kb_draft_template` to the template's key: the AI then writes to the template's headings, and the draft takes its category, visibility and tags.
+
+### Escalating from workflows
+
+The `core.ticket.escalate` workflow step escalates a ticket just as **Escalate** does, so a workflow can escalate, for example, every P1 ticket that misses its SLA (trigger it on `ticket.sla_breached`). See [Workflows](workflows.md).
+
+## Technical details
+
+### Statuses and types
+
+Huxley's ticket types are **Incident**, **Service request**, **Problem**, **Change** and **Project task** (made by [projects](projects.md)). Every status belongs to one of five categories, which views, SLAs and reports use:
+
+| Status | Category | Notes |
+|---|---|---|
+| New | `new` | Where tickets start |
+| In progress | `open` | |
+| Waiting on client | `pending` | Pauses the resolution clock |
+| Waiting on third party | `pending` | Pauses the resolution clock |
+| Resolved | `resolved` | Needs a resolution note |
+| Closed | `closed` | |
+
+A status can require a resolution note or an assignee before a ticket enters it, and a type can limit which status may follow which. Moving a ticket to a resolved or closed status records when it was resolved; closing it records when it was closed; reopening clears both.
+
+**Numbers.** Tickets are numbered from one sequence across the instance, with the organization's **Ticket prefix** (**Settings → Organizations**, then the organization, under **Organization settings**; `T` by default), for example `ACME-1042`. A ticket keeps its number if the prefix changes later.
+
+**Editing.** Edits send back the `version` they read. If the ticket changed in between, the edit is refused with `409` rather than overwriting the other change.
+
+**Records.** Tickets take attachments, custom fields and tags, like organizations and contacts.
+
+### Events
+
+Ticket changes emit events that [workflows](workflows.md) can be triggered by:
+
+- `ticket.created`, `ticket.updated`, `ticket.status_changed`, `ticket.assigned`, `ticket.note_added`
+- `ticket.sla_warning` and `ticket.sla_breached`, with `clock` set to `response` or `resolution`
+- `ticket.escalated`, `ticket.escalation_requested`, and `ticket.escalation_closed` (declined or withdrawn)
+- `ticket.insight_requested` (from **Refresh** on the Insight card)
+- `email.received` in a mailbox's organization, for each email kept
+
+Ticket events carry `actorId` (who made the change; none for the system or a requester), and the assignee's `assigneeUserId` and `assigneeTeamId`.
+
+### In workflows
+
+The `core.ticket.*` steps create, get, find and update tickets, add notes, dispatch (`core.ticket.dispatch`), escalate (`core.ticket.escalate`), turn email into tickets (`core.ticket.from_email`) and email replies (`core.ticket.email_reply`). `core.dispatch.recommend` gives the [Who should take it](#who-should-take-it) list. Like the other record steps, they work in the run's organization and those below it, and refuse to write values derived from secrets.
+
+### Posting email to a mailbox
+
+A forwarding mailbox takes each message as raw MIME:
 
 ```sh
 curl -X POST https://huxley.example.com/api/v1/mailboxes/<id>/messages \
@@ -322,176 +626,62 @@ curl -X POST https://huxley.example.com/api/v1/mailboxes/<id>/messages \
   --data-binary @message.eml
 ```
 
-Posting needs `mailbox:ingest`, so give that to a service account used only for this.
+Posting needs permission to post email to mailboxes (`mailbox:ingest`); give it to a [service account](accounts.md) used only for this. Each message is kept once, by its `Message-ID`: the raw message in object storage, and what Huxley needs in the database.
 
-**What Huxley keeps.** Each message is kept once, by its `Message-ID`: the raw message in object storage, and what Huxley needs from it in the database. Huxley then emits `email.received` in the mailbox's organization.
-
-### Email to ticket
-
-Set it up in four steps:
-
-1. Install the built-in pack **Service desk email** at your MSP, under **Settings → Packs → Built-in packs**.
-2. Switch on its workflows' triggers. Like any pack's workflows, they arrive published with their triggers off.
-3. Add a mailbox under **Settings → Mailboxes**.
-4. Send it an email.
-
-The pack (`huxley/servicedesk-email`) adds three workflows:
-
-- *Poll mailboxes* fetches IMAP mail every minute.
-- *Email to ticket* turns each email into a ticket or a reply (below).
-- *Email replies* emails your public notes to the requester (see [Email replies](#email-replies)).
-
-*Email to ticket* runs the `core.ticket.from_email` step for each email, which does this:
-
-1. **Skips automatic mail:** out-of-office and other auto-replies, bounces, and list or bulk mail.
-2. **Skips loops:** mail from one of Huxley's own mailboxes, or more than 20 messages from one sender to a mailbox in an hour.
-3. **Threads replies.** It looks for the `[HX#1042]` token in the subject first, then the messages the email answers (`In-Reply-To` and `References`).
-   - **An open ticket:** the reply becomes a public note from the sender.
-   - **A resolved ticket:** it reopens, with the reply as a note.
-   - **A closed ticket:** the reply opens a new ticket instead.
-4. **Opens a ticket** for the sender's company if the email isn't a reply. The subject, without `Re:` or `Fwd:`, becomes the title, and the text becomes the description. Its source is *email*, and the SLA applies as usual.
-5. **Attaches files.** The email's attachments go on the ticket. Images shown in the text don't.
-
-What became of each email is recorded on it: `GET /api/v1/mailboxes/{id}/emails` lists a mailbox's latest emails. The workflow is an ordinary one: copy it to add steps, for example to triage new tickets with AI.
-
-Mailboxes are managed with `servicedesk:configure`:
-
-- `GET`, `POST /api/v1/mailboxes`
-- `GET`, `PUT`, `DELETE /api/v1/mailboxes/{id}`
-
-### Email replies
-
-A public note written on a ticket is emailed to the ticket's requester by the *Email replies* workflow.
-
-- **Who it's from:** the mailbox the ticket's mail came to. If no mail came, it's the nearest mailbox at the ticket's organization or above.
-- **The subject:** it carries the ticket's `[HX#1042]` token.
-- **Threading:** the message continues the email thread (`In-Reply-To`, `References`), so the requester's answer comes back to the same ticket, even if their mail client drops the token.
-- **The text:** your note, your name and the mailbox's name, and a line saying that replying adds to the ticket.
-- **What isn't emailed:** internal and resolution notes, notes that came from the requester by email, and notes already sent. A ticket without a requester address isn't emailed either.
-
-Each note shows whether it was emailed, and to whom, or why sending failed. A failed send is retried by the workflow.
-
-**How it's sent.** The email has the mailbox's address as its sender and as **Reply-To**. It goes out the first of these ways that applies:
-
-- **The mailbox's own SMTP server**, if it has one. Tick **Send replies through this mailbox's own SMTP server** and give the server, security and port. It signs in with the IMAP username, or another one, and the mailbox's stored password. The reply then leaves from the mailbox's own account, which is often what its domain's SPF and DKIM already allow.
-  - **Security:** TLS (port 465), STARTTLS (587), or none for a server on your own network.
-- **Microsoft Graph**, for a Microsoft 365 (`graph`) mailbox without its own SMTP server. Huxley sends the whole message, threading headers included, through the mailbox's Graph connection: it's created as a draft in that mailbox and then sent, so it's kept in its **Sent Items**. The connection's app registration needs **Mail.Send** (and **Mail.ReadWrite**, which fetching already needs). No SMTP server is involved. If Graph won't send it (say, **Mail.Send** is missing), the draft is deleted and the send is retried like any other.
-- **Otherwise, the instance's own email** (SMTP or Microsoft 365, set under **Settings → Email**: see [Running Huxley](operations.md#email)). That server must be allowed to send as the mailbox's address. If it isn't, the message may be rejected or marked as spam, so set up SPF and DKIM for that domain accordingly.
-
-**Tickets as records.** Tickets now also take attachments, custom fields and tags, like organizations and contacts do.
-
-## In workflows
-
-Workflows can open, read, find, update, dispatch and escalate tickets and add notes, with the `core.ticket.*` steps (see [workflows.md](workflows.md)). Like the other record steps, they work with the run's organization and those below it. They refuse to write values derived from secrets.
-
-## Permissions
+### Permissions
 
 | Permission | Allows | Built-in roles |
 |---|---|---|
-| `ticket:read` | Seeing tickets, their notes and their activity | Technician, Read-only |
-| `ticket:write` | Creating and working tickets: editing, notes, status, assignment, asking for escalation | Technician |
-| `ticket:escalate` | Escalating tickets to the next support tier, and approving or declining escalation requests | Owner, Admin |
-| `servicedesk:configure` | Setting up queues, support tiers, SLA policies and mailboxes (instance-wide) | Owner, Admin |
+| `ticket:read` | Seeing tickets, their notes and activity | Technician, Read-only |
+| `ticket:write` | Creating and working tickets: editing, notes, status, assignment, time, appointments, asking for escalation | Technician |
+| `ticket:escalate` | Escalating tickets, and approving or declining escalation requests | Owner, Admin |
+| `servicedesk:configure` | Setting up queues, support tiers, SLA policies, work types, canned responses, templates, mailboxes and AI triage; sharing ticket views (instance-wide) | Owner, Admin |
 | `mailbox:ingest` | Posting email to mailboxes (instance-wide) | Owner, Admin |
 
-## API
+### API
+
+See the [API reference](https://docs.usehuxley.io/api/reference/) for request and response details.
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/v1/tickets` | List tickets. Filter with `orgId`, `queueId`, `assignee` (a person's id, `me` or `none`), `state` (`open`, the default, or `resolved`, `closed` or `all`), `priority` (e.g. `p1,p2`), `escalation=requested` (only tickets with an escalation request waiting) and `search` (title or number) |
+| `GET /api/v1/tickets` | List tickets. Filter with `orgId`, `queueId`, `assignee` (a person's id, `me` or `none`), `state` (`open`, the default, or `resolved`, `closed` or `all`), `priority` (e.g. `p1,p2`), `escalation=requested` and `search` (title or number) |
 | `POST /api/v1/tickets` | Create a ticket |
-| `GET /api/v1/tickets/{id}` | Read a ticket |
-| `POST /api/v1/tickets/bulk` | Change up to 100 tickets at once: `ids`, `changes` (`priority`, `queueId`, `assigneeUserId`, `assigneeTeamId`) and `status`. Reports each ticket |
-| `PATCH /api/v1/tickets/{id}` | Edit a ticket. A field you leave out is unchanged. `null` clears the queue, requester or assignee |
-| `POST /api/v1/tickets/{id}/status` | Change the status, with a `resolution` where it's needed |
-| `GET`, `POST /api/v1/tickets/{id}/notes` | Read or add notes |
+| `GET`, `PATCH /api/v1/tickets/{id}` | Read or edit a ticket. A field you leave out is unchanged; `null` clears the queue, requester or assignee |
+| `POST /api/v1/tickets/bulk` | Change up to 100 tickets: `ids`, `changes` (`priority`, `queueId`, `assigneeUserId`, `assigneeTeamId`) and `status`. Reports each ticket |
+| `POST /api/v1/tickets/{id}/status` | Change the status, with a `resolution` where needed |
+| `GET`, `POST /api/v1/tickets/{id}/notes` | Read or add notes (`public`, `internal` or `resolution`) |
 | `GET /api/v1/tickets/{id}/activity` | Read the timeline |
 | `POST /api/v1/tickets/{id}/presence` | Say you're on the ticket (`typing`, or `leaving`); returns who else is there |
-| `GET`, `POST /api/v1/canned-responses`, and `PUT`, `DELETE /api/v1/canned-responses/{id}` | Read and manage canned responses |
-| `GET`, `POST /api/v1/tickets/{id}/links`, `DELETE /api/v1/tickets/{id}/links/{otherId}` | Read, add (by `otherId` or `reference`, as `related`, `parent` or `child`) and remove links |
-| `POST /api/v1/tickets/{id}/merge` | Merge into another ticket (`intoId` or `into`, a reference) |
+| `GET /api/v1/tickets/{id}/pdf` | The ticket as a PDF |
+| `GET`, `POST /api/v1/tickets/{id}/links`, `DELETE /api/v1/tickets/{id}/links/{otherId}` | Read, add (by `otherId` or `reference`) and remove links |
+| `POST /api/v1/tickets/{id}/merge` | Merge into another ticket (`intoId`, or `into`, a reference) |
 | `GET /api/v1/tickets/{id}/responses` | Canned responses filled in for a ticket and you |
-| `GET`, `POST /api/v1/ticket-views`, and `PUT`, `DELETE /api/v1/ticket-views/{id}` | Your saved views and the shared ones |
-| `GET`, `POST /api/v1/ticket-templates`, and `PUT`, `DELETE /api/v1/ticket-templates/{id}` | Read and manage ticket templates |
-| `GET /api/v1/tickets/{id}/time`, `POST` the same | A ticket's time; log yours |
+| `GET`, `POST /api/v1/canned-responses`, `PUT`, `DELETE /api/v1/canned-responses/{id}` | Manage canned responses |
+| `GET`, `POST /api/v1/ticket-views`, `PUT`, `DELETE /api/v1/ticket-views/{id}` | Your saved views and the shared ones |
+| `GET`, `POST /api/v1/ticket-templates`, `PUT`, `DELETE /api/v1/ticket-templates/{id}` | Manage ticket templates |
+| `GET`, `POST /api/v1/tickets/{id}/time` | A ticket's time; log yours |
 | `GET /api/v1/time-entries?from=…&to=…`, `POST /api/v1/time-entries` | Your time over up to 62 days; log non-ticket time |
 | `PUT`, `DELETE /api/v1/time-entries/{id}` | Change or delete your entry |
-| `GET`, `POST /api/v1/work-types`, and `PUT`, `DELETE /api/v1/work-types/{id}` | Read and manage work types |
-| `GET`, `POST /api/v1/tickets/{id}/appointments`, and `PUT`, `DELETE /api/v1/appointments/{id}` | A ticket's appointments; book, move and cancel |
-| `GET /api/v1/dispatch/board?from=…&days=…&queueId=…` | The dispatch board: people with their appointments, hours and time off |
-| `GET /api/v1/my-work` | Your tickets (with why they need attention), your teams' unclaimed tickets, and what's unassigned in your queues |
-| `GET`, `POST /api/v1/queues`, and `GET`, `PUT`, `DELETE /api/v1/queues/{id}` | Read and manage queues, including `dispatch` (`manual`, `round_robin`, `load` or `skills`) |
-| `GET /api/v1/servicedesk/types` | Read ticket types, their statuses and allowed changes |
-| `GET`, `POST /api/v1/servicedesk/tiers`, `PUT`, `DELETE /api/v1/servicedesk/tiers/{id}`, and `PUT /api/v1/servicedesk/tiers/order` | Read and keep support tiers, and put an organization's in order |
+| `GET /api/v1/time-suggestions`, `POST …/{id}/accept`, `POST …/{id}/dismiss` | Your suggested time; log it (`workTypeId`, `minutes`, `notes`) or dismiss it |
+| `GET`, `POST /api/v1/work-types`, `PUT`, `DELETE /api/v1/work-types/{id}` | Manage work types |
+| `GET`, `POST /api/v1/tickets/{id}/appointments`, `PUT`, `DELETE /api/v1/appointments/{id}` | A ticket's appointments; book, move and cancel |
+| `GET /api/v1/dispatch/board?from=…&days=…&queueId=…` | The dispatch board |
+| `GET /api/v1/tickets/{id}/recommendations?limit=…` | Who should take it |
+| `GET /api/v1/my-work` | My Work |
+| `GET`, `POST /api/v1/queues`, `GET`, `PUT`, `DELETE /api/v1/queues/{id}` | Manage queues, including `dispatch` (`manual`, `round_robin`, `load` or `skills`) |
+| `GET /api/v1/servicedesk/types` | Ticket types, their statuses and allowed changes |
+| `GET /api/v1/servicedesk/priority-matrix` | The priority table |
+| `GET`, `POST /api/v1/servicedesk/sla-policies`, `PUT`, `DELETE /api/v1/servicedesk/sla-policies/{id}` | Manage SLA policies |
+| `GET`, `PUT /api/v1/orgs/{id}/sla` | An organization's SLA policy; `null` follows the one above |
+| `GET`, `POST /api/v1/servicedesk/tiers`, `PUT`, `DELETE /api/v1/servicedesk/tiers/{id}`, `PUT /api/v1/servicedesk/tiers/order` | Manage support tiers and their order |
 | `GET /api/v1/tickets/{id}/escalation` | A ticket's tier, the next one, the request waiting, and whether you may escalate or ask |
-| `POST /api/v1/tickets/{id}/escalate` | Escalate a ticket (`reason`) |
+| `POST /api/v1/tickets/{id}/escalate` | Escalate (`reason`) |
 | `POST`, `DELETE /api/v1/tickets/{id}/escalation-request` | Ask for escalation (`reason`); withdraw your request |
-| `POST /api/v1/tickets/{id}/escalation-request/approve`, `…/decline` | Approve (escalating it) or decline (with a `note`) the request waiting |
-| `GET /api/v1/servicedesk/priority-matrix` | Read the priority table |
-| `GET /api/v1/search/tickets?q=…&orgId=…` | Tickets by meaning: `{ available, message, hits: [{ id, reference, title, orgName, statusName, score }] }` |
-
-## Search by meaning
-
-**Tickets → By Meaning** finds tickets about the same thing as your words, even when they use other words: "the printer is out of paper" finds *Toner light is on*. Results are ranked by how close they are in meaning, as a percentage.
-
-To set it up:
-
-1. **pgvector in the database.** Huxley installs the extension if the database has it and Huxley may install it: use a PostgreSQL image with pgvector, such as `pgvector/pgvector:0.8.2-pg18`, or install the `postgresql-18-pgvector` package. Without it, searching by meaning says so and nothing is embedded or spent.
-2. **An embeddings provider** under **Settings → AI** (see [AI providers](ai.md#embeddings-provider)).
-3. **The Service desk search by meaning pack** (`huxley/servicedesk-search`): install it and publish *Embed tickets*. Every 5 minutes it embeds new and changed tickets, up to 200 a run, so a backlog takes a few runs.
-
-How it works:
-
-- **What's embedded:** a ticket's title and description (its first 8,000 characters). A ticket is embedded again when either changes, when it moves organization, or when its provider's model changes. Merged tickets aren't embedded.
-- **Searching:** your words are embedded by the embeddings provider of the organization you've picked in the switcher, and compared with the tickets that provider's model embedded. A search is an AI call: it's logged and counts toward the budget, and it needs `ai:use` there as well as `ticket:read`.
-- **What you see:** only tickets you may read, the nearest 20.
-
-## AI triage
-
-The built-in **AI Triage** pack (`huxley/ai-triage`) suggests a queue and priority for each ticket a client raises, by email or in the portal, using your [AI provider](ai.md) and your queues (ADR-047).
-
-- **Set up:** install it, publish *Triage new tickets with AI*, and give your queues descriptions. The AI reads them to choose.
-- **What it does:** it picks a queue (or none), a priority and, with the [Workforce](workforce.md) module, the skills the ticket needs (from your skill catalog), with a one-line reason. While no one has changed the ticket, it applies them:
-  - the queue, only if the ticket has none
-  - the priority
-  - the skills, as the ticket's own requirements at *working* level, if it has none (so [recommendations](#who-should-take-it) weigh them)
-
-  Afterwards suggestions are only recorded.
-- **Suggest only:** turn off **Apply AI triage automatically** in an organization's settings, and triage only records its suggestions there.
-- **Settings → AI triage:**
-  - **On live tickets:** how often suggestions matched where resolved tickets ended up (90 days).
-  - **Labeled samples:** examples with the right queue and priority. Add them by hand, or **Add Recently Resolved Tickets** to take tickets as people left them.
-  - **Run evaluation:** runs the workflow, as published, on every sample and scores it. You see queue and priority accuracy against the **AI triage accuracy target** (an organization setting, 80% by default), and each miss with the AI's reason or the failed run. Change the prompt or the model, publish, and run it again to compare.
-- **API** (`servicedesk:configure`):
-  - `GET /api/v1/triage/options?orgId=…`
-  - `GET`/`POST /api/v1/triage/samples`, `POST /api/v1/triage/samples/from-tickets`, `DELETE /api/v1/triage/samples/{id}`
-  - `GET`/`POST /api/v1/triage/evaluations`, `GET /api/v1/triage/evaluations/{id}`
-  - `GET /api/v1/triage/agreement?orgId=…` (`ticket:read`)
-
-## Ticket insights
-
-A ticket's **Insight** card helps whoever picks it up (ADR-050):
-
-- **Summary, entities and next step:** with the built-in **AI ticket insights** pack (and an [AI provider](ai.md)), each new note or reply refreshes a summary of at most 60 words. The card also shows the people, devices, applications and errors the ticket mentions, and a suggested next step. **Refresh** asks for a new one now. Summaries are only shown to staff.
-- **Similar tickets:** the nearest tickets in meaning to this one, from its own embedding (the [search by meaning](#search-by-meaning) pack's), among those you can read. This needs no AI call. Before the ticket is embedded, the card leaves them out.
-
-Knowledge articles and Actions suggested for the ticket appear in their own cards.
-
-API (`ticket:read`):
-- `GET /api/v1/tickets/{id}/insight`
-- `POST /api/v1/tickets/{id}/insight/refresh` (raises `ticket.insight_requested`)
-- `GET /api/v1/tickets/{id}/similar?limit=…`
-
-## Auto-documentation
-
-With the built-in **AI auto-documentation** pack (and an [AI provider](ai.md)), resolving a ticket drafts its paperwork (ADR-051):
-
-- **A resolution note:** an internal note, "Resolution summary (AI draft): …", with the cause and the fix.
-- **A knowledge article**, when the fix would help others: drafted, tagged `ai-draft`, linked to the ticket and **submitted for review** in the [knowledge base](knowledge.md). It's published only when a reviewer approves it. To have these articles follow one of your [knowledge templates](knowledge.md#templates), set the organization [variable](workflows.md#variables-and-secrets) `kb_draft_template` to its key: the AI writes to the template's headings, and the draft takes its category, visibility and tags.
-- **Suggested time**, when whoever resolved it logged no time on it: **My Time** shows it under *Suggested from your tickets*. Check the minutes, pick a work type and **Log It** to make a real time entry, or **Dismiss** it. Suggestions never count toward timesheets or billing until logged.
-
-API: `GET /api/v1/time-suggestions` (yours), `POST /api/v1/time-suggestions/{id}/accept` `{ workTypeId, minutes?, notes? }` (needs `ticket:write` on the ticket), `POST /api/v1/time-suggestions/{id}/dismiss`.
-
-## Coming next
-
-Sending replies through Microsoft Graph.
+| `POST /api/v1/tickets/{id}/escalation-request/approve`, `…/decline` | Approve, or decline with a `note` |
+| `GET`, `POST /api/v1/mailboxes`, `GET`, `PUT`, `DELETE /api/v1/mailboxes/{id}` | Manage mailboxes |
+| `GET /api/v1/mailboxes/{id}/emails` | A mailbox's latest emails and what became of them |
+| `POST /api/v1/mailboxes/{id}/messages` | Post a raw email (`mailbox:ingest`) |
+| `GET /api/v1/search/tickets?q=…&orgId=…` | Tickets by meaning |
+| `GET /api/v1/tickets/{id}/insight`, `POST …/insight/refresh`, `GET …/similar?limit=…` | A ticket's insight and similar tickets |
+| `GET /api/v1/triage/options?orgId=…`, `GET`, `POST /api/v1/triage/samples`, `POST …/samples/from-tickets`, `DELETE …/samples/{id}` | AI triage options and labeled samples (`servicedesk:configure`) |
+| `GET`, `POST /api/v1/triage/evaluations`, `GET …/evaluations/{id}`, `GET /api/v1/triage/agreement?orgId=…` | AI triage evaluations, and agreement on live tickets |

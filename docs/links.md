@@ -1,32 +1,51 @@
 # Links
 
-**Home → Links** keeps the tools and sites your people use in one place: the RMM, the documentation platform, vendor portals, admin centres. Each link has a name, a web address, and optionally a description, a category and a logo.
+**Home → Links** keeps the tools and sites your team uses in one place: the RMM, the documentation platform, vendor portals, admin centres. Instead of hunting through bookmarks, everyone opens them from Huxley.
 
-- **Cards or a list.** Cards are grouped by category (links without one are under **Other**). The list shows the same links in a table. Your browser remembers which you picked.
-- **Search and filter** by name, description, category or address, or pick one category.
-- **Links open in a new tab.**
+**Who this is for:** everyone on staff; administrators or team leads who keep the list.
 
-## Who sees what
+**Before you start**
 
-A link belongs to an organization. People with `link:read` there (or above it) see it. Technicians and Read-only users have it.
+- To see links you need `link:read`. Technicians and the Read-only role have it.
+- To add, change and delete links you need `link:manage`.
 
-To show a link to only some people, pick **Shown To** teams when you add or edit it. Then only members of those teams see it. With no teams picked, everyone who can see links there sees it. Teams are set up in **Settings → Teams**.
+## Open a link
 
-People with `link:manage` add, change and delete links (**Add Link**, and the pencil on each link). They see every link at the organizations where they manage links, whichever teams it's for, so they can look after them.
+1. Go to **Home → Links**.
+2. Find the link: type in **Search links** (it matches the name, description, category and address), or pick a **Category**.
+3. Click the link. It opens in a new browser tab.
 
-## Logos
+Switch between **Cards** (grouped by category; links without one are under **Other**) and **List** (a table). Your browser remembers which you picked.
 
-A logo is a PNG, JPEG, WebP or SVG image up to 200 KB, stored with the link as a `data:` URL. Links without one show their first letter.
+<Screenshot alt="Home → Links in Cards view: the Search links box, the Category filter, the Cards and List switch, the Add Link button, and link cards with logos grouped under RMM, Documentation and Other" />
 
-## The API
+## Add a link
 
-| | |
+1. On **Home → Links**, click **Add Link**.
+2. Fill in the **Name** and **URL** (starting `https://` or `http://`), and optionally a **Description** and **Category** (links are grouped by it).
+3. Optionally add a **Logo**: a PNG, JPEG, WebP or SVG image up to 200 KB. Links without one show their first letter.
+4. To show it only to some people, pick teams under **Shown To**. With none picked, everyone who can see links sees it.
+5. Click **Add Link**.
+
+To change a link, click its pencil (or **Edit** in the list), change it and click **Save**. **Delete Link** removes it.
+
+## Who sees which links
+
+A link belongs to your organization. Everyone with `link:read` there sees it, unless it's limited to some teams with **Shown To**: then only members of those teams see it. Teams are set up under **Settings → Teams**.
+
+People with `link:manage` see every link they manage, whichever teams it's for, so they can look after them.
+
+## Technical details
+
+Logos are stored with the link as a `data:` URL. Adding, changing and deleting links is audited (`link.created`, `link.updated`, `link.deleted`).
+
+| Endpoint | |
 |---|---|
-| `GET /api/v1/links` | the links meant for you, by category and then name. Needs `link:read` or `link:manage` somewhere |
-| `GET /api/v1/links/{id}` | one link |
+| `GET /api/v1/links` | The links meant for you, by category and then name. Needs `link:read` or `link:manage` somewhere |
+| `GET /api/v1/links/{id}` | One link |
 | `POST /api/v1/links` | `{ orgId, link: { name, url, description?, category?, logo?, audienceTeams? } }`. Needs `link:manage` at `orgId` |
-| `PUT /api/v1/links/{id}` | replaces it: the same fields, plus the `version` you read (`409` if someone changed it since) |
-| `DELETE /api/v1/links/{id}` | deletes it |
-| `GET /api/v1/link-teams` | the teams a link can be shown to. Needs `link:manage` |
+| `PUT /api/v1/links/{id}` | Replaces it: the same fields, plus the `version` you read (`409` if someone changed it since) |
+| `DELETE /api/v1/links/{id}` | Deletes it |
+| `GET /api/v1/link-teams` | The teams a link can be shown to. Needs `link:manage` |
 
-Addresses must start `https://` or `http://`. Adding, changing and deleting links is audited (`link.created`, `link.updated`, `link.deleted`).
+See the [API reference](https://docs.usehuxley.io/api/reference/).

@@ -1,93 +1,170 @@
 # Knowledge base
 
-The knowledge base keeps how-tos, fixes and client documentation, reviewed before they're published. Turn on the **Knowledge base** module (`knowledge`) under **Settings → Modules**; it's part of the *Service desk* preset.
+The knowledge base holds your how-tos, fixes and client documentation. Articles are reviewed before they're published, so readers see only checked content, and the ones you mark for clients appear as help articles in the [client portal](portal.md).
 
-## Articles
+**Who this is for:** technicians who read and write articles, reviewers who publish them, and service managers who keep categories and templates.
+
+**Before you start**
+
+- The **Knowledge base** module (`knowledge`) must be on (**Settings → Modules**). It's part of the *Service desk* preset.
+- To read published articles you need `kb:read`. To write articles and submit them for review you need `kb:write`. Technicians have both.
+- To approve, publish, archive and restore articles, and keep categories and templates, you need `kb:publish`. Owners and administrators have it; give it to your reviewers with a custom role.
+
+## How articles are organized
 
 An article belongs to an organization:
 
-- **Your MSP's** for shared know-how, seen by everyone who may read the knowledge base there and below.
-- **A client's** for that client's own documentation, seen only by those who may read it at that client.
+- **Your MSP's** for shared know-how. Everyone who may read the knowledge base at your MSP and below sees it.
+- **A client's** for that client's own documentation. Only people who can read the knowledge base at that client see it.
 
-Each article has a title, its text in markdown, an optional category, tags, and who can see it:
+Each article has a **Title**, its text, a **Category**, **Tags**, and **Who can see it**:
 
-| Who can see it | |
+| Who can see it | Means |
 |---|---|
-| Internal | Technicians only (the default). |
-| Clients | Also the organization's portal contacts, once the client portal arrives. |
-| Public | Anyone on the portal, once it arrives. |
+| **Internal: technicians only** | Your staff only (the default) |
+| **Clients: also the organization's portal contacts** | Also shown in the portal's **Help Articles** |
+| **Public: anyone on the portal** | Also shown in the portal's **Help Articles** |
 
-The text is markdown: headings, **bold**, `code`, lists, tables, task lists, footnotes and links. The editor's **Preview** shows it as readers will. For safety, raw HTML in an article is shown as text rather than run, and links may only go to `http(s)`, `mailto`, `tel` or relative addresses.
+In the portal, a contact sees published Clients and Public articles of their own company and of the organizations above it.
 
-## Review and publishing
+## Find an article
 
-```
-draft → in review → published
-          ↓ rejected (with a comment): back to draft
-```
+1. Go to **Clients → Knowledge**.
+2. Type in **Search titles, tags and text**. The best matches come first, with where each one matched.
+3. Narrow by **Category**. If you write articles, you can also filter by **Status**.
 
-- **Draft.** Only writers see it. Every saved change of the title or text is a new **revision**, and all of them are kept (**Revisions**).
-- **Submit for Review** when it's ready.
-- **Approve and Publish**, or **Reject** with what needs changing. The comment shows in the article's history for its author.
-- **Published.** Readers see the published revision.
-- **Editing a published article** makes a new draft beside it. Readers keep seeing the published revision until the draft is published in turn.
-- **Archive** hides an article from readers. **Restore** brings it back: published again if nothing changed since, else as a draft.
+**By Meaning** finds articles about the same thing even when they use other words: see [Search by meaning](#search-by-meaning).
 
-Someone who may publish can also publish a draft directly, without a review.
+<Screenshot alt="Clients → Knowledge: the search box, the Category and Status filters, the Categories, Templates and New Article buttons, and a list of articles with their status badges and matched text" />
 
-**AI drafts:** the built-in AI auto-documentation pack drafts articles from resolved tickets, tagged `ai-draft`, linked to the ticket, and submits them for review here. They go through the same review as any article (see [Auto-documentation](servicedesk.md#auto-documentation)).
+## Write an article
 
-## Permissions
+1. Go to **Clients → Knowledge** and click **New Article**.
+2. Optionally pick a template in **Start from** (see [Templates](#templates)). Choosing one replaces what's in the form; **Blank article** starts again.
+3. Choose the **Organization**: your MSP for shared know-how, or a client for its own documentation.
+4. Fill in the **Title**, the text, **Category**, **Who can see it** and **Tags** (separated by commas).
+5. Click **Save Draft**. It starts as a **Draft**, which only writers see.
 
-| Permission | Lets you |
-|---|---|
-| `kb:read` | Read published articles at the organization and below. |
-| `kb:write` | Write articles (from templates too), see drafts and revisions, and submit them for review. |
-| `kb:publish` | Approve, reject, publish, archive and restore articles; change who can see a published article; keep categories and templates. |
+The text is written in Markdown: headings, **bold**, `code`, lists, tables, task lists and links. Switch from **Write** to **Preview** to see it as readers will.
 
-Technicians have `kb:read` and `kb:write`, and read-only users have `kb:read`. Who publishes is up to you: give `kb:publish` with a custom role. Owners and admins have everything.
+## Get an article reviewed and published
 
-## Search
+Articles move through these stages:
 
-**Knowledge** searches titles, tags and text, best match first, showing where each article matched. Readers search only what's published. Filter by category, and, if you write, by status.
+**Draft** → **In review** → **Published**, or back to **Draft** if a reviewer sends it back.
 
-## Search by meaning
+1. On a draft, click **Submit for Review**.
+2. A reviewer (someone with `kb:publish`) opens it and either:
+   - clicks **Approve and Publish**, or
+   - clicks **Reject**, writes **What needs changing**, and clicks **Send Back**. The note shows in the article's **History** for the writer.
+3. Once published, readers see it.
 
-**Knowledge → By Meaning** finds published articles about the same thing as your words, even when they use other words: "a user can't sign in after changing their phone" finds *Reset MFA*. It uses the same setup as [searching tickets by meaning](servicedesk.md#search-by-meaning):
+A reviewer can also **Publish** a draft directly, without a review.
 
-1. **pgvector** in the database.
-2. **An embeddings provider** under **Settings → AI**.
-3. **The Knowledge search by meaning pack** (`huxley/knowledge-search`): install it and publish *Embed articles*. Every 5 minutes it embeds newly published and republished articles (their published title and text), up to 200 a run.
+<Screenshot alt="An article in review: the status line 'In review, submitted by …', the Approve and Publish, Reject and Archive buttons, and the History card listing the article's changes" />
 
-A search is an AI call: logged, budgeted, and it needs `ai:use` at the organization you've picked as well as `kb:read`. Only published articles you may read are found, and drafts are never embedded.
+## Change a published article
+
+1. Open the article and click **Edit**.
+2. Make your changes and click **Save**.
+
+Your changes become a new draft beside the published version. Readers keep seeing the published version until the draft is published in turn. The article page shows both: **Published** and **Draft (Revision …)**.
+
+Every saved change is kept as a revision: click **Revisions** to see them all.
+
+## Archive or restore an article
+
+- **Archive** hides an article from readers.
+- **Restore** brings it back: published again if nothing changed since, otherwise as a draft.
+
+Both need `kb:publish`.
 
 ## Articles on tickets
 
-With the service desk on, a ticket's **Knowledge** card shows:
+With the service desk on, a ticket has a **Knowledge** card:
 
-- **Linked articles:** what the ticket was solved with, or what to follow. Writers also see drafts linked there; readers only published articles.
-- **Suggested:** published articles about the same thing as the ticket. When tickets and articles are embedded (both packs above), the closest in meaning come first, shown as *About the same thing (84%)*. This uses the ticket's own embedding, so it costs no AI call. Then come articles whose words best match the ticket's title and description, with where they matched. **Link** one to keep it with the ticket.
+- **Linked articles:** what the ticket was solved with, or what to follow. Writers also see drafts linked here.
+- **Suggested:** published articles about the same thing as the ticket. When [search by meaning](#search-by-meaning) is set up, the closest in meaning come first with a percentage; then articles whose words match the ticket's title and description. Click **Link** to keep one with the ticket.
 - **Find an article to link:** search the knowledge base from the ticket.
 
-Linking needs `ticket:write` on the ticket and `kb:read` where the article is; archived articles can't be linked. An article's page lists the tickets it's linked to (for writers), so you can see where it's used.
+Linking needs permission to work the ticket (`ticket:write`). Archived articles can't be linked. An article's page lists its **Linked tickets**, so you can see where it's used.
 
-## Categories
+<Screenshot alt="A ticket's Knowledge card: two linked articles, a Suggested list with 'About the same thing (84%)' on the first, and the Find an article to link box" />
 
-Publishers keep categories under **Knowledge → Categories**. A category belongs to an organization, and articles there and below can use it. Deleting a category leaves its articles uncategorized.
+## Client documentation
+
+A client's articles are its documentation: how its network, backups and line-of-business apps are set up and run.
+
+1. Open the client and go to the **Documentation** tab.
+2. Click **New Document**. The article starts at that client.
+
+Client documentation follows the same review and permissions as any article, and only people with access to that client see it. Keep the client's passwords beside it in the [credential vault](vault.md).
+
+## Search by meaning
+
+**Clients → Knowledge → By Meaning** finds published articles about the same thing as your words, even when they use other words: "a user can't sign in after changing their phone" finds *Reset MFA*. Type what you're looking for under **Describe what you're looking for** and click **Search**.
+
+Each search is an AI call: it's logged, counts toward your AI budget, and needs permission to use AI (`ai:use`) as well as `kb:read`. Only published articles you may read are found. An administrator sets it up (see below).
 
 ## Templates
 
-A template is a starting point for new articles: a title to finish (such as `How to: `), the text's headings and prompts, and a category, who can see it, and tags. Writers find them under **Knowledge → Templates**.
+A template is a starting point for new articles: a title to finish (such as `How to: `), headings and prompts for the text, and a category, visibility and tags.
 
-- **Using one:** **Use** on a template, or **Start from** on **New Article**, fills in the form. Choosing another template, or **Blank article**, starts the form again. The article doesn't remember its template, so changing or deleting a template changes no articles.
-- **Keeping them:** publishers add, change and delete templates. Like a category, a template belongs to an organization, and articles there and below can use it.
-- **From an article:** **Save as Template** on an article starts a new template from its text, category, visibility and tags. Take out what's specific to that article before saving.
-- **Starter templates:** **Add Starter Templates** adds Huxley's own at an organization: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name or key is already there.
-- **Keys:** each template has a key, unique at its organization, such as `known-issue`. It's made from the name unless you give one, and it can't change, because packs and workflows name the template by it. A workflow uses the nearest template with that key: at its organization, else the closest one above.
+- **Use a template:** go to **Clients → Knowledge → Templates** and click **Use** on one, or pick it in **Start from** on **New Article**. The article doesn't remember its template, so changing a template later changes no articles.
+- **Save an article as a template:** click **Save as Template** on an article. Take out what's specific to that article before saving.
 
-### In packs
+Writers can use templates; people with `kb:publish` add, change and delete them.
 
-[Packs](packs.md) carry knowledge templates as `kb-templates/<key>.yaml`, with `name`, `description`, `title`, `body`, `visibility` and `tags`:
+<Video title="Writing and publishing a knowledge article" summary="45–60s: click New Article, start from the Troubleshooting template, choose a client, fill in the text, preview it, submit for review, then (as a reviewer) Approve and Publish" />
+
+## For administrators
+
+### Categories
+
+1. Go to **Clients → Knowledge** and click **Categories** (needs `kb:publish`).
+2. Give a category its **Name**, **Organization**, **Description** and **Position** (lower comes first), and click **Save**.
+
+A category at an organization can be used by articles there and below. Deleting one leaves its articles uncategorized.
+
+### Keep templates
+
+1. Go to **Clients → Knowledge → Templates**.
+2. Click **New Template**. Give it a **Name**, **When to use it**, an **Organization**, an optional **Key**, the **Title** articles start with, the text under **New articles start with**, and a **Category**, **Who can see it** and **Tags**.
+3. Click **Save Template**.
+
+**Add Starter Templates** adds Huxley's own at an organization you choose in **Add them at**: *How-to*, *Troubleshooting*, *Runbook* and *Client overview*. Change them as you like. Adding them again skips any whose name is already there.
+
+Each template has a **Key**, such as `known-issue`, unique at its organization. It's made from the name if you leave it out, and can't change later, because packs and workflows name the template by it. A workflow uses the nearest template with that key: at its organization, otherwise the closest above.
+
+### Set up search by meaning
+
+1. **pgvector** in the database (see [Service desk: search by meaning](servicedesk.md#search-by-meaning)).
+2. **An embeddings provider** under **Settings → AI** (see [AI providers](ai.md#embeddings-provider)).
+3. Install the **Knowledge search by meaning** pack (`huxley/knowledge-search`) and publish its *Embed articles* workflow. Every 5 minutes it embeds newly published and republished articles, up to 200 a run. Drafts are never embedded.
+
+### AI drafts from resolved tickets
+
+The built-in **AI auto-documentation** pack drafts articles from resolved tickets, tags them `ai-draft`, links them to the ticket and submits them for review. They go through the same review as any article. To have them follow one of your templates, set the organization [variable](workflows.md#variables-and-secrets) `kb_draft_template` to its key. See [Auto-documentation](servicedesk.md#auto-documentation).
+
+## Technical details
+
+### Permissions
+
+| Permission | Allows |
+|---|---|
+| `kb:read` | Reading published articles at the organization and below |
+| `kb:write` | Writing articles (from templates too), seeing drafts and revisions, and submitting them for review |
+| `kb:publish` | Approving, rejecting, publishing, archiving and restoring articles; changing who can see a published article; keeping categories and templates |
+
+Technicians have `kb:read` and `kb:write`; the Read-only role has `kb:read`; owners and administrators have everything.
+
+### Markdown safety
+
+Raw HTML in an article is shown as text rather than run, and links may only go to `http(s)`, `mailto`, `tel` or relative addresses.
+
+### Templates in packs
+
+[Packs](packs.md) carry knowledge templates as `kb-templates/<key>.yaml`:
 
 ```yaml
 name: Known issue
@@ -101,32 +178,28 @@ body: |
   ## Fix
 ```
 
-Installing adds them at the organization. An upgrade updates the pack's own, keeping the category chosen here (a pack can't know your categories), and the review says when one was changed here since. **Settings → Packs → Export a pack** includes them. Templates installed by a pack show where they came from ("From Widgets 1.3.0").
+Installing adds them at the organization. An upgrade updates the pack's own, keeping the category chosen here, and the review says when one was changed here since. **Settings → Packs** exports include them. Templates from a pack show where they came from ("From Widgets 1.3.0").
 
 ### In workflows
 
-- **`core.kb.template`** reads a template by key (`template`). Its output is the template's `title`, `body`, `visibility`, `tags` and so on, with `found: false` when there's none. Give its `body` to an AI step to write an article to the template's headings.
-- **`core.kb.draft`** takes a `template` key too. The draft takes the template's category, visibility and tags (as well as `ai-draft`), and its title when the step's `title` is empty.
+- **`core.kb.template`** reads a template by key (`template`). Its output is the template's `title`, `body`, `visibility`, `tags` and so on, with `found: false` when there's none.
+- **`core.kb.draft`** writes a draft and takes a `template` key too: the draft takes the template's category, visibility and tags (as well as `ai-draft`), and its title when the step's `title` is empty.
 
-The built-in **AI auto-documentation** pack does both when the organization variable `kb_draft_template` names a template: articles it drafts from resolved tickets follow that template (see [Auto-documentation](servicedesk.md#auto-documentation)).
-
-## Events
-
-Workflows can react to articles:
+### Events
 
 | Event | When |
 |---|---|
-| `kb.article_created` | An article is written. |
-| `kb.article_updated` | It's changed, or restored. |
-| `kb.review_requested` | It's submitted for review. |
-| `kb.review_rejected` | A review sends it back (`change.comment` says why). |
-| `kb.article_published` | It's published (`change.reviewed` says whether it was reviewed). |
-| `kb.article_archived` | It's archived. |
-| `kb.article_linked`, `kb.article_unlinked` | It's linked to or unlinked from a ticket (`ticketId`, `reference`). |
+| `kb.article_created` | An article is written |
+| `kb.article_updated` | It's changed, or restored |
+| `kb.review_requested` | It's submitted for review |
+| `kb.review_rejected` | A review sends it back (`change.comment` says why) |
+| `kb.article_published` | It's published (`change.reviewed` says whether it was reviewed) |
+| `kb.article_archived` | It's archived |
+| `kb.article_linked`, `kb.article_unlinked` | It's linked to or unlinked from a ticket (`ticketId`, `reference`) |
 
-Each carries the article's `title`, `status`, `visibility`, `revision` and the `actorId` of who made the change. For example, notify publishers when a review is requested.
+Each carries the article's `title`, `status`, `visibility`, `revision` and the `actorId`.
 
-## API
+### API
 
 | Endpoint | |
 |---|---|
@@ -136,16 +209,12 @@ Each carries the article's `title`, `status`, `visibility`, `revision` and the `
 | `POST /api/v1/kb/articles/{id}/submit`, `/publish`, `/reject`, `/archive`, `/restore` | Move it through review (`publish` and `reject` take a `comment`) |
 | `GET /api/v1/kb/articles/{id}/revisions`, `/revisions/{number}` | Its revisions |
 | `GET`, `POST /api/v1/kb/categories`, `PUT`, `DELETE /api/v1/kb/categories/{id}` | Categories |
-| `GET`, `POST /api/v1/kb/templates`, `GET`, `PUT`, `DELETE /api/v1/kb/templates/{id}` | Templates (`POST` takes `orgId` and `template`, with an optional `key`; `PUT` the `version` you read) |
-| `POST /api/v1/kb/templates/starters` | Add the starter templates at `orgId`; returns the ones added |
+| `GET`, `POST /api/v1/kb/templates`, `GET`, `PUT`, `DELETE /api/v1/kb/templates/{id}` | Templates |
+| `POST /api/v1/kb/templates/starters` | Add the starter templates at `orgId` |
 | `POST /api/v1/kb/preview` | Markdown rendered as an article shows it |
-| `GET /api/v1/kb/tickets/{ticketId}/articles` | A ticket's linked and suggested articles, and whether you may link |
-| `POST /api/v1/kb/tickets/{ticketId}/articles`, `DELETE …/articles/{articleId}` | Link an article (`articleId`); unlink it |
+| `GET /api/v1/kb/tickets/{ticketId}/articles` | A ticket's linked and suggested articles |
+| `POST /api/v1/kb/tickets/{ticketId}/articles`, `DELETE …/articles/{articleId}` | Link or unlink an article |
 | `GET /api/v1/kb/articles/{id}/tickets` | The tickets an article is linked to |
-| `GET /api/v1/kb/meaning?q=…&orgId=…` | Published articles by meaning: `{ available, message, hits: [{ id, title, orgName, categoryName, score }] }` |
+| `GET /api/v1/kb/meaning?q=…&orgId=…` | Published articles by meaning |
 
-An article read through the API has `bodyHtml` (the text rendered and made safe), `published` (what readers see), and `canWrite` and `canPublish` for you.
-
-## Client documentation
-
-A client's articles are its documentation: how its network, backups and line-of-business apps are set up and run. A client's **Documentation** tab lists them, and **New Document** starts an article at that client. They follow the same review flow and permissions as any article, and are seen only by those with access to that client. Keep the client's passwords beside them in the [credential vault](vault.md).
+An article read through the API has `bodyHtml` (rendered and made safe), `published` (what readers see), and `canWrite` and `canPublish` for you. See the [API reference](https://docs.usehuxley.io/api/reference/).
