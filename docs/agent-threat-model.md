@@ -1,6 +1,10 @@
 # Huxley agent: threat model and protocol
 
-This is the A0 deliverable for the Huxley agent (design §6.10, ADR-117, ADR-123). It has two parts: a STRIDE threat model for each component, and the wire formats the components exchange. The cryptography lives in `crates/huxley-agent-crypto`, which the agent, the gateway, the worker and the `huxley` CLI all share. The external pen test reviews this document along with the code.
+This page sets out what the [Huxley agent](agents.md) defends against and how, and the exact formats its components exchange. Read it to judge whether the agent is safe to deploy, or to review its code.
+
+**Who this is for:** security reviewers, auditors and pen testers, and administrators who want the detail behind [The Huxley agent](agents.md). Day-to-day use is on that page.
+
+It has two parts: a STRIDE threat model for each component, and the wire formats (design §6.10, ADR-117, ADR-123). The cryptography lives in `crates/huxley-agent-crypto` and the formats in `crates/huxley-agent-proto`, which the agent, the gateway, the server and the `huxley` CLI all share. The external pen test reviews this document along with the code.
 
 The rule behind everything here:
 
@@ -12,21 +16,22 @@ The rule behind everything here:
 |---|---|---|
 | Org root private seeds | Wrapped per hardware key (offline mode) or by a KMS key under a separate identity (KMS mode) | The Huxley server, in clear |
 | Approver ML-DSA-87 seeds | Wrapped under each passkey's PRF output, stored on the server | Anyone without the passkey |
-| Dispatch key | Huxley worker, sealed with the KEK | Gateway, agents |
+| Dispatch key | Huxley server (API and worker), encrypted with the provider's data key under the KEK | Gateway, agents |
 | Agent CA key | Huxley, sealed with the KEK; separate from the runner CA | Gateway (it gets only its own certificate) |
-| Device identity key | TPM / Secure Enclave / DPAPI / root-only file | The server, other devices |
-| Device KEM key | TPM-sealed blob / DPAPI / Keychain / root-only file | The server, other devices |
+| Device identity key | TPM on Linux and Windows; otherwise a root-only file (DPAPI-encrypted on Windows). macOS uses a file until the Secure Enclave is supported | The server, other devices |
+| Device KEM key | Root-only file in the core's state directory (DPAPI-encrypted on Windows) | The server, other devices |
 | Script content and parameters | Database, envelopes | Other orgs' agents |
 | Run secrets | Vault; sealed to one device in its envelope | Gateway, queue, other devices |
 
 The trust boundaries are:
 
 1. **Endpoint ↔ gateway** (internet): mTLS 1.3 with X25519MLKEM768 only, pinned gateway CA.
-2. **Gateway ↔ database and queue**: its own database role, with grants only on agent tables, and RLS by org.
-3. **Worker ↔ queue**: the worker signs envelopes. The gateway only relays them.
+2. **Gateway ↔ database**: its own database login, a member of `huxley_agent_gateway` only, with grants only on the agent tables, and RLS by org. The gateway refuses to start with the server's login.
+3. **Server ↔ gateway**: the server (the API, or the worker for workflow steps) signs envelopes and queues them in the database. The gateway only relays them.
 4. **Browser ↔ API**: approvers and admins. The server serves the JavaScript, so this boundary can't protect the server from itself (§6.10.3.9).
 5. **CLI ↔ security key** (CTAP2): root ceremonies and CLI approvals. The CLI computes and shows what it signs itself.
 6. **net ↔ core** on the endpoint: a local socket or named pipe with peer credentials checked. Core trusts nothing net says.
+7. **core ↔ exec** on the endpoint: a root-only socket (a SYSTEM-only pipe on Windows) that net can't open.
 
 ## STRIDE per component
 
@@ -35,12 +40,12 @@ The trust boundaries are:
 | Threat | Example | Control |
 |---|---|---|
 | **S**poofing | A forged envelope or policy | Every envelope is checked against the dispatch keys listed in the current root-signed policy, and the policy against the pinned root fingerprint (`Signed::verify`). Both halves must verify |
-| **T**ampering | A script swapped on disk after it's verified | The hash is checked again just before execution; the run directory's ACL allows only the run's account |
-| | Edited config that raises the ceiling | Config is writable only by SYSTEM/root. Raising the ceiling locally is allowed by design: a local admin already controls the device |
-| **R**epudiation | "The agent never received that task" | Append-only, SHA-384 hash-chained local log of every envelope received, accepted or rejected, also sent to the OS event log |
+| **T**ampering | A script swapped on disk after it's verified | The hash is checked again just before execution; each run's directory is root-only (0700), or under the SYSTEM-and-Administrators ACL on Windows |
+| | Edited config that raises the ceiling | Config is writable only by SYSTEM/root. Raising the ceiling locally is allowed by design: a local admin already controls the device. A missing or unknown ceiling means `inventory` |
+| **R**epudiation | "The agent never received that task" | Append-only, SHA-384 hash-chained local log of every policy and task accepted or rejected (`huxley-agent verify-log` checks it); every verdict is also reported to Huxley |
 | **I**nformation disclosure | Secrets left behind after a run | Secrets are sealed to the device's KEM key, written to a file only the run account can read, wiped afterwards, and scrubbed from output |
-| **D**enial of service | Huge envelopes or policies | Size caps before parsing (`MAX_PAYLOAD_BYTES`, `MAX_SIGNATURES`, `MAX_STATEMENT_BYTES`); nothing is parsed before it's verified |
-| **E**levation | A script approved as low-privilege dispatched as SYSTEM | `run_as` is part of the approval statement; the envelope's `run_as` must match it |
+| **D**enial of service | Huge envelopes or policies | Size caps before parsing (`MAX_PAYLOAD_BYTES`, `MAX_SIGNATURES`, `MAX_STATEMENT_BYTES`, `MAX_TASK_BYTES`); no signed payload is parsed before it's verified |
+| **E**levation | A script approved as low-privilege dispatched as SYSTEM | `runAs` is part of the approval statement; the envelope's `runAs` must match it. Today the only account is `system` |
 | | An `inventory` device made to run code | The ceiling is checked locally; only a root-signed policy or a local admin can raise it |
 
 ### Endpoint agent: `huxley-agent-exec` (root, network, no keys)
@@ -59,11 +64,11 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 
 | Threat | Control |
 |---|---|
-| A malicious gateway sending crafted data | net only forwards opaque signed objects to core; net is not root; parsers are fuzzed |
+| A malicious gateway sending crafted data | net only forwards opaque signed objects to core; net is not root (and refuses to run as root); core caps sizes and refuses unknown fields |
 | A network attacker downgrading key exchange | X25519MLKEM768 is the only group offered or accepted |
 | Recorded traffic decrypted later | ML-KEM in TLS, plus ML-KEM-1024 sealing for secrets inside envelopes |
 | Impersonating core on the local socket | Peer credentials checked on both ends (SID or uid) |
-| Stealing a device's identity key (to impersonate it) | With a TPM, the key is made in it and can't leave it: on Linux a `fixedTPM` primary key, on Windows a non-exportable Platform Crypto Provider key. Elsewhere, and on macOS until the agent is signed for the Secure Enclave, it's a root-only file (DPAPI-encrypted on Windows). A device enrolled with its TPM stops rather than accept a different key |
+| Stealing a device's identity key (to impersonate it) | With a TPM, the key is made in it and can't leave it: on Linux a `fixedTPM` primary key under the owner hierarchy (`/dev/tpmrm0`), on Windows a non-exportable Platform Crypto Provider key. Without a TPM, when the Linux owner hierarchy has a password, and on macOS until the agent is signed for the Secure Enclave, it's a root-only file (DPAPI-encrypted on Windows). A device enrolled with its TPM stops rather than accept a different key |
 | A compromised net using the identity key | The key stays in core; net presents the certificate, and core signs only TLS 1.3 client `CertificateVerify` messages (64 spaces, the client context string, a SHA-256 or SHA-384 transcript hash), refusing and logging anything else |
 | A compromised net feeding core a certificate or CA | Core accepts a certificate only if it chains to a CA trusted now, carries this device's identity key, and names this device and an organization; a new CA bundle only if it shares a CA with the current one |
 
@@ -71,32 +76,32 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 
 | Threat | Example | Control |
 |---|---|---|
-| Spoofing | A stolen device certificate | Short-lived (7-day) certificates bound to {device, org}; revocation checked on every call; clone detection when two devices share an identity |
-| | An agent certificate used against the runner gateway | Separate CA, EKU and policy OID; neither gateway trusts the other's CA |
+| Spoofing | A stolen device certificate | Short-lived (7-day) certificates bound to device and org; revocation checked on every call; a new enrolment whose identity key or hardware facts match a device already in the org is quarantined |
+| | An agent certificate used against the runner gateway | Separate CAs (the agent CA is ECDSA P-384, rotated yearly); neither gateway trusts the other's CA |
 | Tampering | Inventory claiming another device or org | Device and org come from the certificate only, never from payload fields |
-| Repudiation | | Every enrolment, approval, revocation and rejected task is in Huxley's audit log and SIEM stream |
-| Information disclosure | A gateway compromise reading secrets | The gateway's database role can't read the vault, workflows or other tables; run secrets are sealed to devices |
-| Denial of service | A device flood | Rate limits per device, org and IP; payload and connection caps; pending approval for new devices |
+| Repudiation | | Every enrolment, approval, certificate, revocation and rejected task is in Huxley's audit log, and so in its SIEM stream when one is set up |
+| Information disclosure | A gateway compromise reading secrets | The gateway's database role can't read users, the vault, workflows, the audit log or the dispatch key; run secrets are sealed to devices |
+| Denial of service | A device flood | Enrolment tokens expire and have a use limit; new devices wait for approval; at most 1,024 TLS handshakes at once; inventory at most 12 an hour per device; payload caps. There are no per-org or per-IP rate limits yet |
 | Elevation | A compromised gateway running code on endpoints | It can't sign envelopes (no dispatch key) or policy (no root). The most it can do is withhold or replay messages, and replays fail on nonce and expiry |
 
-### Worker (dispatch)
+### Server (dispatch)
 
 | Threat | Control |
 |---|---|
-| A stolen dispatch key | It can only sign envelopes for scripts that already have valid approvals, within their scopes and the device ceilings. It's rotated through the policy, which lists the current dispatch keys |
-| A mass run by a compromised technician account | Blast-radius guard: a passkey confirmation above 25 devices or more than one client, sliding-window counts, expiring standing approvals |
+| A stolen dispatch key | It can only sign envelopes for scripts that already have valid approvals, for the approved account, within the device ceilings. It expires after a year and is renewed through the policy, which lists the current dispatch keys |
+| A mass run by a compromised technician account | Blast-radius guard: a passkey confirmation for a run on more than 25 devices or more than one client, or that takes the person past 100 devices in 15 minutes; never more than 1,000 devices; standing approvals for workflows are per version and expire (90 days by default, at most 365) |
 | Parameters used for injection | Parameters are typed JSON checked against the approved schema, passed as a file, never spliced into code |
 
 ### Signing flows (root and approvals)
 
 | Threat | Control |
 |---|---|
-| The server showing one policy and signing another | Root ceremonies only in the CLI, which shows a diff and signs locally |
+| The server showing one policy and signing another | Root ceremonies only in `huxley-root`, offline with no network calls, which checks the current policy against the root, shows a diff marking security-relevant changes with `!`, and signs locally |
 | The server swapping what an approver approves | Quorum, client co-approval, CLI approvals (origin `huxley-cli:`, which agents can require), after-the-fact visibility in the local log and the portal |
 | An ad-hoc approval reused for another run, device or input | The approval covers the source hash, exact parameters, listed devices, account and expiry (at most 24 hours); each device remembers it until it expires and runs it once; ad-hoc needs the installed ceiling, the root-signed policy and the client's own switch all on |
 | A quantum attacker forging an approver's signature from the public key in the policy | Hybrid approvals: WebAuthn + ML-DSA-87, both required by default |
 | A stripped post-quantum half | An approver with a PQ key listed must always produce it; a missing half fails even when the policy allows classical approvals |
-| A lost root key | At least two hardware keys, optional Shamir 2-of-3, or redeploying config through MDM/GPO/RMM |
+| A lost root key | At least two hardware keys (`huxley-root init --keys`, more with `add-key`), or redeploying config with a new root through MDM/GPO/RMM. Shamir shares are planned, not built |
 | A stateful-signature state reused across copies | SLH-DSA is stateless (ADR-123) |
 
 ### Update channel (A3)
@@ -105,7 +110,7 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 |---|---|
 | A malicious update to every agent | TUF with an offline hybrid root; targets, snapshot and timestamp roles; rollback, freeze and mix-and-match protection |
 | A quantum attacker forging update metadata | Every TUF role key is hybrid |
-| An installer swapped in transit | OS code signing plus a detached `ed25519+ml-dsa-87` release signature, checked by `huxley agent verify` |
+| An installer swapped in transit | A detached `ed25519+ml-dsa-87` release signature (`.hxsig`), checked by `huxley agent verify`; OS code signing (Authenticode, Apple Developer ID) once the project's certificates exist, as packages are unsigned until then. Agents updating themselves trust only the TUF metadata |
 | A compromised gateway or network process offering a bad release | The core verifies the metadata from the root pinned at install, takes only a listed release for its own platform and newer than itself, and checks the file's length and SHA-384; the network process only carries bytes |
 | A compromised gateway withholding updates | Not prevented: it can delay a release, but never substitute or downgrade one, and replayed old metadata expires (freeze protection) |
 | An installer stopped half way by the restart it causes | The exec process starts it apart from itself (its own systemd unit, process group or detached process) |
@@ -140,7 +145,7 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 ### Signed objects
 
 ```json
-{ "label": "policy v1" | "envelope v1" | "release v1",
+{ "label": "policy v1" | "envelope v1" | "release v1" | "tuf root v1" | "tuf timestamp v1" | "tuf snapshot v1" | "tuf targets v1",
   "payload": "<base64url of the exact signed bytes>",
   "signatures": [ { "key": "hxaf_…", "suite": "…", "sig": "<base64url>" } ] }
 ```
@@ -150,68 +155,100 @@ The verifier checks the label first, then that each **required** key has a valid
 ### Policy (payload of a `policy v1` object, signed by the org root)
 
 ```json
-{ "version": 42,                         // monotonic; older versions are refused
-  "org_id": "…",
+{ "version": 42,                         // monotonic; a lower or equal version is refused
+  "org_id": "…",                         // the provider organization the root belongs to
   "root": { "suite": "…", "key": "…" },  // the key that must have signed this
   "next_root": { … } | null,             // during rotation: both must sign
+  "issued_at": 1796000000,               // Unix seconds
   "suites": {                            // accepted per role; anything else is refused
-    "root":     ["ed25519+slh-dsa-sha2-256s"],
+    "root":     ["ed25519+slh-dsa-sha2-256s", "p384+slh-dsa-sha2-256s"],
     "dispatch": ["ed25519+ml-dsa-87"],
     "approval": ["webauthn+ml-dsa-87"],
     "kem":      ["x25519+ml-kem-1024"] },
-  "dispatch_keys": [ { "suite": "…", "key": "…", "not_after": "…" } ],
-  "approvers": [ { "id": "…", "key": <ApproverKey>, "client_org_id": null } ],
+  "dispatch_keys": [ { "key": { "suite": "…", "key": "…" }, "not_after": 1827000000 } ],
+  "approvers": [ { "id": "…", "name": "…", "key": <ApproverKey>, "client_org_id": null } ],
   "approvals": {
     "require_post_quantum": true,
     "origins": ["https://huxley.example.com", "huxley-cli:"],
     "rp_id": "huxley.example.com",
-    "quorum": { "default": 1, "author_may_approve": false },
-    "cli_only_scripts": [] },
+    "quorum": { "default": 1, "author_may_approve": true },
+    "cli_only_scripts": [],
+    "cli_only_adhoc": false,
+    "client_quorum": { "<client org id>": 1 },
+    "client_rp": { "rp_id": "portal.example.com", "origins": ["https://portal.example.com"] } | null },
   "revoked_approvals": ["<approval digest, base64url>"],
-  "ceilings": { "default": "scripts", "per_client": { "<org id>": "inventory" } },
-  "adhoc": { "enabled": false, "per_client": {} } }
+  "ceilings": { "default": "scripts+adhoc", "per_client": { "<org id>": "inventory" } },
+  "adhoc": { "enabled": false, "per_client": { "<org id>": false } } }
 ```
 
-An agent accepts a policy only if it is signed by the pinned root (or, during a rotation, by both the old and the new root), has a higher version than the one it holds, names this device's org, and lists only suites the agent supports.
+An `ApproverKey` is `{"passkey": {"credentialId", "algorithm", "publicKey"}, "mlDsa87": "<base64url>"}`; `mlDsa87` is absent only for an approver the policy lets approve classically.
+
+An agent accepts a policy only if it is signed by the pinned root (and, during a rotation, also by the next root it names), carries that root in `root`, has a higher version than the one it holds, and lists only suites the agent supports. On a rotation, the agent pins the next root from then on. The policy is capped at 1 MiB.
 
 ### Approval statement (approved by passkey + ML-DSA-87)
 
+A script version:
+
 ```json
-{ "kind": "script",
-  "org_id": "…", "script_id": "…", "version": 7,
-  "script_sha384": "<base64url>",
-  "parameter_schema_sha384": "<base64url>",
-  "scopes": { "orgs": ["…"], "device_groups": [], "os": ["windows"] },
-  "run_as": "system" | "low-privilege",
-  "approved_at": "…" }
+{ "kind": "script", "v": 1,
+  "providerOrgId": "…",                  // whose policy lists the approvers
+  "orgId": "…",                          // the provider (any client's devices) or one client
+  "scriptId": "…", "key": "disk-cleanup", "name": "Disk cleanup",
+  "language": "pwsh" | "python",
+  "version": 7,
+  "runAs": "system",                     // root or SYSTEM; low-privilege accounts come later
+  "sourceSha384": "<base64url>",
+  "parametersSha384": "<base64url>" }    // of the parameter schema's JSON
 ```
 
-The WebAuthn challenge is SHA-384(`huxley-agent\napproval v1\n` ‖ statement bytes). The ML-DSA-87 half signs `huxley-agent\napproval v1\nwebauthn+ml-dsa-87\n` ‖ that digest. An ad-hoc run uses `"kind": "adhoc"`, with the script content hash, the parameters and the target devices in the statement.
+An ad-hoc run (one run, a tap per run):
+
+```json
+{ "kind": "adhoc", "v": 1,
+  "providerOrgId": "…", "orgId": "…", "runId": "…",
+  "language": "pwsh" | "python", "runAs": "system",
+  "sourceSha384": "<base64url>",
+  "parameters": { … },                   // the exact values, not a schema
+  "deviceIds": ["…"],                    // at most 1,000, all in orgId
+  "issuedAt": 1796000000, "expiresAt": 1796086400 }   // at most 24 hours
+```
+
+The WebAuthn challenge is SHA-384(`huxley-agent\napproval v1\n` ‖ statement bytes). The ML-DSA-87 half signs `huxley-agent\napproval v1\nwebauthn+ml-dsa-87\n` ‖ that digest. An approval is `{"statement": "<base64url of the statement>", "assertion": {"credentialId", "authenticatorData", "clientDataJson", "signature"}, "mlDsa87": "<base64url>"}`. CLI approvals carry a `clientDataJSON` at the origin `huxley-cli:`, which a browser can't produce.
 
 ### Task envelope (payload of an `envelope v1` object, signed by a dispatch key)
 
 ```json
-{ "envelope_version": 1,
-  "task_id": "…", "nonce": "<base64url, 32 bytes>",
-  "org_id": "…", "device_id": "…",
-  "script_sha384": "…",
-  "approvals": [ <Approval> ],           // enough to meet the quorum
-  "parameters": { … },                  // validated against the approved schema
-  "secrets": <Sealed> | null,           // sealed to this device; context = task_id ‖ device_id
-  "not_before": "…", "expires_at": "…",
-  "run_as": "…",
-  "limits": { "timeout_s": 600, "output_bytes": 1048576 } }
+{ "v": 1,
+  "taskId": "…", "nonce": "<base64url>",  // single use; the core keeps it until expiresAt
+  "orgId": "…", "deviceId": "…",
+  "statement": "<base64url approval digest of the statement>",
+  "parameters": { … },                    // data, never substituted into the source
+  "notBefore": 1796000000, "expiresAt": 1796003600,   // at most 7 days apart
+  "runAs": "system",
+  "limits": { "timeoutSecs": 300, "outputBytes": 524288 },
+  "secretsSha384": "<base64url>" | null } // of the sealed secrets' JSON, when there are any
 ```
 
-Core runs it only if every check in design §6.10.3.4 holds, including that the nonce hasn't been used before `expires_at`, and the local log records the result either way.
+### Task (what the gateway hands a device)
+
+```json
+{ "envelope": <Signed envelope v1>,
+  "statement": "<base64url of the statement's exact bytes>",
+  "approvals": [ <Approval> ],             // enough to meet the quorum
+  "source": "…",
+  "parametersSchema": "<the schema's exact JSON text>",
+  "secrets": <Sealed> | null }
+```
+
+A task is capped at 900 KiB and its source at 256 KiB. Core runs it only if every check in design §6.10.3.4 holds (listed in [What a device checks before running anything](agents.md#what-a-device-checks-before-running-anything)), including that the nonce hasn't been used before `expiresAt`, and the local log records the result either way.
 
 ### Sealed secret
 
 ```json
-{ "suite": "x25519+ml-kem-1024", "x25519": "…", "ml_kem": "…", "nonce": "…", "ciphertext": "…" }
+{ "suite": "x25519+ml-kem-1024", "x25519": "…", "ml_kem": "…", "nonce": "…", "ciphertext": "…" }   // all base64url
 ```
 
-The AES-256-GCM key is HKDF-SHA-384 with salt `huxley-agent\nseal v1\nx25519+ml-kem-1024`, input `ss_mlkem ‖ ss_x25519 ‖ ct_x25519 ‖ pk_x25519`, and info `aes-256-gcm key`. The associated data is `huxley-agent\nseal v1\n` ‖ context.
+The AES-256-GCM key is HKDF-SHA-384 with salt `huxley-agent\nseal v1\nx25519+ml-kem-1024`, input `ss_mlkem ‖ ss_x25519 ‖ ct_x25519 ‖ pk_x25519`, and info `aes-256-gcm key`. The associated data is `huxley-agent\nseal v1\n` ‖ context; for a task's secrets, the context is the task ID's 16 bytes, so they open only for that task on that device. The core verifies, opens and hands them to the exec process. The agent supports sealed secrets, but the server doesn't send any with tasks yet. Each sealed secret is capped at 64 KiB.
 
 ### Wrapped seeds
 
@@ -219,4 +256,4 @@ The PRF / `hmac-secret` input is the first 32 bytes of SHA-384(`huxley-agent\npr
 
 ## RMM action shapes (A0 check)
 
-The plan asked whether the RMM packs' script actions have the shape the Huxley Agent integration will use, before the API freeze. They don't share one, and they don't need to. Each RMM pack is a thin OpenAPI import of that vendor's own API: ConnectWise Automate's `runCommand` and `getCommandResults` take Automate's command objects. ImmyBot and Microsoft Graph have no generic script action. The API freeze covers how workflows call integration actions, and that doesn't change. The Huxley Agent integration defines its own actions (`run_script`, `get_job`, `get_job_output`, `wait_for_job`, `get_inventory`, `list_devices`). They use typed inputs and outputs and are called like any other integration's, so nothing has to change in the RMM packs before the freeze.
+The plan asked whether the RMM packs' script actions have the shape the agent's workflow steps would use, before the API freeze. They don't share one, and they don't need to. Each RMM pack is a thin OpenAPI import of that vendor's own API: ConnectWise Automate's `runCommand` and `getCommandResults` take Automate's command objects. ImmyBot and Microsoft Graph have no generic script action. The API freeze covers how workflows call integration actions, and that doesn't change. The agent has its own built-in steps instead of an integration: `core.agent.run_script`, `core.agent.get_task`, `core.agent.list_devices`, `core.agent.get_inventory` and `core.agent.get_evidence` (see [Use the agent in workflows](agents.md#use-the-agent-in-workflows)). They use typed inputs and outputs, so nothing had to change in the RMM packs.

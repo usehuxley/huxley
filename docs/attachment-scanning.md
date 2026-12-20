@@ -1,6 +1,15 @@
 # Malware scanning
 
-Huxley can check every uploaded file for malware before anyone downloads it. That covers files attached to records, attachments taken from inbound email, and expense receipts. Scanning is off by default. To turn it on, run a scanner and point Huxley at it:
+Huxley can check every uploaded file for malware before anyone downloads it. That covers files attached to records, attachments taken from inbound email, and expense receipts. Scanning is off until whoever runs your Huxley server turns it on.
+
+**Who this is for:** administrators who review files that were blocked, and the people running the Huxley server, who set up the scanner.
+
+**Before you start:**
+
+- To review files, you need **See uploads the malware scan quarantined or couldn't check** (`platform:file_scans:manage`).
+- To set up scanning, you need access to the server's configuration. It can't be turned on from the app.
+
+Huxley works with these scanners:
 
 - **ClamAV:** free and open source, runs next to Huxley as a container.
 - **OPSWAT MetaDefender:**
@@ -22,16 +31,26 @@ When a file is quarantined, Huxley:
 - writes a `file.quarantined` audit record, with the file, what it belongs to, and the finding;
 - raises a `file.quarantined` event, which a workflow can trigger on, for example to notify your security team or open a ticket.
 
-Under **Settings → Malware Scanning**, administrators with `platform:file_scans:manage` see:
-
-- whether the scanner is answering;
-- files that were quarantined, or couldn't be scanned.
-
-From there they can scan a file again or delete it. Deleting removes the attachment, or the receipt from its expense entry (the entry stays). The API is `/api/v1/platform/file-scans`.
-
 Files uploaded while scanning was off aren't scanned later, and stay downloadable. Turning scanning off again makes pending files downloadable, since nothing would scan them. Quarantined files stay blocked either way.
 
-## Setting it up
+## Review blocked files
+
+1. Go to **Settings → Malware Scanning**.
+2. Check the **Scanner**: **Answering** means Huxley can reach it, with its version shown; **Not answering** shows the problem. **Files not yet scanned** counts the files waiting.
+3. Choose which files to list: **Quarantined** (a scan found something), **Couldn’t Scan** (failed after 10 tries) or **Waiting** (not scanned yet).
+4. For each file:
+   - **Scan Again** sends it to the scanner once more, for example after the scanner was down.
+   - **Delete** removes it. For an attachment, the file goes; for an expense receipt, the receipt goes but the expense entry stays.
+
+<Screenshot alt="Settings → Malware Scanning: the Scanner status with an Answering badge and the ClamAV version, Files not yet scanned: 0, the Quarantined, Couldn’t Scan and Waiting filters with counts, and one quarantined file listed with 'Found: Eicar-Test-Signature' and the Scan Again and Delete buttons" />
+
+To be told as soon as something is quarantined, build a workflow that triggers on the `file.quarantined` event, for example to notify your security team or open a ticket.
+
+The same list and actions are in the API, at `/api/v1/platform/file-scans`; see the [API reference](https://docs.usehuxley.io/api/reference/).
+
+## Set up scanning
+
+This section is for the people running the Huxley server.
 
 Scanning is server configuration, set by whoever runs Huxley, not a setting in the app. Scanners usually sit on your internal network, which the app shouldn't be able to point anywhere. A broken setting stops Huxley from starting, rather than holding uploads with nothing to scan them.
 
@@ -50,7 +69,7 @@ Run `clamav/clamav` alongside Huxley. It downloads signature updates itself.
 - **Docker Compose:** set `HUXLEY_SCAN_PROVIDER=clamav` in `.env`, then start the profile: `docker compose --profile clamav up -d`.
 - **Kubernetes:** set `scan.provider: clamav` and `scan.clamav.deploy: true` in the chart's values ([Kubernetes](kubernetes.md#malware-scanning)).
 
- ClamAV refuses streams over its `StreamMaxLength` (100 MB by default in recent versions). Keep it above `storage.max_upload_mb`, or larger files will fail to scan.
+ClamAV refuses streams over its `StreamMaxLength` (100 MB by default in recent versions). Keep it above `storage.max_upload_mb`, or larger files will fail to scan.
 
 ### MetaDefender
 
@@ -74,6 +93,7 @@ Huxley sends the file to `POST /file` and asks `GET /file/{data_id}` for the res
 To run the live check yourself: `HUXLEY_TEST_METADEFENDER_KEY_FILE=/path/to/key cargo test -p huxley-scan --test scanners real_metadefender`. Set `HUXLEY_TEST_METADEFENDER_URL` to test a Core server instead. It sends only the EICAR test string and one line of harmless text.
 
 ### All settings
+
 
 | Setting | Default | |
 |---|---|---|

@@ -1,41 +1,92 @@
-# Themes and custom CSS
+# Themes and branding
 
-Huxley can wear your colours without a fork. There are two ways:
+This page shows you how to put your own name, logo and colours on Huxley: on the app your staff use, and on the portal your clients use. Most of it is done in the app, with no technical knowledge needed.
 
-- **Themes** (recommended): colours, a font and corner rounding, set in the app. They're checked by the server and stay safe to change in any release.
-- **A custom CSS file**: set by whoever runs the server, for anything a theme can't do. It's unsupported: see [Custom CSS](#custom-css).
+**Who this is for:** Huxley administrators. The last section, [Custom CSS](#custom-css), is for the people running the Huxley server.
 
-There's deliberately no way to type CSS into the app. A stylesheet anyone with settings access could edit could fake parts of the page or leak what's on it.
+**Before you start:**
+
+- You need **Change organization settings** (`org:settings:manage`) on the organization you're branding. For the staff app, that's your top organization.
+- Have your logo ready as a PNG, JPEG, WebP or SVG file of up to 200 KB, and a square favicon (the small icon in the browser tab) as a PNG, SVG or ICO file of up to 32 KB.
+
+## What you can change
+
+| What | Who sees it | Where |
+|---|---|---|
+| **Platform name**, **Staff sign-in logo**, **Favicon** | Your staff | **Platform branding**, on the top organization only |
+| **Staff theme**: colours, font and corners | Your staff, on every page and the sign-in page | **Platform branding**, on the top organization only |
+| **Brand name**, **Logo**, **Support email**, **Portal domain** | Your clients, in the portal and its emails | **Branding**, on any organization |
+| **Portal theme** | Your clients, in the portal | **Branding**, on any organization |
+
+All of them are in an organization's settings: **Settings → Organizations**, click the organization's name, then the **Organization settings** card.
+
+Without any branding, the staff app looks like Huxley, with the Huxley robot as its sign-in logo and tab icon, and the portal looks like Huxley with an indigo accent.
+
+## Brand the staff app
+
+The **Platform branding** settings change what your own team sees. Clients never see them.
+
+1. Go to **Settings → Organizations** and click your top organization (your MSP).
+2. In the **Organization settings** card, find the **Platform branding** group.
+3. Set any of these, clicking **Save** beside each one:
+   - **Platform name**: replaces "Huxley" in browser tab titles and on the staff sign-in page. For example, "Acme Service Hub".
+   - **Staff sign-in logo**: choose an image file. It's shown on the staff sign-in pages instead of the Huxley robot.
+   - **Favicon**: choose a square image file. It becomes the browser tab icon instead of the Huxley robot.
+   - **Staff theme**: click **Edit Theme** (see [Edit a theme](#edit-a-theme)).
+4. Sign out, or open the sign-in page in a private window, to see the result.
+
+To go back to Huxley's own name, logo or icon, click **Inherit** beside the setting.
+
+The Platform branding group only appears on the top organization, because it applies to everyone who signs in to the staff app.
+
+<Screenshot alt="The top organization's Organization settings card, Platform branding group: the Platform name field with 'Acme Service Hub' typed in, the Staff sign-in logo and Favicon with an uploaded image preview and file chooser, and the Staff theme row with its colour swatches and Edit Theme button" />
+
+<Screenshot alt="The staff sign-in page after branding: a custom logo in place of the Huxley robot, 'Acme Service Hub' in the browser tab title with a custom favicon, and the accent colour from the staff theme on the Sign In button" />
+
+## Brand the client portal
+
+The **Branding** settings change what your clients see in the [client portal](portal.md) and in the emails it sends: **Brand name**, **Logo**, **Support email**, **Portal theme** and **Portal domain**.
+
+1. Go to **Settings → Organizations** and click your top organization, to set the branding every client gets.
+2. In the **Organization settings** card, set the fields in the **Branding** group, clicking **Save** beside each one. For the **Portal theme**, click **Edit Theme**.
+3. To stop clients changing a setting, tick **Lock** before you click **Save**.
+
+To give one client its own branding, open that client's organization and set the same fields there. Its values replace yours for that client and the organizations below it. See [Branding and domains](portal.md#branding-and-domains) for what each field does and how portal domains work.
 
 ## Themes
 
-A theme changes the design tokens the whole interface is drawn with: the colours of surfaces, text, borders, the accent, statuses, the navigation rail and code, separately for light and dark mode. It can also pick one of the bundled fonts and a corner radius.
+A **theme** sets the colours Huxley is drawn with: backgrounds, text, borders, the accent colour used for buttons and links, status colours, the navigation rail and code, separately for light and dark mode. It can also choose a font and how rounded the corners are.
 
-**Where to set them:** **Settings → Organizations → (organization) → Settings**.
+There are two:
 
-| Setting | Where | What it themes |
-|---|---|---|
-| **Staff theme** (Platform branding) | The top organization only | The staff app, for everyone who signs in, including its sign-in page |
-| **Portal theme** (Branding) | Any organization | The client portal for that organization and those below it |
+- The **Staff theme** (Platform branding, top organization only) themes the staff app for everyone who signs in, including its sign-in page.
+- The **Portal theme** (Branding, any organization) themes the client portal for that organization and those below it.
 
-**Which portal theme shows:** the contact's company's own, else the nearest one above it (usually your MSP's, which is the default for every client), else the built-in one. Before signing in, it's the theme of the organization whose portal domain the portal is opened at. A theme replaces the one above it whole: tokens it leaves unset use Huxley's own values, not the MSP's. Lock the MSP's portal theme to stop clients changing it.
+**Which portal theme a client sees:** their own company's, if it has one; otherwise the nearest one above it (usually your MSP's); otherwise Huxley's. Before signing in, it's the theme of the organization whose portal domain the portal is opened at. A theme replaces the one above it whole: colours it leaves empty use Huxley's own, not your MSP's. Lock your MSP's portal theme to stop clients changing it.
 
-Without any theme, the staff app looks exactly like Huxley, and the portal looks like Huxley with an indigo accent (`#4f46e5`).
+### Edit a theme
 
-You need **Change organization settings** (`org:settings:manage`) on the organization to change either.
+1. Open the organization's settings, as above, and click **Edit Theme** beside **Staff theme** or **Portal theme**.
+2. To start from something ready-made, pick one from **Start From a Preset**.
+3. Choose **Light** or **Dark** to pick which mode's colours you're editing. A mode you don't change keeps Huxley's colours.
+4. Change the colours you want. Pick one with the colour picker, or type a value such as `#0b7285`. Leave a colour empty to keep Huxley's.
+   - Under **Accent**, setting just the accent is usually enough: its hover, tint and text colours are worked out from it.
+5. Choose a **Font** and **Corners** if you like.
+6. Check **Preview**, which shows the theme on a sample of the interface, and the contrast check below it.
+7. Click **Save Theme**.
 
-### The editor
+<Screenshot alt="The theme editor open under Staff theme: the Light/Dark switch, Start From a Preset, Reset to Default, Export JSON and Import JSON buttons, colour pickers grouped under Surfaces, Text, Borders and Accent, the Font and Corners pickers, the Preview sample and the contrast message" />
 
-**Edit Theme** opens the editor:
+<Video title="Branding Huxley for your MSP" summary="1–2 minutes: open the top organization's settings, set the Platform name, upload a sign-in logo and favicon, edit the staff theme from a preset and change the accent, save, then show the branded sign-in page and app" />
 
-- **Light** and **Dark** switch which mode's colours you're editing. A mode you don't change keeps Huxley's colours.
-- Colours are grouped by role. Pick one, or type any value the server accepts (below). Leave a colour empty to keep the built-in one.
-- Under **Accent**, set the accent alone and its hover, tint and text colours are worked out from it: hover is 15% darker, the tint is the accent at 14% over the surface, and text on it is white or near-black, whichever reads better.
-- **Preview** shows the theme on a sample of the interface.
-- The contrast check warns when text and its background fall below [WCAG AA](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) (4.5:1). It warns but doesn't stop you saving.
-- **Start From a Preset** loads one of a few ready-made themes to adjust.
-- **Reset to Default** clears the editor back to Huxley's own; **Save Theme** saves it. **Inherit** removes the organization's own theme so it uses the one above it again.
-- **Export JSON** and **Import JSON** move a theme between organizations or installations.
+Good to know:
+
+- **The contrast check** warns when text and its background are too close in colour to read easily (below the [WCAG AA](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) level of 4.5:1). It warns but doesn't stop you saving.
+- **Reset to Default** clears the editor back to Huxley's own colours. **Inherit** (beside the setting) removes this organization's own theme so it uses the one above it again.
+- **Export JSON** and **Import JSON** copy a theme to another organization or another Huxley installation. Themes aren't carried by packs or git sync, so this is how you move them.
+- An accent's hover colour is 15% darker, its tint is the accent at 14% over the surface, and text on it is white or near-black, whichever reads better.
+
+## Technical details
 
 ### The theme document
 
@@ -81,7 +132,7 @@ Shadows and the categorical icon hues aren't themeable.
 
 ## Custom CSS
 
-For changes a theme can't make, the server's operator can give each web app one extra stylesheet. It's set only in the server's configuration: nobody can change it from the app or the API.
+**For server operators.** For changes a theme can't make, whoever runs the Huxley server can give each web app one extra stylesheet. It's set only in the server's configuration: nobody can change it from the app or the API. There's deliberately no way to type CSS into the app, because a stylesheet anyone with settings access could edit could fake parts of the page or leak what's on it.
 
 ::: warning Unsupported
 Class names and page structure change between releases without notice, so a custom stylesheet can break on any upgrade. Prefer theme tokens; use this for small touches, and check it after upgrading.
