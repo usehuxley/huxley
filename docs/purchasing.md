@@ -1,56 +1,117 @@
 # Purchasing
 
-Purchasing is part of the inventory module (ADR-068). You raise **purchase orders** to vendors, get the larger ones approved, send them, and **receive** deliveries into stock, in full or in part.
+Purchasing is how you buy stock and parts from vendors. You raise a **purchase order** (PO), get it approved if it's large, send it, and **receive** each delivery into stock, in full or in part.
 
-## Vendors
+**Who this is for:** procurement and warehouse staff who raise and receive orders, managers who approve them, and administrators who set the approval rules.
 
-Orders go to vendors in the **[vendors directory](vendors.md)** (**Business → Vendors**), which also holds vendor risk. There you keep each vendor's orders email, your account number with them, payment terms and currency. A vendor's **Purchase Orders** tab lists its orders. An order at a client marks the vendor as used by that client.
+**Before you start**
 
-If a catalog product's **vendor** matches a directory vendor's name, low stock of that product is reordered from that vendor (see [Reordering](#reordering)).
+- The **Inventory and procurement** module must be on. Purchasing is part of it.
+- To see orders you need **view purchase orders** (`procurement:read`). Technicians and read-only users have it.
+- To draft, send and receive orders you need **write purchase orders** (`procurement:write`).
+- To approve orders over the threshold you need **approve purchase orders** (`procurement:approve`).
+- Order amounts are costs, so you need **see costs** (`cost:read`) to see prices and totals, and to change order lines.
+- The vendor must be in the [vendors directory](vendors.md), and stocked items must be set up in [Inventory](inventory.md).
 
-## Purchase orders
+## Find an order
 
-**New Order** picks a vendor and opens the order (PO-*n*). Add **stocked items**: their catalog cost fills in, and you can change it. You can also add lines of your own, such as shipping. Then choose where it's delivered and when it's expected.
+Go to **Business → Purchasing**. The list shows each order's number (PO-*n*), vendor, **Status**, where it's delivered (**Deliver to**), **Total** and when it was **Updated**. Use **Search orders** (PO number or vendor) and the **Status** filter:
 
-An order moves through these stages:
+| Status | What it means |
+| --- | --- |
+| **Draft** | Being written. The only stage where it can be changed. |
+| **Waiting for approval** | Submitted, over the approval threshold. |
+| **Approved** | Ready to send to the vendor. |
+| **Ordered** | Sent to the vendor. |
+| **Partly received** | Some of it has arrived. |
+| **Received** | Everything has arrived. |
+| **Cancelled** | Called off before anything arrived. |
 
-1. **Draft:** the only stage where it can be changed or deleted.
-2. **Submit:**
-   - If the total is over your **approval threshold**, it waits for someone with `procurement:approve`. They **approve** it, or **send it back** with what to change, and it returns to draft.
-   - Otherwise it's approved straight away.
-3. **Mark Ordered** once you've sent it. **PDF** downloads it to email to the vendor, and you can record their order reference.
-4. **Receive** each delivery: the location it went to, how many of each line arrived (serial numbers for serial-tracked items, the lot for lot-tracked ones) and the delivery note. Stocked lines go into inventory as a *receive* movement, with the order's cost and reference. The order shows **Partly received** until everything has arrived.
-5. **Close** a partly received order when the rest isn't coming. **Cancel** an order while nothing has arrived.
+## Raise a purchase order
 
-### Buying for a ticket or project
+1. On **Business → Purchasing**, click **New Order**.
+2. Choose the organization it's **Bought by** and the **Vendor**, then click **Start the Order**.
+3. On the order page, set where to **Deliver to**, when it's **Expected**, and any **Notes for the vendor**.
+4. Add lines:
+   - **Add a stocked item…** adds an inventory item. Its catalog cost fills in, and you can change it.
+   - **Line** adds a line of your own, such as shipping.
+   - Set each line's **Quantity** and **Unit cost**.
+5. Click **Save**, then **Submit**.
 
-A stocked line can be bought for a ticket or project (`forRefType` and `forRefId` in the API). When it arrives, it's received and then set aside (allocated) for that job, so it shows on the job's **Parts** card ready to use.
+If the total is over the approval threshold, the order waits for approval. Otherwise it's approved straight away.
 
-## Approval threshold
+<Screenshot alt="A draft purchase order: Vendor, Deliver to, Expected and Their reference fields, three lines with Quantity and Unit cost, the Total, and the Save and Submit buttons at the top" />
 
-**Settings → Inventory → Purchase order approval** (`procurement:approve`) sets, for each organization, the total above which orders need approval. Leave it empty to approve every order on submit.
+## Approve or send back an order
 
-The same setting says whether **whoever submits an order may approve it**. It's allowed by default, so a one-person shop isn't stuck. Turn it off to have someone else approve: an order's submitter then can't approve it, even with `procurement:approve`. To have every order approved by someone other than its submitter, set the threshold to 0 and turn self-approval off. The API is `submitterMayApprove` on `PUT /api/v1/purchase-orders/settings`.
+Orders over the threshold show **Waiting for approval**. If you have `procurement:approve`, open the order and:
 
-## Reordering
+- click **Approve**, or
+- click **Send Back**, say **What should change**, and click **Send Back**. The order returns to draft with your note shown at the top, and the person who raised it can fix and resubmit it.
 
-**Reorder Low Stock** drafts one order per vendor and location for the items at or under a reorder point (see [Inventory](inventory.md#reorder-points)). It skips quantities already on open orders, and orders the reorder quantity, or enough to get back above the point. The API's `GET /api/v1/purchase-orders/suggestions` lists the same suggestions, including items with no matching vendor.
+If your administrator has turned off self-approval, you can't approve an order you submitted yourself.
 
-## Events
+## Send it to the vendor
 
-For workflows:
+1. Click **PDF** to download the order, and email it to the vendor.
+2. Click **Mark Ordered** and, if you have it, enter **Their order reference**.
+
+## Receive a delivery
+
+1. Open the order and click **Receive**.
+2. Choose where it's **Put into** (the location) and enter the **Delivery note** reference.
+3. For each line, enter the **Quantity arrived**. For serial-tracked items type the **Serial numbers**; for lot-tracked items, the **Lot**.
+4. Click **Receive**.
+
+Stocked lines go into inventory with the order's cost and reference. The order shows **Partly received** until everything has arrived, and **Deliveries** lists each one.
+
+**If the rest isn't coming,** click **Close (the rest isn't coming)** on a partly received order. **Cancel order** works on any order nothing has arrived for yet.
+
+<Video title="Raising and receiving a purchase order" summary="60s: New Order for a vendor, add two stocked items, Submit, approve it as a manager, Mark Ordered, then Receive a partial delivery and show the order as Partly received" />
+
+### Buying for a ticket, project or sales order
+
+Parts can be bought for a specific job. When they arrive, they're received and then set aside for that job, so they appear on its **Parts** card ready to use. **Order what's short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you. Through the API, set `forRefType` and `forRefId` on a stocked line.
+
+## Reorder low stock {#reordering}
+
+When items fall to their [reorder points](inventory.md#reorder-points), click **Reorder Low Stock** on **Business → Purchasing**. Huxley drafts one order per vendor and location for those items:
+
+- It orders the reorder quantity, or enough to get back above the point.
+- It skips quantities already on open orders.
+- The vendor is the directory vendor whose name matches the product's **Vendor** in the [catalog](catalog.md). Items with no matching vendor are left out.
+
+Check the drafts, then submit them as usual.
+
+## For administrators
+
+### Approval threshold {#approval-threshold}
+
+Go to **Settings → Inventory**, **Purchase order approval** (needs `procurement:approve`). For each organization:
+
+- **Approve orders over**: the total above which orders need approval. Leave it empty to approve every order on submit.
+- **Whoever submits an order may approve it**: on by default, so a one-person team isn't stuck. Untick it to require someone else to approve.
+
+To have every order approved by someone other than its submitter, set the threshold to 0 and untick self-approval. Click **Save**.
+
+| Permission | What it allows |
+| --- | --- |
+| `procurement:read` | See orders. Seeing vendors needs `vendor:read` (see [Vendors](vendors.md)). |
+| `procurement:write` | Draft, submit, send, receive, cancel and close orders. |
+| `procurement:approve` | Approve or send back orders over the threshold, and set it. |
+| `cost:read` | See and write unit costs and totals. Without it, an order shows what's on it and what's arrived, but no costs. |
+
+## Technical details
+
+**API** (`/api/v1/purchase-orders`; see the [API reference](https://docs.usehuxley.io/api/reference/)):
+
+- `GET` and `POST /`; `GET`, `PUT` and `DELETE /{id}` (a draft only).
+- `POST /{id}/step` moves an order on (submit, approve, reject, order, close, cancel); `POST /{id}/receive` records a delivery; `GET /{id}/receipts` lists deliveries; `GET /{id}/pdf` downloads it.
+- `GET /suggestions` lists what's due for reordering, including items with no matching vendor; `POST /reorder` drafts the orders.
+- `GET` and `PUT /settings` read and set the threshold and `submitterMayApprove`.
+
+**Events** for [workflows](workflows.md), for example to ask an approver in Teams, email the PDF to the vendor, or tell a technician their parts have arrived:
 
 - `purchase_order.submitted` (waiting for approval), `purchase_order.approved`, `purchase_order.rejected`
 - `purchase_order.ordered`, `purchase_order.partially_received`, `purchase_order.received`
 - `purchase_order.cancelled`
-
-For example, a workflow can ask an approver in Teams, email the PDF to the vendor, or tell the technician when their parts arrive.
-
-## Permissions
-
-| Permission | What it allows |
-| --- | --- |
-| `procurement:read` | See orders. Technicians and read-only users have it. Seeing vendors takes `vendor:read` ([Vendors](vendors.md)). |
-| `cost:read` | See what orders cost. Every amount on a purchase order is a cost, so without it an order shows what's on it and what's arrived, but no unit costs or totals. Writing an order's lines needs it too. |
-| `procurement:write` | Draft, submit, send, cancel and close orders, and receive deliveries. |
-| `procurement:approve` | Approve or send back orders over the threshold, and set it. |

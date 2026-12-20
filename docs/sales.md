@@ -1,135 +1,262 @@
-# Sales
+# Sales and quoting
 
-Turn on **Sales and quoting** (Settings → Modules). It needs CRM and Contracts. **Pipeline** and **Leads** then appear in the **Sales** space for anyone with `sales:read`. The built-in **Sales** role works leads and opportunities; read-only users can look (ADR-063).
+The **Sales** space is where you follow a deal from first contact to signed order: capture leads, move opportunities through your pipeline, scope and estimate the work, build quotes the client signs in the portal, and hand the order to delivery, stock, billing and projects.
 
-**Costs and margins** need `cost:read`, which the Sales role has. Without it, quotes, sales orders and estimates come without line costs, the first year's cost or the margin, a review's margin reason says only that the margin is under the floor, and saving a quote keeps each line's cost as it is (a new line takes its catalog cost).
+**Who this is for:** salespeople and account managers, sales managers who review quotes and set quotas, and administrators who set up the pipeline.
 
-## Leads
+**Before you start**
 
-**Sales → Leads** holds people who may buy, before there's a deal: the company, a person, how to reach them, where they came from, and notes. Forms, workflows and the API can capture them too (`POST /api/v1/leads`).
+- The **Sales and quoting** module must be on. It needs **Clients and contacts** and **Contracts** (the product catalog).
+- To see leads, opportunities, quotes and orders you need **view sales** (`sales:read`). To capture and change them you need **work sales** (`sales:write`). The built-in **Sales** role has both.
+- To see costs and margins you need **see costs** (`cost:read`). The Sales role has it. Without it, quotes and orders show prices but no unit costs or margin.
+- Your products and services should be in the [Product catalog](catalog.md), so quotes can be built from them.
 
-- **Convert** makes the client (a new client organization with relationship *prospect*, or an existing client you pick), a contact from the lead's person, and an opportunity, and takes you to the opportunity.
-- **Disqualify** marks a lead not worth pursuing, with a reason. Setting its status back to *Working* picks it up again.
+## How a deal moves through Huxley
 
-## The pipeline
+1. A **lead** is someone who may buy, before there's a real deal.
+2. Converting a lead makes a client, a contact and an **opportunity**: a deal you're working, with a value and a stage.
+3. You can **scope** the opportunity (what's in and out) and **estimate** it (hours and materials).
+4. A **quote** offers the work at a price. The client accepts and signs it in the portal, or you record their answer.
+5. An accepted quote becomes a **sales order**, which you deliver: stock, purchasing, a recurring agreement and a project.
 
-**Sales → Pipeline** shows open opportunities by stage. Drag a card to another stage to move it, or onto **Won** or **Lost** to close it with a reason. The header adds up one-time and monthly value and the weighted pipeline. **List** shows any status, filterable and searchable by name, client or number (`OPP-12`).
+<Video title="From lead to signed quote" summary="2–3 min: add a lead, convert it, move the opportunity along the pipeline, build a quote from the catalog, mark it sent, then show the client signing it in the portal and the sales order that appears" />
 
-An opportunity's page has its details, the stage strip (click a stage to move it), **Won** and **Lost**, its value (one-time, monthly, first year, weighted) and its stage history.
+## Work your leads
 
-- **Probability** comes from the stage unless you set one.
+**Sales → Leads** lists people and companies who may buy. Leads also arrive from forms, workflows and the API.
+
+**Add a lead**
+
+1. Go to **Sales → Leads** and click **New Lead**.
+2. Fill in the **Company**, the person's **First name**, **Last name**, **Email** and **Phone**, and where they came from (**Source**).
+3. Click **Add Lead**.
+
+Use **Search leads** (company, person or email) and the **Status** filter (**New**, **Working**, **Disqualified**, **Converted**) to find them.
+
+**Convert a lead into a deal**
+
+1. Open the lead and click **Convert**.
+2. Under **Client**, choose an existing client, or leave it on **New:** and the company name to make a new client (with the relationship *prospect*).
+3. Click **Convert**. Huxley creates the client if needed, a contact from the lead's person, and an opportunity, and opens the opportunity.
+
+**Disqualify a lead**
+
+Click **Disqualify**, say **Why** (for example "No budget"), and click **Disqualify**. To pick it up again later, set its **Status** back to **Working** and click **Save**.
+
+## Manage the pipeline
+
+**Sales → Pipeline** shows your open opportunities as a board, one column per stage. The header adds up the one-time value, the monthly recurring value and the weighted pipeline.
+
+- **Move a deal:** drag its card to another column.
+- **Close a deal:** drag it onto **Won** or **Lost**, pick a **Reason** and add a **Note**, then click **Save**. Reasons feed win and loss reporting.
+- **See a list:** click **List** to see opportunities of any status, with **Status** and search (name, client or number, such as `OPP-12`). Tick **Only mine** to see just your deals.
+
+<Screenshot alt="Sales → Pipeline board view: stage columns with opportunity cards, the totals line in the header, and the Board / List switch and New Opportunity button at the top" />
+
+**Create an opportunity**
+
+1. Click **New Opportunity** on **Sales → Pipeline**.
+2. Choose the **Client** and the **Stage**, then give it a **Name**, the **One-time value**, the **Monthly recurring** value and the **Expected close** date. Optionally set the **Owner**, **Contact**, **Source** and **Description**.
+3. Click **Create Opportunity**.
+
+**The opportunity page**
+
+- The stage strip across the top: click a stage to move the deal there. **Won** and **Lost** close it with a reason.
+- **Details**: change the fields and click **Save**.
+- **Value**: one-time, monthly, first year (one-time plus 12 months) and weighted.
+- **Scope of work**: **Open Scoping** (see below).
+- **Quotes**: the deal's quotes, and **New Quote**.
+- **History**: every stage change, by whom and when.
+- **Activity**: calls, meetings, tasks and notes (see [Log calls, meetings and tasks](#log-calls-meetings-and-tasks)).
+
+Three numbers on a deal:
+
+- **Probability %** comes from the stage, unless you type your own.
 - **Weighted value** is (one-time + 12 × monthly) × probability.
-- **Forecast** puts it in pipeline, best case or commit (or leaves it out).
+- **Forecast** puts the deal in **Pipeline**, **Best case** or **Commit**, or **Omitted** to leave it out of the forecast.
 
-## Scoping
+## Scope a deal before quoting {#scoping}
 
-An opportunity's **Open Scoping** opens a workspace where the work is scoped before it's quoted (ADR-072).
+Scoping writes down what the work is, before you price it. On an opportunity, click **Open Scoping**.
 
-1. **Start** with the kind of engagement: a project, a managed services onboarding, a migration or an assessment. Each has its own sections, for example objectives, in scope, out of scope, deliverables, assumptions, client responsibilities, acceptance criteria, timeline and change control.
-2. **Discovery:** add meeting notes, call transcripts, and documents' text, such as an RFP or a site survey.
-3. **Draft with AI** writes each section nobody has edited, using your AI provider through the **Presales scoping** pack (install it from **Packs** and switch on its workflow's trigger). It reads:
+1. **Start scoping:** pick the **Kind of engagement** (for example a project, a managed services onboarding, a migration or an assessment) and click **Start**. Each kind has its own sections, such as objectives, in scope, out of scope, deliverables, assumptions, client responsibilities, acceptance criteria, timeline and change control.
+2. **Discovery:** add what you've learned. Pick a **Kind** (**Note**, **Transcript** or **Document**), give it a **Title**, paste the text, and click **Add to Discovery**. Meeting notes, call transcripts and the text of an RFP or site survey all belong here.
+3. **Draft with AI** (optional) writes every section nobody has edited yet. It uses:
    - the discovery;
-   - the client's people, sites and devices in Huxley, and its agreements;
+   - the client's people, sites, devices and agreements in Huxley;
    - approved scopes of past won work of the same kind, for structure only.
 
-   It cites what it drew on, and it never invents facts: what it can't find out becomes an **open question** to ask the client. Sections you've written are left alone, and answered questions inform the next draft.
-4. **Edit** any section. It's yours from then on.
-5. **Approve** keeps the scope as a numbered version. A quote on the opportunity can **carry** an approved version (on the quote page). The client then sees it in the portal, signs it with the quote (it's part of what's agreed to), and it appears in the quote's PDF.
+   It cites what it drew on and never invents facts. Anything it can't find out becomes an **open question**.
+4. **Open questions:** type the client's **Answer** to each, or add your own under **Ask the client…**. Answers inform the next draft.
+5. **Edit** any section and click **Save**. A section you've edited is yours: the AI leaves it alone from then on.
+6. Click **Approve** to keep the scope as a numbered version under **Approved versions**.
 
-### Estimate and quote
+A quote can carry an approved version: the client then sees the scope in the portal, signs it along with the quote, and it's printed in the quote's PDF.
 
-Below the Scope of Work, the **Estimate** turns it into effort and things to buy (ADR-073):
+<Screenshot alt="The Scope of work page for an opportunity: the Discovery card with two sources, a drafted In scope section, the Open questions card, and the Draft with AI and Approve buttons at the top" />
 
-- **Work breakdown:** phases and tasks. Each task has a **role**: a catalog service priced per hour, such as *Engineer* at its hourly price. It also has **low, likely and high** hours, and the Scope of Work deliverable it serves. A task's expected hours are (low + 4 × likely + high) ÷ 6.
-- **Bill of materials:** catalog products with quantities, and how each quantity was arrived at (for example "one per user, 30 users"). An **alternate** becomes an option on the quote.
+### Estimate the work and build the quote
+
+Below the scope, the **Estimate** card turns it into effort and things to buy.
+
+- **Work breakdown:** phases and tasks. Each task has a **Role** (a catalog service priced per hour, such as *Engineer*), **Low**, **Likely** and **High** hours, and the **Deliverable** it serves. Expected hours are (low + 4 × likely + high) ÷ 6. Click **Save the Work Breakdown**.
+- **Bill of materials:** catalog **Products** with a **Quantity** and the **Basis** for it (for example "one per user, 30 users"). Tick **An alternate** to offer it as an option on the quote. Click **Save the Materials**.
 - **Risk** (low, medium or high) adds 10, 20 or 35% contingency to the hours.
-- **Estimate with AI** drafts both with the Presales scoping pack. The work breakdown comes from the Scope of Work, grounded in your project templates and the hours actually logged on past projects' tasks. The materials are sized from the client's environment and matched to your catalog. Rows you edited are kept.
-- **Build the Quote** makes a draft quote on the opportunity. It has labour lines per role (the hours with contingency, rounded up to the half hour, at the role's price), then the materials, and it carries the latest approved Scope of Work.
+- **Estimate with AI** drafts both. The work comes from the scope, your project templates and the hours actually logged on past projects. Materials are sized from the client's environment and matched to your catalog. Rows you've edited are kept.
 
-Once the deal is won and its order starts the project, **Estimate against actual** on the scoping page compares each task's estimated hours with the hours logged on it. Past projects' actual hours also inform the next estimate.
+Before you build the quote, the estimate lists what to settle: an unapproved scope or open questions, tasks without a priced role, materials not matched to the catalog, and deliverables no task serves.
 
-Before building, the estimate lists what to settle:
+Click **Build the Quote** to create a draft quote on the opportunity. It has a labour line per role (hours with contingency, rounded up to the half hour, at the role's hourly price), then the materials, and it carries the latest approved scope.
 
-- an unapproved scope, or open questions;
-- tasks without a priced role, or roles without an hourly price;
-- materials not matched to the catalog;
-- deliverables no task serves.
+Once the deal is won and its project is running, **Estimate against actual** on the scoping page compares each task's estimated hours with the hours logged on it.
 
-## Quotes
+## Build a quote
 
-**Sales → Quotes**, or **New Quote** on an opportunity, starts one. The quote page is the builder:
+Start a quote either from an opportunity (**New Quote** on its **Quotes** card) or from **Sales → Quotes → New Quote**: choose the **Client**, give it a **Title** and click **Start the Quote**.
 
-- **Add from the catalog** fills in the SKU, name, unit, cost and price; or add a **line** of your own, or a **section** heading. Lines can be one-time or recurring (monthly, quarterly, annual), with a quantity, unit price, discount and unit cost. Tick **Option** for something the client may take or leave; options count once the client takes them.
-- **Totals** update as you type: one-time, monthly, the first year (one-time + 12 months) and the **margin** on it. Options count once the client takes them.
-- **Save** keeps the quote. **Mark Sent** records that it went out and keeps what was sent as a **revision**. Changing a sent quote starts the next revision; send it again when it's ready.
-- **Accepted** or **Declined** records the client's answer: who, and the options taken or why not. Accepting wins its opportunity.
-- **PDF** downloads the quote with its sections, options and totals.
+The quote page is the builder:
 
-### Clients answer in the portal
+1. At the top, set the **Title**, **Valid until** date, and the contact it's **For**.
+2. Add lines:
+   - **Add from the catalog…** fills in the name, unit, cost and price from the [catalog](catalog.md).
+   - **Line** adds a line of your own; **Section** adds a heading.
+   - For each line set the **Billing** (one-time, monthly, quarterly or annual), **Qty**, **Unit price**, **Disc %** and **Unit cost**. Use the arrows to reorder lines.
+   - Tick **Option** for something the client may take or leave. Options count in the totals only once the client takes them.
+3. Under **Wording**, write an **Introduction** and **Terms** for the client.
+4. Under **Scope of work**, choose which approved scope version the quote **Carries**, if any.
+5. Click **Save**. **Totals** show one-time, monthly, first year and **Margin** as you type.
 
-A sent quote shows in the client portal under **Quotes** for its contact, and for the company's approvers and admins (ADR-065). They see it as sent, without costs, tick the options they want, type their name, **sign** on the pad and accept, or decline and say why. The quote's page then shows the signature, who signed, when, from where, and a fingerprint (SHA-256) of the revision they agreed to. Accepting wins the opportunity. A quote past its *valid until* date can't be accepted.
+<Screenshot alt="A draft quote in the builder: a section heading, three catalog lines and one optional line ticked as Option, the Totals card with One-time, Monthly, First year and Margin, and the Save, PDF and Mark Sent buttons" />
 
-### Internal review
+**Send it**
 
-Review rules (below) decide which quotes need a second look before they go out: every quote, a margin below a percent, a first year above an amount, a line discounted more than a percent, a client's first quote, a product category, or an expression over the quote. A quote that matches one shows **Needs review** and why, and **Mark Sent** gives way to **Submit for Review** (ADR-066).
+1. Click **Mark Sent** once you've sent it (save first). Huxley keeps what was sent as a **revision**.
+2. **PDF** downloads the quote with its sections, options, totals and carried scope.
 
-- **Submit for Review** sends it to the rule's reviewers through the **Quote review** pack (install it from **Packs**, then switch on its workflow's trigger). Reviewers approve, **request changes** or reject on the quote page or under **Approvals**, with a comment; the quote's owner is told.
-- **Changed since the last review** lists the lines added, removed and changed, and the totals, so reviewers see only what's new.
-- Once approved, it can be sent. Changing it afterwards needs a new review.
-- **Send Without Approval** (administrators, `sales:review:override`) sends it anyway; the quote and the audit log record that.
-- **Comments** go on the whole quote or a line. **Mention someone** to tell them; reply in the thread, and **Resolve** it when settled. Commenting needs `sales:write`, or being a reviewer of the quote's open review; reading the quote isn't enough. Lines with open comments say so in the builder.
+Changing a sent quote and saving it starts the next revision. Send it again when it's ready. **Revisions** lists every version that went out. A draft that was never sent can be removed with **Delete This Draft**.
 
-## Activities
+**Record the client's answer**
 
-Leads and opportunities have an **Activity** card (ADR-070). **Log or Plan Something** adds:
+If the client answers outside the portal, click **Accepted** or **Declined** on a sent quote. Give the name of who **Accepted by** or **Declined by**, tick the **Options taken** (or say **Why** it was declined), and click **Save**. Accepting wins the opportunity and creates the [sales order](#deliver-an-order).
 
-- a **task**, with when it's due and who it's for (you, by default). Someone given a task is told.
-- a **call**, with how long it took and how it went.
-- a **meeting**, with when it is; tick *It's happened* once it has.
-- a **note**.
+### The client accepts in the portal
 
-Open tasks sit at the top until they're marked **Done**. **Sales → Activities** lists your tasks and meetings: overdue, today and coming up, plus what you finished lately.
+A sent quote appears in the [client portal](portal.md) under **Quotes** for the contact it's for, and for the company's approvers and admins. They see it without your costs, tick the options they want, type their name, sign on the pad and accept, or decline and say why.
 
-### Logging email
+The quote page then shows **Signed in the portal** (or **Declined in the portal**): who signed, when, from where, and a fingerprint (SHA-256) of the revision they agreed to. A quote past its **Valid until** date can't be accepted.
 
-Set a mailbox's **What it's for** to *Sales email* (**Settings → Mailboxes**), install the **Sales email logging** pack, and switch on its workflow's trigger. Then:
+## Get a quote reviewed {#internal-review}
 
-- **BCC the mailbox's address** on mail to clients and prospects, or point an IMAP or Microsoft 365 mailbox at it to sync.
-- Each message is filed as an email activity on every contact it's from or to, on the contact's client's most recently changed open opportunity, and on open leads with those addresses.
-- Addresses that match no one are left out, and a message is logged once.
-- A sales mailbox never opens tickets.
+Your administrator can set review rules, such as "margin below 20%" or "any line discounted more than 15%". A quote that matches one shows **Needs review** and why, and **Mark Sent** is replaced by **Submit for Review** in the **Review** card.
 
-## Forecast
+1. Save the quote and click **Submit for Review**. The rule's reviewers are told.
+2. Reviewers open the quote (or **Home → Approvals**) and choose **Approve**, **Request Changes** or **Reject**, with a comment. You're told the outcome.
+3. Once approved, **Mark Sent** comes back. Changing the quote afterwards needs a new review.
 
-**Sales → Forecast** shows a month, quarter or year. For each salesperson it shows, in first-year values (one-time plus twelve months of recurring):
+When a quote is reviewed again, **Changed since** shows only the lines and totals that changed, so reviewers don't start over.
+
+**Send Without Approval** lets someone with **override quote review** (`sales:review:override`) send it anyway, after confirming **Send Anyway**. The quote and the audit log record it.
+
+**Comments:** use the **Comments** card to comment on the whole quote or a line. **Mention someone…** to notify them, **Reply** in a thread, and **Resolve** it when it's settled. Commenting needs `sales:write`, or being a reviewer of the quote's open review.
+
+## Log calls, meetings and tasks
+
+Leads and opportunities have an **Activity** card.
+
+1. Click **Log or Plan Something**.
+2. Choose the **Kind**:
+   - **Task**: what to do, when it's **Due**, and who it's **For** (you by default). The person is told.
+   - **Call**: what it was about, how many **Minutes**, and **How it went**.
+   - **Meeting**: when it is. Tick **It's happened** once it has.
+   - **Note**: anything worth keeping.
+3. Save it.
+
+Open tasks stay at the top until you click **Done** (**Reopen** brings one back).
+
+**Sales → Activities** lists your own tasks and meetings: **Overdue**, **Today**, **Coming up** and **Done lately**.
+
+### Log email automatically {#logging-email}
+
+You can have emails with clients filed on their contacts and deals without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
+
+- **BCC the sales mailbox's address** on mail to clients and prospects. Or your administrator can sync a mailbox to it.
+- Each message is logged as an email activity on every contact it's from or to, on that client's most recently changed open opportunity, and on open leads with those addresses.
+- Addresses that match no one are ignored, and each message is logged once. A sales mailbox never opens tickets.
+
+## Check the forecast
+
+**Sales → Forecast** shows a **Month**, **Quarter** or **Year**; use the arrows to move between periods. For each salesperson, in first-year values:
 
 - **Quota:** what they're expected to win.
-- **Won:** deals won with their close in the period, and the percentage of quota.
-- **Commit**, **best case** and **pipeline:** open deals expected to close in the period, by forecast category. Best case includes commit, and pipeline includes both. Deals left out of the forecast don't count.
+- **Won:** deals won with a close date in the period, and the percentage of quota.
+- **Commit**, **Best case** and **Pipeline:** open deals expected to close in the period. Best case includes commit, and pipeline includes both. Deals marked **Omitted** don't count.
 - **Weighted:** the open deals' value times their probability.
+- **Open deals:** how many.
 
-Sales configurers (`sales:configure`) **set quotas** for a month or a quarter, from the forecast. Set them one way, monthly or quarterly, not both. A year shows the total of the quotas starting in it. The **Sales** dashboard (**Dashboards**) charts the pipeline and wins, and the `opportunities`, `quotes` and `sales_activities` sources are there for your own dashboards (see [Reporting data](analytics.md)) (ADR-071).
+**Set a quota** (needs **configure sales**, `sales:configure`): on a month or quarter, click **Set a Quota**, choose the **Salesperson**, enter the **First-year value to win**, and click **Save**. Set quotas monthly or quarterly, not both. A year shows the total of the quotas within it.
 
-## Orders
+For charts, open **Home → Reports & Dashboards** and the built-in **Sales** dashboard. See [Reports](reports.md).
 
-Accepting a quote, whether in Huxley or by the client signing in the portal, makes a **sales order** (SO-*n*) at the client, with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them; the quote links to its order (ADR-069).
+## Deliver an order
 
-The order page shows each line's state: short, on order, ready, delivered, or waiting for the agreement. From there:
+Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-*n*) with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them (filter by **Status** and **Client**), and the quote links to its order.
 
-- **Set aside stock** allocates what's in stock for the one-time product lines. It draws from the nearest organization above the client that stocks the product, and from the locations with the most first. This takes `inventory:write`.
-- **Order what's short** drafts purchase orders, one per vendor, for what's still missing. The lines are bought for the order and set aside for it when they arrive. Products whose catalog vendor matches no vendor are listed so you can order them by hand. This takes `procurement:write`; see [Purchasing](purchasing.md).
-- **Deliver what's ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with the order.
-- **Make the Agreement** hands the recurring lines to a new agreement for the client, as its billing lines. The agreement starts as a draft, unless you make it active. This takes `agreement:manage`.
-- **Start a Project** creates the client's project. With a project template picked, it's laid out from the template. Without one, it's laid out from the opportunity's scoped work breakdown: its phases, its tasks with their expected hours (with contingency), and its milestones. This takes `project:manage`.
+The order page shows each line: how much is **Set aside**, **On order** and **Delivered**, and its **State**. From there:
 
-When every line is delivered, the order is **fulfilled**, and `sales_order.fulfilled` is raised for billing. **Close** it then. **Cancel Order** works on an open order nothing has been delivered from. It gives back the stock set aside for it; purchase orders made for it stay as they are.
+- **Set aside stock** reserves what's in stock for the product lines. It takes from the nearest organization above the client that stocks the product, starting with the locations that hold the most. Needs **move stock** (`inventory:write`).
+- **Order what's short** drafts purchase orders, one per vendor, for what's still missing. When they arrive, the parts are set aside for this order. Products whose catalog vendor matches no [vendor](vendors.md) are listed so you can order them yourself. Needs **write purchase orders** (`procurement:write`). See [Purchasing](purchasing.md).
+- **Deliver what's ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with it.
+- **Make the Agreement** turns the recurring lines into a new [agreement](agreements.md) for the client: give it a **Name** and **Starts** date and click **Make It**. Needs **manage agreements** (`agreement:manage`).
+- **Start a Project** creates the client's [project](projects.md): give it a **Name**, optionally choose a template **From template**, set **Starts**, and click **Start It**. Without a template, the project is laid out from the opportunity's work breakdown: phases, tasks with expected hours, and milestones. Needs **manage projects** (`project:manage`).
 
-## Settings
+When every line is delivered, the order is **Fulfilled**. Click **Close** to finish it.
 
-**Settings → Sales Pipeline** (`sales:configure`) keeps the stages (order, kind and chance of winning), the reasons deals are won and lost, and the **quote review** rules with who reviews each (`role:<key>`, `team:<id>` or `user:<id>`). A stage with open opportunities can't be removed until they move.
+**Cancel Order** works on an open order nothing has been delivered from. Say **Why** and confirm. Stock set aside for it is released; purchase orders made for it stay as they are.
 
-The same page keeps the **Lead and Opportunity Sources** list: the choices offered for a lead's or an opportunity's source. Renaming one renames it on the leads and opportunities that use it; removing one leaves their value alone (it shows as *not on the list*). The API is `/api/v1/picklists/sales-sources`.
+<Screenshot alt="A sales order page: the Lines table with Set aside, On order, Delivered and State columns, and the Set aside stock, Order what's short, Deliver what's ready, Make the Agreement and Start a Project buttons" />
 
-## Events
+## For administrators
 
-`sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`, `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`, `sales.activity.created`, `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed` and `sales_order.cancelled`, for workflows: tell the account manager when a deal is won, start onboarding, post to a channel.
+**Turn the module on:** **Settings → Modules**, **Sales and quoting**.
+
+**Settings → Sales Pipeline** (needs **configure sales**, `sales:configure`):
+
+- **Stages:** **New Stage** adds one with a **Name**, a **Kind** (**Open (worked)**, **Won** or **Lost**) and a **Chance of winning %**. Use the arrows to reorder. A stage with open opportunities can't be removed until they move.
+- **Why deals are won** and **Why deals are lost:** the reasons offered when a deal closes.
+- **Quote review:** **New Rule** sets when a quote needs review and who reviews it. **Needs review when** is one of **Every quote**, **Margin below (%)**, **First year above (amount)**, **A line discounted more than (%)**, **The client's first quote**, **Includes a product category** (list **Categories** separated by commas) or **An expression is true** (an [expression](expressions.md) over the quote). **Reviewed by** takes `role:<key>`, `team:<id>` or `user:<id>`, separated by commas; the first decision counts. Without a matching rule, quotes go straight out.
+- **Lead and Opportunity Sources:** the choices for a lead's or opportunity's **Source**. Renaming one renames it on the leads and opportunities that use it. Removing one leaves their value alone (it shows as not on the list).
+
+**Packs that power sales automation** (install them from **Settings → Packs**, then switch on each pack's workflow trigger; see [Packs](packs.md)):
+
+- **Quote review** runs the review when a quote is submitted.
+- **Presales scoping** runs **Draft with AI** and **Estimate with AI**. It needs an AI provider set up under **Settings → AI**.
+- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and deals**, then install the pack and switch on its trigger.
+
+**Permissions**
+
+| Permission | What it allows |
+| --- | --- |
+| `sales:read` | See leads, opportunities, the pipeline, quotes, orders and the forecast. Read-only users have it. |
+| `sales:write` | Capture and work leads, convert them, and create, change and move opportunities, quotes and orders. |
+| `sales:configure` | Keep stages, win and loss reasons, review rules and quotas. |
+| `sales:review:override` | Send a quote that needs review without an approved review. It's recorded. |
+| `cost:read` | See costs and margins on quotes, orders and estimates. Without it, saving a quote keeps each line's cost as it was, and a new catalog line takes the catalog cost. |
+
+## Technical details
+
+**API** (see the [API reference](https://docs.usehuxley.io/api/reference/)):
+
+- Leads: `/api/v1/leads`, with `POST /{id}/convert` and `POST /{id}/disqualify`.
+- Opportunities: `/api/v1/opportunities`, with `POST /{id}/move` and `GET /{id}/history`.
+- Quotes: `/api/v1/quotes`, with `/{id}/send`, `/{id}/decision`, `/{id}/revisions`, `/{id}/pdf`, `/{id}/signature`, `/{id}/review` and `/{id}/comments`.
+- Sales orders: `/api/v1/sales-orders`, with `/{id}/allocate`, `/{id}/purchase`, `/{id}/fulfil`, `/{id}/agreement`, `/{id}/project`, `/{id}/close` and `/{id}/cancel`.
+- Pipeline settings: `/api/v1/sales/stages`, `/api/v1/sales/reasons`, `/api/v1/sales/review-rules`, `/api/v1/sales/forecast` and `/api/v1/sales/quotas`. Sources: `/api/v1/picklists/sales-sources`.
+
+**Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
+
+- Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
+- Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
+- Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
+- Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
+
+**Reporting data:** the `opportunities`, `quotes` and `sales_activities` sources are available for your own reports and dashboards. See [Reporting data](analytics.md).

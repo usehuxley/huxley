@@ -1,136 +1,224 @@
 # Invoicing
 
-The billing module turns what Huxley tracks into invoices (ADR-075). Huxley decides **what to bill**. Your accounting system remains the record for posted invoices, payments and tax.
+Invoicing turns the work Huxley tracks into invoices: billable time, delivered products, recurring agreement fees, project fees and billable expenses. Huxley works out **what to bill** and drafts the invoices for you to check. Your accounting system ([QuickBooks Online](quickbooks.md) or [Xero](xero.md)) stays the record for posted invoices, payments and tax.
+
+**Who this is for:** billing and finance staff who run billing each period, check and approve invoices, and follow up on what clients owe.
+
+**Before you start:**
+
+- The **Invoicing** module must be on. It needs **Contracts** and **Clients** on too.
+- To see billing you need **view billing** (`billing:read`). To run billing and edit invoices you need **run billing** (`billing:write`). To approve invoices you need **approve invoices** (`billing:approve`).
+- An administrator should have set your rate, currency and payment terms (see [For administrators](#for-administrators)), and set up [agreements](agreements.md) for clients on managed plans.
+
+## The billing cycle at a glance
+
+1. **Run billing** for a period. Huxley makes a **draft invoice** for each client you pick. Nothing is sent.
+2. **Check the drafts**: fix descriptions or prices, add lines, hold any you're unsure of.
+3. **Review**, where your rules ask for it: a colleague approves the invoice before it can go out.
+4. **Approve** the invoices. Huxley sets the issue and due dates.
+5. **Sync** them to your accounting system, which marks them sent. Without accounting sync, mark them sent yourself.
+6. **Follow up** on what's owed under **Business → Billing → Accounting → Receivables**.
+
+<Video title="A billing run from start to finish" summary="60–90s: Business → Billing, pick last month as the Period, tick two clients, Bill 2 Clients, open a draft invoice, change a line's price and Save, Approve, then watch the Accounting card change from Syncing to Synced with an Open in QuickBooks link" />
 
 ## What gets billed
 
-A **billing run** looks at a period and finds, for each client:
+When you run billing for a period, Huxley gathers for each client:
 
-- **Time:**
-  - Billable time worked in the period, after agreement coverage. Covered time isn't billed; overage and time outside coverage are.
-  - The rate is the agreement's, or your **default hourly rate**.
-  - A ticket's time at one rate becomes one line, and so does a [development story's](development.md#time-and-billing) (`DEV-<n> <title>`).
-  - Time on fixed-fee or milestone projects isn't billed hourly. Time on a not-to-exceed project stops at its cap.
+- **Time**
+  - Billable time worked in the period, after [agreement](agreements.md) coverage. Covered time isn't billed; overage and work outside coverage are.
+  - Charged at the agreement's rate, or your **Default hourly rate** when no agreement prices it.
+  - Time on one ticket at one rate becomes one line. So does time on a [development story](development.md#time-and-billing) (`DEV-<n> <title>`).
+  - Time on fixed-fee or milestone projects isn't billed by the hour. Time on a not-to-exceed project stops at its cap.
   - With **Bill only time on approved timesheets** on, only approved weeks count.
-- **Products:** sales order lines delivered in full.
-- **Recurring charges:**
-  - Active agreements' lines, for each calendar month, quarter or year that starts in the period.
-  - The month an agreement starts in is prorated by days ("16 of 31 days"), as is the month it ends in.
-- **Projects:**
-  - A fixed-fee project's fee, once the project is completed.
-  - A milestone project's milestones, once reached, each at its amount.
-  - Set fees and milestone amounts on the project page, in its **Billing** card.
-- **Expenses:** approved billable expenses, marked up, one line each. Those on fixed-fee or milestone projects are in the fee. See [Expenses](./expenses.md).
+- **Products:** sales order lines that have been delivered in full.
+- **Recurring charges:** each active agreement's recurring lines, for every month, quarter or year that starts in the period. The first and last months of an agreement are prorated by days (for example "16 of 31 days").
+- **Projects:** a fixed-fee project's fee once the project is completed, and a milestone project's milestones once reached. Set these in the project's **Billing** card (see [Projects](projects.md)).
+- **Expenses:** approved billable expenses, with their markup, one line each. Expenses on fixed-fee or milestone projects are part of the fee. See [Expenses](expenses.md).
 
-Each source is billed once. Voiding an invoice makes its sources billable again.
+Each thing is billed once. Voiding an invoice makes everything on it billable again.
 
-## Billing runs
+## Run billing
 
-**Business → Billing** shows what's unbilled in a period, by client: time, products, recurring and projects. Tick clients and choose **Bill**, or bill everyone. Each client gets a **draft invoice** in each currency, and nothing is sent yet.
+1. Go to **Business → Billing**. The page lists, by client, what's ready to bill: **Time**, **Products**, **Recurring**, **Projects**, **Expenses** and the **Total**.
+2. Set the **Period** filter to the dates you're billing. If you bill for more than one provider, pick it with **Provider**. **Search clients** narrows the list.
+3. Tick the clients to bill, then click **Bill 2 Clients** (the number follows your choice). With none ticked, the button bills every client in the list: it reads **Bill Everyone**, or **Bill 5 Clients** when you've searched or filtered.
+4. Huxley makes a draft invoice for each client, one per currency, and lists the run under **Billing runs**.
 
-## Invoices
+To see a run's invoices later, click **Invoices** next to it under **Billing runs**.
 
-**Business → Billing → Invoices** lists them. A draft invoice can be:
+<Screenshot alt="Business → Billing: the Period filter set to last month, a table of clients with Time, Products, Recurring, Projects, Expenses and Total columns and two rows ticked, the Bill 2 Clients button, and the Billing runs card below" />
 
-- **edited:** change descriptions, quantities and prices, or add lines. Lines changed by hand are flagged. Removing a line makes what it billed billable again.
-- **held**, with a reason. A held invoice can't be approved until it's released.
-- **approved** (`billing:approve`). The issue date is set, and the due date follows your **payment terms**.
-- **voided**, which makes what it billed billable again.
+## Check and edit a draft invoice
 
-An approved invoice is **marked sent**, by hand for now (accounting sync comes next), and is then locked. To correct one that's gone out, make a **credit memo**. It negates the lines you pick (all, by default) and goes through the same approval.
+Open **Business → Billing → Invoices** and click an invoice. Filter the list by status (**Draft**, **Approved**, **Sent** or **Void**) and click **Search**.
 
-Every invoice has a **PDF**.
+On a draft you can:
 
-## Review
+- **Edit lines:** change a line's description, quantity or price, or click **Line** to add one, then click **Save**. Lines you change by hand are flagged. Removing a line makes what it billed billable again.
+- **Hold** it: click **Hold**, say **Why**, and click **Hold**. A held invoice can't be approved until you click **Release**.
+- **Void** it: makes everything it billed billable again.
+- **Comment** in the **Comments** card, on the whole invoice or on one line. Pick someone in **Mention someone…** to tell them. Resolve a thread once it's settled.
+- Download the **PDF**.
 
-No invoice goes to a client or the accounting system until it's approved. **Review rules** decide which invoices need an internal review first, and who reviews them. Out of the box, an invoice with a line **changed by hand** needs review by administrators. Other rules can match:
-- every invoice;
-- a total above an amount;
-- a total that moved more than a percent from the client's last invoice;
-- a client's first invoice;
-- credit memos;
-- an expression over the invoice, e.g. `invoice.total | float > 10000`.
+<Screenshot alt="A draft invoice page: the client's name and Draft badge at the top with the PDF, Save, Hold, Approve and Void buttons, the editable lines table with one line marked as changed by hand, the Review card saying it needs review because a line was changed, and the Comments card" />
 
-Keep rules in **Settings → Billing** (`billing:configure` at the top).
+## Get an invoice reviewed
 
-A draft that needs review shows why on its page. **Submit for Review** sends it to the **Invoice review** workflow; install the pack from **Packs** first. The reviewers approve it, ask for changes or reject it, and an approved review approves the invoice. Whoever submitted it is told.
+Your administrator can set **review rules** that decide which invoices need a colleague's review before they're approved. Out of the box, an invoice with a line changed by hand needs review by administrators.
 
-When an invoice changes after review, it needs a new one, and the reviewer sees what changed since the last decision. Someone with `billing:review:override` can approve an invoice without review. The override is recorded and shown on the invoice.
+When a draft needs review, its **Review** card says why.
 
-Comment on the invoice or on a line, and **@mention** people to tell them. Resolve a thread once it's settled. Commenting needs `billing:write`, or being a reviewer of the invoice's open review.
+1. Save any changes first.
+2. Click **Submit for Review**. Huxley sends it to the reviewers the rule names.
+3. Each reviewer opens the invoice, optionally writes a comment, and clicks **Approve**, **Request Changes** or **Reject**. An approved review approves the invoice. You're told the outcome.
 
-### Approving a run
+If the invoice changes after a decision, it needs a new review, and the reviewer sees what changed since. Someone with **approve without review** (`billing:review:override`) can click **Approve Without Review**. That's recorded and shown on the invoice.
 
-On a run's invoices (**Billing runs → Invoices**), **Approve the Run** approves every draft that needs no review. Invoices on hold or needing review are listed as exceptions. Optionally, those that need review are submitted for review in the same pass.
+## Approve invoices
 
-## Accounting sync
+- **One invoice:** open it and click **Approve**. The issue date is set to today and the due date follows your payment terms. A held invoice, or one that still needs review, can't be approved.
+- **A whole run:** open the run's invoices from **Billing runs** and click **Approve the Run**. Every draft that needs no review is approved. Invoices on hold or needing review are listed as exceptions. Leave **Submit those that need review** ticked to send those for review in the same step.
 
-Approved invoices and credit memos go to your accounting system (ADR-077). Huxley prepares each one with your matches. The accounting system's pack ([QuickBooks Online](./quickbooks.md) or [Xero](./xero.md)) creates it there through a system workflow, so other systems can be added the same way.
+## Send invoices
 
-1. Install the pack from **Packs** at your MSP, connect it, and run its **Fetch lists** workflow once. After that it runs nightly.
-2. In **Settings → Billing → Accounting sync**, set the accounting system (`quickbooks` or `xero`). Choose whether invoices sync **as soon as they're approved**, or only when you sync them.
-3. In **Business → Billing → Accounting**, match:
-   - **customers:** each client (a client without its own match uses the nearest client above it);
-   - **items:** products, kinds of line (time, recurring, project, product, manual) and a **default item** for the rest;
-   - **tax codes:** each tax code on your lines, and one for lines without a code;
-   - **classes** (tracking categories in Xero): a default, or per client. Optional.
+If your accounting sync is set up, approved invoices go to your accounting system: either straight away, or when you click **Sync Now** in the invoice's **Accounting** card. Once synced, the invoice is marked sent.
 
-The choices come from the lists the pack fetched. Without them, type the ID.
+Without accounting sync, send the PDF yourself and click **Mark Sent**. A sent invoice is locked.
 
-An invoice with an unmatched client or item fails straight away, saying what to match. The invoice page's **Accounting** card shows each invoice's sync: syncing, synced (with its number there and a link to open it), or failed (with the accounting system's reason).
+## Correct a sent invoice
 
-Failed syncs are listed under **Accounting → Sync errors**. Fix the cause and **Retry**. Once synced, an approved invoice is sent.
+You can't edit an invoice that's gone out. Make a credit memo instead:
 
-Events: `invoice.sync_requested` (the prepared invoice, for sync packs), `invoice.synced` and `invoice.sync_failed`. A sync pack's workflow reports back with `core.invoice.sync_result`.
+1. Open the invoice and click **Credit Memo**.
+2. Under **Lines to credit (none: all)**, tick the lines to reverse, or tick none to credit the whole invoice.
+3. Say **Why** and click **Make the Credit Memo**.
 
-### Payment status and credit hold
+The credit memo is a new draft that goes through the same review and approval as an invoice.
 
-Each pack's **Update invoice status** workflow runs hourly. It reads what's due and paid on synced invoices that aren't paid yet (ADR-078):
-- Paid invoices raise `invoice.paid`.
-- The invoice page shows what's still owed.
-- The first check also fetches the client's view-and-pay link, for the portal.
+## Accounting sync {#accounting-sync}
 
-Each client's balance, overdue amount and oldest overdue invoice are kept up to date and listed under **Accounting → Receivables**.
+Approved invoices and credit memos are created in your accounting system by its pack: [QuickBooks Online](quickbooks.md) or [Xero](xero.md). Follow that page to connect it first. Then:
 
-To put clients on **credit hold**, set either threshold under **Settings → Billing → Accounting sync**:
-- days an invoice can be overdue;
-- an overdue total.
+1. In **Settings → Billing → Accounting sync**, set the **Accounting system** to `quickbooks` or `xero`. Leave **On** ticked, and tick **Sync each invoice as soon as it's approved** if you want that; otherwise you sync each one with **Sync Now**.
+2. Go to **Business → Billing → Accounting** and match things in the **Matching** card:
+   - **Customers:** each client to its customer. A client without its own match uses the nearest client above it.
+   - **Items:** products and kinds of line (time, recurring, project, product, expense, manual) to items, plus **Anything else (the default item)**.
+   - **Tax codes:** each tax code on your lines, plus **Lines without a tax code**.
+   - **Classes** (tracking categories in Xero): optional, per client or **Every client (the default class)**.
+   - **People (suppliers)** and **Expense accounts:** for paying back [expenses](expenses.md#paying-expenses-back).
+3. Pick each match from the list and click **Save**. The lists come from the pack's **Fetch lists** workflow; if a list is empty, run that workflow, or type the ID.
 
-Passing either raises `company.credit_hold` for your workflows: flag the client's tickets, tell the account manager, or hold new orders. Getting back under raises `company.credit_hold_released`.
+<Screenshot alt="Business → Billing → Accounting: the line 'Approved invoices sync to quickbooks as soon as they are approved', and the Matching card on its Customers tab, each client with a dropdown of QuickBooks customers and a Save button" />
 
-Workflows read status with `core.invoice.unpaid` and record it with `core.invoice.status`.
+### Follow an invoice's sync
 
-### In the client portal
+The invoice's **Accounting** card shows **Syncing**, **Synced** (with the number in your accounting system and an **Open in** link), or **Sync failed** with the accounting system's reason.
 
-Client approvers and admins see **Invoices** in the portal. They see what's gone out and its state (due, overdue, paid, or credit), and can download each as a PDF. When the accounting system has a pay link, there's a **Pay** button.
+An invoice with an unmatched client or item fails straight away and says what to match.
 
-## Reporting
+### Fix sync errors
 
-The prebuilt **Finance** dashboard shows:
-- what was billed in the range, per month, by kind of line and by client;
+Failed invoices are listed under **Business → Billing → Accounting → Sync errors**, and the **Accounting** button on **Business → Billing** shows how many there are.
+
+1. Read the reason, for example a missing match or "Duplicate Document Number Error".
+2. Fix the cause: add the match, or correct it in the accounting system.
+3. Click **Retry**, or **Retry the Sync** on the invoice.
+
+## Payment status and credit hold {#payment-status-and-credit-hold}
+
+Each accounting pack checks every hour what's still owed on synced invoices that aren't paid:
+
+- The invoice's **Accounting** card shows what's due, or that it's **Paid** and when.
+- **Business → Billing → Accounting → Receivables** lists each client's balance, how much is overdue and their oldest overdue invoice.
+- The first check also fetches the client's view-and-pay link for the client portal.
+
+### Credit hold
+
+To flag clients who fall behind, set either threshold in **Settings → Billing → Accounting sync**:
+
+- **Credit hold after (days overdue)**: a client with an invoice this late goes on credit hold.
+- **Or when overdue passes**: an overdue total.
+
+Leave both empty for no credit holds. When a client goes on hold, Huxley sends the `company.credit_hold` event, and `company.credit_hold_released` once they're back under. Use workflows to act on it: flag the client's tickets, tell the account manager or hold new orders.
+
+## What clients see in the portal
+
+With the client portal on, client approvers and admins see **Invoices** in the [portal](portal.md): what's been sent, whether it's **Due**, **Overdue**, **Paid** or a **Credit**, and a **PDF** of each. When your accounting system provides a pay link, there's a **Pay** button.
+
+## Reports
+
+The prebuilt **Finance** dashboard, under **Home → Reports & Dashboards**, shows:
+
+- what was billed in the range, by month, kind of line and client;
 - what's owed and overdue, with aging;
 - how much billable time has been billed.
 
-Build your own from the `invoices` and `invoice_lines` sources. `time_entries` has a `billed` field.
+Build your own from the `invoices` and `invoice_lines` sources. The `time_entries` source has a `billed` field. See [Reports](reports.md).
 
-## Settings
+## For administrators
 
-**Settings → Billing** (`billing:configure`), per provider, sets:
-- the default hourly rate;
-- the currency;
-- payment terms in days;
-- whether only approved timesheets are billed.
+### Billing settings
 
-## Events
+In **Settings → Billing** (needs **keep billing settings**, `billing:configure`), for each provider:
 
-`invoice.approved`, `invoice.sent` and `invoice.voided`, for workflows. For review: `invoice.submitted_for_review` (with the reasons, the reviewers, what changed and the client's previous total), `invoice.review_approved`, `invoice.changes_requested` and `invoice.rejected`. The `core.invoice.review` step records a decision.
+- **Default hourly rate**: for time no agreement prices.
+- **Currency**.
+- **Payment terms (days)**: invoices are due this many days after they're approved.
+- **Bill only time on approved timesheets**.
 
-## Permissions
+The same page holds **Accounting sync** (above) and **Invoice review**.
+
+### Invoice review rules
+
+Review rules are kept at the top organization. In **Settings → Billing → Invoice review**, click **New Rule**:
+
+1. Give it a **Name**.
+2. Choose when an invoice **Needs review when**: **A line was changed by hand**, **Every invoice**, **Total above (amount)**, **Total moved more than (%) from the client's last**, **The client's first invoice**, **Credit memos**, or **An expression is true** (for example `invoice.total | float > 10000`).
+3. Fill in the **Amount**, **Percent** or **Expression** if the rule needs one.
+4. Under **Reviewed by**, list reviewers as `role:<key>`, `team:<id>` or `user:<id>`, separated by commas. The first decision counts.
+5. Click **Save**.
+
+Reviews run through the built-in **Invoice review** pack. Install it under **Settings → Packs → Built-in packs**: click **Review** next to it, then **Install**. See [Packs](packs.md).
+
+### Permissions
 
 | Permission | What it allows |
 | --- | --- |
-| `billing:read` | See invoices, runs, what's unbilled and receivables. |
-| `billing:write` | Run billing, edit, hold, void and mark invoices sent, and make credit memos. |
+| `billing:read` | See invoices, billing runs, what's unbilled and receivables. |
+| `billing:write` | Run billing, edit, hold, void and mark invoices sent, sync them, and make credit memos. |
 | `billing:approve` | Approve invoices. |
 | `billing:review:override` | Approve an invoice that needs review without one (recorded). |
-| `billing:configure` | Keep billing settings and accounting matches, and at the top, the review rules. |
+| `billing:configure` | Keep billing settings and accounting matches, and, at the top organization, the review rules. |
+
+Commenting on an invoice needs `billing:write`, or being a reviewer of its open review.
+
+## Technical details
+
+### Events
+
+For workflows:
+
+- `invoice.approved`, `invoice.sent`, `invoice.voided`.
+- Review: `invoice.submitted_for_review` (with the reasons, the reviewers, what changed and the client's previous total), `invoice.review_approved`, `invoice.changes_requested`, `invoice.rejected`. The `core.invoice.review` step records a decision.
+- Accounting sync: `invoice.sync_requested` (the prepared invoice, for sync packs), `invoice.synced`, `invoice.sync_failed`. A sync pack reports back with the `core.invoice.sync_result` step.
+- Payment status: `invoice.paid`, `company.credit_hold`, `company.credit_hold_released`. Workflows read unpaid invoices with `core.invoice.unpaid` and record status with `core.invoice.status`.
+
+Any accounting system can be added the same way: a pack whose workflow handles `invoice.sync_requested` and reports back with `core.invoice.sync_result`, and whose target name you set as the **Accounting system**.
+
+### API
+
+See the [API reference](https://docs.usehuxley.io/api/reference/). The main endpoints:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/billing/unbilled` | What's ready to bill in a period. |
+| `GET`, `POST /api/v1/billing/runs` | List billing runs, or run billing. |
+| `POST /api/v1/billing/runs/{id}/approve` | Approve a run. |
+| `GET /api/v1/invoices`, `GET`, `PUT /api/v1/invoices/{id}` | List, read and edit invoices. |
+| `POST /api/v1/invoices/{id}/approve`, `/hold`, `/void`, `/sent`, `/credit`, `/sync`, `/review` | Act on an invoice. |
+| `GET /api/v1/invoices/{id}/pdf` | The invoice as a PDF. |
+| `GET`, `PUT /api/v1/billing/settings`, `/billing/sync-settings` | Billing and accounting sync settings. |
+| `/api/v1/billing/review-rules` | Review rules. |
+| `/api/v1/billing/mappings`, `/billing/mappings/options` | Accounting matches and the lists to pick from. |
+| `GET /api/v1/billing/sync-queue`, `/billing/receivables` | Sync errors and receivables. |

@@ -1,37 +1,83 @@
 # Product catalog
 
-The **Catalog** (the `contracts` module) holds what you sell: products, services, and bundles of them, with costs and prices. [Agreements](agreements.md) bill them as recurring lines, and quotes and invoices will build on it. Turn the module on under **Settings → Modules**.
+The **Catalog** is the list of what you sell: products, services and bundles of them, each with a cost and a price. Quotes, estimates, agreements, invoices and inventory all pick items from it, so you type each one once.
 
-## Products, services and bundles
+**Who this is for:** salespeople and anyone who picks items for quotes, and the people who keep prices and costs up to date.
 
-Each item has:
+**Before you start**
 
-- **A SKU**, unique within its organization (in any case): letters, digits, dots, dashes, slashes or underscores.
-- **A name and description**, an optional **category**, **vendor** and **manufacturer part number**.
-- **A unit**: what one of it is, such as `each`, `hour`, `month`, `user` or `device`.
-- **Cost and price**, in a **currency** (three letters, default `USD`).
-- **Billing**: one time, monthly, quarterly or annual.
-- Whether it's **taxable**, and whether it's **offered**.
+- The **Contracts** module must be on (it holds the catalog and agreements). It needs **Clients and contacts**.
+- To see the catalog you need **view the catalog** (`catalog:read`). Technicians and read-only users have it.
+- To add and change items you need **manage the catalog** (`catalog:manage`).
+- To see costs you need **see costs** (`cost:read`). Without it, the **Cost** column and field are hidden.
 
-A **bundle** lists other products and services of its organization (not other bundles), each with a quantity. Give it its own price, or leave the price empty and it shows what its components add up to.
+The catalog is under **Sales → Catalog**.
 
-**Retiring and deleting:** untick **Offered** to retire an item. Retired items are hidden unless you tick **Show retired**, but they stay on whatever already uses them. Only an item that no bundle contains can be deleted.
+<Screenshot alt="Sales → Catalog: the list of products with SKU, kind, price and cost columns, the Search the catalog box with the Kind, Category and Status filters, and the New Product button" />
 
-## Money
+## Find an item
 
-Amounts are kept exactly, as decimals with up to four places, each with its currency (design doc §8.11). The API takes amounts as strings (`"1149.00"`) or numbers. It answers with strings without trailing zeros (`"1149"`, `"22.5"`), which the app formats for display.
+Type part of the name, or the start of the SKU, into **Search the catalog**. Narrow the list with:
 
-## Permissions
+- **Kind**: **Product**, **Service** or **Bundle**.
+- **Category**: the categories your items use.
+- **Status**: **Offered** (the default), **Retired** or **All**.
 
-- `catalog:read` at an organization: see its catalog. Technicians and read-only users have it.
-- `catalog:manage`: add, change, retire and delete items.
-- `cost:read` at an organization: see costs there. Without it, products come without their cost (in the app and the API), and saving a product keeps its cost as it is. The built-in **Sales** role has it; technicians and read-only users don't.
+**Clear Filters** resets them.
 
-Changes are audited (`catalog_product.created`, `.updated` with cost, price and offered changes, `.deleted`).
+## Add a product or service
 
-## API
+1. Click **New Product**.
+2. Fill in:
+   - **Name** and **SKU**. The SKU must be unique within its organization (ignoring case) and may use letters, digits, dots, dashes, slashes and underscores.
+   - **Kind**: **Product** (something physical you might stock), **Service** (work or a subscription) or **Bundle**.
+   - **Organization**, if you keep catalogs for more than one.
+   - **Category**, **Vendor** and **Manufacturer part number** (all optional). The vendor is typed as text. When it matches the name of a vendor in the [vendors directory](vendors.md), low stock of the product is reordered from that vendor.
+   - **Unit**: what one of it is, such as `each`, `hour`, `month`, `user` or `device`.
+   - **Cost** and **Price**, and the **Currency** (three letters, `USD` by default).
+   - **Billing**: **One time**, **Monthly**, **Quarterly** or **Annual**.
+   - **Description**, and whether it's **Taxable**.
+3. Click **Save**.
 
-`/api/v1/catalog/products`:
+A service priced per hour, such as *Engineer*, can be used as a **role** in a sales estimate. See [Sales and quoting](sales.md#scoping).
+
+## Make a bundle
+
+A bundle groups other products and services, such as "New starter kit" made of a laptop, a licence and setup hours.
+
+1. Click **New Product** and choose the **Kind** **Bundle**.
+2. Under the components, choose a **Product** and its **Quantity**. Click **Add a Product** for each one more.
+3. Give the bundle its own **Price**, or leave the price empty to show what its components add up to.
+4. Click **Save**.
+
+A bundle can contain products and services of its own organization, but not other bundles.
+
+<Screenshot alt="The New product dialog with Kind set to Bundle, showing two component rows (Product and Quantity) and the Add a Product button" />
+
+## Change, retire or delete an item
+
+Click an item in the list to edit it, then click **Save**.
+
+- **Retire** an item you no longer sell: untick **Offered (untick to retire it)**. It drops out of the list (choose **Status: Retired** to see it) but stays on quotes, agreements and bundles that already use it.
+- **Delete** removes it for good. Only an item that no bundle contains can be deleted.
+
+## For administrators
+
+- Turn the catalog on under **Settings → Modules**, **Contracts**.
+- Give people who keep prices `catalog:manage`, and those who should see margins `cost:read` (the built-in **Sales** role has it).
+- Every change is in the audit log: `catalog_product.created`, `catalog_product.updated` (including cost, price and offered changes) and `catalog_product.deleted`.
+
+| Permission | What it allows |
+| --- | --- |
+| `catalog:read` | See the catalog. |
+| `catalog:manage` | Add, change, retire and delete items, with their costs and prices. |
+| `cost:read` | See costs. Without it, items come without their cost in the app and the API, and saving an item keeps its cost as it was. |
+
+## Technical details
+
+**Money:** amounts are stored exactly, as decimals with up to four places, each with its currency. The API accepts amounts as strings (`"1149.00"`) or numbers and returns strings without trailing zeros (`"1149"`, `"22.5"`).
+
+**API** (`/api/v1/catalog/products`; see the [API reference](https://docs.usehuxley.io/api/reference/)):
 
 - `GET` lists items, filtered by `q` (words in the name, or the start of the SKU), `kind`, `category`, `active` and `orgId`.
 - `POST` adds one: `{ "orgId", "product": { … } }`.
