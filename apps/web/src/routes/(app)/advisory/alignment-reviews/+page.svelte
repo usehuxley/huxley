@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { CircleDot, UserRound } from '@lucide/svelte';
 	import { Badge, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -23,9 +24,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Alignment reviews · Huxley</title>
-</svelte:head>
+<PageTitle title="Alignment reviews" />
 
 <div class="flex flex-col gap-5">
 	<div>

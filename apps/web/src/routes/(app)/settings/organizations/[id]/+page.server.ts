@@ -3,6 +3,7 @@ import { isApiProblem } from '@usehuxley/api-client';
 import { readFieldValues } from '#lib/fields/values.ts';
 import { formString } from '#lib/forms.ts';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
+import { forgetPlatformBranding } from '#lib/server/branding.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { itemTagAction } from '#lib/server/tags.ts';
 import { variableActions } from '#lib/server/variables.ts';
@@ -115,20 +116,23 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not save the setting.')
 			});
 		}
+		if (key.startsWith('platform.')) forgetPlatformBranding();
 		return { message: 'Setting saved.' };
 	},
 
 	clearSetting: async (event) => {
 		const form = await event.request.formData();
+		const key = formString(form, 'key');
 		const { error: problem, response } = await api(event).DELETE(
 			'/api/v1/orgs/{id}/settings/{key}',
-			{ params: { path: { id: event.params.id, key: formString(form, 'key') } } }
+			{ params: { path: { id: event.params.id, key } } }
 		);
 		if (response.status !== 204) {
 			return fail(response.status, {
 				message: problemMessage(problem, 'Could not reset the setting.')
 			});
 		}
+		if (key.startsWith('platform.')) forgetPlatformBranding();
 		return { message: 'Now inherited.' };
 	},
 

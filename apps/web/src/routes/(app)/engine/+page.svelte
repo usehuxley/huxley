@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowDownRight, ArrowUpRight, CircleAlert, Hourglass, Play } from '@lucide/svelte';
 	import { Card } from '@usehuxley/ui';
@@ -128,9 +129,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Engine overview · Huxley</title>
-</svelte:head>
+<PageTitle title="Engine overview" />
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are resolve() plus a query string -->
 <div class="flex flex-col gap-5">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
@@ -111,9 +112,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Profile · Huxley</title>
-</svelte:head>
+<PageTitle title="Profile" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex items-start justify-between gap-4">

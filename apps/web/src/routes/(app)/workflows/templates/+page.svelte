@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
@@ -9,9 +10,7 @@
 	let categories = $derived([...new Set(data.templates.map((t) => t.category))]);
 </script>
 
-<svelte:head>
-	<title>Templates · Workflows · Huxley</title>
-</svelte:head>
+<PageTitle title="Templates · Workflows" />
 
 <div class="flex flex-col gap-6">
 	<header>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { Badge, Card } from '@usehuxley/ui';
 	import { statusBadge } from '#lib/status.ts';
 	import type { PageProps } from './$types';
@@ -8,9 +9,7 @@
 	let badge = $derived(statusBadge(data.status));
 </script>
 
-<svelte:head>
-	<title>Platform Status · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Platform Status · Settings" />
 
 <Card title="Platform Status" description="Whether the API and its database are up.">
 	{#snippet actions()}

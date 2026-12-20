@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Check, Download, Pause, Plus, Send, Trash2 } from '@lucide/svelte';
@@ -106,9 +107,7 @@
 		'h-8 w-full rounded-control border border-border bg-surface px-2 text-sm text-fg disabled:border-transparent disabled:bg-transparent';
 </script>
 
-<svelte:head>
-	<title>{invRef(i.number)} · Invoices · Huxley</title>
-</svelte:head>
+<PageTitle title={`${invRef(i.number)} · Invoices`} />
 
 <div class="flex flex-col gap-5">
 	<div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -34,9 +35,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Knowledge · Huxley</title>
-</svelte:head>
+<PageTitle title="Knowledge" />
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -14,7 +15,7 @@
 	const today = new Date().toISOString().slice(0, 10);
 </script>
 
-<svelte:head><title>New project · Huxley</title></svelte:head>
+<PageTitle title="New project" />
 
 <div class="flex flex-col gap-4">
 	<div>

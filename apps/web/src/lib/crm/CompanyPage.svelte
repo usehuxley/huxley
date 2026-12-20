@@ -1,6 +1,7 @@
 <!-- A client's or a provider's page (the clients and providers routes share
      it): company details, contacts, sites and the modules' records. -->
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -108,9 +109,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>{data.org.name} · {noun}s · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.org.name} · ${noun}s`} />
 
 <div class="flex flex-col gap-6">
 	<div>

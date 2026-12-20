@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
@@ -39,9 +40,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>Huxley agent · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Huxley agent · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>

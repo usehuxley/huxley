@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -162,9 +163,7 @@
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 </script>
 
-<svelte:head>
-	<title>Integrations · Huxley</title>
-</svelte:head>
+<PageTitle title="Integrations" />
 
 {#snippet logo(i: { name: string; key: string }, size = 34)}
 	{@const b = badge(i)}

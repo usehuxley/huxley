@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
 	import { Server } from '@lucide/svelte';
@@ -8,9 +9,7 @@
 	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
 </script>
 
-<svelte:head>
-	<title>Script runners · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Script runners · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>

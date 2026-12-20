@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { platformName } from '#lib/platform.ts';
 	import { ErrorPage, HuxleyMark } from '@usehuxley/ui';
 </script>
 
@@ -9,7 +10,7 @@
 	message={page.error?.message}
 	reference={page.error?.errorId}
 	signIn="/login"
-	siteName="Huxley"
+	siteName={platformName()}
 >
 	{#snippet brand()}<HuxleyMark size={44} label="Huxley" />{/snippet}
 </ErrorPage>

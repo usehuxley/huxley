@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArticleBody, Badge, Button, Card } from '@usehuxley/ui';
@@ -15,9 +16,7 @@
 	let ended = $derived(a.expiresAt != null && new Date(a.expiresAt) <= new Date());
 </script>
 
-<svelte:head>
-	<title>{a.title} · Huxley</title>
-</svelte:head>
+<PageTitle title={a.title} />
 
 <div class="flex max-w-3xl flex-col gap-6">
 	<div>

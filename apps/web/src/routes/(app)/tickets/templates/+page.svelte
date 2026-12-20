@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -62,9 +63,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Ticket Templates · Huxley</title>
-</svelte:head>
+<PageTitle title="Ticket Templates" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-3">

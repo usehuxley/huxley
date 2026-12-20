@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
@@ -53,9 +54,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{data.dataset.name} · Datasets · Huxley</title>
-</svelte:head>
+<PageTitle title={`${data.dataset.name} · Datasets`} />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-start justify-between gap-3">

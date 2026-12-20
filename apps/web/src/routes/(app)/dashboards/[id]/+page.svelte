@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -39,7 +40,7 @@
 	}
 </script>
 
-<svelte:head><title>{data.dashboard.name} · Huxley</title></svelte:head>
+<PageTitle title={data.dashboard.name} />
 
 <div class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-end justify-between gap-3">

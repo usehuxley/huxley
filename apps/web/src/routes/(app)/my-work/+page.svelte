@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Card, EmptyState } from '@usehuxley/ui';
 	import TicketRows from '#lib/tickets/TicketRows.svelte';
@@ -10,9 +11,7 @@
 	let urgent = $derived(Object.values(work.attention).filter((why) => why !== 'new').length);
 </script>
 
-<svelte:head>
-	<title>My work · Huxley</title>
-</svelte:head>
+<PageTitle title="My work" />
 
 <div class="flex flex-col gap-6">
 	<div>

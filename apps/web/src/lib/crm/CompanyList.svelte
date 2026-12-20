@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Building2, Handshake, Plus } from '@lucide/svelte';
@@ -84,9 +85,7 @@
 		'border-b border-border px-2.5 py-2 text-xs font-bold whitespace-nowrap text-fg-subtle';
 </script>
 
-<svelte:head>
-	<title>{title} · Huxley</title>
-</svelte:head>
+<PageTitle {title} />
 
 <div class="flex flex-col">
 	<div class="mb-4 flex flex-wrap items-end gap-4">

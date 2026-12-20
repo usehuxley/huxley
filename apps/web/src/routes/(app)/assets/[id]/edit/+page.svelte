@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Card } from '@usehuxley/ui';
 	import AssetForm from '#lib/assets/AssetForm.svelte';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Edit {data.asset.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Edit ${data.asset.name}`} />
 
 <div class="flex flex-col gap-6">
 	<header>

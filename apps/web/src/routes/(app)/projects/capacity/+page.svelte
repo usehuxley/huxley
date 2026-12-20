@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { ChevronLeft, ChevronRight, TriangleAlert } from '@lucide/svelte';
 	import { Button, Card, EmptyState, Select } from '@usehuxley/ui';
@@ -23,7 +24,7 @@
 		capacity > 0 ? Math.min(100, (booked / capacity) * 100) : booked > 0 ? 100 : 0;
 </script>
 
-<svelte:head><title>Capacity · Projects · Huxley</title></svelte:head>
+<PageTitle title="Capacity · Projects" />
 
 <div class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-end justify-between gap-3">

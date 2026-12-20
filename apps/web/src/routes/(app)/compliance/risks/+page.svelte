@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Building2, CircleDot, Flame, Plus } from '@lucide/svelte';
@@ -68,9 +69,7 @@
 		t === 'success' || t === 'warning' || t === 'danger' || t === 'info' ? t : 'neutral';
 </script>
 
-<svelte:head>
-	<title>Risks · Huxley</title>
-</svelte:head>
+<PageTitle title="Risks" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

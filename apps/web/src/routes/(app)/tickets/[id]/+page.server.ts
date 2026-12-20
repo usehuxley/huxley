@@ -5,6 +5,7 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { actionsFor } from '#lib/forms/actions.server.ts';
 import { parseDuration } from '#lib/tickets/duration.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
+import { LAYOUT_KEY } from '#lib/tickets/layout.ts';
 import {
 	applyReading,
 	deleteExpense,
@@ -89,9 +90,11 @@ export const load: PageServerLoad = async (event) => {
 			params: { path: { id: event.params.id }, query: { limit: 5 } }
 		})
 	]);
-	const [parts, expenses] = await Promise.all([
+	const [parts, expenses, layout] = await Promise.all([
 		partsFor(event, 'ticket', event.params.id, user),
-		expensesFor(event, 'ticket', event.params.id, user)
+		expensesFor(event, 'ticket', event.params.id, user),
+		// How you lay out ticket pages (sc-184).
+		client.GET('/api/v1/me/ui-preferences/{key}', { params: { path: { key: LAYOUT_KEY } } })
 	]);
 	// A change ticket: its change details, the risk questions, its impact
 	// and the client's assets to pick from.
@@ -142,7 +145,8 @@ export const load: PageServerLoad = async (event) => {
 		similar: similar.data ?? null,
 		parts,
 		expenses,
-		escalation: await escalationFor(event, event.params.id)
+		escalation: await escalationFor(event, event.params.id),
+		layout: layout.data?.value ?? null
 	};
 };
 

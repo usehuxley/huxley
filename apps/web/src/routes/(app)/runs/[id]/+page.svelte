@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { tick } from 'svelte';
@@ -110,9 +111,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Run · {data.workflow?.name ?? 'Workflow'} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Run · ${data.workflow?.name ?? 'Workflow'}`} />
 
 <div class="flex flex-col gap-6">
 	{#if data.workflow}

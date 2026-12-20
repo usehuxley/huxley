@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, toast } from '@usehuxley/ui';
@@ -25,9 +26,7 @@
 	let body = $state('');
 </script>
 
-<svelte:head>
-	<title>EXP-{r.number} · Expense reports · Huxley</title>
-</svelte:head>
+<PageTitle title={`EXP-${r.number} · Expense reports`} />
 
 <div class="flex flex-col gap-5">
 	<div>

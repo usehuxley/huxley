@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
@@ -51,9 +52,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Dispatch · Huxley</title>
-</svelte:head>
+<PageTitle title="Dispatch" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">

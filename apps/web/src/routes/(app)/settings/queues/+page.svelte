@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	const DISPATCH = [
 		{ value: 'manual', label: 'Manual: someone picks them up', short: 'Manual dispatch' },
 		{ value: 'round_robin', label: 'Round-robin: members take turns', short: 'Round-robin' },
@@ -55,9 +56,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Service queues · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Service queues · Settings" />
 
 {#snippet dispatchField(id: string, value: string)}
 	<Field

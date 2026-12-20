@@ -23,26 +23,15 @@ test('responses carry a content security policy', async ({ request }) => {
 test('login page renders the sign-in form', async ({ page }) => {
 	await page.goto('/login');
 	// The heading is for screen readers only; nothing visible says "Sign In to Huxley".
-	await expect(page.getByRole('heading', { level: 1, name: 'Sign In to Huxley' })).toHaveClass(
+	// (Its name follows the platform branding: see branding.svelte.e2e.ts.)
+	await expect(page.getByRole('heading', { level: 1, name: /^Sign In to / })).toHaveClass(
 		/\bsr-only\b/
 	);
 	await expect(page.getByLabel('Email')).toBeVisible();
 	await expect(page.getByLabel('Password')).toBeVisible();
 });
 
-test('the favicon is the Huxley robot', async ({ page, request }) => {
-	await page.goto('/login');
-	const icons = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]');
-	const hrefs = await icons.evaluateAll((links) =>
-		links.map((l) => new URL((l as HTMLLinkElement).href).pathname)
-	);
-	expect(hrefs).toEqual(['/favicon-32x32.png', '/icon-192.png', '/apple-touch-icon.png']);
-	for (const href of [...hrefs, '/favicon.ico']) {
-		const response = await request.get(href);
-		expect(response.status(), href).toBe(200);
-		expect(response.headers()['content-type'], href).toMatch(/^image\//);
-	}
-});
+// The favicon and sign-in logo, default and rebranded: branding.svelte.e2e.ts.
 
 test('sign-in pages sit on the grid backdrop, in both themes', async ({ page }) => {
 	for (const scheme of ['light', 'dark'] as const) {

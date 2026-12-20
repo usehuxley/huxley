@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import NameKeyFields from '#lib/library/NameKeyFields.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -35,9 +36,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Widgets · Huxley</title>
-</svelte:head>
+<PageTitle title="Widgets" />
 
 <ItemList
 	noun={{ one: 'widget', many: 'widgets' }}

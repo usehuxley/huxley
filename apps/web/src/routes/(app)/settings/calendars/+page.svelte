@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
@@ -17,7 +18,7 @@
 	let current = $derived(data.settings ? `${data.settings.orgId}|${data.settings.connection}` : '');
 </script>
 
-<svelte:head><title>Calendars · Settings · Huxley</title></svelte:head>
+<PageTitle title="Calendars · Settings" />
 
 <div class="flex flex-col gap-4">
 	<Card

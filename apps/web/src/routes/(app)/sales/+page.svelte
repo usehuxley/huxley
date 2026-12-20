@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { deserialize, enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -75,9 +76,7 @@
 	const overdue = (d?: string | null) => !!d && d < new Date().toLocaleDateString('en-CA');
 </script>
 
-<svelte:head>
-	<title>Pipeline · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="Pipeline · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

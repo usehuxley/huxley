@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -27,9 +28,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>Security · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Security · Settings" />
 
 <div class="flex flex-col gap-6">
 	<p class="text-sm text-fg-muted">

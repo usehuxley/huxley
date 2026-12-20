@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArticleBody, Button, Card, Dialog, toast } from '@usehuxley/ui';
@@ -32,9 +33,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>{epic.name} · Epics · Huxley</title>
-</svelte:head>
+<PageTitle title={`${epic.name} · Epics`} />
 
 <div class="flex flex-col gap-5">
 	<header class="flex flex-col gap-2">

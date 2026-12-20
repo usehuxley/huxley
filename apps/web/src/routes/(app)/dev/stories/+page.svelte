@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button, EmptyState, Select } from '@usehuxley/ui';
@@ -26,9 +27,7 @@
 	);
 </script>
 
-<svelte:head>
-	<title>Stories · Development · Huxley</title>
-</svelte:head>
+<PageTitle title="Stories · Development" />
 
 <div class="flex flex-col gap-5">
 	<header class="flex flex-wrap items-end justify-between gap-4">

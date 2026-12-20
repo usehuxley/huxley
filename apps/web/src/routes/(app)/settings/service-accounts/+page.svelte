@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input } from '@usehuxley/ui';
@@ -7,9 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Service accounts · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Service accounts · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

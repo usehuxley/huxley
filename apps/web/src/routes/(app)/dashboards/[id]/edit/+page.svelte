@@ -1,11 +1,12 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import DashboardEditor from '#lib/dashboards/designer/DashboardEditor.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>{data.dashboard.name} · Dashboards · Huxley</title></svelte:head>
+<PageTitle title={`${data.dashboard.name} · Dashboards`} />
 
 <DashboardEditor
 	dashboard={data.dashboard}

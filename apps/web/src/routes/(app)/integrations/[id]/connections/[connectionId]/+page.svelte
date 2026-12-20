@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -94,9 +95,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{connection.name} · {data.integration.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={`${connection.name} · ${data.integration.name}`} />
 
 <div class="flex flex-col gap-6">
 	<header>

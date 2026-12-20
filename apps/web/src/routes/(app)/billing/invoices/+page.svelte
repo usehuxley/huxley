@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Search } from '@lucide/svelte';
@@ -11,9 +12,7 @@
 	const label = (s: string) => INVOICE_STATUSES.find((x) => x.value === s)?.label ?? s;
 </script>
 
-<svelte:head>
-	<title>Invoices · Billing · Huxley</title>
-</svelte:head>
+<PageTitle title="Invoices · Billing" />
 
 <div class="flex flex-col gap-5">
 	<div>

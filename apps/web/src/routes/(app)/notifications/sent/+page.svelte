@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Megaphone } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState } from '@usehuxley/ui';
@@ -13,9 +14,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Sent Notifications · Huxley</title>
-</svelte:head>
+<PageTitle title="Sent Notifications" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex items-end justify-between gap-4">

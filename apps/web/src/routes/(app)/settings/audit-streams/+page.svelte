@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
@@ -41,9 +42,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Audit streaming · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Audit streaming · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

@@ -148,6 +148,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/modules", module_routes::routes())
         .nest("/teams", team_routes::routes())
         .nest("/notifications", notification_routes::routes())
+        .merge(crate::ui_preference_routes::routes())
         .merge(crate::announcement_routes::routes())
         .nest("/workflows", workflow_routes::workflow_routes())
         .merge(organizing_routes())

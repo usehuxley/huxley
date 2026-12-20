@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card, CodeEditor, toast } from '@usehuxley/ui';
@@ -41,9 +42,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title>SQL console · Datasets · Huxley</title>
-</svelte:head>
+<PageTitle title="SQL console · Datasets" />
 
 <div class="flex flex-col gap-6">
 	<header>

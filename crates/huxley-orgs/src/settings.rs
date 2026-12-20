@@ -41,10 +41,18 @@ pub enum SettingKind {
     Percent,
     /// A number of days, 1 to 3650.
     Days,
+    /// A browser-tab icon as a `data:` URL (PNG, SVG or ICO, at most 32 KB).
+    Favicon,
 }
 
 /// The largest image setting, as a `data:` URL.
 pub const MAX_IMAGE_CHARS: usize = 280_000;
+/// The largest favicon, as a `data:` URL (32 KB of file, base64-encoded).
+pub const MAX_FAVICON_CHARS: usize = 44_000;
+
+/// Settings for the staff app as a whole: set only at the root
+/// organization, and not shown below it.
+pub const ROOT_ONLY: &[&str] = &[PLATFORM_NAME, PLATFORM_LOGO, PLATFORM_FAVICON];
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +87,12 @@ settings! {
         "Where clients are told to write for help.";
     BRAND_LOGO = "branding.logo", "Branding", Image, None, "Logo",
         "Shown in the client portal. PNG, JPEG, WebP or SVG, up to 200 KB.";
+    PLATFORM_NAME = "platform.name", "Platform branding", Text, None, "Platform name",
+        "Replaces Huxley in browser tab titles and on the staff sign-in page. Not shown to clients.";
+    PLATFORM_LOGO = "platform.sign_in_logo", "Platform branding", Image, None, "Staff sign-in logo",
+        "Shown on the staff sign-in pages instead of the Huxley robot. PNG, JPEG, WebP or SVG, up to 200 KB.";
+    PLATFORM_FAVICON = "platform.favicon", "Platform branding", Favicon, None, "Favicon",
+        "The staff app's browser tab icon instead of the Huxley robot. A square PNG, SVG or ICO, up to 32 KB.";
     PORTAL_DOMAIN = "portal.domain", "Branding", Hostname, None, "Portal domain",
         "The client portal's address for this organization and those below, e.g. support.example.com. Point it at the portal, and sign-in links use it.";
     CSAT_ENABLED = "csat.enabled", "Customer experience", Toggle, Some("true"), "Satisfaction surveys",
@@ -109,6 +123,23 @@ settings! {
 
 pub fn def(key: &str) -> Option<&'static SettingDef> {
     ALL.iter().find(|d| d.key == key)
+}
+
+/// A `data:` URL of one of `types`, base64-encoded, at most `max` characters.
+fn is_data_url(value: &str, types: &[&str], max: usize) -> bool {
+    value.len() <= max
+        && types.iter().any(|t| {
+            value
+                .strip_prefix("data:")
+                .and_then(|v| v.strip_prefix(t))
+                .and_then(|v| v.strip_prefix(";base64,"))
+                .is_some_and(|b64| {
+                    !b64.is_empty()
+                        && b64
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))
+                })
+        })
 }
 
 /// Checks and normalizes a value for `kind`.
@@ -146,23 +177,21 @@ pub fn validate(kind: SettingKind, raw: &str) -> Result<String, String> {
                 })
                 && !value.chars().any(|c| c.is_whitespace() || c.is_control())
         }
-        SettingKind::Image => {
-            value.len() <= MAX_IMAGE_CHARS
-                && ["image/png", "image/jpeg", "image/webp", "image/svg+xml"]
-                    .iter()
-                    .any(|t| {
-                        value
-                            .strip_prefix("data:")
-                            .and_then(|v| v.strip_prefix(t))
-                            .and_then(|v| v.strip_prefix(";base64,"))
-                            .is_some_and(|b64| {
-                                !b64.is_empty()
-                                    && b64
-                                        .bytes()
-                                        .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))
-                            })
-                    })
-        }
+        SettingKind::Image => is_data_url(
+            value,
+            &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+            MAX_IMAGE_CHARS,
+        ),
+        SettingKind::Favicon => is_data_url(
+            value,
+            &[
+                "image/png",
+                "image/svg+xml",
+                "image/x-icon",
+                "image/vnd.microsoft.icon",
+            ],
+            MAX_FAVICON_CHARS,
+        ),
         SettingKind::Hostname => {
             let (host, port) = value.split_once(':').unwrap_or((value, ""));
             !host.is_empty()
@@ -199,6 +228,7 @@ pub fn validate(kind: SettingKind, raw: &str) -> Result<String, String> {
                 "Use 1 to 8 uppercase letters or digits, starting with a letter."
             }
             SettingKind::Image => "Choose a PNG, JPEG, WebP or SVG image up to 200 KB.",
+            SettingKind::Favicon => "Choose a PNG, SVG or ICO icon up to 32 KB.",
             SettingKind::Hostname => "Enter a host name such as support.example.com.",
             SettingKind::Toggle => "Use true or false.",
             SettingKind::Percent => "Enter a whole percentage from 0 to 100.",
@@ -257,7 +287,7 @@ struct Candidate {
 
 /// Every setting at `org_id`. One query over the org and its ancestors.
 pub async fn resolve(conn: &mut PgConnection, org_id: Uuid) -> OrgResult<Vec<ResolvedSetting>> {
-    crate::get(conn, org_id).await?;
+    let is_root = crate::get(conn, org_id).await?.parent_id.is_none();
     // Nearest first.
     let candidates: Vec<Candidate> = sqlx::query_as(
         "SELECT s.key, s.value, s.locked, s.org_id, o.name AS org_name \
@@ -271,6 +301,7 @@ pub async fn resolve(conn: &mut PgConnection, org_id: Uuid) -> OrgResult<Vec<Res
     .await?;
     Ok(ALL
         .iter()
+        .filter(|def| is_root || !ROOT_ONLY.contains(&def.key))
         .map(|def| {
             let chain: Vec<&Candidate> = candidates.iter().filter(|c| c.key == def.key).collect();
             let as_text = |v: &serde_json::Value| v.as_str().map(str::to_owned);
@@ -349,7 +380,12 @@ pub async fn set(
 ) -> OrgResult<()> {
     let def = def(key).ok_or(OrgError::UnknownSetting)?;
     let value = validate(def.kind, raw).map_err(OrgError::InvalidSetting)?;
-    crate::get(conn, org_id).await?;
+    let org = crate::get(conn, org_id).await?;
+    if org.parent_id.is_some() && ROOT_ONLY.contains(&key) {
+        return Err(OrgError::InvalidSetting(
+            "Platform branding is set at the top organization.".into(),
+        ));
+    }
     if let Some(by) = ancestor_lock(conn, org_id, key).await? {
         return Err(OrgError::SettingLocked(by));
     }
@@ -391,6 +427,41 @@ pub async fn set(
     )
     .await?;
     Ok(())
+}
+
+/// How the staff app looks before anyone signs in: the root
+/// organization's platform branding (`None`: Huxley's own).
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformBranding {
+    /// Replaces "Huxley" in page titles and on the sign-in page.
+    pub name: Option<String>,
+    /// The sign-in pages' logo, as a `data:` URL.
+    pub sign_in_logo: Option<String>,
+    /// The browser-tab icon, as a `data:` URL.
+    pub favicon: Option<String>,
+}
+
+/// The platform branding set at the root organization.
+pub async fn platform_branding(conn: &mut PgConnection) -> OrgResult<PlatformBranding> {
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT s.key, s.value FROM org_settings s \
+           JOIN organizations o ON o.id = s.org_id \
+          WHERE o.parent_id IS NULL AND s.key = ANY($1)",
+    )
+    .bind(ROOT_ONLY)
+    .fetch_all(conn)
+    .await?;
+    let get = |key: &str| {
+        rows.iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| v.as_str().map(str::to_owned))
+    };
+    Ok(PlatformBranding {
+        name: get(PLATFORM_NAME),
+        sign_in_logo: get(PLATFORM_LOGO),
+        favicon: get(PLATFORM_FAVICON),
+    })
 }
 
 /// Removes the value set at `org_id`, so it inherits again.
@@ -456,6 +527,17 @@ mod tests {
         assert!(validate(SettingKind::Image, "https://evil.example/logo.png").is_err());
         let huge = format!("data:image/png;base64,{}", "A".repeat(MAX_IMAGE_CHARS));
         assert!(validate(SettingKind::Image, &huge).is_err());
+        assert!(
+            validate(
+                SettingKind::Favicon,
+                "data:image/x-icon;base64,AAABAAEAEBA="
+            )
+            .is_ok()
+        );
+        assert!(validate(SettingKind::Favicon, "data:image/svg+xml;base64,PHN2Zz4=").is_ok());
+        assert!(validate(SettingKind::Favicon, "data:image/jpeg;base64,/9j/4AAQ").is_err());
+        let big = format!("data:image/png;base64,{}", "A".repeat(MAX_FAVICON_CHARS));
+        assert!(validate(SettingKind::Favicon, &big).is_err());
     }
 
     #[test]

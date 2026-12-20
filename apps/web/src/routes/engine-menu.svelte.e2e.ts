@@ -52,7 +52,7 @@ test.describe('engine menu', () => {
 		await menu.getByRole('link', { name: 'Studio', exact: true }).click();
 		await expect(page).toHaveURL(/\/engine\/studio$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Studio');
-		await expect(page).toHaveTitle('Studio · Huxley');
+		await expect(page).toHaveTitle(/^Studio · /);
 
 		await menu.getByRole('link', { name: 'SQL Console', exact: true }).click();
 		await expect(page).toHaveURL(/\/datasets\/sql$/);

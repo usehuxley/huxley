@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card, Field, Input, Select } from '@usehuxley/ui';
@@ -22,9 +23,7 @@
 	let sending = $state(false);
 </script>
 
-<svelte:head>
-	<title>Send Notification · Huxley</title>
-</svelte:head>
+<PageTitle title="Send Notification" />
 
 {#snippet choices(legend: string, name: string, items: AnnouncementOption[], hint?: string)}
 	{#if items.length}

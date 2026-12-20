@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
@@ -89,9 +90,7 @@
 	let allTasks = $derived(phases.flatMap((p) => p.tasks));
 </script>
 
-<svelte:head>
-	<title>{initial ? initial.name : 'New template'} · Project templates · Huxley</title>
-</svelte:head>
+<PageTitle title={`${initial ? initial.name : 'New template'} · Project templates`} />
 
 <div class="flex flex-col gap-6">
 	<header>

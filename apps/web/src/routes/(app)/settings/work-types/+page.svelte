@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, toast } from '@usehuxley/ui';
@@ -26,9 +27,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Work types · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Work types · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

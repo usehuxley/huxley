@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import AiLabel from '#lib/ai/AiLabel.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
@@ -47,9 +48,7 @@
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg disabled:bg-transparent';
 </script>
 
-<svelte:head>
-	<title>Scope · {data.opportunity.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Scope · ${data.opportunity.name}`} />
 
 <div class="flex flex-col gap-5">
 	<div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Plus } from '@lucide/svelte';
 	import {
@@ -36,9 +37,7 @@
 	const today = () => new Date(Date.now()).toISOString().slice(0, 10);
 </script>
 
-<svelte:head>
-	<title>Expenses · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Expenses · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card

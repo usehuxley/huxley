@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { ArrowDown, ArrowUp } from '@lucide/svelte';
 	import { Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
@@ -58,9 +59,7 @@
 		};
 </script>
 
-<svelte:head>
-	<title>Support tiers · Settings · Huxley</title>
-</svelte:head>
+<PageTitle title="Support tiers · Settings" />
 
 {#snippet fields(prefix: string, orgId: string, tier: Tier | null)}
 	<Field label="Name" for="{prefix}-name">

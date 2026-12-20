@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus } from '@lucide/svelte';
@@ -36,9 +37,7 @@
 		[l.firstName, l.lastName].filter(Boolean).join(' ');
 </script>
 
-<svelte:head>
-	<title>Leads · Sales · Huxley</title>
-</svelte:head>
+<PageTitle title="Leads · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

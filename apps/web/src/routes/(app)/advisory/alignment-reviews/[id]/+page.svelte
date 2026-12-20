@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, Field, Input } from '@usehuxley/ui';
@@ -17,9 +18,7 @@
 	let editable = $derived(data.canAdvise && r.status === 'open');
 </script>
 
-<svelte:head>
-	<title>{r.title} · Alignment reviews · Huxley</title>
-</svelte:head>
+<PageTitle title={`${r.title} · Alignment reviews`} />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Button, Card } from '@usehuxley/ui';
@@ -13,9 +14,7 @@
 	const label = (which: string) => (which === 'draft' ? 'the draft' : `version ${which}`);
 </script>
 
-<svelte:head>
-	<title>Compare · {data.workflow.name} · Huxley</title>
-</svelte:head>
+<PageTitle title={`Compare · ${data.workflow.name}`} />
 
 <div class="flex flex-col gap-6">
 	<a

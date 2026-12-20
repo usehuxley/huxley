@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
 	import { REPORT_STATUSES, reportTone } from '#lib/expenses/labels.ts';
@@ -8,9 +9,7 @@
 	const label = (s: string) => REPORT_STATUSES.find((x) => x.value === s)?.label ?? s;
 </script>
 
-<svelte:head>
-	<title>Expense reports · Huxley</title>
-</svelte:head>
+<PageTitle title="Expense reports" />
 
 <div class="flex flex-col gap-5">
 	<div>

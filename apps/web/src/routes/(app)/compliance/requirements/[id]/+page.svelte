@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card, Field, Select } from '@usehuxley/ui';
@@ -13,9 +14,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{r.ref} · {r.frameworkName} · Huxley</title>
-</svelte:head>
+<PageTitle title={`${r.ref} · ${r.frameworkName}`} />
 
 <div class="flex flex-col gap-5">
 	<div>
