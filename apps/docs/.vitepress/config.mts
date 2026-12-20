@@ -120,6 +120,7 @@ export default defineConfig({
 					{ text: 'Advisory', link: '/advisory' },
 					{ text: 'Compliance', link: '/compliance' },
 					{ text: 'Client portal', link: '/portal' },
+					{ text: 'Themes and custom CSS', link: '/theming' },
 					{ text: 'Satisfaction and NPS', link: '/csat' },
 					{ text: 'Client health', link: '/health' },
 					{ text: 'Changes and problems', link: '/changes' },

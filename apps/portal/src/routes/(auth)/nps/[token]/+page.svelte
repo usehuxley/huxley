@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { accentStyle } from '#lib/branding.ts';
 	import NpsForm from '#lib/csat/NpsForm.svelte';
+	import ThemeStyle from '#lib/ThemeStyle.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -12,10 +12,10 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<main
-	class="flex min-h-screen items-center justify-center bg-bg px-4"
-	style={accentStyle(n.branding.accentColor)}
->
+<!-- The company's own theme, over the portal address's. -->
+<ThemeStyle css={n.branding.themeCss} />
+
+<main class="flex min-h-screen items-center justify-center bg-bg px-4">
 	<div class="w-full max-w-lg rounded-card border border-border bg-surface p-6 shadow-card">
 		{#if n.branding.logo}<img src={n.branding.logo} alt="" class="mb-4 h-8" />{/if}
 		<h1 class="text-xl font-semibold text-fg">A quick question from {n.company}</h1>

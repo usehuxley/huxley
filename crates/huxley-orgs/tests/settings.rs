@@ -125,59 +125,59 @@ async fn locks_beat_nearer_values_and_block_writes_below() {
         client,
         site,
     } = tree(&mut tx, root).await;
-    // The client overrides its colour; then the holding company locks it.
+    // The client overrides its portal theme; then the holding company locks it.
     settings::set(
         &mut tx,
         &ctx(),
         client.id,
-        settings::BRAND_ACCENT,
-        "#00AA00",
+        settings::PORTAL_THEME,
+        &theme("#00AA00"),
         false,
     )
     .await
     .unwrap();
     assert_eq!(
-        settings::value(&mut tx, site.id, settings::BRAND_ACCENT)
+        settings::value(&mut tx, site.id, settings::PORTAL_THEME)
             .await
             .unwrap()
             .as_deref(),
-        Some("#00aa00")
+        Some(theme("#00aa00").as_str())
     );
     settings::set(
         &mut tx,
         &ctx(),
         holding.id,
-        settings::BRAND_ACCENT,
-        "#112233",
+        settings::PORTAL_THEME,
+        &theme("#112233"),
         true,
     )
     .await
     .unwrap();
     let at_client = settings::resolve(&mut tx, client.id).await.unwrap();
-    let accent = find(&at_client, settings::BRAND_ACCENT);
+    let accent = find(&at_client, settings::PORTAL_THEME);
     assert_eq!(
         accent.value.as_deref(),
-        Some("#112233"),
+        Some(theme("#112233").as_str()),
         "the lock beats the nearer value"
     );
     assert_eq!(accent.locked_by.as_ref().unwrap().id, holding.id);
     assert_eq!(
         accent.local.as_ref().unwrap().value,
-        "#00aa00",
+        theme("#00aa00"),
         "kept, but ignored"
     );
 
     // Below a lock, writes are refused, at any depth.
     for org in [msp.id, site.id] {
         assert!(matches!(
-            settings::set(&mut tx, &ctx(), org, settings::BRAND_ACCENT, "#ffffff", false).await,
+            settings::set(&mut tx, &ctx(), org, settings::PORTAL_THEME, &theme("#ffffff"), false).await,
             Err(OrgError::SettingLocked(name)) if name == holding.name
         ));
     }
     // The locking org itself isn't locked out.
     let at_holding = settings::resolve(&mut tx, holding.id).await.unwrap();
     assert!(
-        find(&at_holding, settings::BRAND_ACCENT)
+        find(&at_holding, settings::PORTAL_THEME)
             .locked_by
             .is_none()
     );
@@ -185,8 +185,8 @@ async fn locks_beat_nearer_values_and_block_writes_below() {
         &mut tx,
         &ctx(),
         holding.id,
-        settings::BRAND_ACCENT,
-        "#445566",
+        settings::PORTAL_THEME,
+        &theme("#445566"),
         true,
     )
     .await
@@ -197,29 +197,34 @@ async fn locks_beat_nearer_values_and_block_writes_below() {
         &mut tx,
         &ctx(),
         holding.id,
-        settings::BRAND_ACCENT,
-        "#445566",
+        settings::PORTAL_THEME,
+        &theme("#445566"),
         false,
     )
     .await
     .unwrap();
     assert_eq!(
-        settings::value(&mut tx, site.id, settings::BRAND_ACCENT)
+        settings::value(&mut tx, site.id, settings::PORTAL_THEME)
             .await
             .unwrap()
             .as_deref(),
-        Some("#00aa00")
+        Some(theme("#00aa00").as_str())
     );
-    settings::clear(&mut tx, &ctx(), client.id, settings::BRAND_ACCENT)
+    settings::clear(&mut tx, &ctx(), client.id, settings::PORTAL_THEME)
         .await
         .unwrap();
     assert_eq!(
-        settings::value(&mut tx, site.id, settings::BRAND_ACCENT)
+        settings::value(&mut tx, site.id, settings::PORTAL_THEME)
             .await
             .unwrap()
             .as_deref(),
-        Some("#445566")
+        Some(theme("#445566").as_str())
     );
 
     tx.rollback().await.unwrap();
+}
+
+/// A portal theme that only sets the light accent.
+fn theme(accent: &str) -> String {
+    format!(r#"{{"light":{{"accent":"{accent}"}}}}"#)
 }

@@ -1133,6 +1133,32 @@
 				]
 			}
 		},
+		"/api/portal/v1/custom.css": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The client portal's custom stylesheet, as the operator configured it\n(404 without one).",
+				"operationId": "portal_custom_css",
+				"responses": {
+					"200": {
+						"description": "The stylesheet",
+						"content": {
+							"text/css": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"304": {
+						"description": "Unchanged"
+					},
+					"404": {
+						"description": "None configured"
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/portal/v1/dashboards": {
 			"get": {
 				"tags": ["portal"],
@@ -9609,6 +9635,32 @@
 						}
 					}
 				}
+			}
+		},
+		"/api/v1/auth/custom.css": {
+			"get": {
+				"tags": ["auth"],
+				"summary": "The staff app's custom stylesheet, as the operator configured it (404\nwithout one). No session needed: the sign-in page uses it too.",
+				"operationId": "staff_custom_css",
+				"responses": {
+					"200": {
+						"description": "The stylesheet",
+						"content": {
+							"text/css": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"304": {
+						"description": "Unchanged"
+					},
+					"404": {
+						"description": "None configured"
+					}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/auth/email/verification": {
@@ -65958,6 +66010,10 @@
 					"signInLogo": {
 						"type": ["string", "null"],
 						"description": "The sign-in pages' logo, as a `data:` URL."
+					},
+					"themeCss": {
+						"type": ["string", "null"],
+						"description": "The staff theme as CSS, built from its validated values\n(docs/theming.md); `None` with no theme."
 					}
 				}
 			},
@@ -66825,7 +66881,7 @@
 				"properties": {
 					"accentColor": {
 						"type": "string",
-						"description": "`#rrggbb`."
+						"description": "The theme's light-mode accent colour (CSS), for reports and emails."
 					},
 					"logo": {
 						"type": ["string", "null"],
@@ -66837,6 +66893,10 @@
 					},
 					"supportEmail": {
 						"type": ["string", "null"]
+					},
+					"themeCss": {
+						"type": ["string", "null"],
+						"description": "The portal theme as CSS (docs/theming.md): the organization's own,\nelse the nearest above it, else the built-in one. Built from\nvalidated values only. Not part of a report's `brand`."
 					}
 				}
 			},
@@ -76678,7 +76738,8 @@
 					"toggle",
 					"percent",
 					"days",
-					"favicon"
+					"favicon",
+					"theme"
 				]
 			},
 			"SettingsChoice": {
@@ -79119,6 +79180,106 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"Theme": {
+				"type": "object",
+				"description": "A validated theme. Colours are kept in a normal form written by\n[`parse_color`].",
+				"properties": {
+					"dark": {
+						"type": "object",
+						"description": "Dark-mode colours, by token.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"font": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ThemeFont"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"light": {
+						"type": "object",
+						"description": "Light-mode colours, by token.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"radius": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ThemeRadius"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"ThemeFont": {
+				"type": "string",
+				"description": "The interface font, from those bundled with Huxley (no remote fonts).",
+				"enum": ["hanken-grotesk", "inter", "ibm-plex-sans", "atkinson-hyperlegible-next", "system"]
+			},
+			"ThemeRadius": {
+				"type": "string",
+				"description": "Corner rounding, from a fixed scale.",
+				"enum": ["none", "small", "medium", "large", "extra-large"]
+			},
+			"ThemeToken": {
+				"type": "string",
+				"description": "A design token a theme may set (`--hx-<name>` in\n`packages/ui/src/styles/theme.css`), for light and dark mode\nseparately.",
+				"enum": [
+					"bg",
+					"surface",
+					"surface-raised",
+					"surface-sunken",
+					"overlay",
+					"fg",
+					"fg-muted",
+					"fg-subtle",
+					"border",
+					"border-strong",
+					"ring",
+					"accent",
+					"accent-hover",
+					"accent-fg",
+					"accent-soft",
+					"eye",
+					"danger",
+					"danger-fg",
+					"danger-soft",
+					"warning",
+					"warning-soft",
+					"caution",
+					"success",
+					"success-soft",
+					"info",
+					"info-soft",
+					"rail",
+					"rail-raised",
+					"rail-fg",
+					"rail-fg-active",
+					"code-keyword",
+					"code-string",
+					"code-number",
+					"code-comment",
+					"code-variable",
+					"code-function",
+					"code-type",
+					"code-meta"
+				]
 			},
 			"Threshold": {
 				"type": "object",

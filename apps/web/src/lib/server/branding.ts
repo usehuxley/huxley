@@ -7,9 +7,11 @@ export type PlatformBranding = {
 	name: string | null;
 	signInLogo: string | null;
 	favicon: string | null;
+	/** The staff theme's CSS (built by the API from validated values). */
+	themeCss: string | null;
 };
 
-const NONE: PlatformBranding = { name: null, signInLogo: null, favicon: null };
+const NONE: PlatformBranding = { name: null, signInLogo: null, favicon: null, themeCss: null };
 /** How long a fetched copy is used; saving a setting here forgets it at once. */
 const TTL_MS = 30_000;
 /** After a failed fetch, Huxley's own branding is used this long before retrying. */
@@ -31,7 +33,8 @@ export async function platformBranding(): Promise<PlatformBranding> {
 			const value: PlatformBranding = {
 				name: r.data.name ?? null,
 				signInLogo: r.data.signInLogo ?? null,
-				favicon: r.data.favicon ?? null
+				favicon: r.data.favicon ?? null,
+				themeCss: r.data.themeCss ?? null
 			};
 			cached = { value, until: Date.now() + TTL_MS };
 			return value;
@@ -51,9 +54,25 @@ export function forgetPlatformBranding() {
 	cached = null;
 }
 
-/** A short fingerprint of an image, for cache-busting its URL. */
+/** A short fingerprint of an image or stylesheet, for cache-busting its URL. */
 export function imageVersion(dataUrl: string | null): string | null {
 	return dataUrl ? createHash('sha256').update(dataUrl).digest('hex').slice(0, 12) : null;
+}
+
+/**
+ * Serves generated CSS from this origin (so `style-src 'self'` covers it):
+ * cached for good when asked for by its current version.
+ */
+export function cssResponse(css: string | null, version: string | null): Response {
+	if (!css) return new Response('Not found', { status: 404 });
+	const fresh = version !== null && version === imageVersion(css);
+	return new Response(css, {
+		headers: {
+			'content-type': 'text/css; charset=utf-8',
+			'cache-control': fresh ? 'public, max-age=31536000, immutable' : 'public, max-age=60',
+			'x-content-type-options': 'nosniff'
+		}
+	});
 }
 
 /**

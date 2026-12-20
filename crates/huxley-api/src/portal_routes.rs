@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/logout", post(sign_out))
         .route("/me", get(me))
         .route("/branding", get(branding))
+        .route("/custom.css", get(crate::custom_css::portal_custom_css))
         .route("/me/password", put(set_password))
         .route("/auth/mfa", post(complete_mfa))
         .route("/auth/mfa/passkey", post(mfa_passkey_options))
@@ -861,12 +862,7 @@ pub async fn branding(
         Some(org) => huxley_portal::branding::at(&mut tx, org)
             .await
             .map_err(map)?,
-        None => huxley_portal::branding::Branding {
-            name: "Support portal".into(),
-            accent_color: "#4f46e5".into(),
-            logo: None,
-            support_email: None,
-        },
+        None => huxley_portal::branding::Branding::builtin("Support portal"),
     };
     tx.commit().await.map_err(db_err)?;
     Ok(Json(branding))

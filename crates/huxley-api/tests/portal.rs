@@ -493,6 +493,7 @@ async fn resolved_tickets_reopen_on_reply(s: &Setup, ada: &str, ticket: &str) {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // by host, signed in, and themes falling back
 async fn the_portal_wears_the_msps_brand_and_a_clients_own() {
     let Some(db) = isolated("portal_branding").await else {
         return;
@@ -513,7 +514,12 @@ async fn the_portal_wears_the_msps_brand_and_a_clients_own() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        set(s.root, "branding.accent_color", "#112233").await,
+        set(
+            s.root,
+            "branding.portal_theme",
+            r##"{"light":{"accent":"#112233"},"dark":{"bg":"#000000"}}"##
+        )
+        .await,
         StatusCode::NO_CONTENT
     );
     assert_eq!(
@@ -529,10 +535,25 @@ async fn the_portal_wears_the_msps_brand_and_a_clients_own() {
         .await,
         StatusCode::NO_CONTENT
     );
-    // Acme gets its own accent; a script isn't a logo; a domain is one organization's.
+    // Acme gets its own theme; a script isn't a logo or a colour; a domain
+    // is one organization's.
     assert_eq!(
-        set(s.acme, "branding.accent_color", "#aa0000").await,
+        set(
+            s.acme,
+            "branding.portal_theme",
+            r##"{"light":{"accent":"#AA0000"},"font":"inter"}"##
+        )
+        .await,
         StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        set(
+            s.globex,
+            "branding.portal_theme",
+            r#"{"light":{"accent":"red;}</style><script>alert(1)</script>"}}"#
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
         set(
@@ -563,6 +584,12 @@ async fn the_portal_wears_the_msps_brand_and_a_clients_own() {
         (&json!("Contoso Support"), &json!("#112233"))
     );
     assert_eq!(brand["logo"], "data:image/png;base64,iVBORw0KGgo=");
+    let css = brand["themeCss"].as_str().unwrap();
+    assert!(css.starts_with("html:root{--hx-accent:#112233;"), "{css}");
+    assert!(
+        css.contains("html:root[data-theme='dark']{--hx-bg:#000000;--hx-accent:#4f46e5;"),
+        "unset tokens fall back to the built-in ones: {css}"
+    );
     let (_, unknown, _) = s
         .call(
             "",
@@ -582,6 +609,40 @@ async fn the_portal_wears_the_msps_brand_and_a_clients_own() {
     assert_eq!(
         (&me["branding"]["name"], &me["branding"]["accentColor"]),
         (&json!("Contoso Support"), &json!("#aa0000"))
+    );
+    let css = me["branding"]["themeCss"].as_str().unwrap();
+    assert!(css.starts_with("html:root{--hx-accent:#aa0000;"), "{css}");
+    assert!(css.contains("'Inter Variable'"), "{css}");
+    // Acme's theme replaces the MSP's whole: its dark mode is the
+    // built-in one, not the MSP's black.
+    assert!(!css.contains("#000000"), "{css}");
+
+    // Globex has none of its own: the MSP's.
+    let (bob, _) = s.portal_user(s.globex, "Bob", "client_user").await;
+    let (_, me, _) = s.call(&bob, "GET", "/api/portal/v1/me", Value::Null).await;
+    assert_eq!(me["branding"]["accentColor"], "#112233");
+    assert!(
+        me["branding"]["themeCss"]
+            .as_str()
+            .unwrap()
+            .starts_with("html:root{--hx-accent:#112233;")
+    );
+
+    // With no theme anywhere, the portal keeps its indigo accent.
+    s.call(
+        &s.staff,
+        "DELETE",
+        &format!("/api/v1/orgs/{}/settings/branding.portal_theme", s.root),
+        Value::Null,
+    )
+    .await;
+    let (_, me, _) = s.call(&bob, "GET", "/api/portal/v1/me", Value::Null).await;
+    assert_eq!(me["branding"]["accentColor"], "#4f46e5");
+    assert!(
+        me["branding"]["themeCss"]
+            .as_str()
+            .unwrap()
+            .starts_with("html:root{--hx-accent:#4f46e5;")
     );
 }
 

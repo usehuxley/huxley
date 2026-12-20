@@ -1,0 +1,15 @@
+{{- if or .Values.customCss.staff .Values.customCss.portal }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "huxley.fullname" . }}-custom-css
+  labels:
+    {{- include "huxley.labels" . | nindent 4 }}
+data:
+  {{- with .Values.customCss.staff }}
+  staff.css: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.customCss.portal }}
+  portal.css: {{ . | quote }}
+  {{- end }}
+{{- end }}

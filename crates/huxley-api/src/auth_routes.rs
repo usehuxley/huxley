@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/login/passkey", post(login_passkey))
         .route("/methods", get(methods))
         .route("/branding", get(staff_branding))
+        .route("/custom.css", get(crate::custom_css::staff_custom_css))
         .route("/password-reset", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/email/verification", post(request_email_verification))

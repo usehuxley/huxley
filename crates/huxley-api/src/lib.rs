@@ -36,6 +36,7 @@ mod costs;
 pub mod crm_routes;
 pub mod csat_routes;
 pub mod csrf;
+pub mod custom_css;
 mod portal_email_routes;
 /// Huxley's built-in dashboards (ADR-134), installed when the API starts.
 pub use huxley_reports::builtin_dashboards;
@@ -249,6 +250,8 @@ pub struct AppState {
     /// Checks for new releases (`updates`, ADR-126). Off until the server
     /// sets it from its configuration.
     pub updates: Arc<huxley_updates::Checker>,
+    /// The operator's custom stylesheets (`[ui]`), read at startup.
+    pub custom_css: Arc<custom_css::CustomCss>,
 }
 
 /// Requests to public form links one client address may make a minute.
@@ -296,6 +299,7 @@ impl AppState {
             read_db: None,
             scanner: None,
             updates: Arc::new(huxley_updates::Checker::off()),
+            custom_css: Arc::new(custom_css::CustomCss::default()),
             analytics: Arc::new(huxley_analytics::Cache::default()),
             auth,
             crypto,

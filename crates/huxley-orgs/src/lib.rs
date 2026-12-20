@@ -12,6 +12,7 @@
 
 pub mod settings;
 pub mod setup;
+pub mod theme;
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};

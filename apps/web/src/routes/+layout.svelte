@@ -20,6 +20,10 @@
 		<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 	{/if}
+	{#if data.platform.theme}
+		<!-- The staff theme (Platform branding): its rules outrank the built-in ones. -->
+		<link rel="stylesheet" href="/theme.css?v={data.platform.theme}" />
+	{/if}
 	<title>{data.platform.name}</title>
 </svelte:head>
 
