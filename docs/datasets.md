@@ -1,44 +1,103 @@
 # Datasets
 
-A **dataset** is a typed table of data kept in Huxley, such as "Microsoft 365 users for every client", so workflows, forms and reports can use it without calling an API each time (design doc §9, ADR-029). This page covers definitions, rows, the Datasets page, workflow steps, form choices, syncing from integrations, the SQL console, and the API.
+A dataset is a table of data kept inside Huxley, such as "Microsoft 365 users for every client" or "Each client's licence counts". Workflows, forms and reports can read it straight away, without calling another system's API every time. A dataset can fill itself on a schedule from an [integration](integrations.md).
 
-## Definitions
+**Who this is for:** automation builders who keep data in Huxley for workflows, forms and reports. Instance administrators also use the [SQL console](#query-datasets-with-sql).
 
-A dataset has:
+**Before you start:**
 
-- a **key** (lowercase letters, digits and hyphens, fixed once created) and a name
-- **columns**, each with a name (lowercase letters, digits and underscores; names starting with `_` are reserved) and a type: `text`, `integer`, `number`, `boolean`, `timestamp`, `date`, `json` or `uuid`
-- an optional **primary key**: the columns that identify a row within an organization. Writing a row whose key exists updates it.
+- To see datasets and their rows you need permission to view datasets (`dataset:read`). Technicians and the Read-only role have it.
+- To create datasets, change them or write rows you need permission to create and change datasets (`dataset:manage`).
+- Setting up a sync also needs permission to see connections (`connection:read`).
+- The SQL console needs the instance permission to run read-only SQL over every organization's dataset rows (`platform:datasets:sql`).
 
-Changing a definition **migrates its table**:
+## How datasets work
 
-- New columns are added and removed ones dropped.
-- A changed type is converted. If any value doesn't convert (say, `"many"` to `integer`), the change is refused and nothing changes.
+- **Columns.** A dataset has named columns, each with a type: `text`, `integer`, `number`, `boolean`, `timestamp`, `date`, `json` or `uuid`.
+- **Key columns** identify a row within an organization, such as a user's `upn`. Writing a row whose key already exists updates it instead of adding a second one.
+- **Rows belong to organizations.** Every row belongs to the dataset's organization or one below it, so one dataset at your MSP can hold every client's rows. People only see rows of the organizations they work in; a client's users see only that client's rows. The database enforces this, not just the app.
 
-## Rows and organizations
+## Find a dataset
 
-Every row belongs to an organization: the dataset's own, or one below it. A dataset defined at your MSP can hold every client's rows. People see the rows of organizations in their scope, so a client's users see only that client's rows. This is enforced by the database's row-level security, as well as by the API.
+1. Go to **Engine → Datasets**.
+2. Search, or filter by **Source** (**Made here** or **Built-in**) and **Updated**.
+3. Click a dataset to see its rows.
 
-## In the app
+Each row of the list shows the dataset's **Key**, how many **Columns** it has (and its key columns), and when it was **Updated**.
 
-**Datasets** in the sidebar (with `dataset:read`) lists them. With `dataset:manage` you can also create one with its columns and key. A dataset's page has:
+<Screenshot alt="Engine → Datasets list with the Source and Updated filters, a few datasets showing their key, column count with key columns, and Updated time, and the New Dataset button" />
 
-- its rows, filtered by a column's value or an organization, a page at a time
-- its sync settings, with when it next and last synced, and **Sync Now**
-- a box for adding rows by hand
+## Create a dataset
 
-## In forms
+1. Go to **Engine → Datasets** and click **New Dataset**.
+2. Type a **Name**. The **Key** is made from it; workflows and forms refer to the dataset by its key, and it can't change later.
+3. Choose the **Organization** that owns it (and optionally a **Project**).
+4. Under **Columns**, type each column's name (lowercase letters, digits and underscores), pick its **Type**, and tick **Key** for the columns that identify a row. **Add Column** adds another.
+5. Click **Create**.
 
-A form field's choices can come from a dataset's rows: those of the organization the form is filled in for, and those below it.
+To change the columns later, use the [API](#api). Huxley migrates the table: new columns are added, removed ones dropped, and changed types converted. If any value doesn't convert (say `"many"` to `integer`), the change is refused and nothing changes.
 
-```json
-"ui": { "who": { "options_from": {
-    "dataset": "m365-users", "filters": { "licensed": true }, "value": "upn", "label": "name" } } }
-```
+## Look at the rows
 
-`value` (required) and `label` are columns. Submitted answers are checked against the choices, as with action lookups.
+A dataset's page lists its **Rows** a page at a time, with each row's **Organization** and when it was **Synced**.
 
-## In workflows
+To narrow them down, pick a **Column** and the value it **Equals**, and/or an **Organization**, then click **Filter**.
+
+<Screenshot alt="A dataset's page: its name and key with column badges (key columns highlighted), the Rows card with the Column, Equals and Organization filters, and a table of rows with Organization and Synced columns, then the Sync card below" />
+
+## Add rows by hand
+
+1. On the dataset's page, find **Add rows**.
+2. Pick the **Organization** the rows belong to.
+3. Type the rows as a JSON object (one row) or list (several), for example `[{ "upn": "ann@contoso.com", "name": "Ann" }]`.
+4. Click **Write Rows**. Rows whose key already exists are updated.
+
+## Keep a dataset in sync with an integration
+
+A dataset can refresh itself from an integration's list action, for example every client's Microsoft 365 users each night.
+
+1. On the dataset's page, find **Sync**.
+2. In **Sync settings**, type the settings as JSON (see [Sync settings](#sync-settings) for every option):
+
+   ```json
+   {
+     "action": "msgraph/listUsers",
+     "map": { "upn": "userPrincipalName", "name": "displayName", "department": "department" },
+     "mode": "replace",
+     "orgs": "clients",
+     "schedule": { "cron": "0 2 * * *" }
+   }
+   ```
+
+3. Click **Save Sync**. The card shows when it runs **Next** and ran **last**.
+4. To run it straight away, click **Sync Now**.
+
+To stop syncing, empty the settings and click **Save Sync**.
+
+Each sync is a workflow run in each organization it fills, so you can follow it (and see why it failed) under **Engine → Runs**.
+
+<Video title="Syncing a dataset from Microsoft 365" summary="60s: create an m365-users dataset with upn as key, paste sync settings for msgraph/listUsers for every client, Save Sync, Sync Now, follow the runs under Runs, then see the rows with each client's organization" />
+
+## Use a dataset
+
+- **In a workflow:** the **Query a dataset** step reads rows and **Write to a dataset** adds or updates them. For one row, `lookup()` reads it inside any expression. See [In workflows](#in-workflows) and [Looking up one row](#looking-up-one-row).
+- **In a form:** a **Choice** field can take its choices from a dataset's rows. See [In forms](#in-forms).
+- **In reports:** datasets can be reported on like other data. See [Reports](reports.md).
+
+## Query datasets with SQL
+
+Instance administrators can run read-only SQL over every organization's dataset rows.
+
+1. Go to **Engine → SQL Console** (also linked from the Datasets page).
+2. Type a `SELECT` in **Query** and click **Run**. The **Tables** list shows each dataset's table name (`ds_…`) and columns; click one to copy its name.
+
+The console needs setting up by whoever runs the server first: see [Set up the SQL console](#set-up-the-sql-console).
+
+## Reference
+
+This section is for automation builders and administrators.
+
+### In workflows
 
 ```yaml
 - id: users
@@ -54,77 +113,74 @@ A run reads and writes the rows of its own organization and those below it:
 - A workflow at your MSP can read every client's rows, and write rows for any client with `org_id`.
 - A client's workflow sees only that client's rows.
 
-`dataset.upsert` refuses rows containing secrets. See [the step reference](workflows.md).
+`dataset.upsert` refuses rows containing secrets. See [Workflows](workflows.md) for the steps' other settings.
 
 ### Looking up one row
 
-For a single row, `lookup()` reads a dataset inside any expression, with no extra step:
+`lookup()` reads a dataset inside any expression, with no extra step:
 
 ```yaml
 - id: greet
   type: transform
-  when: "{{ lookup('m365-users', upn=inputs.email) is not none }}"
+  if: "{{ lookup('m365-users', upn=inputs.email) is not none }}"
   output: "Hello {{ lookup('m365-users', upn=inputs.email).display_name }}"
 ```
 
-How it behaves:
+- It returns the first row whose columns equal every value given, or `none`.
+- It reads the same rows `dataset.query` would.
+- **The first answer is kept.** Within one run, each `lookup()` gives the same answer every time, even if the row changes while the run waits or after it resumes, so a replayed run never takes a different path. To read a row as it is now, use a **Query a dataset** step.
+- Looking up a dataset that doesn't exist fails the step. Create the dataset, then resume the run.
+- It works only while a workflow runs. **Preview with the Last Run** in the editor shows the answers that run recorded.
 
-- **What it returns:** the first row whose columns equal every value given, or `none` if there isn't one.
-- **Which rows:** the same rows `dataset.query` would read, those of the run's organization and the ones below it.
-- **The first answer is kept.** Within one run, each `lookup()` gives the same answer every time, even if the row changes while the run waits or after it resumes. Huxley records each answer the first time a run asks, so a run never takes a different path when it's replayed. To read a row as it is *now*, use a `dataset.query` step.
-- **Failures:** looking up a dataset that doesn't exist fails the step. Resuming the run asks again, so create the dataset, then resume.
-- **Where it works:** only while a workflow runs. **Preview with the Last Run** shows the answers that run recorded.
+### In forms
 
-## Syncing from an integration
-
-A dataset can keep itself up to date from an integration's list action:
+A **Choice** or **Multiple choice** field's choices can come from a dataset's rows: those of the organization the form is filled in for, and those below it. In the form's YAML:
 
 ```json
-PUT /api/v1/datasets/{id}/sync
-{ "sync": {
-    "action": "msgraph/listUsers",
-    "map": { "upn": "userPrincipalName", "name": "displayName", "department": "department" },
-    "mode": "replace",
-    "orgs": "clients",
-    "schedule": { "cron": "0 2 * * *" }
-} }
+"ui": { "who": { "options_from": {
+    "dataset": "m365-users", "filters": { "licensed": true }, "value": "upn", "label": "name" } } }
 ```
 
-How a sync works:
+`value` (required) and `label` are columns. Submitted answers are checked against the choices. See [Forms](forms.md).
 
-- **Each sync is a workflow run** in each target organization, visible under Runs with trigger `dataset_sync`. The run calls the action, following every page (the action's pagination is set in the integration's overlay). Then it writes the items to the dataset, picking each column by its path in `map`. It uses the integration's rate limits and each organization's connection and variables: for `orgs: clients`, every client is fetched with its own tenant.
-- **`mode`:**
-  - `replace` (the default) replaces each organization's rows with what was fetched. If there were more pages than `maxPages` (default 20, at most 100), it fails and replaces nothing, rather than deleting what it didn't fetch.
-  - `upsert` adds and updates rows by the dataset's key, and never removes any.
-- **`orgs`:** `own` (the default), `clients` (every client below the dataset's organization) or `all` (the organization and everything below it).
-- **`schedule`:** `cron` (with an optional `timezone`; the default is the organization's) or `interval`. Without one, it syncs only when you start it with `POST /api/v1/datasets/{id}/sync/run`.
-- **Permissions:** setting a sync needs `dataset:manage` and `connection:read`. `{ "sync": null }` stops it.
+### Sync settings
 
-## The API
+| Setting | Meaning |
+|---|---|
+| `action` | The integration's list action, `<integration>/<action>` |
+| `map` | Each column, and the path of its value in each item |
+| `mode` | `replace` (default): replace each organization's rows with what was fetched. `upsert`: add and update rows by the key, never remove any |
+| `orgs` | `own` (default), `clients` (every client below the dataset's organization) or `all` (the organization and everything below it) |
+| `schedule` | `{ "cron": "…" }` (with an optional `timezone`; default the organization's) or `{ "interval": … }`. Without one, it syncs only when started |
+| `connection`, `with` | Optional: the connection, and the action's inputs |
+| `maxPages` | Pages to follow, default 20, at most 100 |
+
+Each sync is a run with trigger `dataset_sync` in each target organization. It calls the action, following every page (the action's paging is set in the integration's overlay), and writes the items. It uses the integration's rate limits and each organization's own connection and variables, so for `orgs: clients` every client is fetched from its own tenant. With `replace`, if there are more pages than `maxPages`, the sync fails and replaces nothing, rather than deleting rows it didn't fetch.
+
+### API
 
 | | |
 |---|---|
-| `GET /api/v1/datasets` | the datasets you can see |
+| `GET /api/v1/datasets` | The datasets you can see |
 | `POST /api/v1/datasets` | `{ orgId, dataset: { key, name, columns, primaryKey } }` |
-| `GET`, `PUT`, `DELETE /api/v1/datasets/{id}` | read, change (migrating the table) or delete it and its rows |
-| `POST /api/v1/datasets/{id}/rows` | `{ orgId, rows: [ … ], replace }`: add rows (updating those whose key exists), or with `replace: true` replace all of that organization's rows |
-| `POST /api/v1/datasets/{id}/rows/query` | `{ filters: { column: value }, orgId, orderBy: "-column", limit, offset }`: rows and the total that match, from organizations where you hold `dataset:read` |
-| `POST /api/v1/datasets/{id}/rows/delete` | `{ filters, orgId }`: delete matching rows, in organizations where you hold `dataset:manage` |
-| `GET`, `PUT /api/v1/datasets/{id}/sync` | its sync settings, next and last run; set or stop them |
-| `POST /api/v1/datasets/{id}/sync/run` | sync now: one run per target organization |
+| `GET`, `PUT`, `DELETE /api/v1/datasets/{id}` | Read, change (migrating the table) or delete it and its rows |
+| `POST /api/v1/datasets/{id}/rows` | `{ orgId, rows: [ … ], replace }`: add or update rows, or with `replace: true` replace all of that organization's rows |
+| `POST /api/v1/datasets/{id}/rows/query` | `{ filters: { column: value }, orgId, orderBy: "-column", limit, offset }`: matching rows and the total |
+| `POST /api/v1/datasets/{id}/rows/delete` | `{ filters, orgId }`: delete matching rows |
+| `GET`, `PUT /api/v1/datasets/{id}/sync` | Its sync settings, next and last run; `{ "sync": null }` stops it |
+| `POST /api/v1/datasets/{id}/sync/run` | Sync now: one run per target organization |
+| `POST /api/v1/datasets/sql` | `{ query }`: the SQL console |
 
-Values are checked against their column types. A write holds at most 10,000 rows, and a query returns at most 1,000. Reading needs `dataset:read` and changing needs `dataset:manage`, at the dataset's organization; Technician and Read-only have `dataset:read`. Creating, changing and deleting datasets is audited.
+Values are checked against their column types. A write holds at most 10,000 rows, and a query returns at most 1,000. Column names starting with `_` are reserved. Creating, changing and deleting datasets is audited. See the [API reference](https://docs.usehuxley.io/api/reference/).
 
-## The SQL console
+### SQL console limits
 
-Instance administrators (`platform:datasets:sql`) can run read-only SQL over every organization's dataset rows under **Engine → SQL Console** (also linked from the Datasets page), or with `POST /api/v1/datasets/sql { query }`.
+- One `SELECT` (or `WITH … SELECT`) at a time.
+- At most 5 seconds and 1,000 rows.
+- Only the `datasets` schema, whose tables are named `ds_<id>` with the dataset's columns plus `_org_id` and `_synced_at`.
+- Every query, including failed ones, is audited (`dataset.sql_run`).
 
-Limits:
-
-- one `SELECT` (or `WITH … SELECT`) at a time
-- at most 5 seconds and 1,000 rows
-- only the `datasets` schema, whose tables are named `ds_<id>`
-- every query, including failed ones, is audited (`dataset.sql_run`)
+### Set up the SQL console
 
 The console runs on **its own database login**, which can read dataset tables and nothing else. It isn't available until you create one and set `datasets.console_url`:
 
@@ -138,8 +194,8 @@ GRANT huxley_datasets_reader TO huxley_console;
 console_url = "postgres://huxley_console:…@db:5432/huxley"
 ```
 
-**Why a separate login?** Queries on Huxley's own connection could switch roles with `set_config('role', …)`, which Postgres allows for any role the connecting user may use. On the console's login there's nothing to switch to. Huxley refuses to start if that login is a superuser, can bypass row security, or belongs to any role besides `huxley_datasets_reader`. Queries also run in a read-only transaction, as a single subquery.
+Queries on Huxley's own connection could switch roles with `set_config('role', …)`; on the console's login there's nothing to switch to. Huxley refuses to start if that login is a superuser, can bypass row security, or belongs to any role besides `huxley_datasets_reader`. Queries also run in a read-only transaction, as a single subquery.
 
-## How it's stored
+### How it's stored
 
-Each dataset's rows live in their own table, `datasets.ds_<id>`, with the dataset's columns plus `_org_id` and `_synced_at`. The table is created and migrated by the database from the stored definition, which it checks again itself. The app never sends table definitions as SQL.
+Each dataset's rows live in their own table, `datasets.ds_<id>`. The database creates and migrates the table from the stored definition, which it checks again itself; the app never sends table definitions as SQL.

@@ -1,67 +1,99 @@
 # Git sync
 
-Git sync commits what an organization publishes (workflows, forms, scripts, snippets, reports, report blocks, integrations and knowledge templates), and its [engine projects](engine-projects.md) with their knowledge pages, to a Git repository on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps. Every publish becomes a commit, so the repository is a reviewed, versioned record of what runs, with each change in its history.
+Git sync keeps a copy of your automation in a Git repository, such as one on GitHub or GitLab. Every time someone publishes a workflow, form, script or other item, Huxley commits it, so the repository becomes a reviewed, versioned history of what runs, and a backup you can restore from or review in pull requests.
 
-It works alongside [`huxley sync`](#files-on-your-machine-huxley-sync): Git sync takes what's published in Huxley to the repository, and `huxley sync push`, run by hand or by CI, takes changes made in the repository back to Huxley. Use either one, or both.
+**Who this is for:** administrators and automation builders who keep their automation in Git. The [`huxley sync`](#work-with-the-files-huxley-sync) section is for people who also edit the files outside Huxley or publish from CI.
 
-## Connecting a repository
+**Before you start:**
 
-**Settings → Git Sync** connects the organization you choose. People need `git_sync:manage` there. Owners and administrators have it.
+- You need to **connect organizations to Git** (`git_sync:manage`) in the organization you connect. Owners and administrators have it.
+- You need a repository with at least one commit on the branch you'll use, and an access token for it (see [Access tokens by host](#access-tokens-by-host)).
 
-| Setting | What it's for |
-|---|---|
-| **Provider** | The Git host (see the table below) |
-| **API address** | Where the host's API is. Leave it empty for the public service; set it for one you run yourself. |
-| **Repository** | Which repository, written as the host names it (see below) |
-| **Branch** | The branch to commit to, or to open pull requests into. It must already exist, so an empty repository needs a first commit. |
-| **Folder** | Where in the repository the files go, such as `huxley`. Leave it empty for the top. |
-| **Changes** | Commit to the branch, or open a pull request into it (see below) |
-| **Access token** | A token that can read and write the repository's contents, and open pull requests if Huxley opens them. It's stored encrypted and never shown again. |
+## How it works
 
-| Host | API address | Repository | Token |
-|---|---|---|---|
-| **GitHub** | Empty for GitHub.com. Enterprise Server: `https://github.example.com/api/v3` | `owner/name` | A fine-grained personal access token (or a machine user's) for just this repository: **Contents: read and write**, plus **Pull requests: read and write** for pull request mode |
-| **GitLab** | Empty for GitLab.com, or your GitLab, such as `https://gitlab.example.com` | The project's path, such as `group/project` | A project access token with the `api` scope and the Developer role or above. If the branch is protected, the role must be allowed to push to it. |
-| **Gitea** | Your Gitea, such as `https://gitea.example.com` (empty: gitea.com). Gitea 1.22 or later. | `owner/name` | An access token with **repository: read and write** |
-| **Forgejo** | Your Forgejo, such as `https://forgejo.example.com` (empty: Codeberg). Forgejo 7 or later. | `owner/name` | An access token with **repository: read and write** |
-| **Bitbucket** | Empty: Bitbucket Cloud | `workspace/repository` | A repository access token with **Repositories: write** and **Pull requests: write**. An app password works too, entered as `username:app-password`. |
-| **Azure DevOps** | Empty for Azure DevOps Services. Azure DevOps Server: its address, such as `https://devops.example.com/tfs` | `organization/project/repository` (on Server, `collection/project/repository`) | A personal access token with **Code: read and write** |
+Git sync works one way: from Huxley to the repository. Whenever something is published, Huxley writes its files to the repository within a few seconds.
 
-Bitbucket Data Center (the self-hosted Bitbucket) has a different API and isn't supported.
+To go the other way, from the repository back to Huxley, use [`huxley sync push`](#work-with-the-files-huxley-sync), by hand or from a CI pipeline. You can use either one, or both together.
 
-**Check the Connection** confirms the token can see the repository and the branch.
+Git sync writes what an organization publishes: workflows, forms, scripts, snippets, reports, report blocks, widgets, dashboards, integrations and knowledge templates, plus [engine projects](engine-projects.md) and their knowledge pages. It never writes connections, credentials, variables or secrets: files only refer to them by name.
 
-A self-managed host on a private network has to be allowed by the egress policy: add it to `HUXLEY_ENGINE__EGRESS__PRIVATE_HOSTS` (see [Configuration](configuration.md#workflows)).
+## Connect a repository
 
-## What's written
+1. Go to **Settings → Git Sync**. If you look after several organizations, choose the **Organization**.
+2. Fill in:
+   - **Provider:** GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps.
+   - **API address:** leave it empty for the public service (GitHub.com, GitLab.com and so on). Set it for a server you run yourself; the hint under the field shows the format.
+   - **Repository:** as the host names it, such as `owner/name` on GitHub.
+   - **Branch:** the branch to commit to, or to open pull requests into. It must already exist.
+   - **Folder:** where in the repository the files go, such as `huxley`. Leave it empty for the top.
+   - **Changes:** **Commit to the branch**, or **Open a pull request into the branch** so someone reviews each change before it's merged.
+   - **Access token:** stored encrypted and never shown again.
+3. Optionally tick **Include built-in items (from System folders and built-in packs)**.
+4. Click **Connect**.
+5. Under **Status**, click **Check the Connection** to confirm the token can see the repository and branch.
 
-Files go under the connection's folder, one folder per kind, as packs lay them out. Folders in Huxley become directories.
+<Screenshot alt="Settings → Git Sync with the Status card (Repository linked, State: Up to date, the Check the Connection and Sync Everything buttons) and the connection form below: Provider GitHub, Repository contoso/automation, Branch main, Folder huxley, Changes 'Open a pull request into the branch', Access token, the Include built-in items and Syncing tickboxes, and the Save button" />
+
+A self-hosted Git server on a private network must be allowed by your server's outbound rules: your server administrator adds it to `HUXLEY_ENGINE__EGRESS__PRIVATE_HOSTS` (see [Configuration](configuration.md)).
+
+## Check that it's working
+
+The **Status** card on **Settings → Git Sync** shows the **State**:
+
+- **Up to date:** everything published is in the repository.
+- **Syncing:** changes are on their way.
+- **Failing:** the last commit failed. **Problem** says why, for example an expired token or a protected branch. Huxley keeps retrying with growing pauses; saving the settings retries straight away.
+- **Paused:** **Syncing** is unticked.
+
+**Recent commits** links to each commit Huxley made. In pull request mode, **Pull request** links to the open one.
+
+## Common tasks
+
+- **Pause syncing:** untick **Syncing** and click **Save**. Tick it again to resume.
+- **Write everything again:** click **Sync Everything**, for example after files were changed or deleted in the repository outside Huxley.
+- **Use a new token:** type it in **Access token** and click **Save**.
+- **Stop syncing for good:** click **Disconnect**. The repository keeps its files. Connecting again later, or pointing at another repository, branch or folder, writes everything again.
+
+## What Huxley commits
+
+Huxley checks every few seconds, and everything published since the last check goes into one commit:
+
+- One change: `Publish workflow onboard-user v4`, with the version's notes and who published it.
+- Several: `Sync 3 items from Huxley`, with a line for each.
+
+A file that's already exactly right isn't committed again. Direct commits carry `[skip ci]`, so they don't start your CI pipelines.
+
+**Pull request mode.** Commits go to the branch `huxley/sync`, and Huxley keeps one pull request (a merge request on GitLab) open into your branch, adding later changes to it. Once it's merged or closed, the next change starts a fresh `huxley/sync` and a new pull request.
+
+Huxley only changes files it wrote. READMEs, tests, CI files and anything else in the repository are left alone.
+
+### Files and folders
+
+Files go under the connection's **Folder**, one folder per kind of item, laid out the same way as [packs](packs.md#the-format). Huxley's [folders](folders.md) become directories, and moving an item to another folder moves its files.
 
 | Kind | Files | Written when |
 |---|---|---|
-| Workflows | `workflows/<folder>/<key>.yaml`, as `huxley workflows pull` writes them, with its tags as `metadata.tags` | A version is published, or its tags change |
-| Forms | `forms/<folder>/<key>.yaml`: a `kind: Form` document (schema and field hints in `spec`) | A version is published, or its tags change |
-| Scripts | `scripts/<folder>/<key>.yaml`, a `kind: Script` document (language, parameters), and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
-| Snippets | `snippets/<folder>/<key>.yaml`: a `kind: Snippet` document (format and text) | A version is saved, or its tags change |
-| Reports | `reports/<folder>/<key>.yaml`: a `kind: Report` document ([Reports](reports.md)) | A version is published, or its tags change |
-| Report blocks | `report-blocks/<folder>/<key>.yaml`: a `kind: ReportBlock` document | A version is published, or its tags change |
-| Widgets | `widgets/<folder>/<key>.yaml`: a `kind: Widget` document ([Analytics](analytics.md#widgets)) | A version is published, or its tags change |
-| Dashboards | `dashboards/<folder>/<key>.yaml`: a shared dashboard as a `kind: Dashboard` document (its range and grid; not its audience or the portal) | A version is published, or its tags change |
-| Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for changes made to it here | A spec is imported or the overlay changes |
-| Knowledge templates | `kb-templates/<key>.yaml`: name, description, title, visibility, tags and text | The template is saved |
-| Engine projects | `engine-projects/<key>/project.yaml` (name, description, tags, archived) and `engine-projects/<key>/knowledge/<NN>-<slug>.md` for each knowledge page | The project or a page changes, or the pages are reordered |
+| Workflows | `workflows/<folder>/<key>.yaml`, with tags as `metadata.tags` | A version is published, or its tags change |
+| Forms | `forms/<folder>/<key>.yaml`, a `kind: Form` document | A version is published, or its tags change |
+| Scripts | `scripts/<folder>/<key>.yaml`, a `kind: Script` document, and the source, `<key>.ps1`, `.py` or `.js` | A version is saved, or its tags change |
+| Snippets | `snippets/<folder>/<key>.yaml`, a `kind: Snippet` document | A version is saved, or its tags change |
+| Reports | `reports/<folder>/<key>.yaml`, a `kind: Report` document | A version is published, or its tags change |
+| Report blocks | `report-blocks/<folder>/<key>.yaml`, a `kind: ReportBlock` document | A version is published, or its tags change |
+| Widgets | `widgets/<folder>/<key>.yaml`, a `kind: Widget` document | A version is published, or its tags change |
+| Dashboards | `dashboards/<folder>/<key>.yaml`, a `kind: Dashboard` document (its range and grid; not its audience) | A version is published, or its tags change |
+| Integrations | `integrations/<key>.yaml`, the imported spec, and `<key>.overlay.yaml` for your changes to its actions | A spec is imported or the overlay changes |
+| Knowledge templates | `kb-templates/<key>.yaml` | The template is saved |
+| Engine projects | `engine-projects/<key>/project.yaml` and `engine-projects/<key>/knowledge/<NN>-<slug>.md` | The project or a page changes, or pages are reordered |
 
-- Forms, scripts and snippets are written as documents like a workflow's ([ADR-130](adr/0130-item-documents.md)): `apiVersion`, `kind`, `metadata` (key, name, description, tags, project) and `spec`.
-- For kinds with versions, only the newest published version is written, never a workflow's draft.
-- Text with line breaks, such as a snippet's text or a template's, is written as a YAML block, so changes diff line by line.
-- When an item moves to another folder, its files move. When it's archived or deleted, they're removed.
-- Built-in items are left out unless **Include built-in items** is on. These are the ones in a System folder, and integrations installed by a built-in pack.
-- Only an organization's own items are written, not those of organizations below it. A client organization can have its own connection.
-- A workflow, form, script or snippet in an engine project says so by the project's key: `project: new-starters` (a workflow's `metadata.project`), next to its tags. Like tags, it isn't versioned, so joining or leaving a project commits the file again.
+- Only the newest **published** version is written, never a workflow's unpublished draft.
+- When an item is archived or deleted, its files are removed.
+- Built-in items (those in a System folder, and integrations from built-in packs) are left out unless **Include built-in items** is ticked.
+- Only the organization's own items are written, not those of organizations below it. A client organization can have its own connection.
+- An item in an engine project says so by the project's key (`project: new-starters`, or a workflow's `metadata.project`).
+- Text with line breaks is written as a YAML block, so changes diff line by line.
+- A knowledge template's category isn't written, since categories belong to one server.
 
-### Engine projects
-
-Each engine project is a folder, `engine-projects/<key>/`:
+**Engine projects** are folders:
 
 ```text
 engine-projects/new-starters/project.yaml
@@ -69,17 +101,7 @@ engine-projects/new-starters/knowledge/01-overview.md
 engine-projects/new-starters/knowledge/02-conventions.md
 ```
 
-`project.yaml` holds its name, description, tags and whether it's archived:
-
-```yaml
-name: New starters
-description: Onboarding automation
-tags:
-- Onboarding
-archived: false
-```
-
-Each knowledge page is a markdown file. `NN` keeps the project's order (two digits, more if there are more than 99 pages), and the rest of the name is the page's slug. The file starts with YAML frontmatter, the page's `title`, then the page as it is:
+`project.yaml` holds the name, description, tags and whether it's archived. Each knowledge page is a markdown file: `NN` keeps the project's order, the rest of the name is the page's slug, and the file starts with YAML frontmatter giving its `title` (and `slug`, if the file name can't give it):
 
 ```markdown
 ---
@@ -88,36 +110,13 @@ title: Conventions
 - Keys are kebab-case.
 ```
 
-A page whose slug can't be read from its file's name can say it in the frontmatter, as `slug: conventions`. Reordering pages renames their files; deleting one removes its file. Packs carry pages in the same format (see [Packs](packs.md#the-format)).
+## Work with the files: `huxley sync`
 
-Huxley only changes files it wrote itself. READMEs, tests, CI files and anything else in the repository stay as they are.
-
-Connection credentials, variables and secrets never go to the repository: files only refer to them by name. A knowledge template's category isn't written either, since categories belong to one instance.
-
-## Commits
-
-Huxley checks every few seconds. Everything published since the last check goes into a single commit:
-
-- One change: `Publish workflow onboard-user v4`, with the version's notes and who published it. Forms and knowledge templates, which keep no versions, say `Update form new-starter`.
-- Several: `Sync 3 items from Huxley`, with a line for each.
-
-A file that's already in the repository exactly as it should be isn't committed again.
-
-**Recent commits** on the settings page links to each commit. If a commit fails, for example because the token expired or the branch is protected, the problem is shown there and Huxley retries with growing pauses. Saving the settings retries straight away.
-
-**Sync Everything** writes every item again. Use it after the repository's files were changed or removed outside Huxley.
-
-### Pull request mode
-
-With **Open a pull request into the branch**, commits go to the branch `huxley/sync`, and Huxley opens one pull request (a merge request on GitLab) into your branch. Later changes are added to the same pull request while it's open. Once it's merged or closed, the next change starts `huxley/sync` again from your branch and opens a new one. The settings page links to the open pull request.
-
-## Files on your machine: `huxley sync`
-
-`huxley sync` works with the same files from the command line, or from CI, without a connection:
+`huxley sync` is part of the `huxley` command-line tool. It reads and writes the same files as Git sync, from your computer or a CI pipeline, without needing a Git sync connection.
 
 ```sh
 export HUXLEY_SERVER=https://huxley.example.com
-export HUXLEY_TOKEN=hxp_…          # an API token: Profile → API tokens
+export HUXLEY_TOKEN=hxp_…          # an API token: your profile → API tokens
 export HUXLEY_ORG="Contoso MSP"    # the organization's name or id
 
 huxley sync pull --dir .           # write everything published, as Git sync does
@@ -125,32 +124,37 @@ huxley sync diff .                 # what differs from what's published (exits 1
 huxley sync push . --publish       # save what changed here back to Huxley
 ```
 
-- **pull** writes byte for byte what Git sync commits. If an item has moved, for example to another folder, `pull` removes its old files.
-- **diff** compares YAML as values, so formatting doesn't count as a difference. It lists files that changed, files only on the server, and files only here.
-- **push** saves only what changed, and never deletes anything:
-  - New items are created.
-  - A changed script, snippet or integration spec gets a new version.
-  - A changed form or knowledge template is saved.
-  - A file moved to another folder moves its item there.
-  - [Tags](folders.md#tags) are set to the file's `tags` (a workflow's `metadata.tags`), by name: a file with none takes them all off. A name no tag has yet becomes a new tag if the token has `tag:manage`, and is reported otherwise. Tags aren't versioned, so changing only them saves no new version.
-  - Workflows are saved as drafts, and published with `--publish` as `huxley workflows push` does. Other kinds take effect when they're saved.
-  - **Engine projects** go first. A project folder whose project isn't in Huxley yet makes it, and a changed `project.yaml` renames it, changes its description and tags, or restores it. Archiving one waits until the end, after its items have joined it.
-  - **Knowledge pages** are made, saved over and put in the files' order. Pages have no drafts: a changed file is saved over the page, and its revision goes up (push says so, for example `revision 3 → 4`). A page whose file is gone is deleted, but only in a project that has its folder here: projects without one are left alone. An archived project's pages can't change until the file restores it.
-  - **An item's `project`** puts it in that project, and a file with none takes it out of its own. A key that isn't a project yet works only if its folder, with `project.yaml`, is in the same push; otherwise that item is saved and reported, and stays where it was.
-  - `--notes` labels the new versions.
+Instead of the environment variables you can pass `--server`, `--token` and `--org`. Run the commands in the connection's **Folder** if it has one, for example `huxley sync diff huxley/`.
+
+- **`pull`** writes exactly what Git sync commits. If an item has moved, its old files are removed. `--include-system` adds built-in items.
+- **`diff`** compares YAML as values, so formatting doesn't count. It lists files that changed, files only on the server, and files only here. `--include-system` works here too.
+- **`push`** saves only what changed and **never deletes anything**:
+  - New items are created; a changed script, snippet or integration spec gets a new version; a changed form or knowledge template is saved; a file in another folder moves its item there.
+  - Workflows are saved as drafts, and published only with `--publish`. Other kinds take effect when they're saved. `--notes` labels the new versions.
+  - [Tags](folders.md#tags) are set to the file's tags by name. A name with no tag yet becomes a new tag if the token has `tag:manage`, and is reported otherwise.
+  - **Engine projects** go first: a new project folder makes the project, and a changed `project.yaml` renames it, changes its description and tags, or restores it. Archiving waits until the end, after its items have joined it.
+  - **Knowledge pages** are made, saved over (their revision goes up, for example `revision 3 → 4`) and put in the files' order. A page whose file is gone is deleted, but only in a project that has its folder here.
+  - An item's `project` puts it in that project; a file with none takes it out.
   - A script's name, description and language can only be changed in Huxley.
-- **Permissions:** what the token can read decides which kinds `pull` and `diff` see: without `engine_project:read`, there are no project folders, and items don't say their project. `push` needs each kind's permission: `workflow:write` (and `workflow:publish`), `form:manage`, `script:manage`, `snippet:manage`, `integration:manage` and `kb:write`, and `engine_project:manage` for projects and their pages. Putting an item in a project, or taking it out, needs both `engine_project:manage` and that item's permission.
-- **What it says:** push reports each project made or saved, each page added, saved (with its new revision) or deleted, and each item put in a project or taken out, then counts the projects and items it saved. Pull counts the engine projects among what it wrote.
 
-Run these in the connection's folder if it has one, for example `huxley sync diff huxley/`.
+**Permissions.** What the token can read decides what `pull` and `diff` see: without `engine_project:read` there are no project folders. `push` needs each kind's own permission: `workflow:write` (and `workflow:publish` for `--publish`), `form:manage`, `script:manage`, `snippet:manage`, `report:manage`, `dashboard:manage`, `integration:manage`, `kb:write`, and `engine_project:manage` for projects and their pages.
 
-## Using it with CI
+## Publish from CI
 
 The pipelines in [`examples/git-sync`](https://github.com/usehuxley/huxley/tree/main/examples/git-sync) check pull requests with `huxley sync diff` and publish merges with `huxley sync push --publish`, for GitHub Actions, GitLab CI and Azure Pipelines. With Git sync on as well, the two don't loop:
 
-- **Direct commits** carry `[skip ci]`, which GitHub Actions, GitLab CI, Gitea and Forgejo Actions, Bitbucket Pipelines and Azure Pipelines all honour, so they don't run the pipeline.
-- **Merged pull requests** do run it. `push` skips everything whose file matches what's published, so nothing is saved or published twice.
+- **Huxley's direct commits** carry `[skip ci]`, which GitHub Actions, GitLab CI, Gitea and Forgejo Actions, Bitbucket Pipelines and Azure Pipelines all honour.
+- **Merged pull requests** do run the pipeline, but `push` skips every file that matches what's published, so nothing is saved or published twice.
 
-## Disconnecting
+## Access tokens by host
 
-**Disconnect** stops syncing. The repository keeps its files. Connecting again later, or pointing the connection at another repository, branch or folder, writes everything there again.
+| Host | API address | Repository | Token |
+|---|---|---|---|
+| **GitHub** | Empty for GitHub.com. Enterprise Server: `https://github.example.com/api/v3` | `owner/name` | A fine-grained personal access token (or a machine user's) for just this repository: **Contents: read and write**, plus **Pull requests: read and write** for pull request mode |
+| **GitLab** | Empty for GitLab.com, or your GitLab, such as `https://gitlab.example.com` | The project's path, such as `group/project` | A project access token with the `api` scope and the Developer role or above, allowed to push to the branch if it's protected |
+| **Gitea** | Your Gitea, such as `https://gitea.example.com` (empty: gitea.com). Gitea 1.22 or later | `owner/name` | An access token with **repository: read and write** |
+| **Forgejo** | Your Forgejo, such as `https://forgejo.example.com` (empty: Codeberg). Forgejo 7 or later | `owner/name` | An access token with **repository: read and write** |
+| **Bitbucket** | Empty: Bitbucket Cloud | `workspace/repository` | A repository access token with **Repositories: write** and **Pull requests: write**, or an app password entered as `username:app-password` |
+| **Azure DevOps** | Empty for Azure DevOps Services. Azure DevOps Server: its address, such as `https://devops.example.com/tfs` | `organization/project/repository` (on Server, `collection/project/repository`) | A personal access token with **Code: read and write** |
+
+Bitbucket Data Center (self-hosted Bitbucket) has a different API and isn't supported.

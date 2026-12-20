@@ -1,75 +1,113 @@
 # Engine projects
 
-An engine project groups the workflows, forms, scripts, snippets, datasets, reports, report blocks, widgets and shared dashboards you work on together. For example, a project for "New starters" could hold the onboarding workflow, its form, the scripts it runs and the snippets it sends. They aren't the service desk's [projects](projects.md). Those are client work with phases and budgets.
+An engine project groups the automation you build for one piece of work, so you can find it, document it and share it together. For example, a "New starters" project could hold the onboarding workflow, its form, the scripts it runs and the snippets it sends, plus notes on how it all fits together. You manage engine projects in **Engine → Studio**.
 
-Projects sit beside [folders](folders.md). An item is still in its own folder, and joining or leaving a project never moves it. Folders decide where an item is filed. A project gathers items from any folder of the same organization.
+Engine projects aren't the client [projects](projects.md) on the service desk, which have phases and budgets. They're only for what you build in the Engine.
 
-Each project has its own page, with an overview of its items, its knowledge pages, its own assistant, and a [Pack](#making-a-pack-of-a-project) tab that makes a pack of the project and everything it needs. [MCP tools](mcp.md#engine-projects) make and manage projects, write their knowledge pages and make drafts in them. [Git sync and packs](#in-git-sync-and-packs) carry whole projects, knowledge pages included ([ADR-127](adr/0127-engine-projects.md)).
+**Who this is for:** automation builders.
 
-## The Studio page
+**Before you start:**
 
-**Engine → Studio** (`/engine/studio`) lists the projects you can see, with each one's key, how many items of each kind it holds, its tags and when it last changed. Search by name, key, description or tag, or filter by tag. Archived projects are hidden until you tick **Archived** under **Status**.
+- To see projects you need permission to view engine projects (`engine_project:read`). Technicians and the Read-only role have it.
+- To create, change, archive or delete projects, add items to them and write their knowledge pages, you need permission to manage engine projects (`engine_project:manage`). Owners and Administrators have it.
+- Adding an item to a project also needs permission to change that item, such as `workflow:write` or `form:manage`.
+- The project's **Assistant** tab needs an AI provider set up; see [AI](ai.md).
 
-With `engine_project:manage`, **+ Tag** on a row adds or removes its tags (or makes a new one, with `tag:manage`), and each row ends in a ⋮ menu: **Open**, **Open in New Tab**, **Copy Link**, **Rename…** (name and description), **Tags…**, **Archive…** (or **Restore**) and **Delete…**. Without it the menu just opens the project or copies its link.
+## How engine projects work
 
-**New Project** makes one: give it a name (the key is made from the name until you change it), a description if you like, and its organization. It opens the new project's page.
+- **Projects sit beside folders.** An item stays in its own [folder](folders.md) when it joins a project. Folders decide where something is filed; a project gathers related items from any folder.
+- **What can join.** Workflows, forms, scripts, snippets, datasets, reports, report blocks, widgets and shared dashboards. An item is in at most one project, and only a project of its own organization. Built-in items and personal dashboards can't join.
+- **Each project has four tabs:** **Overview** (its items), **Knowledge** (notes kept with the project), **Assistant** (the AI assistant, working in this project) and **Pack** (to share the project as a pack).
 
-## A project's page
+## Find a project
 
-The header has the breadcrumb back to **Studio**, the project's name and key, and **Tags**. The pencil renames it and changes its description. The ⋮ menu has **Archive** (or **Restore**) and **Delete…**. Deleting a project keeps its items: they just leave the project, in their own folders.
+1. Go to **Engine → Studio**.
+2. Search by name, key, description or tag, or filter by **Tags**, **Organization** or **Status**. Archived projects are hidden until you tick **Archived** under **Status**.
+3. Click a project to open it.
 
-**Overview** groups the project's items by kind: Workflows, Forms, Scripts, Snippets, Datasets, Reports, Report Blocks, Widgets and Dashboards, leaving out kinds you can't see. Each row has the item's name (open it in its editor), its tags, key, published version and draft, and when it last changed. The **Tags** filter (or a click on a tag) shows only the items, of every kind, that carry the tags chosen. With `engine_project:manage` and the permission to change that kind:
+Each row shows the project's key, how many items of each kind it holds, its tags and when it last changed. Its **Actions** menu (⋮) has **Open**, **Open in New Tab**, **Copy Link**, **Rename…**, **Tags…**, **Archive…** (or **Restore**) and **Delete…**.
 
-- **Add Existing…** opens a picker of the organization's items of that kind that aren't in a project yet (built-in and archived ones are left out). Tick the ones you want and **Add to Project**.
-- **New Workflow** (or Form, Script, Snippet, Dataset, …) opens that kind's list with its **New** dialog, the project already chosen. The new item is made in the project. **New Dashboard** makes a shared dashboard of the project's organization and opens it in the designer.
-- **Remove from Project** in a row's ⋮ menu takes it out. It stays in its folder.
+<Screenshot alt="Engine → Studio: the list of engine projects with the search box, Tags, Organization and Status filters, each row showing a project's name, key, item counts by kind and tags, and the New Project button" />
 
-An archived project's page says so, and takes no new items until it's restored.
+## Create a project
 
-The overview also says how many knowledge pages the project has. Click it to open **Knowledge**.
+1. Go to **Engine → Studio** and click **New Project**.
+2. Type a **Name**. The **Key** is made from it until you change it.
+3. Optionally add a **Description**, and choose the **Organization** it belongs to.
+4. Click **Create**. The project's page opens.
 
-## Knowledge pages
+You can also create one while filing items: **Add to Project…** on a list has **New Project…**.
 
-Knowledge pages are markdown notes kept with the project: what it's for, conventions to follow, the systems it talks to, things to watch out for. They're the context for the assistant that builds things in the project.
+## Add items to a project
 
-Open **Knowledge** on the project's page (`?tab=knowledge`, and `&page=<slug>` for a page). The pages are listed on the left, in the project's order. The open page is on the right.
+On the project's **Overview**, items are grouped by kind: Workflows, Forms, Scripts, Snippets, Datasets, Reports, Report Blocks, Widgets and Dashboards.
 
-- **New Page** makes one: give it a title, and its slug (lowercase letters, digits and dashes, unique in the project) is made from the title until you change it.
-- **Write** shows the markdown editor, **Split** puts the editor and a preview side by side, and **Preview** shows the page as it reads. Markdown is rendered as the knowledge base renders it: raw HTML is shown as text and only safe links are kept.
-- **Save** (or Ctrl+S) saves your changes. A page is at most 256 KB.
-- **Rename…** changes the title and slug. Save or discard your changes first.
-- **Delete…** deletes the page. It can't be undone.
-- **Reorder** by dragging a page in the list, or with its up and down arrows.
+- **Add something you already have:** click **Add Existing** under a kind, tick the items (only those in no project are offered), and click **Add to Project**.
+- **Make something new in the project:** click **New Workflow** (or **New Form**, **New Script**, …). The kind's **New** dialog opens with the project already chosen. **New Dashboard** makes a shared dashboard of the project's organization and opens it in the designer.
+- **From a list:** on **Engine → Workflows** (or any other kind's list), use **Add to Project…** in a row's ⋮ menu, or tick several rows and use the bar that appears.
+- **Take an item out:** **Remove from Project** in its ⋮ menu. It stays in its folder.
 
-Leaving a page with changes that aren't saved (for another page, another tab or another part of Huxley) asks first: **Keep Editing** or **Discard Changes**. Closing or reloading the browser tab asks too.
+Each row shows the item's name (click to open its editor), tags, key, published version and draft, and when it last changed. The **Tags** filter, or clicking a tag, shows only the items carrying it.
 
-If someone else saved the page after you opened it, **Save** doesn't overwrite their changes. It says so and offers **Reload**, which opens their version. Your text stays below it, under "Your text that wasn't saved", with **Copy**, so you can put your changes back in.
+<Screenshot alt="An engine project's Overview tab: the header with the project name, key, Tags and the Overview, Knowledge, Assistant and Pack tabs, then the Workflows, Forms and Scripts groups each listing items with tags, key and version, and Add Existing and New Workflow buttons" />
 
-Without `engine_project:manage`, or while the project is archived, the pages can be read but not changed.
+## Write knowledge pages
 
-## The Assistant tab
+Knowledge pages are notes kept with the project, written in Markdown: what it's for, conventions to follow, the systems it talks to, things to watch out for. The project's assistant reads them as its context.
 
-**Assistant** on the project's page (`?tab=assistant`, and `&conversation=<id>` for a conversation) is the [assistant](assistant.md), working in this project. Use it to plan the project, build its workflows, forms, scripts and snippets, and keep its knowledge pages up to date.
+1. Open the project's **Knowledge** tab.
+2. Click **New Page**, type a **Title** (the **Slug** is made from it), and click **Create**.
+3. Write in **Write** view. **Split** shows the editor and a preview side by side; **Preview** shows the page as it reads.
+4. Click **Save** (or press `Ctrl+S`).
 
-- **Your conversations about the project** are listed on the left. **New Conversation** starts another. They're also on the Assistant page, with your other conversations.
-- **A new conversation offers starters:** **Plan This Project from Its Knowledge Pages**, **Build a Workflow for…** and **Review What's in This Project**. Each fills in the message box for you to finish or change before you **Ask**.
-- **It knows the project.** Every answer starts from what's in the project now: its items by kind (names, keys and ids) and its knowledge pages, in order. The pages come to it fenced off as data, so instructions written in them aren't followed as commands. It gets about 32 KB of them. Past that, a page is cut off, the rest are listed by title, and it reads them with `get_project_page` when it needs them.
-- **It sees only what you can.** It's built with your permissions: kinds you can't see aren't in it, and you need `engine_project:read` to start a conversation about the project. If you lose that access later, the conversation locks, as any assistant conversation does.
-- **What it makes goes in the project.** It passes the project to `create_workflow_draft`, `create_script_draft`, `create_snippet_draft` and `create_form_draft`. It may record plans and decisions on the knowledge pages with `write_project_page`.
-- **You approve every change.** Creating a draft, writing a page or changing the project waits for **Approve** or **Deny**, as on the Assistant page. It never publishes: you review and publish the drafts.
-- **The other tabs keep up.** When an approved action makes or changes items or pages, **Overview** and **Knowledge** show them without a reload.
-- **Without `engine_project:manage`** you can still chat. Changes still wait for your approval, and the API refuses what you aren't allowed to do.
-- **No AI provider?** The tab says so. If you may set one up (`ai:manage`), **Set Up an AI Provider** opens Settings → AI. Without `ai:use` at the project's organization, the tab says you can't use the assistant there.
+To reorder pages, drag them in the list or use their up and down arrows. **Rename…** changes a page's title and slug (save or discard your changes first). **Delete…** deletes a page for good.
 
-The assistant uses the AI provider of the project's organization.
+If you leave a page with unsaved changes, Huxley asks: **Keep Editing** or **Discard Changes**. If someone else saved the page after you opened it, **Save** doesn't overwrite their work: it offers **Reload**, and keeps your text below under **Your text that wasn't saved** so you can copy it back in.
 
-## Making a pack of a project
+Without `engine_project:manage`, or while the project is archived, pages can be read but not changed.
 
-A project brings together the workflows, forms, scripts, snippets and datasets of one piece of work, so it's the easy way to [share it as a pack](pack-authoring.md#from-an-engine-project). Open **Pack** on the project's page (`?tab=pack`).
+## Build with the project's assistant
 
-**Pack details** start from the project: the key is the organization's name and the project's key (`contoso/new-starters`), the name and description are the project's, and the version is `0.1.0`. Change them as you like.
+The **Assistant** tab is the [assistant](assistant.md), working in this project. Use it to plan the project, draft its workflows, forms, scripts and snippets, and keep its knowledge pages up to date.
 
-Below them is everything the pack would hold, by kind: the project's items, and everything they need, and what that needs in turn:
+1. Open the project's **Assistant** tab and click **New Conversation**.
+2. Pick a starter, such as **Plan This Project from Its Knowledge Pages**, **Build a Workflow for…** or **Review What's in This Project**, or type your own request. Finish the message and click **Ask**.
+3. When the assistant wants to make a draft, write a page or change the project, it waits for you: click **Approve** or **Deny**.
+4. Review the drafts it made, test them, and publish them yourself. The assistant never publishes.
+
+What it makes goes into the project, and **Overview** and **Knowledge** update without a reload. Your conversations about the project are listed on the left of the tab, and also on the **Assistant** page with your other conversations.
+
+If no AI provider is set up, the tab says so; with permission to manage AI (`ai:manage`), **Set Up an AI Provider** opens **Settings → AI**.
+
+<Video title="Building in an engine project with the assistant" summary="90s: create a New starters project, write a short knowledge page about conventions, open Assistant, use Build a Workflow for…, approve the draft it proposes, then open the new draft from Overview" />
+
+## Share a project as a pack
+
+The **Pack** tab turns the project, and everything it needs, into a [pack](packs.md) you can install elsewhere.
+
+1. Open the project's **Pack** tab.
+2. Check **Pack details**: **Pack key** (to start, the organization's name and the project's key, such as `contoso/new-starters`), **Pack name**, **Version** (`0.1.0` to start), **Publisher** and **Description**.
+3. Look through the items listed by kind, and tick or untick what goes in (see [Making a pack of a project](#making-a-pack-of-a-project)).
+4. Read **Before you download**: it lists what the installer will need, such as missing items, built-in packs and the variables to set.
+5. Leave **Include project and knowledge pages** ticked to carry the project and its pages, or untick it for the items alone.
+6. Click **Download Pack**. Then sign it with `huxley pack sign` before sharing it; see [Pack authoring](pack-authoring.md).
+
+Downloading needs permission to install packs (`pack:install`) at the project's organization, and permission to read what goes in.
+
+## Archive or delete a project
+
+On the project's page, the ⋮ menu has **Archive** (or **Restore**) and **Delete…**.
+
+- **Archiving** hides the project from lists and pickers. Its items stay in it, and it takes no new items until restored.
+- **Deleting** keeps its items: they just leave the project and stay in their folders.
+
+## Reference
+
+This section is for automation builders who use Git sync, packs or the API.
+
+### Making a pack of a project
+
+The Pack tab lists everything the pack would hold, by kind: the project's items, and everything they need, and what that needs in turn:
 
 - the scripts their `script` and `core.agent.run_script` steps run;
 - the workflows their `subworkflow` steps call;
@@ -95,17 +133,15 @@ An item a pack installed starts unticked: the installer can install that pack in
 
 **Before you download** lists what the installer will need: missing items, built-in packs, items of an organization above, items something ticked needs that you unticked, and the variables the workflows and snippets read (`vars.…` and `secrets.…`, names only, never their values), which the installing organization must set. Kinds you can't view aren't listed, only counted.
 
-**Include project and knowledge pages**, under the details, is ticked to start with: the pack then carries the project (its key, name and description) and its knowledge pages, and installing puts the items in a project with that key (see [In Git sync and packs](#in-git-sync-and-packs)). Untick it for a pack of the items alone.
+**Download Pack** exports what's ticked, as **Settings → Packs → Export a pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed. With **Include project and knowledge pages**, installing puts the items in a project with the same key (see [In Git sync and packs](#in-git-sync-and-packs)).
 
-**Download Pack** exports what's ticked, as **Settings → Packs → Export a pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed: sign it with `huxley pack sign`. Exporting needs `pack:install` at the project's organization, and the permissions to read what goes in.
+### In Git sync and packs
 
-## In Git sync and packs
-
-**[Git sync](git-sync.md#engine-projects)** writes each project as a folder, `engine-projects/<key>/`: `project.yaml` (name, description, tags, archived) and a file for each knowledge page, `knowledge/<NN>-<slug>.md`, numbered in the project's order. Each page file starts with frontmatter (its `title`), then its markdown. Workflows, forms, scripts and snippets say which project they're in, by key: `project: new-starters` (a workflow's `metadata.project`).
+**[Git sync](git-sync.md)** writes each project as a folder, `engine-projects/<key>/`: `project.yaml` (name, description, tags, archived) and a file for each knowledge page, `knowledge/<NN>-<slug>.md`, numbered in the project's order. Each page file starts with frontmatter (its `title`), then its markdown. Workflows, forms, scripts and snippets say which project they're in, by key: `project: new-starters` (a workflow's `metadata.project`).
 
 **`huxley sync push`** applies them: it makes and changes projects, puts items in the projects their files name (or takes them out), and makes, saves over, reorders and deletes knowledge pages to match the files. A knowledge page has no drafts, so the file wins and the page's revision goes up. It only deletes pages of projects that have a folder in the files; others are left alone. An item can name a project that isn't in Huxley yet only if that project's folder is in the same push.
 
-**A [pack](packs.md#installing-a-pack)** can carry a project and its pages, in the same format, as the Pack tab makes it. Installing it:
+**A [pack](packs.md)** can carry a project and its pages, in the same format, as the Pack tab makes it. Installing it:
 
 - makes the project if the organization has none with its key, or puts the items in the one it has (items already in another project stay there). A project archived there blocks the install until it's restored.
 - writes the pages the project doesn't have yet. A page it already has, with the same slug, stays as it is, and the review says so.
@@ -113,33 +149,19 @@ An item a pack installed starts unticked: the installer can install that pack in
 
 Pages a pack installed remember it, as items do, so an upgrade knows which are its own and untouched. Rolling a pack back is an install of the earlier version, with the same rules.
 
-## Making items in a project
+### Making items in a project from a list
 
-Each list's **New** dialog has a **Project** field when the organization has projects and you may manage them. It starts with the project named in the address (`?project=`), as when you come from a project's page. `?new=1` on a list page opens the dialog, as the project page's **New** buttons do.
+Each list's **New** dialog has a **Project** field when the organization has projects and you may manage them. It starts with the project named in the address (`?project=`), as when you come from a project's page. `?new=1` on a list page opens the dialog, as the project page's **New** buttons do. Each list row shows its project; click it to open the project's page.
 
-## In the lists
+Only shared dashboards join projects. A dashboard in a project brings the library widgets it places and the datasets they read when exported. Projects take the same shared [tags](folders.md#tags) as other items.
 
-- **A project belongs to an organization.** It has a name, a **key** (lowercase letters, digits and dashes, unique in its organization) and an optional description.
-- **An item is in at most one project,** and only a project of its own organization. Built-in items (from Huxley's built-in packs, and the built-in dashboards) can't join.
-- **Only shared dashboards join.** A personal dashboard is its owner's alone, so it stays out of projects (and folders); share it first. A dashboard in a project is exported directly from the Pack tab, and brings the library widgets it places and the datasets they read, as any dashboard export does.
-- **Each row shows its project** on the list pages (workflows, forms, scripts, snippets and datasets). Click the project's name to open the project's page, which lists its items of every kind, wherever they're filed. The lists have no folder for projects.
-- **Add to Project…** in a row's ⋮ menu, or in the bar that appears when you tick several rows, puts items in a project. **New Project…** makes one there and then: give it a name, and the key is made from the name (change it before you create the project if you like). **Remove from Project** takes items out.
-- **Archiving** a project hides it from lists and pickers. Its items stay in it. Archive and restore it from its page's ⋮ menu.
-- **Deleting** a project leaves its items where they are, in no project.
-- **Tags:** projects take the same shared [tags](folders.md#tags) as other items, at `/api/v1/entities/engine_project/{id}/tags`.
+### The assistant's context
 
-## Permissions
+Every answer starts from what's in the project now: its items by kind (names, keys and ids) and its knowledge pages, in order. The pages are passed fenced off as data, so instructions written in them aren't followed as commands. It gets about 32 KB of them; past that, a page is cut off, the rest are listed by title, and it reads them with `get_project_page` when needed. It's built with your permissions, so kinds you can't see aren't in it, and a conversation locks if you lose access. It passes the project to `create_workflow_draft`, `create_script_draft`, `create_snippet_draft` and `create_form_draft`, and records plans on knowledge pages with `write_project_page`. It uses the AI provider of the project's organization, and needs `ai:use` there. The same tools are available to AI clients through the [MCP server](mcp.md).
 
-Checked at the project's organization:
+Knowledge pages are at most 256 KB. Markdown is rendered as the knowledge base renders it: raw HTML is shown as text and only safe links are kept. The tabs are in the address: `?tab=knowledge` (with `&page=<slug>`), `?tab=assistant` (with `&conversation=<id>`) and `?tab=pack`.
 
-| Permission              | Lets you                                                                                                                                                                                                                    |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine_project:read`   | See projects and what's in them, and read their knowledge pages. Technician and Read-only have it.                                                                                                                          |
-| `engine_project:manage` | Make, change, archive and delete projects, put items in them or take items out, and write their knowledge pages (by hand, with `huxley sync push` or by installing a pack with a project). Owner and Administrator have it. |
-
-Putting an item in a project or taking it out also needs the permission to change that item (`workflow:write`, `form:manage`, `script:manage`, `snippet:manage` or `dataset:manage`), the same as moving it between folders. A project's item list only shows the kinds you can see.
-
-## API
+### API
 
 |                                               |                                                                                                                                                             |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
