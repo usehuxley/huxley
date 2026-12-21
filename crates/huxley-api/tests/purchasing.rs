@@ -485,6 +485,9 @@ async fn parts_bought_for_a_ticket_are_allocated_on_arrival() {
             { "itemId": dock, "quantity": 1, "unitCost": "120", "forRefType": "ticket", "forRefId": ticket }
         ] }))
         .await;
+    // The line says what it's for, by the ticket's reference and title.
+    let named = o["lines"][0]["forRefName"].as_str().unwrap_or_default();
+    assert!(named.ends_with(" Replace the switch"), "{named}");
     // Under any threshold: approved straight away.
     let (_, ok) = s.step(&s.owner, &o, "submit", None).await;
     assert_eq!(ok["status"], "approved");

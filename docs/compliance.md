@@ -200,7 +200,7 @@ The contact sees it under **Compliance** in the portal, in **Risks for You to De
 3. Click **Approve**, then **Publish** (both need `grc:manage`).
 4. To change a published policy, use **Revise It**: say **What changed** and click **Start a Revision**. The published version stays until the new one is published.
 
-**Who's read it.** Under **Who's Read It**, tick **Everyone at** the organization **with portal access**, or chosen contacts, and **Me**, and click **Ask Them to Read It**. The list shows who has read it and who hasn't (**Not yet**).
+**Who's read it.** Under **Who's Read It**, tick **Everyone at** the organization **with portal access** or chosen contacts, and any **Staff teams** (everyone active in them) or **Staff** (including **Me**), and click **Ask Them to Read It**. Staff find it under **Advisory → Policies to Read**. The list shows who has read it and who hasn't (**Not yet**).
 
 Also on the policy: its **Category**, **Owner** and **Review every (days)** (a year by default), the **Controls it supports**, **Mark Reviewed** to set its next review, and **Retire** to stop using it.
 

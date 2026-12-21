@@ -434,6 +434,8 @@
 					bind:selected
 					bind:picking
 					actions={data.actions}
+					agentScripts={data.agentScripts}
+					vaultItems={data.vaultItems}
 					modules={data.user.activeModules}
 					{overview}
 					corner={modes}

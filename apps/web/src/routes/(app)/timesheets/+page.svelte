@@ -88,7 +88,7 @@
 		{/if}
 	</Card>
 	{#if data.settings}
-		<Card title="Settings" description="How periods are cut, and what billing previews use.">
+		<Card title="Settings" description="How periods are cut.">
 			<form
 				method="POST"
 				action="?/settings"
@@ -113,12 +113,19 @@
 						<Input id="ts-anchor" name="anchor" type="date" value={data.settings.anchor} />
 					</Field>
 				</div>
-				<label class="flex items-center gap-2 pb-2 text-sm text-fg">
-					<input type="checkbox" name="billApprovedOnly" checked={data.settings.billApprovedOnly} />
-					Bill only approved time
-				</label>
 				<Button type="submit">Save</Button>
 			</form>
+			{#if data.user.activeModules.includes('billing')}
+				<p class="mt-3 text-sm text-fg-muted">
+					Whether only time on approved timesheets is billed is set in
+					<a
+						href={resolve('/(app)/settings/billing')}
+						class="font-semibold text-accent hover:underline"
+					>
+						Settings → Billing
+					</a>.
+				</p>
+			{/if}
 		</Card>
 		<Card title="Payroll Export" description="Approved time and approved time off, as CSV.">
 			<div class="flex flex-wrap items-end gap-3">

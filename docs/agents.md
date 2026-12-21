@@ -194,7 +194,7 @@ Scripts are written and published in **Engine → Scripts**. A published version
 2. In the side panel, find **Agent approvals**. It shows who has approved this version, how many approvals the policy needs, and the SHA-384 of the source.
 3. Click **Approve Version N** and touch your passkey.
 
-Your passkey signs this exact source, its parameters, the script and the account it runs as. If you wrote the version and the policy doesn't let authors approve their own, someone else approves it. If the policy needs this script approved from the command line, the panel shows the `huxley agent approve` command instead: see [Approve from the command line](#approve-from-the-command-line).
+Your passkey signs this exact source, its parameters, the names of its secrets, the script and the account it runs as. If the version asks for secrets, the panel lists their names. If you wrote the version and the policy doesn't let authors approve their own, someone else approves it. If the policy needs this script approved from the command line, the panel shows the `huxley agent approve` command instead: see [Approve from the command line](#approve-from-the-command-line).
 
 <Screenshot alt="A published script in Engine → Scripts, its side panel showing Agent approvals with 1 of 2, one approver listed, the source hash, the Approve Version 3 button, and Run on devices below" />
 
@@ -205,13 +205,37 @@ You need `agent:run` at each device's organization.
 1. Open the approved script in **Engine → Scripts**.
 2. Under **Run on devices**, tick the devices. Only active devices whose ceiling allows scripts are listed.
 3. Fill in the script's parameters, and the **Timeout (seconds)** (the default is 300).
-4. Click **Run on N Devices**.
+4. If the script asks for secrets, choose a vault item for each one under **Secrets**. See [Give a script secrets from the vault](#give-a-script-secrets-from-the-vault).
+5. Click **Run on N Devices**.
 
 Each device checks the approvals, the policy and the parameters itself before it runs anything. Devices pick the task up the next time they call in, about once a minute. An offline device runs it when it's back, unless the task has expired first. The results appear under **Run on devices**, and on each device's page under **Recent Tasks**.
 
 A run on more than 25 devices, on several clients, or that takes you past 100 devices in 15 minutes asks for your passkey over exactly that run. No run goes to more than 1,000 devices.
 
 <Video title="Approving and running a script on devices" summary="45–60s: open a published script, approve the version with a passkey, tick three devices under Run on devices, run it, then open one device's Recent tasks to see the output" />
+
+## Give a script secrets from the vault
+
+Some scripts need a password or an API key: a domain admin login, a backup service's token. Don't put it in the source or the parameters. Instead, the script asks for a **secret** by name, and each run fills it from the [credential vault](vault.md).
+
+**Declare the secrets** (needs `script:manage`):
+
+1. Open the script in **Engine → Scripts** and click the **Secrets** tab.
+2. Click **Add Secret**. Give it a **Name** (lowercase letters, digits and underscores, starting with a letter, such as `admin_password`) and a **Description** that says what to fill it with. A script can ask for up to 8.
+3. Save the draft and publish it.
+
+The names are part of what approvers sign, so a version that adds or renames a secret needs approving again. Versions without secrets keep their approvals.
+
+**Fill them when you run it.** Under **Run on devices**, **Secrets** lists each one with a choice of vault items. You need `vault:reveal` where each item is, and each item must belong to the device's own client or to your organization (the provider). On a run across several clients, only the provider's items fit every device. The run is refused before anything is sent if any of this doesn't hold.
+
+**What happens to the values:**
+
+- Huxley reveals each item once for the run. The vault records the reveal, with you as who revealed it and the script as the reason.
+- Each device gets the values encrypted to its own `x25519+ml-kem-1024` key. Neither the queue nor the gateway can read them, and Huxley never stores them unencrypted or logs them.
+- The audit record of the run (`agent.task_created`) names the vault item for each secret, never its value.
+- On the device, the core opens them and checks every name against the approved version. A secret the approvers didn't see is refused, the task is marked **rejected**, and nothing runs. The script reads them from the file in `HUXLEY_SECRETS` (see [What a script sees](#what-a-script-sees)), and their values are replaced with `[secret]` in its output.
+
+Ad-hoc runs never carry secrets: put the script in the library and declare its secrets instead.
 
 ## Run a one-off (ad-hoc) script
 
@@ -281,13 +305,14 @@ The workflow editor has these steps, under **Actions** and **Data**:
 
 | Step | Does | Output |
 |---|---|---|
-| **Run a script on devices** (`core.agent.run_script`) | Runs an approved library script (`script`: its key; `version` optional) on `devices` (up to 25 device IDs, of one client), with `parameters`. With `wait` (the default), it waits for every device to finish. | `tasks` (each with `id`, `deviceId`, `hostname`, `status`, `exitCode`, `stdout`, `stderr`, `reason`) and `allSucceeded` |
+| **Run a script on devices** (`core.agent.run_script`) | Runs an approved library script (`script`: its key; `version` optional) on `devices` (up to 25 device IDs, of one client), with `parameters`, and `secrets` (the vault item for each of the script's secrets). With `wait` (the default), it waits for every device to finish. | `tasks` (each with `id`, `deviceId`, `hostname`, `status`, `exitCode`, `stdout`, `stderr`, `reason`) and `allSucceeded` |
 | **Get a device task** (`core.agent.get_task`) | One task, by `task_id`. | The task |
 | **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`. | `devices` |
 | **Get a device’s inventory** (`core.agent.get_inventory`) | A device's latest inventory, by `device_id`. | The inventory |
 | **Get agent evidence** (`core.agent.get_evidence`) | The agent evidence snapshot for an organization (`org_id`, `days` from 1 to 366, default 30). See below. | The evidence |
 
 - A workflow reaches only devices in its own organization and below.
+- **Secrets:** in the step's **Secrets**, choose a vault item for each secret the script asks for. The workflow holds only the items' IDs (`secrets: { admin_password: <vault item id> }`); the values never pass through it, its context or its run history. Whoever the run acts as needs `vault:reveal` where each item is: the person who started it, or the workflow's run-as service account for scheduled and triggered runs. A run with no identity can't fill secrets.
 - A retried step finds the tasks it already made, instead of running the script again.
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
@@ -464,7 +489,7 @@ On the device:
 #### What a script sees
 
 - **Parameters:** a JSON file whose path is in `HUXLEY_PARAMETERS`. They're never substituted into the source. PowerShell: `$p = Get-Content $env:HUXLEY_PARAMETERS | ConvertFrom-Json`. Python: `json.load(open(os.environ["HUXLEY_PARAMETERS"]))`.
-- **Secrets:** when a task carries any, a root-only JSON file in `HUXLEY_SECRETS`, overwritten afterwards. Their values are replaced with `[secret]` in the output. The agent supports them, but Huxley doesn't send secrets with tasks yet.
+- **Secrets:** when the script asks for any, a root-only JSON file in `HUXLEY_SECRETS`, with each secret by name (`{ "admin_password": "…" }`), overwritten afterwards. PowerShell: `$s = Get-Content $env:HUXLEY_SECRETS | ConvertFrom-Json`. Python: `json.load(open(os.environ["HUXLEY_SECRETS"]))`. Their values are replaced with `[secret]` in the output.
 - **`HUXLEY_TASK_ID`:** the task's ID.
 - **Environment:** clean, with a standard `PATH`, in the run's own working directory.
 - **How it runs:** `pwsh -NoProfile -NonInteractive -File` for PowerShell 7, `python3` for Python. The source is hashed again just before it runs.
@@ -496,7 +521,7 @@ The server checks an uploaded policy as devices do, and devices check it again: 
 
 ### What a device checks before running anything
 
-A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** and its **approvals**, the **source** and **parameter schema**, and optional **secrets** sealed to the device's `x25519+ml-kem-1024` key.
+A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, and optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task.
 
 The core refuses the task unless:
 
@@ -507,11 +532,12 @@ The core refuses the task unless:
 5. The statement is the one the envelope names, for this provider; the script belongs to the provider or this device's client; and the source and schema hash to what was approved, for the envelope's account.
 6. Enough distinct approvers in the policy approved it: revoked approvals don't count, both halves are needed unless the policy says otherwise, approvals must come from an origin the policy lists, and CLI-only scripts need CLI approvals. A client's co-approvals are counted separately.
 7. The parameters fit the approved schema (for ad-hoc runs, they're exactly the approved ones, and this device is listed).
-8. The secrets are exactly the ones the envelope names, or there are none.
+8. The secrets are exactly the ones the envelope names (by their SHA-384), or there are none; and only a statement that declares secrets gets any.
+9. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
 
 Every verdict goes in the device's local audit log, with the reason when a task is refused, and is reported back to Huxley.
 
-**Running from the API:** `POST /api/v1/agents/tasks` with `scriptId`, `deviceIds`, `parameters`, `timeoutSecs` and `expiresInMinutes`. Huxley builds one task per device, signs it with the provider's **dispatch key** (made when the draft policy is first opened, encrypted with the provider's data key, unreadable by the gateway, renewed a month before its year runs out), and checks it with the same verifier the device runs before queuing it. Runs past the passkey limits answer `428` (`passkey-confirmation-required`); get the statement to sign from `POST /api/v1/agents/tasks/confirm` and send it back as `confirmation`. Standing approvals work the same way, through `/api/v1/agents/standing-approvals/confirm` and `/api/v1/agents/standing-approvals`. Task status runs `queued` → `delivered` → `accepted` or `rejected`, then the outcome.
+**Running from the API:** `POST /api/v1/agents/tasks` with `scriptId`, `deviceIds`, `parameters`, `timeoutSecs`, `expiresInMinutes` and, for a script with secrets, `secrets` (`{ "<name>": "<vault item id>" }`, needing `vault:reveal` where each item is). Huxley builds one task per device, signs it with the provider's **dispatch key** (made when the draft policy is first opened, encrypted with the provider's data key, unreadable by the gateway, renewed a month before its year runs out), and checks it with the same verifier the device runs before queuing it. Runs past the passkey limits answer `428` (`passkey-confirmation-required`); get the statement to sign from `POST /api/v1/agents/tasks/confirm` and send it back as `confirmation`. Standing approvals work the same way, through `/api/v1/agents/standing-approvals/confirm` and `/api/v1/agents/standing-approvals`. Task status runs `queued` → `delivered` → `accepted` or `rejected`, then the outcome.
 
 ### Updates
 

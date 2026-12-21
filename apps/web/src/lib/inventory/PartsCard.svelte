@@ -1,8 +1,11 @@
-<!-- Parts on a ticket or project: set aside from stock, then used or put back. -->
+<!--
+	Parts on a ticket or project: set aside from stock, then used or put back;
+	or ordered from a vendor for it, and set aside for it when they arrive.
+-->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Package, Plus } from '@lucide/svelte';
+	import { Package, Plus, ShoppingCart } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import { qty } from '#lib/inventory/labels.ts';
@@ -12,10 +15,15 @@
 		parts
 	}: {
 		parts: {
+			refType: 'ticket' | 'project';
 			allocations: components['schemas']['InventoryAllocation'][];
 			items: { id: string; orgId: string; label: string; tracking: string }[];
 			locations: Option[];
 			canWrite: boolean;
+			buy: {
+				items: { id: string; orgId: string; label: string; tracking: string }[];
+				vendors: Option[];
+			} | null;
 		};
 	} = $props();
 
@@ -24,6 +32,14 @@
 	let item = $derived(parts.items.find((i) => i.id === itemId));
 	let locations = $derived(parts.locations.filter((l) => !item || l.orgId === item.orgId));
 	let active = $derived(parts.allocations.filter((a) => a.status !== 'released'));
+
+	let buying = $state(false);
+	let buyItemId = $state('');
+	let buyItem = $derived(parts.buy?.items.find((i) => i.id === buyItemId));
+	// A purchase order is its organization's: the item's and the vendor's.
+	let buyVendors = $derived(
+		(parts.buy?.vendors ?? []).filter((v) => !buyItem || v.orgId === buyItem.orgId)
+	);
 
 	const done =
 		(after?: () => void): SubmitFunction =>
@@ -43,6 +59,18 @@
 
 <Card title="Parts">
 	{#snippet actions()}
+		{#if parts.buy && parts.buy.items.length > 0 && parts.buy.vendors.length > 0}
+			<Button
+				size="sm"
+				variant="ghost"
+				onclick={() => {
+					buyItemId = parts.buy?.items[0]?.id ?? '';
+					buying = true;
+				}}
+			>
+				<ShoppingCart size={14} /> Order Parts
+			</Button>
+		{/if}
 		{#if parts.canWrite && parts.items.length > 0}
 			<Button
 				size="sm"
@@ -143,5 +171,43 @@
 	{#snippet footer()}
 		<Button onclick={() => (open = false)}>Cancel</Button>
 		<Button type="submit" form="part-form" variant="primary">Add</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog
+	bind:open={buying}
+	title="Order Parts for This {parts.refType === 'ticket' ? 'Ticket' : 'Project'}"
+>
+	<form
+		id="buy-form"
+		method="POST"
+		action="?/buyPart"
+		class="flex flex-col gap-4"
+		use:enhance={done(() => (buying = false))}
+	>
+		<p class="text-sm text-fg-muted">
+			Starts a draft purchase order. When the parts arrive, they're set aside for this
+			{parts.refType}.
+		</p>
+		<Field label="Item" for="buy-item">
+			<Select
+				id="buy-item"
+				name="itemId"
+				bind:value={buyItemId}
+				options={(parts.buy?.items ?? []).map((i) => ({ value: i.id, label: i.label }))}
+			/>
+		</Field>
+		<Field label="Vendor" for="buy-vendor">
+			<Select id="buy-vendor" name="vendorId" options={buyVendors} />
+		</Field>
+		<Field label="Quantity" for="buy-quantity">
+			<Input id="buy-quantity" name="quantity" inputmode="decimal" required value="1" />
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (buying = false)}>Cancel</Button>
+		<Button type="submit" form="buy-form" variant="primary" disabled={buyVendors.length === 0}>
+			Start Order
+		</Button>
 	{/snippet}
 </Dialog>

@@ -11,7 +11,7 @@ Advisory is the vCIO and vCISO side of managed services: knowing each client's g
 - To keep the standards library, service tiers and lifecycle rules you need **manage advisory** (`advisory:manage`).
 - A client's advisors come from its **account team**: put people in roles named **vCIO**, **vCISO** or **Account Manager** first (see [Account teams](crm.md#account-teams)).
 
-The pages are in the **Advisory** space on the rail, under the **Advisory** group: **Advisor Dashboard**, **Advised Clients**, **Business Reviews**, **Alignment Reviews** and **Standards**.
+The pages are in the **Advisory** space on the rail, under the **Advisory** group: **Advisor Dashboard**, **Advised Clients**, **Business Reviews**, **Alignment Reviews** and **Standards**. Clicking **Advisory** on the rail opens the **Advisor Dashboard**.
 
 ## Words used on this page
 

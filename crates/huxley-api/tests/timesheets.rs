@@ -297,6 +297,7 @@ async fn a_week_is_submitted_rejected_corrected_approved_and_billed() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     billing_preview(&s, &agreement, &monday, &sunday).await;
+    preview_follows_billing_setting(&db.pools, &s, &agreement, &monday, &sunday).await;
 
     reopening_and_payroll(&s, &id, &submit, &decide, &monday, &sunday).await;
 }
@@ -333,6 +334,29 @@ async fn billing_preview(s: &Setup, agreement: &str, monday: &str, sunday: &str)
         (&json!(90), &json!("150")),
         "{billed}"
     );
+}
+
+/// Without `approvedOnly`, the preview follows the one "bill only approved
+/// time" setting: the client's billing settings (sc-202).
+async fn preview_follows_billing_setting(
+    pools: &TestPools,
+    s: &Setup,
+    agreement: &str,
+    monday: &str,
+    sunday: &str,
+) {
+    let usage = format!("/api/v1/agreements/{agreement}/usage?from={monday}&to={sunday}");
+    let (_, all) = s.call(&s.owner, "GET", &usage, Value::Null).await;
+    assert_eq!(all["billableMinutes"], json!(120), "{all}");
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO billing_settings (org_id, approved_time_only) VALUES ($1, true)")
+        .bind(s.client)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, billed) = s.call(&s.owner, "GET", &usage, Value::Null).await;
+    assert_eq!(billed["billableMinutes"], json!(90), "{billed}");
 }
 
 async fn reopening_and_payroll(

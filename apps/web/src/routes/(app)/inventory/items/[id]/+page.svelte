@@ -28,6 +28,7 @@
 	});
 
 	let moveOpen = $state(false);
+	let trackingOpen = $state(false);
 	let kind = $state<string>('receive');
 	let from = $state('');
 	let reorderOpen = $state(false);
@@ -70,8 +71,17 @@
 		</a>
 		<div class="mt-2 flex flex-wrap items-start justify-between gap-3">
 			<div>
-				<p class="font-mono text-[12.5px] text-fg-subtle">
+				<p class="flex items-center gap-2 font-mono text-[12.5px] text-fg-subtle">
 					{item.sku} · {label(TRACKING, item.tracking)}
+					{#if data.canConfigure}
+						<button
+							type="button"
+							class="font-sans text-[12.5px] font-semibold text-accent hover:underline"
+							onclick={() => (trackingOpen = true)}
+						>
+							Change Tracking
+						</button>
+					{/if}
 				</p>
 				<h1 class="mt-1 text-2xl font-extrabold tracking-tight text-fg">{item.name}</h1>
 				<dl class="mt-2 flex flex-wrap gap-4 text-sm" aria-label="Totals">
@@ -363,5 +373,37 @@
 	{#snippet footer()}
 		<Button onclick={() => (reorderOpen = false)}>Cancel</Button>
 		<Button type="submit" form="reorder-form" variant="primary">Save</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={trackingOpen} title="Change How It's Tracked">
+	<form
+		id="tracking-form"
+		method="POST"
+		action="?/tracking"
+		class="flex flex-col gap-4"
+		use:enhance={done('Tracking changed.', () => (trackingOpen = false))}
+	>
+		<Field
+			label="Track it"
+			for="item-tracking"
+			hint={Number(item.onHand) > 0
+				? 'Only while none is on hand: move or adjust the stock to zero first.'
+				: 'Its SKU and name are refreshed from the catalog too.'}
+		>
+			<Select
+				id="item-tracking"
+				name="tracking"
+				value={item.tracking}
+				disabled={Number(item.onHand) > 0}
+				options={TRACKING.map((t) => ({ value: t.value, label: t.label }))}
+			/>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (trackingOpen = false)}>Cancel</Button>
+		<Button type="submit" form="tracking-form" variant="primary" disabled={Number(item.onHand) > 0}>
+			Save
+		</Button>
 	{/snippet}
 </Dialog>

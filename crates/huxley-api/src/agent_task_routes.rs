@@ -2,6 +2,8 @@
 //! devices (design §6.10.5.4). Needs `agent:run` at every target device's
 //! organization (and to see results). The server builds and signs one task
 //! per device and checks it exactly as the device will before queueing it.
+//! Secrets the script declares are filled from vault items the caller may
+//! reveal (`vault:reveal`), sealed to each device.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -36,6 +38,28 @@ fn enabled(state: &AppState) -> ApiResult<()> {
         .ok_or_else(ApiError::not_found)
 }
 
+/// The caller may reveal every vault item the run's secrets name
+/// (`vault:reveal` where each item is, with the vault module on there).
+async fn may_reveal(state: &AppState, authed: &Authed, body: &NewTasks) -> ApiResult<()> {
+    if body.secrets.is_empty() {
+        return Ok(());
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let items = dispatch::secret_item_orgs(&mut tx, &body.secrets)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    for (_, org) in items {
+        crate::module_routes::require_module_at(state, huxley_vault::MODULE, org).await?;
+        authed
+            .require_at(state, permissions::VAULT_REVEAL, org)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Runs an approved script version on one or more devices (at most 25, of
 /// one client, until passkey confirmations for larger runs land).
 #[utoipa::path(post, path = "/api/v1/agents/tasks", operation_id = "create_agent_tasks", tag = "agents",
@@ -63,6 +87,7 @@ pub async fn create_tasks(
             .require_at(&state, permissions::AGENT_RUN, *org)
             .await?;
     }
+    may_reveal(&state, &authed, &body).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -134,6 +159,7 @@ pub async fn confirm_tasks(
             .require_at(&state, permissions::AGENT_RUN, *org)
             .await?;
     }
+    may_reveal(&state, &authed, &body).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;

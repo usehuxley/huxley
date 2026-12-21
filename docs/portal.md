@@ -138,7 +138,7 @@ See [Workflows](workflows.md) for approval steps.
 1. Open a shared dashboard's designer and choose **Show in the Client Portal**.
 2. Every widget on it must be one the portal may show: a library widget marked **May show in the client portal**, or a one-off widget over tickets, time entries or assets.
 
-A dashboard shows in the portal of its organization and those below it. Every widget is narrowed to the contact's company, whatever its query says, and the portal gets only the numbers, never the queries. Client admins can pick a range; the dashboard's own range is the default. Widgets published for the portal can also go on the portal's home page. See [Reports](reports.md) and [Reporting data](analytics.md).
+A dashboard shows in the portal of its organization and those below it. Every widget is narrowed to the contact's company, whatever its query says, and the portal gets only the numbers, never the queries. Client admins can pick a range; the dashboard's own range is the default. Widgets published for the portal can also go on the portal's home page: in **Settings → Organizations**, open the organization and click **Edit Portal Home Widgets** in the **Portal Home Page** card (you need `dashboard:manage`). See [Reports](reports.md) and [Reporting data](analytics.md).
 
 ### Other pages in the portal
 

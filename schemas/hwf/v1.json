@@ -63,7 +63,7 @@
     },
     "AgentRunScript": {
       "additionalProperties": false,
-      "description": "Runs an approved library script on Huxley Agent devices\n(`core.agent.run_script`, design §6.10.5.5): the script's published\nversion (or `version`), which needs enough approvals in the org root's\npolicy, on `devices` (a list of device IDs, at most 25 of one client),\nwith `parameters` checked against the approved schema. Each device\nchecks everything again before it runs anything. With `wait` (the\ndefault) the step waits for every device to finish, up to the step's\n`timeout` (default the task timeout plus how long an offline device may\nstill pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,\nexitCode, stdout, stderr, reason }], allSucceeded }`.",
+      "description": "Runs an approved library script on Huxley Agent devices\n(`core.agent.run_script`, design §6.10.5.5): the script's published\nversion (or `version`), which needs enough approvals in the org root's\npolicy, on `devices` (a list of device IDs, at most 25 of one client),\nwith `parameters` checked against the approved schema and `secrets`\nfilled from vault items. Each device checks everything again before it\nruns anything. With `wait` (the\ndefault) the step waits for every device to finish, up to the step's\n`timeout` (default the task timeout plus how long an offline device may\nstill pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,\nexitCode, stdout, stderr, reason }], allSucceeded }`.",
       "properties": {
         "devices": true,
         "expires_in_minutes": {
@@ -72,6 +72,9 @@
         "parameters": true,
         "script": {
           "description": "The library script's key."
+        },
+        "secrets": {
+          "description": "The vault item that fills each of the script's secret slots:\n`{ slot: vault item id }`. Only the IDs pass through the workflow:\neach device gets the values sealed to its own key. Whoever the run\nacts as needs `vault:reveal` where each item is, and an item must\nbelong to each device's own client or the provider."
         },
         "timeout_secs": {
           "description": "Seconds each device lets the script run (default 300)."

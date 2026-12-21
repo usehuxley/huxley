@@ -39,6 +39,8 @@ Click an item to see **Where It Is** (stock at each location, with lots), its **
    - **By lot**: batches. You name the lot whenever stock moves, and each lot is counted separately.
 4. Click **Stock It**.
 
+**To change how an item is tracked** later, open it and click **Change Tracking** next to its SKU (needs `inventory:configure`). Pick **Track it** and click **Save**. This only works while none of it is on hand: move or adjust its stock to zero first. Its SKU and name are refreshed from the catalog at the same time.
+
 ## Receive, move and adjust stock
 
 Open the item and use the buttons at the top. Each opens a dialog where you can also switch the **Movement**.
@@ -78,6 +80,8 @@ Tickets and projects have a **Parts** card.
 4. Click **Add**.
 
 When the work is done, click **Used** on a set-aside part, or **Put Back** if it wasn't needed.
+
+Not in stock? Click **Order Parts** to buy it for this ticket or project: see [Buying for a ticket, project or sales order](purchasing.md#buying-for-a-ticket-project-or-sales-order).
 
 Used parts record the last cost paid, so job costing and billing can use it. A serial number's history shows which ticket it went to.
 

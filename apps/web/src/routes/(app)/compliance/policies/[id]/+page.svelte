@@ -150,9 +150,37 @@
 							</div>
 						</fieldset>
 					{/if}
-					<label class="flex items-center gap-2 text-sm text-fg">
-						<input type="checkbox" name="askMe" /> Me
-					</label>
+					{#if data.teams.length > 0}
+						<fieldset>
+							<legend class="mb-1 text-sm text-fg">Staff teams</legend>
+							<div
+								class="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-control border border-border p-2"
+							>
+								{#each data.teams as t (t.value)}
+									<label class="flex items-center gap-2 text-sm text-fg">
+										<input type="checkbox" name="teamIds" value={t.value} />
+										{t.label}
+									</label>
+								{/each}
+							</div>
+						</fieldset>
+					{/if}
+					<fieldset>
+						<legend class="mb-1 text-sm text-fg">Staff</legend>
+						<div
+							class="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-control border border-border p-2"
+						>
+							<label class="flex items-center gap-2 text-sm text-fg">
+								<input type="checkbox" name="askMe" /> Me
+							</label>
+							{#each data.people as u (u.value)}
+								<label class="flex items-center gap-2 text-sm text-fg">
+									<input type="checkbox" name="userIds" value={u.value} />
+									{u.label}
+								</label>
+							{/each}
+						</div>
+					</fieldset>
 					<div><Button type="submit">Ask Them to Read It</Button></div>
 				</form>
 			{/if}

@@ -141,6 +141,21 @@
 		{/if}
 	</Card>
 
+	{#if data.user.activeModules.includes('portal') && data.user.grantedPermissions.includes('dashboard:manage')}
+		<Card
+			title="Portal Home Page"
+			description="The widgets client admins see on the portal's home page, here and in the organizations below unless they set their own."
+		>
+			<div>
+				<Button
+					href="{resolve('/(app)/widget-layouts/[place]', { place: 'portal' })}?org={data.org.id}"
+				>
+					Edit Portal Home Widgets
+				</Button>
+			</div>
+		</Card>
+	{/if}
+
 	{#if data.variables}
 		<Card
 			title="Workflow Variables"

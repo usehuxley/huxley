@@ -159,6 +159,11 @@ pub struct NewAdHoc {
     /// 24 hours (default 60 minutes).
     #[serde(default)]
     pub expires_in_minutes: Option<u32>,
+    /// Refused if given: ad-hoc runs never carry secrets. Save the script
+    /// in the library with secret slots and have it approved instead.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub secrets: Option<serde_json::Value>,
 }
 
 fn empty_object() -> serde_json::Value {
@@ -362,6 +367,11 @@ pub async fn create(
     ctx: &RequestContext,
     request: &NewAdHoc,
 ) -> RegistryResult<AdHocView> {
+    if request.secrets.is_some() {
+        return Err(invalid(
+            "ad-hoc runs can't carry secrets: save the script in the library, declare its secret slots and have it approved",
+        ));
+    }
     let title = request.title.trim();
     if title.is_empty() || title.chars().count() > 200 {
         return Err(invalid("give it a title of up to 200 characters"));
