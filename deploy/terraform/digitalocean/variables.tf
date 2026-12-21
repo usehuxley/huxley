@@ -84,6 +84,12 @@ variable "worker_pools" {
   }
 }
 
+variable "otlp_endpoint" {
+  description = "Optional: an OpenTelemetry Collector's OTLP gRPC endpoint for traces, metrics and logs."
+  type        = string
+  default     = ""
+}
+
 variable "droplet" {
   description = "For shape = droplet: size, the repository and ref to build from, SSH keys, and who may SSH in."
   type = object({
