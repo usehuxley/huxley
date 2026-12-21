@@ -135,7 +135,7 @@ test.describe('dashboards', () => {
 		await expect(page.getByRole('button', { name: 'Delete…' })).toHaveCount(0);
 		await page.getByRole('button', { name: 'Reset to Built-In…' }).click();
 		await page
-			.getByRole('dialog', { name: 'Reset to the built-in dashboard?' })
+			.getByRole('dialog', { name: 'Reset to the Built-In Dashboard?' })
 			.getByRole('button', { name: 'Reset' })
 			.click();
 		await expect(page.getByText('Version 3 published')).toBeVisible();

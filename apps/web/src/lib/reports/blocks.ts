@@ -339,7 +339,12 @@ export const RECORDS = [
 		label: 'Business review',
 		lists: ['record.sections', 'record.actionItems']
 	},
-	{ value: 'ticket', label: 'Ticket', lists: ['record.comments'] }
+	{ value: 'ticket', label: 'Ticket', lists: ['record.comments'] },
+	{
+		value: 'agreement',
+		label: 'Agreement',
+		lists: ['record.facts', 'record.lines', 'record.rates']
+	}
 ] as const;
 
 export const RECORD_OPTIONS = [

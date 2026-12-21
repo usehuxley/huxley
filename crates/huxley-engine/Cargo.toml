@@ -40,6 +40,7 @@ huxley-scripts.workspace = true
 huxley-snippets.workspace = true
 huxley-reports.workspace = true
 huxley-sales.workspace = true
+huxley-sign.workspace = true
 huxley-billing.workspace = true
 huxley-expenses.workspace = true
 huxley-grc.workspace = true

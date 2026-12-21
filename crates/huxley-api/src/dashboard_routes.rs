@@ -24,6 +24,7 @@ use crate::authz::Authed;
 use crate::widget_routes::{RenderedCell, RunAs, render_cells};
 use crate::workflow_routes::PublishRequest;
 use crate::{ApiError, ApiResult, AppState};
+use huxley_reports::builtin_dashboards::OverrideMade;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -45,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/dashboards/{id}/copy", post(copy_dashboard))
         .route("/dashboards/{id}/reset", post(reset_dashboard))
+        .route("/dashboards/{id}/overrides", post(create_override))
         .route("/dashboards/{id}/export", get(export_dashboard))
         .route("/dashboards/{id}/submit", post(submit_dashboard))
         .route("/dashboards/{id}/submissions", get(dashboard_submissions))
@@ -117,7 +119,8 @@ async fn can_change(state: &AppState, authed: &Authed, d: &Dashboard) -> bool {
 }
 
 /// Finds its library widgets, and leaves out the draft for those who can't
-/// change it.
+/// change it. A built-in dashboard lists organizations' versions of it
+/// that the caller can see.
 async fn finish(state: &AppState, authed: &Authed, mut d: Dashboard) -> ApiResult<Dashboard> {
     if !can_change(state, authed, &d).await {
         d.draft = None;
@@ -127,15 +130,104 @@ async fn finish(state: &AppState, authed: &Authed, mut d: Dashboard) -> ApiResul
         .map_err(db_err)?;
     dashboards::resolve(&mut tx, &mut d).await.map_err(map)?;
     tx.commit().await.map_err(db_err)?;
+    if let Some(key) = d.builtin_key.clone() {
+        let scope = read_scope(state, authed).await?;
+        let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+        let found = huxley_analytics::builtin::overrides(&mut tx, &key)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(db_err)?;
+        d.overrides = found
+            .into_iter()
+            .filter_map(|o| {
+                Some(dashboards::DashboardOverride {
+                    id: o.id.parse().ok()?,
+                    org_id: o.org_id?,
+                    org_name: o.org_name.unwrap_or_default(),
+                })
+            })
+            .collect();
+    }
     mark_changed(&mut d);
     Ok(d)
 }
 
-/// Says whether a built-in dashboard differs from what Huxley ships.
+/// Says whether a built-in dashboard differs from what Huxley ships, or an
+/// organization's version of one was made from an older built-in.
 fn mark_changed(d: &mut Dashboard) {
-    if let Some(key) = &d.builtin_key {
+    if d.builtin
+        && let Some(key) = &d.builtin_key
+    {
         d.builtin_changed = huxley_reports::builtin_dashboards::dashboard_changed(key, &d.spec);
     }
+    d.builtin_update = huxley_reports::builtin_dashboards::update_available(d);
+}
+
+/// The organization the caller looks from when no organization is picked:
+/// the deepest one at or above every organization they can see dashboards
+/// in (the root when they see them everywhere).
+async fn viewer_org(state: &AppState, scope: &OrgScope) -> ApiResult<Option<Uuid>> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let found: Option<Uuid> = match scope {
+        OrgScope::System => {
+            sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+                .fetch_optional(&mut *tx)
+                .await
+        }
+        OrgScope::Orgs(ids) => {
+            sqlx::query_scalar(
+                "SELECT o.id FROM organizations o WHERE NOT EXISTS \
+                   (SELECT 1 FROM organizations s WHERE s.id = ANY($1) AND NOT o.path @> s.path) \
+                  ORDER BY nlevel(o.path) DESC LIMIT 1",
+            )
+            .bind(ids)
+            .fetch_optional(&mut *tx)
+            .await
+        }
+    }
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(found)
+}
+
+/// The organization whose version of a built-in dashboard the caller sees
+/// (sc-170): the one they picked, if they can see dashboards there, else
+/// [`viewer_org`].
+async fn looking_from(
+    state: &AppState,
+    scope: &OrgScope,
+    asked: Option<Uuid>,
+) -> ApiResult<Option<Uuid>> {
+    match (asked, scope) {
+        (Some(org), OrgScope::System) => Ok(Some(org)),
+        (Some(org), OrgScope::Orgs(ids)) if ids.contains(&org) => Ok(Some(org)),
+        _ => viewer_org(state, scope).await,
+    }
+}
+
+/// Whether an organization's version of a built-in dashboard is at or
+/// above an organization in `scope` (so it's the version shown somewhere
+/// the caller looks).
+async fn above_scope(state: &AppState, scope: &OrgScope, org: Uuid) -> ApiResult<bool> {
+    let OrgScope::Orgs(ids) = scope else {
+        return Ok(true);
+    };
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM organizations s JOIN organizations o ON o.id = $1 \
+          WHERE s.id = ANY($2) AND o.path @> s.path)",
+    )
+    .bind(org)
+    .bind(ids)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(found)
 }
 
 /// Installs or updates the built-in dashboards, if they need it. A
@@ -154,21 +246,50 @@ async fn module_on(state: &AppState, d: &Dashboard) -> bool {
     }
 }
 
-/// Built-in dashboards, then shared ones and your own.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct ListDashboardsParams {
+    /// Built-in dashboards as this organization sees them (its own version,
+    /// or the nearest above). Default: the deepest organization at or above
+    /// every one where you can see dashboards.
+    pub org_id: Option<Uuid>,
+    /// Also every organization's own version of a built-in dashboard that
+    /// you can see (Engine → Dashboards).
+    #[serde(default)]
+    pub include_overrides: bool,
+}
+
+/// Built-in dashboards (each as your organization sees it), then shared
+/// ones and your own.
 #[utoipa::path(get, path = "/api/v1/dashboards", operation_id = "list_dashboards", tag = "analytics",
-    responses((status = 200, body = Vec<Dashboard>)))]
+    params(ListDashboardsParams), responses((status = 200, body = Vec<Dashboard>)))]
 pub async fn list_dashboards(
     State(state): State<AppState>,
     authed: Authed,
+    Query(params): Query<ListDashboardsParams>,
 ) -> ApiResult<Json<Vec<Dashboard>>> {
     let scope = read_scope(&state, &authed).await?;
     let viewer = viewer(&state, &authed).await?;
+    let from = looking_from(&state, &scope, params.org_id).await?;
     ensure_builtins(&state).await;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
     let stored = dashboards::list(&mut tx, &viewer).await.map_err(map)?;
-    let builtins = huxley_analytics::builtin::stored(&mut tx)
-        .await
-        .map_err(map)?;
+    let mut builtins = match from {
+        Some(org) => huxley_analytics::builtin::effective_all(&mut tx, org).await,
+        None => huxley_analytics::builtin::stored(&mut tx).await,
+    }
+    .map_err(map)?;
+    if params.include_overrides {
+        for d in huxley_analytics::builtin::all_overrides(&mut tx)
+            .await
+            .map_err(map)?
+        {
+            if !builtins.iter().any(|b| b.id == d.id) {
+                builtins.push(d);
+            }
+        }
+    }
     tx.commit().await.map_err(db_err)?;
     let mut all = Vec::new();
     // A built-in dashboard for a module is listed only while it's on.
@@ -187,49 +308,82 @@ pub async fn list_dashboards(
     Ok(Json(all))
 }
 
-/// A dashboard the caller can see: a uuid, or a built-in one's key (e.g.
-/// `service-desk`). Built-in dashboards are for every dashboard reader.
-async fn visible(state: &AppState, authed: &Authed, id: &str) -> ApiResult<Dashboard> {
+/// A dashboard the caller can see: a uuid (that dashboard), or a built-in
+/// one's key (e.g. `service-desk`): the version `org` sees (sc-170), its
+/// own or the nearest above (default: the caller's organization). Built-in
+/// dashboards are for every dashboard reader, and so are organizations'
+/// versions of them where they show (at or above an organization the
+/// caller can see).
+async fn visible(
+    state: &AppState,
+    authed: &Authed,
+    id: &str,
+    org: Option<Uuid>,
+) -> ApiResult<Dashboard> {
     let scope = read_scope(state, authed).await?;
-    let stored = if let Ok(uuid) = id.parse::<Uuid>() {
+    let found = if let Ok(uuid) = id.parse::<Uuid>() {
         let viewer = viewer(state, authed).await?;
         let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-        let found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
+        let mut found = dashboards::get(&mut tx, &viewer, uuid).await.map_err(map)?;
         tx.commit().await.map_err(db_err)?;
+        if found.is_none() {
+            // Not one of theirs: a built-in one, or an organization's
+            // version of one that shows where they look.
+            let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+            let family = huxley_analytics::builtin::by_id(&mut tx, uuid)
+                .await
+                .map_err(map)?;
+            tx.commit().await.map_err(db_err)?;
+            if let Some(d) = family {
+                let shown = match (d.builtin, d.org_id) {
+                    (true, _) => true,
+                    (false, Some(at)) => above_scope(state, &scope, at).await?,
+                    (false, None) => false,
+                };
+                found = shown.then_some(d);
+            }
+        }
         found
     } else {
         ensure_builtins(state).await;
-        None
-    };
-    // Not one of theirs: a built-in one, by id or key.
-    let found = if stored.is_some() {
-        stored
-    } else {
+        let from = looking_from(state, &scope, org).await?;
         let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-        let found = huxley_analytics::builtin::find(&mut tx, id)
-            .await
-            .map_err(map)?;
+        let found = match from {
+            Some(org) => huxley_analytics::builtin::effective(&mut tx, id, org).await,
+            None => huxley_analytics::builtin::find(&mut tx, id).await,
+        }
+        .map_err(map)?;
         tx.commit().await.map_err(db_err)?;
         found
     };
     let found = found.ok_or_else(ApiError::not_found)?;
-    if found.builtin && !module_on(state, &found).await {
+    if found.builtin_key.is_some() && !module_on(state, &found).await {
         return Err(ApiError::not_found());
     }
     finish(state, authed, found).await
 }
 
-/// One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),
-/// with the library widgets it places, and its draft for those who may
-/// change it.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct GetDashboardParams {
+    /// For a built-in dashboard's key: the version this organization sees
+    /// (default: your organization's).
+    pub org_id: Option<Uuid>,
+}
+
+/// One dashboard: a uuid, or a built-in one's key (e.g. `service-desk`, the
+/// version your organization sees), with the library widgets it places,
+/// and its draft for those who may change it.
 #[utoipa::path(get, path = "/api/v1/dashboards/{id}", operation_id = "get_dashboard", tag = "analytics",
-    params(("id" = String, Path)), responses((status = 200, body = Dashboard)))]
+    params(("id" = String, Path), GetDashboardParams), responses((status = 200, body = Dashboard)))]
 pub async fn get_dashboard(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<String>,
+    Query(params): Query<GetDashboardParams>,
 ) -> ApiResult<Json<Dashboard>> {
-    Ok(Json(visible(&state, &authed, &id).await?))
+    Ok(Json(visible(&state, &authed, &id, params.org_id).await?))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -238,7 +392,8 @@ pub async fn get_dashboard(
 pub struct DashboardViewParams {
     /// A named range (default: the dashboard's).
     pub range: Option<String>,
-    /// Only this organization and those below.
+    /// Only this organization and those below (and for a built-in
+    /// dashboard's key, the version this organization sees).
     pub org_id: Option<Uuid>,
 }
 
@@ -263,7 +418,7 @@ pub async fn view_dashboard(
     Path(id): Path<String>,
     Query(params): Query<DashboardViewParams>,
 ) -> ApiResult<Json<DashboardView>> {
-    let dashboard = visible(&state, &authed, &id).await?;
+    let dashboard = visible(&state, &authed, &id, params.org_id).await?;
     let range = params
         .range
         .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
@@ -551,7 +706,7 @@ pub async fn list_dashboard_versions(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<DashboardVersion>>> {
-    let d = visible(&state, &authed, &id.to_string()).await?;
+    let d = visible(&state, &authed, &id.to_string(), None).await?;
     let org = d.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
@@ -575,7 +730,7 @@ pub async fn get_dashboard_version(
     authed: Authed,
     Path((id, version)): Path<(Uuid, i32)>,
 ) -> ApiResult<Json<DashboardVersionSpec>> {
-    let d = visible(&state, &authed, &id.to_string()).await?;
+    let d = visible(&state, &authed, &id.to_string(), None).await?;
     let org = d.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
@@ -603,6 +758,11 @@ pub async fn delete_dashboard(
             "A built-in dashboard can't be deleted. Reset it to what Huxley ships instead.",
         ));
     }
+    if current.customized {
+        return Err(ApiError::conflict(
+            "An organization's version of a built-in dashboard isn't deleted: reset it to the built-in instead.",
+        ));
+    }
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
@@ -614,10 +774,12 @@ pub async fn delete_dashboard(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Publishes what Huxley ships for a built-in dashboard as its next
-/// version, with the shipped name and description (`dashboard:manage` at
-/// the root organization, where built-in dashboards live). Its widgets are
-/// reset on their own.
+/// Resets a built-in dashboard. The built-in itself (`dashboard:manage` at
+/// the root organization, where it lives): what Huxley ships is published
+/// as its next version, with the shipped name and description; its widgets
+/// are reset on their own. An organization's version of one
+/// (`dashboard:manage` there): it's deleted, and the version above it
+/// shows there again, which is returned.
 #[utoipa::path(post, path = "/api/v1/dashboards/{id}/reset", operation_id = "reset_dashboard", tag = "analytics",
     params(("id" = Uuid, Path)),
     responses((status = 200, body = Dashboard), (status = 409, body = ApiError, content_type = "application/problem+json")))]
@@ -633,6 +795,22 @@ pub async fn reset_dashboard(
         ));
     };
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
+    if current.customized {
+        let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+            .await
+            .map_err(db_err)?;
+        huxley_reports::builtin_dashboards::remove_override(&mut tx, &authed.user.ctx, id)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(ApiError::not_found)?;
+        let now = huxley_analytics::builtin::effective(&mut tx, &key, org)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(db_err)?;
+        return Ok(Json(
+            finish(&state, &authed, now.ok_or_else(ApiError::not_found)?).await?,
+        ));
+    }
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
         .map_err(db_err)?;
@@ -658,6 +836,70 @@ pub async fn reset_dashboard(
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateDashboardOverride {
+    /// The organization that gets its own version (not the root: the
+    /// built-in itself is changed there).
+    pub org_id: Uuid,
+}
+
+/// Gives an organization its own version of a built-in dashboard (sc-170),
+/// for it and the organizations below it: a copy of the version it sees now,
+/// published as version 1, which the designer then changes. Needs
+/// `dashboard:manage` there. `id` is the built-in's key or the id of any
+/// version of it. 409 at the root, or when it has its own version already.
+#[utoipa::path(post, path = "/api/v1/dashboards/{id}/overrides", operation_id = "create_dashboard_override", tag = "analytics",
+    params(("id" = String, Path)), request_body = CreateDashboardOverride,
+    responses((status = 201, body = Dashboard), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_override(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<String>,
+    Json(body): Json<CreateDashboardOverride>,
+) -> ApiResult<(StatusCode, Json<Dashboard>)> {
+    let source = visible(&state, &authed, &id, Some(body.org_id)).await?;
+    let Some(key) = source.builtin_key.clone() else {
+        return Err(ApiError::conflict(
+            "Only a built-in dashboard can have an organization's own version.",
+        ));
+    };
+    authed
+        .require_at(&state, permissions::DASHBOARD_MANAGE, body.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![body.org_id]))
+        .await
+        .map_err(db_err)?;
+    let made = huxley_reports::builtin_dashboards::create_override(
+        &mut tx,
+        &authed.user.ctx,
+        &key,
+        body.org_id,
+    )
+    .await
+    .map_err(db_err)?;
+    let made = match made {
+        OverrideMade::Made(made) => made,
+        OverrideMade::Root => {
+            return Err(ApiError::conflict(
+                "This is the top organization: change the built-in dashboard itself.",
+            ));
+        }
+        OverrideMade::Exists(_) => {
+            return Err(ApiError::conflict(
+                "That organization has its own version of this dashboard already.",
+            ));
+        }
+        OverrideMade::NotFound => return Err(ApiError::not_found()),
+    };
+    let now = dashboards::get_any(&mut tx, made).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(finish(&state, &authed, now.ok_or_else(ApiError::not_found)?).await?),
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CopyDashboard {
     /// Where the copy lives (yours, personal).
     pub org_id: Uuid,
@@ -678,7 +920,7 @@ pub async fn copy_dashboard(
     Path(id): Path<String>,
     Json(body): Json<CopyDashboard>,
 ) -> ApiResult<(StatusCode, Json<Dashboard>)> {
-    let source = visible(&state, &authed, &id).await?;
+    let source = visible(&state, &authed, &id, None).await?;
     authed
         .require_at(&state, permissions::DASHBOARD_READ, body.org_id)
         .await?;
@@ -729,7 +971,7 @@ pub async fn submit_dashboard(
     Path(id): Path<Uuid>,
     Json(body): Json<SubmitInput>,
 ) -> ApiResult<(StatusCode, Json<Submission>)> {
-    let current = visible(&state, &authed, &id.to_string()).await?;
+    let current = visible(&state, &authed, &id.to_string(), None).await?;
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
         .await
@@ -757,7 +999,7 @@ pub async fn dashboard_submissions(
     authed: Authed,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<Submission>>> {
-    let current = visible(&state, &authed, &id.to_string()).await?;
+    let current = visible(&state, &authed, &id.to_string(), None).await?;
     let org = current.org_id.ok_or_else(ApiError::not_found)?;
     let mine = current.owner_user_id == Some(authed.user.auth.user.id)
         || current.created_by == Some(authed.user.auth.user.id);
@@ -956,7 +1198,7 @@ pub async fn export_dashboard(
         Some(p) => huxley_reports::dashboard::Paper::parse(p)
             .ok_or_else(|| ApiError::validation().with_field_error("/paper", "a4 or letter"))?,
     };
-    let dashboard = visible(&state, &authed, &id).await?;
+    let dashboard = visible(&state, &authed, &id, params.org_id).await?;
     let range = params
         .range
         .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))

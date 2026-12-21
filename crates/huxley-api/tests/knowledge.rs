@@ -195,6 +195,19 @@ async fn published(s: &Setup, p: &People, title: &str, body: &str) -> String {
 }
 
 #[tokio::test]
+async fn public_visibility_is_refused() {
+    let Some(s) = setup().await else { return };
+    let p = people(&s).await;
+    // `public` was merged into `clients` (sc-204): the API no longer takes it.
+    let body = json!({ "orgId": s.provider, "title": "Open to all", "visibility": "public" });
+    let (status, problem) = s
+        .call(&p.tech, "POST", "/api/v1/kb/articles", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(field(&problem), "/visibility");
+}
+
+#[tokio::test]
 async fn writers_write_and_publishers_review() {
     let Some(s) = setup().await else { return };
     let p = people(&s).await;
@@ -350,7 +363,7 @@ async fn readers_see_what_is_published() {
         .await;
     assert_eq!(revisions.as_array().unwrap().len(), 2);
     // Only a publisher may change who sees a published article.
-    let changes = json!({ "version": a["version"], "visibility": "public" });
+    let changes = json!({ "version": a["version"], "visibility": "clients" });
     let (status, _) = s
         .call(
             &p.tech,
@@ -550,7 +563,12 @@ async fn templates_are_kept_by_publishers_and_read_by_writers() {
 
     // The same name twice at one organization is refused.
     let (status, problem) = s
-        .call(&s.owner, "POST", "/api/v1/kb/templates", Some(template))
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/kb/templates",
+            Some(template.clone()),
+        )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert_eq!(field(&problem), "/name");

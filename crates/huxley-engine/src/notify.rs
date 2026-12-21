@@ -15,6 +15,8 @@ pub(crate) enum Target {
     User(Uuid),
     Team(Uuid),
     Role(String),
+    /// The run's client's account team members in a role (by name).
+    AccountTeam(String),
 }
 
 pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
@@ -42,9 +44,14 @@ pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
                 "user" => Ok(Target::User(id()?)),
                 "team" => Ok(Target::Team(id()?)),
                 "role" if !value.is_empty() => Ok(Target::Role(value.to_owned())),
+                "account_team" if !value.trim().is_empty() => {
+                    Ok(Target::AccountTeam(value.trim().to_owned()))
+                }
                 _ => Err(error(
                     "definition",
-                    format!("{entry:?}: use user:<id>, team:<id> or role:<key>"),
+                    format!(
+                        "{entry:?}: use user:<id>, team:<id>, role:<key> or account_team:<role name>"
+                    ),
                 )),
             }
         })
@@ -52,8 +59,9 @@ pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
 }
 
 /// The people `to` names (`user:<id>`, `team:<id>`, `role:<key>` at
-/// `org_id`). The outer result is infrastructure; the inner one says what's
-/// wrong with `to`.
+/// `org_id`, `account_team:<role name>` on the account team of `org_id` or
+/// the nearest organization above it that has one in that role). The outer
+/// result is infrastructure; the inner one says what's wrong with `to`.
 pub(crate) async fn recipients(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -88,6 +96,28 @@ pub(crate) async fn recipients(
                         AND COALESCE(ra.user_id, tm.user_id) IS NOT NULL",
                 )
                 .bind(&key)
+                .bind(org_id)
+                .fetch_all(&mut *conn)
+                .await?
+            }
+            // The client's account team in that role (matched by name,
+            // case-insensitively). A site or department below the client
+            // uses the client's team: the nearest organization at or above
+            // the run's that has someone in the role.
+            Target::AccountTeam(role) => {
+                sqlx::query_as(
+                    "WITH held AS ( \
+                        SELECT t.user_id, nlevel(o.path) AS depth \
+                          FROM crm_account_team t \
+                          JOIN crm_team_roles r ON r.id = t.role_id \
+                          JOIN organizations o ON o.id = t.org_id \
+                          JOIN organizations here ON here.id = $2 \
+                         WHERE lower(btrim(r.name)) = lower($1) AND r.archived_at IS NULL \
+                           AND o.path @> here.path) \
+                     SELECT DISTINCT user_id FROM held \
+                      WHERE depth = (SELECT max(depth) FROM held)",
+                )
+                .bind(&role)
                 .bind(org_id)
                 .fetch_all(&mut *conn)
                 .await?
@@ -159,10 +189,22 @@ pub(crate) async fn send(
         Ok(ids) => ids,
         Err(e) => return Ok(Err(e)),
     };
-    let users: Vec<Uuid> = match recipients(&mut *conn, org_id, &input["to"]).await? {
-        Ok(users) => users.into_iter().filter(|u| !exclude.contains(u)).collect(),
+    let mut found = match recipients(&mut *conn, org_id, &input["to"]).await? {
+        Ok(users) => users,
         Err(e) => return Ok(Err(e)),
     };
+    // `fallback`: who to tell instead when `to` names no one, e.g. a client
+    // without an account manager.
+    let fallback = &input["fallback"];
+    let fell_back = found.is_empty()
+        && !(fallback.is_null() || fallback.as_str().is_some_and(|s| s.trim().is_empty()));
+    if fell_back {
+        found = match recipients(&mut *conn, org_id, fallback).await? {
+            Ok(users) => users,
+            Err(e) => return Ok(Err(e)),
+        };
+    }
+    let users: Vec<Uuid> = found.into_iter().filter(|u| !exclude.contains(u)).collect();
     let message = input["message"].as_str().unwrap_or_default();
     let link = input["url"].as_str().filter(|u| u.starts_with('/'));
 
@@ -183,5 +225,7 @@ pub(crate) async fn send(
             sent += 1;
         }
     }
-    Ok(Ok(json!({ "recipients": users.len(), "sent": sent })))
+    Ok(Ok(
+        json!({ "recipients": users.len(), "sent": sent, "fallback": fell_back }),
+    ))
 }

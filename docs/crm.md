@@ -77,6 +77,8 @@ A client's **account team** records who at your MSP looks after it, and in what 
 
 To take someone off, click the cross next to their name and role.
 
+Workflows can notify a client's account team by role: `account_team:Account Manager` in a **Notify** step's **To** (see [Workflows](workflows.md#step-settings-and-outputs)). The built-in client health, NPS and sentiment packs tell the client's account managers this way, and fall back to your administrators when the client has none.
+
 ::: tip
 An account team is for knowing who to ask. It doesn't give anyone access: what people can see still comes from their roles, and tickets still go to queues.
 :::

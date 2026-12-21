@@ -1,0 +1,51 @@
+[package]
+name = "huxley-sign"
+description = "Document signing (ADR-136): envelopes, signers, the audit trail, stamping fields onto PDFs and PAdES seals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+huxley-core.workspace = true
+huxley-crypto.workspace = true
+huxley-db.workspace = true
+huxley-email.workspace = true
+huxley-modules.workspace = true
+huxley-notify.workspace = true
+huxley-pdf-fonts.workspace = true
+huxley-reports.workspace = true
+huxley-storage.workspace = true
+aws-lc-rs.workspace = true
+base64.workspace = true
+bytes.workspace = true
+cms.workspace = true
+der.workspace = true
+getrandom.workspace = true
+lopdf.workspace = true
+p12-keystore.workspace = true
+rcgen.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+x509-cert.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+huxley-db = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

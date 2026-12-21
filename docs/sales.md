@@ -145,6 +145,12 @@ A sent quote appears in the [client portal](portal.md) under **Quotes** for the 
 
 The quote page then shows **Signed in the portal** (or **Declined in the portal**): who signed, when, from where, and a fingerprint (SHA-256) of the revision they agreed to. A quote past its **Valid until** date can't be accepted.
 
+With [document signing](signing.md#quotes) on and **Require a signature to accept quotes** set, clients accept by signing the quote as a PDF instead, and the card links to the signed copy and its audit trail.
+
+### Send a quote for signature
+
+With [document signing](signing.md) on, a sent quote has **Send for Signature**: it opens a draft envelope with the quote's PDF and a signature page, for the quote's contact to sign. When everyone has signed, the quote is accepted. See [Quotes](signing.md#quotes).
+
 ## Get a quote reviewed {#internal-review}
 
 Your administrator can set review rules, such as "margin below 20%" or "any line discounted more than 15%". A quote that matches one shows **Needs review** and why, and **Mark Sent** is replaced by **Submit for Review** in the **Review** card.

@@ -1,5 +1,5 @@
 //! Help articles in the client portal (ADR-040): published articles meant
-//! for clients (`clients` or `public`), of the contact's company and the
+//! for clients (visibility `clients`), of the contact's company and the
 //! organizations above it. Only the published revision is shown.
 
 use serde::Serialize;
@@ -52,7 +52,7 @@ const FROM: &str = "FROM kb_articles a JOIN organizations o ON o.id = a.org_id \
 
 /// What the company's contacts may read.
 const VISIBLE: &str = "a.published_revision IS NOT NULL AND a.status <> 'archived' \
-    AND a.visibility IN ('clients', 'public') \
+    AND a.visibility = 'clients' \
     AND (SELECT path FROM organizations WHERE id = $1) <@ o.path";
 
 /// Articles for a company's contacts: by best match when searching, else

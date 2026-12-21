@@ -1,7 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
-// Full-stack (ADR-065): a client approver opens a quote in the portal,
+// Full-stack (ADR-065): a client user who was sent a quote opens it in the portal,
 // takes an option, signs and accepts it; staff see the signature and the
 // opportunity is won. Needs the service-desk preset, MAILPIT_URL and the
 // API's portal URL set to this preview server.
@@ -76,7 +76,7 @@ test.describe('quotes in the portal', () => {
 		);
 		await json(
 			owner.post(`/api/v1/contacts/${contact.id}/portal-access`, {
-				data: { role: 'client_approver' }
+				data: { role: 'client_user' }
 			})
 		);
 		const opp = await json<{ id: string }>(
@@ -140,5 +140,108 @@ test.describe('quotes in the portal', () => {
 		const won = await json<{ status: string }>(owner.get(`/api/v1/opportunities/${opp.id}`), 200);
 		expect(won.status).toBe('won');
 		await owner.dispose();
+	});
+
+	test('a client accepts a quote by signing it as a document', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const owner: APIRequestContext = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(owner, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'sales', 'signing']) {
+			await json(owner.put(`/api/v1/modules/${module}`, { data: { enabled: true } }), 200);
+		}
+		const settings = { expiryDays: 30, requireCode: false };
+		await json(
+			owner.put('/api/v1/sign/settings', { data: { ...settings, quoteSignature: true } }),
+			200
+		);
+		try {
+			const orgs = await json<{ id: string; parentId: string | null }[]>(
+				owner.get('/api/v1/orgs'),
+				200
+			);
+			const root = orgs.find((o) => o.parentId === null)!.id;
+			const client = await json<{ id: string }>(
+				owner.post('/api/v1/orgs', {
+					data: { parentId: root, kind: 'client', name: `Inkco ${stamp}` }
+				})
+			);
+			const email = `ivy-${stamp}@inkco.example`;
+			const contact = await json<{ id: string }>(
+				owner.post(`/api/v1/orgs/${client.id}/contacts`, {
+					data: { firstName: 'Ivy', lastName: 'Inker', email }
+				})
+			);
+			await json(
+				owner.post(`/api/v1/contacts/${contact.id}/portal-access`, {
+					data: { role: 'client_approver' }
+				})
+			);
+			const quote = await json<{ id: string; version: number }>(
+				owner.post('/api/v1/quotes', {
+					data: {
+						orgId: client.id,
+						quote: {
+							title: `Firewalls ${stamp}`,
+							contactId: contact.id,
+							lines: [
+								{ name: 'Firewall', quantity: 2, unitCost: '400', unitPrice: '600' },
+								{ name: 'Support', optional: true, unitCost: '50', unitPrice: '100' }
+							]
+						}
+					}
+				})
+			);
+			await json(
+				owner.post(`/api/v1/quotes/${quote.id}/send`, { data: { version: quote.version } }),
+				200
+			);
+
+			const link = new URL(await linkIn(email));
+			await portalLinkIn(page, link, email);
+			await page.getByRole('link', { name: 'Quotes' }).click();
+			await page.getByRole('link', { name: `Firewalls ${stamp}` }).click();
+			await page.getByLabel(/Support/).check();
+			await page.getByRole('button', { name: 'Review and Sign' }).click();
+
+			// The quote as a document, with a signature page.
+			await expect(page).toHaveURL(/\/sign\/hxd_/);
+			await page.getByRole('button', { name: 'I Agree' }).click();
+			await page.getByRole('button', { name: 'Sign Here' }).click();
+			const pad = page
+				.getByRole('img', { name: /Draw your signature/ })
+				.or(page.getByLabel('Draw your signature here'));
+			const box = (await pad.boundingBox())!;
+			await page.mouse.move(box.x + 20, box.y + box.height / 2);
+			await page.mouse.down();
+			await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 8 });
+			await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20, { steps: 8 });
+			await page.mouse.up();
+			await page.getByRole('button', { name: 'Adopt' }).click();
+			await expect(page.getByText('Ready to sign.')).toBeVisible();
+			await page.getByRole('button', { name: 'Finish' }).click();
+			await expect(page.getByRole('heading', { name: 'Everyone Has Signed' })).toBeVisible();
+
+			// Signing accepted the quote, with the option taken.
+			const accepted = await json<{ status: string; totals: { oneTime: string } }>(
+				owner.get(`/api/v1/quotes/${quote.id}`),
+				200
+			);
+			expect(accepted.status).toBe('accepted');
+			expect(accepted.totals.oneTime).toBe('1300');
+			const signature = await json<{ envelopeId: string | null }>(
+				owner.get(`/api/v1/quotes/${quote.id}/signature`),
+				200
+			);
+			expect(signature.envelopeId).toBeTruthy();
+		} finally {
+			await json(
+				owner.put('/api/v1/sign/settings', { data: { ...settings, quoteSignature: false } }),
+				200
+			);
+			await owner.dispose();
+		}
 	});
 });

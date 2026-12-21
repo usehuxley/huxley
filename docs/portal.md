@@ -57,11 +57,11 @@ Each contact with access has one portal role:
 
 | Role | What they can do |
 |---|---|
-| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, and read **Policies** they're asked to. |
+| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, read **Policies** they're asked to, and accept or decline **Quotes** sent to them. |
 | **Client approver** | Everything a client user can, plus decide **Approvals** sent to them, and see the company's **Projects**, **Quotes**, **Invoices**, **Compliance**, **Technology Plan** and **Business Reviews**. |
 | **Client admin** | Everything a client approver can, plus see every ticket of their company and all its devices, manage their colleagues' access under **People**, see **Reports**, and manage the **Huxley Agent** for their devices. |
 
-A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing.
+A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing. A client user sees **Quotes** once a quote is sent to them, and sees only those quotes.
 
 ### Invite a contact
 
@@ -144,13 +144,14 @@ A dashboard shows in the portal of its organization and those below it. Every wi
 
 Each of these appears only when its module is on for the client:
 
-- **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients** or **Public**, from the contact's company and the organizations above it. Only the published version shows.
+- **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients**, from the contact's company and the organizations above it. Only the published version shows.
 - **Devices:** the company's [assets](assets.md) in use. Client admins see all of them; everyone else sees the devices assigned to them. Notes, custom fields and sync details stay with your staff. A contact can **Raise a Ticket About It** from a device, and the ticket is linked to the device.
 - **Projects:** see [Projects](projects.md#what-the-client-sees).
 - **Quotes:** quotes you send, which contacts accept by signing, or decline. See [Sales and quoting](sales.md).
 - **Invoices:** the company's invoices, with a PDF of each and, where your accounting system gives one, a **Pay** link. See [Invoicing](billing.md).
 - **Compliance:** the company's compliance programs, the shared responsibility matrix (**Who Does What**) for them to sign off, risks for them to accept, and evidence you've asked for. See [Compliance](compliance.md).
 - **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
+- **Documents to Sign:** documents sent to the contact for signature, and ones they've signed. See [Document signing](signing.md).
 - **Technology Plan** and **Business Reviews:** the client's roadmap and recommendations to decide on, and the reviews you've delivered. See [Advisory](advisory.md).
 - **Huxley Agent** (client admins): which of the company's devices run the [Huxley Agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
 
@@ -228,10 +229,26 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 
 ### Accept or decline a quote
 
+Anyone a quote is sent to can answer it, whatever their role. Client approvers and admins can also answer the company's other quotes.
+
 1. Go to **Quotes** (or follow the link in the email) and open the quote.
 2. Read what's quoted, the scope of work and the terms. If it has options, tick the ones you want.
-3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**.
+3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**. If your provider asks for quotes to be signed as documents, click **Review and Sign** instead: the quote opens as a document to [sign](#sign-a-document), and it's accepted when you click **Finish**.
 4. To decline, click **Decline the Quote** and, if you like, tell your provider why under **Anything we should know?**.
+
+### Sign a document
+
+When someone sends you a document to sign, you get an email with a **Review and Sign** button. You don't need a portal account: the link is just for you, so don't forward it. If you have a portal account, the document also shows under **Documents to Sign**: click **Review and Sign** there.
+
+1. If the sender asked for a code, click **Email Me a Code**, then type the six-digit code and click **Verify**.
+2. Read the note on electronic records and signatures, and click **I Agree**.
+3. Read the document. Click **Download** to keep a copy first if you like.
+4. Fill in your fields (they're highlighted): click **Sign Here** to draw or type your signature and click **Adopt**; fill in any text boxes and tick any boxes you're asked to. Dates and your name fill themselves in.
+5. Click **Finish**.
+
+When everyone has signed, you're emailed a link to **Download the Signed Copy**, with its certificate of completion. To refuse, click **Decline to Sign** and say why: the sender sees your reason.
+
+To check that a signed copy hasn't changed, open `/verify` on the portal (**Verify a Signed Document**) and choose the PDF. The file stays on your computer: only its fingerprint is checked.
 
 ### See invoices and projects
 
