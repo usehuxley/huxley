@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
-	import { fieldsFor } from '#lib/integrations/connections.ts';
+	import { describeAuth, fieldsFor } from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
@@ -72,24 +72,6 @@
 					? 'success'
 					: 'neutral';
 
-	function describeAuth(scheme: (typeof definition.authSchemes)[number]): string {
-		switch (scheme.type) {
-			case 'apiKey':
-				return `API key in ${scheme.location} ${scheme.name}`;
-			case 'basic':
-				return 'Username and password (HTTP basic)';
-			case 'bearer':
-				return `Bearer token${scheme.format ? ` (${scheme.format})` : ''}`;
-			case 'oAuth2ClientCredentials':
-				return 'OAuth 2.0 client credentials';
-			case 'oAuth2AuthorizationCode':
-				return 'OAuth 2.0 sign-in (authorization code)';
-			case 'openIdConnect':
-				return 'OpenID Connect';
-			case 'tokenExchange':
-				return `Sign in for a token (${scheme.path})`;
-		}
-	}
 	function when(value: string): string {
 		return new Date(value).toLocaleString();
 	}
@@ -344,6 +326,17 @@
 								</form>
 							{/if}
 							{#if canConnect}
+								<Button
+									href="{resolve('/(app)/integrations/[id]/connections/[connectionId]', {
+										id: integration.id,
+										connectionId: connection.id
+									})}#settings"
+									variant="ghost"
+									size="sm"
+									aria-label="Edit {connection.name}"
+								>
+									Edit
+								</Button>
 								<form method="POST" action="?/disconnect" use:enhance>
 									<input type="hidden" name="connectionId" value={connection.id} />
 									<Button type="submit" variant="ghost" size="sm">Delete</Button>

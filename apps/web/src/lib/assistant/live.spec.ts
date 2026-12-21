@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	applyEvent,
 	changesProject,
 	decisionsOf,
+	hasToolLabel,
 	problemText,
 	toolLabel,
 	type Live
@@ -58,7 +60,8 @@ describe('assistant helpers', () => {
 
 	it('names tools and problems plainly', () => {
 		expect(toolLabel('create_script_draft')).toBe('Create a script draft');
-		expect(toolLabel('find_tickets')).toBe('find tickets');
+		expect(toolLabel('find_tickets')).toBe('Find tickets');
+		expect(toolLabel('run_new_starter')).toBe('Run workflow: new starter');
 		expect(problemText(null)).toBe('The assistant could not answer.');
 		expect(problemText({ title: 'Conflict' })).toBe('Conflict');
 	});
@@ -67,5 +70,27 @@ describe('assistant helpers', () => {
 		expect(changesProject('create_script_draft')).toBe(true);
 		expect(changesProject('write_project_page')).toBe(true);
 		expect(changesProject('get_project_page')).toBe(false);
+	});
+});
+
+describe('tool labels', () => {
+	// Every tool the assistant can call, from the server's tool lists.
+	const source = readFileSync(
+		new URL('../../../../../crates/huxley-api/src/mcp.rs', import.meta.url),
+		'utf8'
+	);
+	const lists = [
+		...source.matchAll(/const (?:TOOLS|[A-Z]+_TOOLS): &\[[^\n]*\] = &\[\n([\s\S]*?)\n\];/g)
+	];
+	const tools = lists.flatMap((m) => [...m[1].matchAll(/\(\s*"([a-z_]+)",/g)].map((t) => t[1]));
+
+	it('finds the server tool lists', () => {
+		expect(lists.length).toBeGreaterThanOrEqual(4);
+		expect(tools).toContain('find_tickets');
+		expect(tools).toContain('list_organizations');
+	});
+
+	it('labels every tool', () => {
+		expect(tools.filter((t) => !hasToolLabel(t))).toEqual([]);
 	});
 });

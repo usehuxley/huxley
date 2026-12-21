@@ -89,7 +89,7 @@ test.describe('integration events', () => {
 		await page.goto(`/integrations/${integration.id}`);
 		await page
 			.getByRole('list', { name: 'Connections' })
-			.getByRole('link', { name: `Lab ${suffix}` })
+			.getByRole('link', { name: `Lab ${suffix}`, exact: true })
 			.click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Lab ${suffix}`);
 

@@ -96,9 +96,16 @@ For OAuth sign-in, register `<your Huxley address>/integrations/oauth/callback` 
 
 ### Change or remove a connection
 
-Click **Delete** beside a connection to remove it. Workflows that used it then fail with a connection error until there's another one they can use.
+To change a connection, such as replacing an expired client secret or API key:
 
-The page doesn't edit a connection's credentials. To change them, delete the connection and create it again with the same name, or use the API (`PUT /api/v1/connections/{id}`).
+1. On the integration's page, click **Edit** beside the connection (or click its name).
+2. Under **Settings and Credentials**, change what you need: **Connection name**, **Authentication**, the scheme's fields, the server variables, **Base URL** and **Share with the organizations below**.
+3. Secret fields (such as **Client secret**, **API key** or **Password**) are never shown. Each says whether it's **Set**. Type a new value to replace it, or leave it empty to keep the stored one.
+4. Click **Save Changes**.
+
+The connection keeps its key and ID, so workflows that use it carry on with the new credentials. Changing **Authentication** clears the stored secrets, so enter the new scheme's secrets in the same save. If the integration verifies its events with a secret field, **Event secret** works the same way. The audit log records the change and which secrets were replaced, never their values. You need permission to manage connections (`connection:manage`); without it, the card only shows the settings.
+
+Click **Delete** beside a connection to remove it. Workflows that used it then fail with a connection error until there's another one they can use.
 
 ## Tidy up the actions
 
@@ -181,7 +188,7 @@ In the [workflow editor](workflows.md), add an **Integration action** step and p
 
 Huxley's integration packs, in the community registry:
 
-- **Microsoft Graph** (`msgraph`), for Microsoft 365, Entra ID and Intune: users (list, get, create, update, delete, revoke sign-in sessions, group memberships), licences, groups and members, mail (send, and read, update and delete messages), calendar events and free/busy time, Intune managed devices, and security posture (MFA registration, conditional access, security defaults) for compliance tests.
+- **Microsoft Graph** (`msgraph`), for Microsoft 365, Entra ID and Intune: users (list, get, create, update, delete, revoke sign-in sessions, group memberships), licences, groups and members, mail (send, and read, update and delete messages), calendar events and free/busy time, Intune managed devices, and security posture (MFA registration, conditional access, security defaults) for compliance tests. From version 1.6.0 it also declares events (users created, changed or deleted, and groups changed), and subscribes to them for you (see [Receive events from another system](#receive-events-from-another-system)).
 - **Slack** (`slack`): post a message and list channels.
 - **ConnectWise Automate** (`cwautomate`): see [ConnectWise Automate](cwautomate.md).
 - **ImmyBot** (`immybot`): see [ImmyBot](immybot.md).
@@ -192,6 +199,8 @@ Huxley's integration packs, in the community registry:
 1. In the tenant's Entra admin center, register an app and add a client secret.
 2. Grant it **application** permissions for what your workflows do, such as `User.ReadWrite.All`, `Group.ReadWrite.All`, `Organization.Read.All` and `Mail.Send`, and grant admin consent.
 3. In Huxley, create a connection on the **Microsoft Graph** integration with the **app** authentication scheme: the app's **Client ID** and **Client secret**, and the **tenant** (the tenant ID, or a domain such as `contoso.onmicrosoft.com`). Leave **Scopes** empty.
+
+To react to changes in the tenant, publish a workflow with an `integration_event` trigger on the connection, for example `users.updated`. Huxley subscribes with Graph and renews the subscription before it expires. The app needs read permission on what it watches (`User.Read.All` for users, `Group.Read.All` for groups).
 
 **For many client tenants (GDAP):** create **one shared connection at your MSP** using your partner multi-tenant app, with its tenant set to `{{ vars.m365_tenant }}`. Then give each client organization a [variable](workflows.md) called `m365_tenant` holding its tenant. A run in a client's organization then gets a token for that client's tenant. This works only for client-credentials connections like this one.
 

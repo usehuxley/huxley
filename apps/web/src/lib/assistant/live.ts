@@ -18,27 +18,74 @@ export interface ChatContext {
 	label: string;
 }
 
+/**
+ * How each of the assistant's tools reads to a person. Every tool in the
+ * server's list (`crates/huxley-api/src/mcp.rs`) needs one: a test checks.
+ */
 const LABELS: Record<string, string> = {
+	list_organizations: 'List organizations',
+	list_integrations: 'List integrations',
+	list_actions: 'List integration actions',
+	get_integration: 'Read an integration',
+	get_workflow_schema: 'Read the workflow schema',
+	list_workflows: 'List workflows',
+	get_workflow: 'Read a workflow',
+	validate_workflow: 'Check a workflow',
+	test_workflow_document: 'Test-run a workflow (unsaved)',
 	create_workflow_draft: 'Create a workflow draft',
 	update_workflow_draft: 'Change a workflow draft',
-	test_workflow_document: 'Test-run a workflow (unsaved)',
 	test_run_workflow: 'Test-run a workflow',
+	get_run: 'Read a workflow run',
+	list_runs: 'List workflow runs',
+	list_scripts: 'List scripts',
+	get_script: 'Read a script',
 	create_script_draft: 'Create a script draft',
 	update_script_draft: 'Change a script draft',
+	list_snippets: 'List snippets',
+	get_snippet: 'Read a snippet',
 	create_snippet_draft: 'Create a snippet draft',
 	update_snippet_draft: 'Change a snippet draft',
+	list_forms: 'List forms',
+	get_form: 'Read a form',
 	create_form_draft: 'Create a form draft',
 	update_form_draft: 'Change a form draft',
+	list_engine_projects: 'List engine projects',
+	get_engine_project: 'Read an engine project',
 	create_engine_project: 'Create an engine project',
 	update_engine_project: 'Change an engine project',
 	add_project_items: 'Add items to a project',
 	remove_project_items: 'Remove items from a project',
+	list_project_pages: 'List knowledge pages',
+	get_project_page: 'Read a knowledge page',
 	write_project_page: 'Write a knowledge page',
-	delete_project_page: 'Delete a knowledge page'
+	delete_project_page: 'Delete a knowledge page',
+	list_datasets: 'List datasets',
+	query_dataset: 'Look up dataset rows',
+	find_tickets: 'Find tickets',
+	get_ticket: 'Read a ticket',
+	get_ticket_notes: 'Read ticket notes',
+	recommend_assignees: 'Suggest who should take a ticket',
+	similar_tickets: 'Find similar tickets',
+	add_ticket_note: 'Add a ticket note',
+	update_ticket: 'Change a ticket',
+	list_contacts: 'List contacts',
+	get_client_health: 'Check client health',
+	find_assets: 'Find assets',
+	get_asset: 'Read an asset'
 };
 
-/** How a tool call reads to a person. */
-export const toolLabel = (name: string): string => LABELS[name] ?? name.replaceAll('_', ' ');
+/** Whether a tool has its own label (rather than its name, tidied). */
+export const hasToolLabel = (name: string): boolean => Object.hasOwn(LABELS, name);
+
+/**
+ * How a tool call reads to a person. Published workflows offered as tools
+ * are named `run_<key>`.
+ */
+export const toolLabel = (name: string): string =>
+	LABELS[name] ??
+	(name.startsWith('run_')
+		? `Run workflow: ${name.slice(4).replaceAll('_', ' ')}`
+		: name.replaceAll('_', ' '));
 
 /** Tools whose calls change an engine project's items or knowledge pages. */
 const PROJECT_CHANGES = new Set([

@@ -101,7 +101,7 @@ Keep paths short and prefer a vendor's own signature to anything else.
 
 ### Examples: ConnectWise Manage and Microsoft Graph
 
-These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have.
+These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have. Huxley's Microsoft Graph pack (`huxley/msgraph` 1.6.0 and later) ships the Graph declaration below, with the `/subscriptions` actions it calls. There's no ConnectWise Manage pack yet, so its declaration is an example to start one from.
 
 **ConnectWise Manage** callbacks are registered with `POST /system/callbacks` (`url`, `objectId`, `type`, `level`, `description`) and removed with `DELETE /system/callbacks/{id}`. A callback is JSON with `Action` (`added`, `updated`, `deleted`), `Type`, `ID`, `Entity` (the record, as a JSON string) and `Metadata.key_url`. It's signed in `x-content-signature`: base64 of an HMAC-SHA256 of the body, keyed with the SHA-256 of the `signing_key` that `key_url` returns. Callbacks carry no delivery id, so there's no `dedupe`. One callback per record type covers every action, so the types of one record type share `params`:
 

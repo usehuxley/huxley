@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import { resolve } from '$app/paths';
 	import { Badge, Card, Field } from '@usehuxley/ui';
 	import ProviderCard from '#lib/ai/ProviderCard.svelte';
 	import type { PageProps } from './$types';
@@ -76,6 +77,14 @@
 							<Badge tone={tone(call.outcome)}>{call.outcome}</Badge>
 							<span class="ml-1">{call.feature}</span>
 							<span class="font-mono text-xs text-fg-muted">{call.model}</span>
+							{#if call.runId}
+								<a
+									href={resolve('/(app)/runs/[id]', { id: call.runId })}
+									class="ml-1 text-xs text-accent hover:underline"
+								>
+									View Run
+								</a>
+							{/if}
 						</span>
 						<span class="text-xs text-fg-muted">
 							{call.inputTokens + call.outputTokens} tokens · {when(call.createdAt)}

@@ -219,6 +219,88 @@ async fn rows_are_limited_by_organization() {
 }
 
 #[tokio::test]
+async fn renamed_columns_keep_their_values() {
+    let Some(pools) = pools().await else { return };
+    let (msp, client) = orgs(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let dataset = huxley_datasets::create(&mut tx, &ctx, msp, &users())
+        .await
+        .unwrap();
+    huxley_datasets::upsert(
+        &mut tx,
+        &dataset,
+        client,
+        &[json!({ "upn": "ada@x", "seats": 3, "licensed": true })],
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // upn → email (the key) and seats → licences as text: values stay.
+    let mut changed = users();
+    changed.columns = vec![
+        col("email", ColumnType::Text),
+        col("licensed", ColumnType::Boolean),
+        col("licences", ColumnType::Text),
+    ];
+    changed.primary_key = vec!["email".into()];
+    let renames = [
+        ("upn".to_owned(), "email".to_owned()),
+        ("seats".to_owned(), "licences".to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let dataset = huxley_datasets::update_renaming(&mut tx, &ctx, dataset.id, &changed, &renames)
+        .await
+        .unwrap();
+    assert_eq!(dataset.columns, changed.columns);
+    let rows = huxley_datasets::query(&mut tx, &dataset, &Query::default())
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(rows[0]["email"], "ada@x");
+    assert_eq!(rows[0]["licences"], "3");
+    assert_eq!(rows[0]["licensed"], true);
+    assert!(rows[0].get("upn").is_none());
+    // The key moved with it: the same email updates the row.
+    huxley_datasets::upsert(
+        &mut tx,
+        &dataset,
+        client,
+        &[json!({ "email": "ada@x", "licences": "4" })],
+    )
+    .await
+    .unwrap();
+    let all = huxley_datasets::query(&mut tx, &dataset, &Query::default())
+        .await
+        .unwrap();
+    assert_eq!(all.total, 1);
+    tx.commit().await.unwrap();
+
+    // A rename from a column that isn't there, or onto one that is, is refused.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let bad = [("nope".to_owned(), "email".to_owned())]
+        .into_iter()
+        .collect();
+    let error = huxley_datasets::update_renaming(&mut tx, &ctx, dataset.id, &changed, &bad)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DatasetError::Invalid(..)), "{error:?}");
+    tx.rollback().await.unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let onto = [("licensed".to_owned(), "email".to_owned())]
+        .into_iter()
+        .collect();
+    let error = huxley_datasets::update_renaming(&mut tx, &ctx, dataset.id, &changed, &onto)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DatasetError::Invalid(..)), "{error:?}");
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
 async fn schema_changes_migrate_the_table() {
     let Some(pools) = pools().await else { return };
     let (msp, client) = orgs(&pools).await;
