@@ -34,7 +34,7 @@ async fn products_bundles_and_their_rules() {
         root,
         &input(json!({
             "sku": "LAT-5450", "name": "Dell Latitude 5450", "kind": "product",
-            "vendor": "Dell", "category": "Hardware", "cost": "899.99", "price": "1149.00",
+            "category": "Hardware", "cost": "899.99", "price": "1149.00",
         })),
     )
     .await
@@ -126,7 +126,7 @@ async fn retiring_and_listing(
     );
     let mut retire = input(json!({
         "sku": "LAT-5450", "name": "Dell Latitude 5450", "kind": "product", "active": false,
-        "vendor": "Dell", "category": "Hardware",
+        "category": "Hardware",
         "cost": "899.99", "price": "1199", "version": laptop.version,
     }));
     let retired = catalog::update(tx, ctx, laptop.id, &retire).await.unwrap();
@@ -196,4 +196,135 @@ async fn retiring_and_listing(
         catalog::get(tx, laptop.id).await,
         Err(ContractsError::NotFound)
     ));
+}
+
+async fn vendor(tx: &mut sqlx::PgConnection, org: uuid::Uuid, name: &str) -> uuid::Uuid {
+    sqlx::query_scalar("INSERT INTO vendors (id, org_id, name) VALUES ($1, $2, $3) RETURNING id")
+        .bind(uuid::Uuid::now_v7())
+        .bind(org)
+        .bind(name)
+        .fetch_one(tx)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
+async fn a_product_links_to_one_of_its_providers_vendors() {
+    let Some(db) = isolated("catalog_vendor").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let tx = &mut *tx;
+    let other = huxley_orgs::create(tx, &ctx, root, huxley_orgs::OrgKind::Provider, "Other")
+        .await
+        .unwrap()
+        .id;
+    let dell = vendor(tx, root, "Dell").await;
+    let theirs = vendor(tx, other, "Lenovo").await;
+
+    let laptop = catalog::create(
+        tx,
+        &ctx,
+        root,
+        &input(json!({ "sku": "LAT-1", "name": "Laptop", "kind": "product", "vendorId": dell })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (laptop.vendor_id, laptop.vendor_name.as_deref()),
+        (Some(dell), Some("Dell"))
+    );
+    // Another provider's vendor is refused, on the way in and by the
+    // database.
+    let refused = catalog::create(
+        tx,
+        &ctx,
+        root,
+        &input(json!({ "sku": "LAT-2", "name": "Laptop", "kind": "product", "vendorId": theirs })),
+    )
+    .await;
+    assert!(
+        matches!(&refused, Err(ContractsError::Invalid { field, .. }) if field == "vendorId"),
+        "{refused:?}"
+    );
+    let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
+    let raw = sqlx::query("UPDATE catalog_products SET vendor_id = $2 WHERE id = $1")
+        .bind(laptop.id)
+        .bind(theirs)
+        .execute(&mut *sp)
+        .await;
+    assert!(
+        raw.is_err(),
+        "the trigger refuses another provider's vendor"
+    );
+    sp.rollback().await.unwrap();
+
+    // Text from before the link stays until a vendor is picked or it's
+    // dismissed; the filter finds products by vendor.
+    sqlx::query(
+        "UPDATE catalog_products SET vendor_id = NULL, vendor_unmatched = 'Del' WHERE id = $1",
+    )
+    .bind(laptop.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let base = json!({ "sku": "LAT-1", "name": "Laptop", "kind": "product" });
+    let with = |extra: Value| {
+        let mut v = base.clone();
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        input(v)
+    };
+    let kept = catalog::update(tx, &ctx, laptop.id, &with(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(kept.unmatched_vendor.as_deref(), Some("Del"));
+    let dismissed = catalog::update(
+        tx,
+        &ctx,
+        laptop.id,
+        &with(json!({ "dismissUnmatchedVendor": true })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(dismissed.unmatched_vendor, None);
+    sqlx::query("UPDATE catalog_products SET vendor_unmatched = 'Del' WHERE id = $1")
+        .bind(laptop.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let picked = catalog::update(tx, &ctx, laptop.id, &with(json!({ "vendorId": dell })))
+        .await
+        .unwrap();
+    assert_eq!(
+        (picked.vendor_id, picked.unmatched_vendor),
+        (Some(dell), None)
+    );
+    let from_dell = catalog::list(
+        tx,
+        &Filter {
+            vendor_id: Some(dell),
+            ..Filter::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        from_dell.iter().map(|p| p.id).collect::<Vec<_>>(),
+        [laptop.id]
+    );
+    let audited: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM audit_events WHERE action = 'catalog_product.updated' \
+            AND target_id = $1 AND details->'changes' @> '[{\"field\": \"vendor\", \"to\": \"Dell\"}]')",
+    )
+    .bind(laptop.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(audited, "the vendor change is audited");
 }

@@ -465,8 +465,8 @@ fn inventory(e: huxley_inventory::InventoryError) -> SalesError {
 pub struct Purchased {
     /// Purchase orders drafted.
     pub orders: Vec<Uuid>,
-    /// Lines short with no vendor to buy from (the catalog product's vendor
-    /// matches none): `name: how many`.
+    /// Lines short with no vendor to buy from (the catalog product has no
+    /// vendor, or it's turned off): `name: how many (why)`.
     pub unmatched: Vec<String>,
 }
 
@@ -487,17 +487,28 @@ pub async fn purchase(
         if need.is_zero() {
             continue;
         }
-        let vendor: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT pv.id, i.org_id FROM inventory_items i JOIN catalog_products p ON p.id = i.product_id \
-               JOIN vendors pv ON pv.org_id = huxley_provider_of(i.org_id) AND pv.active AND lower(pv.name) = lower(p.vendor) \
+        let (vendor, buyer, why): (Option<Uuid>, Uuid, Option<String>) = sqlx::query_as(
+            "SELECT CASE WHEN pv.active AND pv.org_id = huxley_provider_of(i.org_id) THEN pv.id END, i.org_id, \
+                    CASE WHEN p.id IS NULL THEN 'not in the catalog' \
+                         WHEN p.vendor_id IS NULL AND p.vendor_unmatched IS NOT NULL \
+                              THEN 'no vendor picked (\"' || p.vendor_unmatched || '\" matches no vendor)' \
+                         WHEN p.vendor_id IS NULL THEN 'no vendor picked' \
+                         WHEN pv.org_id IS DISTINCT FROM huxley_provider_of(i.org_id) THEN 'vendor of another provider' \
+                         WHEN NOT pv.active THEN pv.name || ' is turned off' END \
+               FROM inventory_items i LEFT JOIN catalog_products p ON p.id = i.product_id \
+               LEFT JOIN vendors pv ON pv.id = p.vendor_id \
               WHERE i.id = $1",
         )
         .bind(item)
-        .fetch_optional(&mut *conn)
+        .fetch_one(&mut *conn)
         .await?;
-        let Some((vendor, buyer)) = vendor else {
-            out.unmatched
-                .push(format!("{}: {}", l.name, need.normalize()));
+        let Some(vendor) = vendor else {
+            out.unmatched.push(format!(
+                "{}: {} ({})",
+                l.name,
+                need.normalize(),
+                why.as_deref().unwrap_or("no vendor")
+            ));
             continue;
         };
         let line = huxley_inventory::orders::LineInput {

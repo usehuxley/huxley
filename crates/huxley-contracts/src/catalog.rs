@@ -75,7 +75,13 @@ pub struct Product {
     pub description: String,
     pub kind: Kind,
     pub category: Option<String>,
-    pub vendor: Option<String>,
+    /// The vendor it's bought from: one of the provider's vendors directory.
+    pub vendor_id: Option<Uuid>,
+    /// The vendor's name (none if you can't see the vendor).
+    pub vendor_name: Option<String>,
+    /// Vendor text from before products linked to vendors that matched no
+    /// vendor: shown until a vendor is picked, or it's dismissed.
+    pub unmatched_vendor: Option<String>,
     pub manufacturer_part: Option<String>,
     /// What one is: each, hour, month, user, device…
     pub unit: String,
@@ -170,8 +176,13 @@ pub struct ProductInput {
     pub kind: Kind,
     #[serde(default)]
     pub category: Option<String>,
+    /// The vendor it's bought from (one of the provider's vendors). Picking
+    /// one drops any unmatched vendor text.
     #[serde(default)]
-    pub vendor: Option<String>,
+    pub vendor_id: Option<Uuid>,
+    /// Drops the unmatched vendor text without picking a vendor.
+    #[serde(default)]
+    pub dismiss_unmatched_vendor: bool,
     #[serde(default)]
     pub manufacturer_part: Option<String>,
     /// Default `each`.
@@ -213,11 +224,14 @@ pub struct Filter {
     /// Only active (or only retired) products.
     pub active: Option<bool>,
     pub org_id: Option<Uuid>,
+    /// Only products bought from this vendor.
+    pub vendor_id: Option<Uuid>,
 }
 
-const SELECT: &str = "SELECT id, org_id, sku, name, description, kind, category, vendor, \
-    manufacturer_part, unit, currency, cost, price, billing, taxable, active, version, \
-    created_at, updated_at FROM catalog_products";
+const SELECT: &str = "SELECT p.id, p.org_id, p.sku, p.name, p.description, p.kind, p.category, \
+    p.vendor_id, v.name AS vendor_name, p.vendor_unmatched AS unmatched_vendor, \
+    p.manufacturer_part, p.unit, p.currency, p.cost, p.price, p.billing, p.taxable, p.active, p.version, \
+    p.created_at, p.updated_at FROM catalog_products p LEFT JOIN vendors v ON v.id = p.vendor_id";
 
 /// The most products a list returns.
 pub const MAX_LIST: i64 = 1000;
@@ -225,18 +239,20 @@ pub const MAX_LIST: i64 = 1000;
 pub async fn list(conn: &mut PgConnection, filter: &Filter) -> ContractsResult<Vec<Product>> {
     let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let mut products: Vec<Product> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE ($1::text IS NULL OR name ILIKE '%' || $1 || '%' OR lower(sku) LIKE lower($1) || '%') \
-           AND ($2::text IS NULL OR kind = $2) \
-           AND ($3::text IS NULL OR lower(category) = lower($3)) \
-           AND ($4::boolean IS NULL OR active = $4) \
-           AND ($5::uuid IS NULL OR org_id = $5) \
-         ORDER BY lower(name), sku LIMIT {MAX_LIST}"
+        "{SELECT} WHERE ($1::text IS NULL OR p.name ILIKE '%' || $1 || '%' OR lower(p.sku) LIKE lower($1) || '%') \
+           AND ($2::text IS NULL OR p.kind = $2) \
+           AND ($3::text IS NULL OR lower(p.category) = lower($3)) \
+           AND ($4::boolean IS NULL OR p.active = $4) \
+           AND ($5::uuid IS NULL OR p.org_id = $5) \
+           AND ($6::uuid IS NULL OR p.vendor_id = $6) \
+         ORDER BY lower(p.name), p.sku LIMIT {MAX_LIST}"
     )))
     .bind(q)
     .bind(filter.kind)
     .bind(filter.category.as_deref())
     .bind(filter.active)
     .bind(filter.org_id)
+    .bind(filter.vendor_id)
     .fetch_all(&mut *conn)
     .await?;
     with_components(conn, &mut products).await?;
@@ -244,7 +260,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> ContractsResult<V
 }
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> ContractsResult<Product> {
-    let product: Product = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE id = $1")))
+    let product: Product = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE p.id = $1")))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
@@ -321,7 +337,6 @@ struct Clean {
     sku: String,
     name: String,
     category: Option<String>,
-    vendor: Option<String>,
     manufacturer_part: Option<String>,
     unit: String,
     currency: String,
@@ -406,7 +421,6 @@ fn check(input: &ProductInput) -> ContractsResult<Clean> {
         sku,
         name,
         category: optional_text("category", input.category.as_deref(), 100)?,
-        vendor: optional_text("vendor", input.vendor.as_deref(), 200)?,
         manufacturer_part: optional_text(
             "manufacturerPart",
             input.manufacturer_part.as_deref(),
@@ -522,6 +536,33 @@ async fn set_components(
     Ok(())
 }
 
+/// A product's vendor is one of its provider's vendors (that the caller
+/// can see).
+async fn check_vendor(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    vendor: Option<Uuid>,
+) -> ContractsResult<()> {
+    let Some(vendor) = vendor else {
+        return Ok(());
+    };
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM vendors WHERE id = $1 AND org_id = huxley_provider_of($2))",
+    )
+    .bind(vendor)
+    .bind(org_id)
+    .fetch_one(conn)
+    .await?;
+    if found {
+        Ok(())
+    } else {
+        Err(ContractsError::invalid(
+            "vendorId",
+            "not one of this organization's vendors",
+        ))
+    }
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -531,9 +572,10 @@ pub async fn create(
     let c = check(input)?;
     sku_free(&mut *conn, org_id, &c.sku, None).await?;
     check_components(&mut *conn, None, org_id, &input.components).await?;
+    check_vendor(&mut *conn, org_id, input.vendor_id).await?;
     let id = huxley_core::new_id();
     sqlx::query(
-        "INSERT INTO catalog_products (id, org_id, sku, name, description, kind, category, vendor, \
+        "INSERT INTO catalog_products (id, org_id, sku, name, description, kind, category, vendor_id, \
             manufacturer_part, unit, currency, cost, price, billing, taxable, active, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
@@ -544,7 +586,7 @@ pub async fn create(
     .bind(&input.description)
     .bind(input.kind)
     .bind(&c.category)
-    .bind(&c.vendor)
+    .bind(input.vendor_id)
     .bind(&c.manufacturer_part)
     .bind(&c.unit)
     .bind(&c.currency)
@@ -564,7 +606,7 @@ pub async fn create(
         AuditRecord::new("catalog_product.created")
             .org(org_id)
             .target("catalog_product", id)
-            .details(json!({ "sku": c.sku, "name": c.name, "kind": input.kind })),
+            .details(json!({ "sku": c.sku, "name": c.name, "kind": input.kind, "vendorId": input.vendor_id })),
     )
     .await?;
     get(conn, id).await
@@ -583,6 +625,9 @@ pub async fn update(
     let current = get(&mut *conn, id).await?;
     sku_free(&mut *conn, current.org_id, &c.sku, Some(id)).await?;
     check_components(&mut *conn, Some(id), current.org_id, &input.components).await?;
+    if input.vendor_id != current.vendor_id {
+        check_vendor(&mut *conn, current.org_id, input.vendor_id).await?;
+    }
     if input.kind == Kind::Bundle && current.kind != Kind::Bundle {
         let used: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM catalog_bundle_items WHERE product_id = $1)",
@@ -598,8 +643,9 @@ pub async fn update(
     }
     let changed = sqlx::query(
         "UPDATE catalog_products SET sku = $2, name = $3, description = $4, kind = $5, category = $6, \
-                vendor = $7, manufacturer_part = $8, unit = $9, currency = $10, cost = $11, price = $12, \
-                billing = $13, taxable = $14, active = $15, version = version + 1, updated_at = now() \
+                vendor_id = $7, manufacturer_part = $8, unit = $9, currency = $10, cost = $11, price = $12, \
+                billing = $13, taxable = $14, active = $15, version = version + 1, updated_at = now(), \
+                vendor_unmatched = CASE WHEN $7 IS NOT NULL OR $17 THEN NULL ELSE vendor_unmatched END \
           WHERE id = $1 AND ($16::integer IS NULL OR version = $16)",
     )
     .bind(id)
@@ -608,7 +654,7 @@ pub async fn update(
     .bind(&input.description)
     .bind(input.kind)
     .bind(&c.category)
-    .bind(&c.vendor)
+    .bind(input.vendor_id)
     .bind(&c.manufacturer_part)
     .bind(&c.unit)
     .bind(&c.currency)
@@ -618,6 +664,7 @@ pub async fn update(
     .bind(input.taxable)
     .bind(input.active)
     .bind(input.version)
+    .bind(input.dismiss_unmatched_vendor)
     .execute(&mut *conn)
     .await
     .map_err(taken(&c.sku))?
@@ -647,6 +694,18 @@ pub async fn update(
         if was != now {
             fields.push(json!({ "field": name, "from": was, "to": now }));
         }
+    }
+    if input.vendor_id != current.vendor_id {
+        let now: Option<String> = match input.vendor_id {
+            Some(v) => {
+                sqlx::query_scalar("SELECT name FROM vendors WHERE id = $1")
+                    .bind(v)
+                    .fetch_optional(&mut *conn)
+                    .await?
+            }
+            None => None,
+        };
+        fields.push(json!({ "field": "vendor", "from": current.vendor_name, "to": now }));
     }
     audit::record(
         &mut *conn,

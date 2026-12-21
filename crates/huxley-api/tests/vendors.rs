@@ -533,3 +533,50 @@ async fn clients_cannot_be_linked_to_another_providers_vendors() {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn vendor_edits_are_audited_and_vendors_products_use_stay() {
+    let Some(s) = setup().await else { return };
+    let name = unique("Ingram");
+    let id = s.vendor(&name).await;
+    let vendor: Uuid = id.parse().unwrap();
+    s.ok(
+        &s.owner,
+        "PUT",
+        &format!("/api/v1/vendors/{id}"),
+        Some(json!({ "name": name, "email": "orders@example.com", "active": false })),
+        StatusCode::OK,
+    )
+    .await;
+    let details: Value = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'vendor.updated' AND target_id = $1",
+    )
+    .bind(vendor)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        details["changes"],
+        json!([
+            { "field": "email", "from": null, "to": "orders@example.com" },
+            { "field": "active", "from": true, "to": false },
+        ])
+    );
+
+    // A catalog product bought from it keeps it from being deleted.
+    sqlx::query(
+        "INSERT INTO catalog_products (id, org_id, sku, name, kind, vendor_id) \
+         VALUES ($1, $2, $3, 'Toner', 'product', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(s.provider)
+    .bind(unique("TONER").replace(' ', "-"))
+    .bind(vendor)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    let (status, problem) = s
+        .call(&s.owner, "DELETE", &format!("/api/v1/vendors/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+}
