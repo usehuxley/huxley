@@ -253,6 +253,7 @@ const RECORD_KINDS: &[&str] = &[
     "business_review",
     "ticket",
     "agreement",
+    "policy",
 ];
 
 /// What a report's or report block's specs (draft and published) name:

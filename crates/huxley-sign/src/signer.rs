@@ -16,7 +16,9 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::envelopes::{self, Envelope, FieldKind, Recipient, RecipientStatus, Role, Status};
+use crate::envelopes::{
+    self, Envelope, FieldKind, Recipient, RecipientStatus, Role, Source, Status,
+};
 use crate::mail::{self, Links};
 use crate::pdf::PageSize;
 use crate::trail::{self, Origin};
@@ -752,26 +754,113 @@ async fn complete(conn: &mut PgConnection, ctx: &RequestContext, env: &Envelope)
     Ok(())
 }
 
-pub(crate) async fn notify_sender(
+/// Who hears how an envelope ended: whoever made it; else, for one made
+/// without a person (a client accepting a quote in the portal, or a
+/// workflow), the quote's owner, else the client's account managers (the
+/// account team's "Account Manager" role, at the envelope's organization
+/// or the nearest one above with someone in it), else its administrators.
+///
+/// # Errors
+/// Database errors.
+pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
+    if let Some(sender) = env.created_by {
+        return Ok(vec![sender]);
+    }
+    if !matches!(env.source_kind, Source::Quote | Source::QuoteAcceptance) {
+        return Ok(Vec::new());
+    }
+    // The account team and administrators can be on organizations above
+    // the envelope's, which a signer's transaction (scoped to the
+    // envelope's organization) can't see: look them up unscoped, then put
+    // the scope back.
+    let scope: Option<String> =
+        sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
+            .fetch_one(&mut *conn)
+            .await?;
+    sqlx::query("SELECT set_config('huxley.org_scope', '*', true)")
+        .execute(&mut *conn)
+        .await?;
+    let found = fallback_senders(&mut *conn, env).await;
+    sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
+        .bind(scope.unwrap_or_default())
+        .execute(&mut *conn)
+        .await?;
+    found
+}
+
+async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
+    if let Some(quote) = env.source_id {
+        let owner: Option<Uuid> = sqlx::query_scalar(
+            "SELECT q.owner_id FROM sales_quotes q JOIN users u ON u.id = q.owner_id \
+              WHERE q.id = $1 AND u.status = 'active'",
+        )
+        .bind(quote)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(owner) = owner {
+            return Ok(vec![owner]);
+        }
+    }
+    let managers: Vec<Uuid> = sqlx::query_scalar(
+        "WITH held AS ( \
+            SELECT t.user_id, nlevel(o.path) AS depth \
+              FROM crm_account_team t \
+              JOIN crm_team_roles r ON r.id = t.role_id \
+              JOIN organizations o ON o.id = t.org_id \
+              JOIN organizations here ON here.id = $1 \
+              JOIN users u ON u.id = t.user_id AND u.status = 'active' \
+             WHERE lower(btrim(r.name)) = 'account manager' AND r.archived_at IS NULL \
+               AND o.path @> here.path) \
+         SELECT DISTINCT user_id FROM held WHERE depth = (SELECT max(depth) FROM held) ORDER BY user_id",
+    )
+    .bind(env.org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !managers.is_empty() {
+        return Ok(managers);
+    }
+    // Administrators at the organization: assigned there, or above it and
+    // inherited, directly or through a team.
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(ra.user_id, tm.user_id) AS user_id \
+           FROM role_assignments ra \
+           JOIN roles r ON r.id = ra.role_id \
+           JOIN organizations at ON at.id = ra.org_id \
+           JOIN organizations here ON here.id = $1 \
+           LEFT JOIN team_members tm ON tm.team_id = ra.team_id \
+           JOIN users u ON u.id = COALESCE(ra.user_id, tm.user_id) AND u.status = 'active' \
+          WHERE r.key = 'admin' \
+            AND (ra.org_id = here.id OR (ra.inherit AND at.path @> here.path)) \
+          ORDER BY 1",
+    )
+    .bind(env.org_id)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Tells the envelope's [`senders`] how it ended (in the app, and by email
+/// as their notification settings say).
+pub(crate) async fn notify_senders(
     conn: &mut PgConnection,
     env: &Envelope,
-    user: Uuid,
     title: &str,
     body: &str,
 ) -> SignResult<()> {
-    let link = format!("/signing/envelopes/{}", env.id);
-    huxley_notify::notify(
-        conn,
-        huxley_notify::Notice {
-            user_id: user,
-            kind: huxley_notify::kinds::ENVELOPE_FINISHED,
-            title,
-            body,
-            link: Some(&link),
-        },
-    )
-    .await
-    .map_err(|e| SignError::Internal(e.to_string()))?;
+    let link = format!("/signing/{}", env.id);
+    for user in senders(&mut *conn, env).await? {
+        huxley_notify::notify(
+            &mut *conn,
+            huxley_notify::Notice {
+                user_id: user,
+                kind: huxley_notify::kinds::ENVELOPE_FINISHED,
+                title,
+                body,
+                link: Some(&link),
+            },
+        )
+        .await
+        .map_err(|e| SignError::Internal(e.to_string()))?;
+    }
     Ok(())
 }
 
@@ -847,16 +936,7 @@ pub async fn decline(
         Some(json!({"reason": reason})),
     )
     .await?;
-    if let Some(sender) = env.created_by {
-        notify_sender(
-            conn,
-            &env,
-            sender,
-            &format!("Declined: {}", env.title),
-            &why,
-        )
-        .await?;
-    }
+    notify_senders(conn, &env, &format!("Declined: {}", env.title), &why).await?;
     Ok(Outcome {
         completed: false,
         mail,

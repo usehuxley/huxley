@@ -1258,3 +1258,289 @@ async fn agreements_are_sent_as_their_pdf() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+impl Setup {
+    /// `envelope.finished` notifications, as (user, title).
+    async fn finished_notices(&self) -> Vec<(Uuid, String)> {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let rows = sqlx::query_as(
+            "SELECT user_id, title FROM notifications WHERE kind = 'envelope.finished' ORDER BY created_at",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    }
+
+    /// Opens quote `id` for signing as the portal contact `cookie` and
+    /// declines; returns the envelope's link to the signing page.
+    async fn open_and_decline(&self, cookie: &str, id: &str) {
+        let open = self
+            .ok(
+                Some(cookie),
+                "POST",
+                &format!("/api/portal/v1/quotes/{id}/sign"),
+                json!({ "revision": 1 }),
+                StatusCode::OK,
+            )
+            .await;
+        let token = open["token"].as_str().unwrap();
+        self.ok(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{token}/consent"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+        let (status, body) = self
+            .call(
+                None,
+                "POST",
+                &format!("/api/portal/v1/sign/{token}/decline"),
+                json!({ "reason": "Not this quarter" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+}
+
+/// A client accepting a quote in the portal makes its envelope with no
+/// sender: how it ends goes to the quote's owner, else the client's account
+/// managers (here on the provider above it), else its administrators.
+#[tokio::test]
+async fn portal_acceptance_tells_the_quote_owner_or_account_team() {
+    let Some(db) = isolated("signing_portal_senders").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    for module in ["contracts", "sales"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    s.ok(
+        Some(&s.owner),
+        "PUT",
+        "/api/v1/sign/settings",
+        json!({ "expiryDays": 30, "requireCode": false, "quoteSignature": true }),
+        StatusCode::OK,
+    )
+    .await;
+    let (ada, ada_contact) = s.portal_contact(s.acme, "Ada").await;
+    let owner_id: Uuid = {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let id = sqlx::query_scalar("SELECT id FROM users WHERE email = 'owner@example.com'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    };
+
+    // The quote's owner (whoever made it) hears it was declined.
+    let q = s.sent_quote(s.acme, "Laptops", &ada_contact).await;
+    s.open_and_decline(&ada, q["id"].as_str().unwrap()).await;
+    let notices = s.finished_notices().await;
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].0, owner_id);
+    assert!(
+        notices[0].1.starts_with("Declined: Quote Q-"),
+        "{notices:?}"
+    );
+
+    // No owner: the account manager on North's team (above Acme).
+    let north: Uuid = {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let north = sqlx::query_scalar("SELECT parent_id FROM organizations WHERE id = $1")
+            .bind(s.acme)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        north
+    };
+    let q2 = s.sent_quote(s.acme, "Printers", &ada_contact).await;
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE sales_quotes SET owner_id = NULL WHERE id = $1")
+        .bind(q2["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO crm_account_team (id, org_id, user_id, role_id) \
+         SELECT $1, $2, $3, id FROM crm_team_roles WHERE name = 'Account Manager'",
+    )
+    .bind(Uuid::now_v7())
+    .bind(north)
+    .bind(s.bob_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.open_and_decline(&ada, q2["id"].as_str().unwrap()).await;
+    let notices = s.finished_notices().await;
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(notices[1].0, s.bob_id);
+
+    // No account manager either: North's administrators.
+    let north_admin = staff_user(&s.pools, "north@example.com", "North Admin").await;
+    grant(&s.pools, north_admin, "admin", north).await;
+    let q3 = s.sent_quote(s.acme, "Docks", &ada_contact).await;
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("UPDATE sales_quotes SET owner_id = NULL WHERE id = $1")
+        .bind(q3["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM crm_account_team")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.open_and_decline(&ada, q3["id"].as_str().unwrap()).await;
+    let notices = s.finished_notices().await;
+    let last: Vec<Uuid> = notices[2..].iter().map(|n| n.0).collect();
+    assert_eq!(last, vec![north_admin], "{notices:?}");
+}
+
+/// A published policy is sent for signature to a client contact and a
+/// member of staff; signing it records both attestations, by signature,
+/// linked to the envelope. Its PDF downloads on its own too.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one policy, start to finish
+async fn policies_signed_record_attestations() {
+    let Some(db) = isolated("signing_policies").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "grc", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_ada, ada_contact) = s.portal_contact(s.acme, "Ada").await;
+    let policy = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            "/api/v1/grc/policies",
+            json!({ "orgId": s.acme, "title": "Acceptable use", "template": "acceptable-use" }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = policy["id"].as_str().unwrap().to_owned();
+    let who = json!({ "contactIds": [ada_contact], "userIds": [s.bob_id] });
+
+    // Only a published version is signed.
+    let (status, _) = s
+        .call(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/from-policy/{id}"),
+            who.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for step in ["approve", "publish"] {
+        s.ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/{step}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    }
+    let (status, pdf) = s
+        .raw(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/grc/policies/{id}/pdf"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(pdf.starts_with(b"%PDF-"));
+    let (status, _) = s
+        .call(
+            Some(&s.bob),
+            "POST",
+            &format!("/api/v1/sign/from-policy/{id}"),
+            who.clone(),
+        )
+        .await;
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::FORBIDDEN,
+        "technicians can't send: {status}"
+    );
+
+    let draft = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/from-policy/{id}"),
+            who,
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(draft["sourceKind"], "policy");
+    assert_eq!(draft["sourceRevision"], 1);
+    assert_eq!(draft["title"], "Acceptable use (version 1)");
+    assert_eq!(draft["recipients"].as_array().unwrap().len(), 2);
+    assert_eq!(draft["fields"].as_array().unwrap().len(), 6, "a block each");
+    let env_id = draft["id"].as_str().unwrap().to_owned();
+    s.ok(
+        Some(&s.owner),
+        "POST",
+        &format!("/api/v1/sign/envelopes/{env_id}/send"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let ada_email = format!("ada@{}.example", s.acme.simple());
+    let signed = s.sign(&s.token_for(&ada_email)).await;
+    assert_eq!(signed["completed"], false);
+    let signed = s.sign(&s.token_for("bob@example.com")).await;
+    assert_eq!(signed["completed"], true);
+
+    let attestations = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    let list = attestations.as_array().unwrap();
+    assert_eq!(list.len(), 2, "{attestations}");
+    for a in list {
+        assert!(a["attestedAt"].is_string(), "{a}");
+        assert_eq!(a["attestedVia"], "signature");
+        assert_eq!(a["envelopeId"], env_id.as_str());
+    }
+    assert!(list.iter().any(|a| a["contactId"] == ada_contact.as_str()));
+    assert!(
+        list.iter()
+            .any(|a| a["userId"] == s.bob_id.to_string().as_str())
+    );
+    let p = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/grc/policies/{id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(p["attestationsDone"], 2);
+}

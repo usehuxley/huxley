@@ -962,7 +962,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.sign.send',
 		label: 'Send for signature',
 		description:
-			'Send a signing template to people for their signature, each role filled with staff, a contact or anyone by email. envelope.completed follows when everyone has signed.',
+			'Send a document for signature: a signing template with each role filled, or a quote, agreement or policy as its PDF with a signature page. envelope.completed follows when everyone has signed.',
 		group: 'Actions',
 		module: 'signing',
 		template: {
@@ -973,19 +973,31 @@ export const STEPS: StepSpec[] = [
 				path: 'with.template_id',
 				label: 'Template',
 				kind: 'expression',
-				hint: 'The template’s ID'
+				hint: 'The template’s ID. Or leave it empty and send a record (below).'
 			},
 			{
 				path: 'with.roles',
-				label: 'Who signs',
+				label: 'Who takes each role',
 				kind: 'json',
 				hint: 'Each role: { "user_id" }, { "contact_id" } or { "name", "email" }'
+			},
+			{
+				path: 'with.source',
+				label: 'Or a record',
+				kind: 'json',
+				hint: '{ "quote": id }, { "agreement": id } or { "policy": id }, at the run’s organization or below'
+			},
+			{
+				path: 'with.recipients',
+				label: 'Who signs the record',
+				kind: 'json',
+				hint: 'A list of { "user_id" }, { "contact_id" } or { "name", "email" }, with "step" and "cc" if needed. A quote’s contact by default.'
 			},
 			{
 				path: 'with.org_id',
 				label: 'For organization',
 				kind: 'expression',
-				hint: 'Default: the run’s'
+				hint: 'For a template. Default: the run’s'
 			},
 			{ path: 'with.title', label: 'Title', kind: 'expression' },
 			{ path: 'with.message', label: 'Message', kind: 'expression' },

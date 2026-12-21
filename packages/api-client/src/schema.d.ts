@@ -7787,6 +7787,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/policies/{id}/pdf': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The policy as a PDF: its published version (else its latest), with the
+		 *     report chosen for policies (or the built-in one).
+		 */
+		get: operations['policy_pdf'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/policies/{id}/publish': {
 		parameters: {
 			query?: never;
@@ -14238,6 +14258,28 @@ export interface paths {
 		 *     fields on the blocks before sending.
 		 */
 		post: operations['sign_agreement'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/from-policy/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a draft envelope for a policy's published version: its PDF with
+		 *     a signature page, one block for each person named (all signing at
+		 *     once). Signing it records their attestations. Asking to read the
+		 *     policy (`grc:assess`) and sending (`sign:send`) are both needed there.
+		 */
+		post: operations['sign_policy'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -26795,8 +26837,18 @@ export interface components {
 		PolicyAttestation: {
 			/** Format: date-time */
 			attestedAt?: string | null;
+			/**
+			 * @description How it was given: `read` (Mark as Read) or `signature` (signing the
+			 *     policy as a document).
+			 */
+			attestedVia?: string | null;
 			/** Format: uuid */
 			contactId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description For one given by signing: the envelope with the signed copy.
+			 */
+			envelopeId?: string | null;
 			/** Format: uuid */
 			id: string;
 			/** Format: uuid */
@@ -28930,7 +28982,14 @@ export interface components {
 		 * @description The kinds of record a report can be the PDF of.
 		 * @enum {string}
 		 */
-		RecordKind: 'invoice' | 'quote' | 'purchase_order' | 'business_review' | 'ticket' | 'agreement';
+		RecordKind:
+			| 'invoice'
+			| 'quote'
+			| 'purchase_order'
+			| 'business_review'
+			| 'ticket'
+			| 'agreement'
+			| 'policy';
 		/** @description The report a record kind renders with at an organization. */
 		RecordReport: {
 			chosen?: components['schemas']['ReportDefault'] | null;
@@ -49305,6 +49364,28 @@ export interface operations {
 			};
 		};
 	};
+	policy_pdf: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/pdf': number[];
+				};
+			};
+		};
+	};
 	publish_policy: {
 		parameters: {
 			query?: never;
@@ -62094,6 +62175,39 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sign_policy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PolicyAttestationRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -180,6 +180,174 @@ pub fn agreement(a: &huxley_contracts::agreements::Agreement) -> RecordData {
     }
 }
 
+/// A policy (ADR-136) at `version` (its published one, else its latest):
+/// `version`, `versionStatus`, `publishedOn`, `facts` (owner, category,
+/// controls, next review as label and value pairs) and `paragraphs`, its
+/// Markdown text as blocks (`kind`: `heading`, `subheading`, `text`,
+/// `item`, `code` or `rule`; `text`; for items `marker` and `depth`).
+pub fn policy(
+    p: &huxley_grc::policies::Policy,
+    version: Option<&huxley_grc::policies::PolicyVersion>,
+) -> RecordData {
+    let mut record = serde_json::to_value(p).unwrap_or_default();
+    let mut facts = Vec::new();
+    if let Some(owner) = &p.owner_name {
+        facts.push(json!(["Owner", owner]));
+    }
+    if let Some(category) = p.category.as_deref().filter(|c| !c.trim().is_empty()) {
+        facts.push(json!(["Category", category]));
+    }
+    if !p.controls.is_empty() {
+        let refs: Vec<String> = p
+            .controls
+            .iter()
+            .map(|c| format!("{} {}", c.reference, c.name))
+            .collect();
+        facts.push(json!(["Supports", refs.join("; ")]));
+    }
+    if let Some(next) = p.next_review_on {
+        facts.push(json!(["Next review", next.to_string()]));
+    }
+    record["facts"] = json!(facts);
+    if let Some(v) = version {
+        record["version"] = json!(v.version);
+        record["versionStatus"] = serde_json::to_value(v.status).unwrap_or_default();
+        record["publishedOn"] = json!(v.published_at.map(|t| t.date().to_string()));
+        record["paragraphs"] = Json::Array(markdown_paragraphs(&v.body));
+    } else {
+        record["paragraphs"] = json!([]);
+    }
+    let v = version.map(|v| v.version);
+    RecordData {
+        org_id: p.org_id,
+        file_name: match v {
+            Some(v) => format!("{} v{v}.pdf", p.title),
+            None => format!("{}.pdf", p.title),
+        },
+        title: p.title.clone(),
+        record,
+    }
+}
+
+/// Markdown as plain blocks a report can lay out: headings, paragraphs,
+/// list items (with their marker and depth), code and rules. Inline
+/// formatting is dropped; links keep their text.
+#[allow(clippy::too_many_lines)] // one pass over the Markdown events
+pub fn markdown_paragraphs(markdown: &str) -> Vec<Json> {
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+    let mut out = Vec::new();
+    let mut text = String::new();
+    // Each open list: the next number, or none for bullets.
+    let mut lists: Vec<Option<u64>> = Vec::new();
+    let mut marker: Option<String> = None;
+    let mut heading: Option<u8> = None;
+    let mut code = false;
+    let mut cells: Vec<String> = Vec::new();
+    let flush = |out: &mut Vec<Json>,
+                 text: &mut String,
+                 heading: Option<u8>,
+                 marker: &mut Option<String>,
+                 depth: usize,
+                 code: bool| {
+        let t = if code {
+            text.trim_end().to_owned()
+        } else {
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        text.clear();
+        if t.is_empty() && marker.is_none() {
+            return;
+        }
+        let kind = match heading {
+            Some(1 | 2) => "heading",
+            Some(_) => "subheading",
+            None if code => "code",
+            None if marker.is_some() => "item",
+            None => "text",
+        };
+        let mut block = json!({ "kind": kind, "text": t });
+        if kind == "item" {
+            block["marker"] = json!(marker.take().unwrap_or_default());
+            block["depth"] = json!(depth.saturating_sub(1));
+        }
+        out.push(block);
+    };
+    for event in Parser::new_ext(
+        markdown,
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+    ) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                heading = Some(level as u8);
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                flush(
+                    &mut out,
+                    &mut text,
+                    heading,
+                    &mut marker,
+                    lists.len(),
+                    false,
+                );
+                heading = None;
+            }
+            Event::Start(Tag::List(first)) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                lists.push(first);
+            }
+            Event::End(TagEnd::List(_)) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                lists.pop();
+            }
+            Event::Start(Tag::Item) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                let nested = lists.len() > 1;
+                marker = Some(match lists.last_mut() {
+                    Some(Some(n)) => {
+                        let m = format!("{n}.");
+                        *n += 1;
+                        m
+                    }
+                    _ if nested => "–".to_owned(),
+                    _ => "•".to_owned(),
+                });
+            }
+            Event::End(TagEnd::Item | TagEnd::Paragraph | TagEnd::BlockQuote(_)) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+            }
+            Event::Start(Tag::CodeBlock(_)) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                code = true;
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), true);
+                code = false;
+            }
+            Event::Start(Tag::TableRow | Tag::TableHead) => cells.clear(),
+            Event::End(TagEnd::TableCell) => {
+                cells.push(text.split_whitespace().collect::<Vec<_>>().join(" "));
+                text.clear();
+            }
+            Event::End(TagEnd::TableRow | TagEnd::TableHead) => {
+                text = cells.join(" · ");
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                cells.clear();
+            }
+            Event::Text(t) | Event::Code(t) => text.push_str(&t),
+            Event::SoftBreak => text.push(' '),
+            Event::HardBreak => text.push(if code { '\n' } else { ' ' }),
+            Event::Rule => {
+                flush(&mut out, &mut text, None, &mut marker, lists.len(), false);
+                out.push(json!({ "kind": "rule", "text": "" }));
+            }
+            _ => {}
+        }
+    }
+    flush(&mut out, &mut text, None, &mut marker, lists.len(), code);
+    out
+}
+
 /// A business review with its snapshot and action items (those agreed in
 /// it and those still open from before), and `sections`: each section as a
 /// table (`title`, `columns`, `rows` of two cells), as the built-in report
@@ -235,6 +403,16 @@ pub async fn review_items(
     Ok(items)
 }
 
+/// The version a policy's PDF shows: the published one, else the latest.
+pub fn policy_version<'a>(
+    p: &huxley_grc::policies::Policy,
+    versions: &'a [huxley_grc::policies::PolicyVersion],
+) -> Option<&'a huxley_grc::policies::PolicyVersion> {
+    p.published_version
+        .and_then(|n| versions.iter().find(|v| v.version == n))
+        .or_else(|| versions.first())
+}
+
 /// Loads record `id` of `kind` in the connection's scope (none: not found
 /// there).
 pub async fn load(
@@ -275,6 +453,16 @@ pub async fn load(
             Err(e) if gone(&e) => None,
             Err(e) => return Err(e.to_string()),
         },
+        RecordKind::Policy => match huxley_grc::policies::get(&mut *conn, id).await {
+            Ok(p) => {
+                let versions = huxley_grc::policies::versions(&mut *conn, id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Some(policy(&p, policy_version(&p, &versions)))
+            }
+            Err(e) if gone(&e) => None,
+            Err(e) => return Err(e.to_string()),
+        },
         RecordKind::Ticket => match huxley_servicedesk::tickets::get(&mut *conn, id).await {
             Ok(t) => {
                 let notes = huxley_servicedesk::tickets::notes(conn, id)
@@ -286,4 +474,41 @@ pub async fn load(
             Err(e) => return Err(e.to_string()),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_becomes_plain_blocks() {
+        let blocks = markdown_paragraphs(
+            "# Title\n\nSome *soft*\nwrapped `text`.\n\n### Detail\n\n1. First\n2. Second\n   - Inner\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\nlet x = 1;\n```\n",
+        );
+        let kinds: Vec<&str> = blocks.iter().map(|b| b["kind"].as_str().unwrap()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "heading",
+                "text",
+                "subheading",
+                "item",
+                "item",
+                "item",
+                "text",
+                "text",
+                "code"
+            ],
+            "{blocks:?}"
+        );
+        assert_eq!(blocks[0]["text"], "Title");
+        assert_eq!(blocks[1]["text"], "Some soft wrapped text.");
+        assert_eq!(blocks[3]["marker"], "1.");
+        assert_eq!(blocks[4]["marker"], "2.");
+        assert_eq!(blocks[5]["marker"], "–");
+        assert_eq!(blocks[5]["depth"], 1);
+        assert_eq!(blocks[6]["text"], "A · B");
+        assert_eq!(blocks[7]["text"], "1 · 2");
+        assert_eq!(blocks[8]["text"], "let x = 1;");
+    }
 }

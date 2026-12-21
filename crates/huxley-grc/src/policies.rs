@@ -648,14 +648,25 @@ async fn staff_to_ask(conn: &mut PgConnection, input: &AttestationRequest) -> Gr
     Ok(users)
 }
 
-/// Asks people to read the published version (those already asked are
-/// left as they are). Returns how many were newly asked.
-pub async fn request_attestations(
+/// Who a request names, resolved: client contacts of the policy's
+/// organization and staff users (each once), with the published version
+/// they're asked about.
+#[derive(Debug, Clone)]
+pub struct Audience {
+    pub org_id: Uuid,
+    pub title: String,
+    pub version: i32,
+    pub contacts: Vec<Uuid>,
+    pub users: Vec<Uuid>,
+}
+
+/// Resolves a request to the people it names, for the published version.
+/// Fails when the policy isn't published, or on someone who isn't there.
+pub async fn audience(
     conn: &mut PgConnection,
-    ctx: &RequestContext,
     id: Uuid,
     input: &AttestationRequest,
-) -> GrcResult<u64> {
+) -> GrcResult<Audience> {
     let p = get(&mut *conn, id).await?;
     let version = p
         .published_version
@@ -687,12 +698,36 @@ pub async fn request_attestations(
         ));
     }
     let users = staff_to_ask(&mut *conn, input).await?;
+    Ok(Audience {
+        org_id: p.org_id,
+        title: p.title,
+        version,
+        contacts,
+        users,
+    })
+}
+
+/// Asks people to read the published version (those already asked are
+/// left as they are). Returns how many were newly asked.
+pub async fn request_attestations(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &AttestationRequest,
+) -> GrcResult<u64> {
+    let Audience {
+        org_id,
+        title,
+        version,
+        contacts,
+        users,
+    } = audience(&mut *conn, id, input).await?;
     let a = sqlx::query(
         "INSERT INTO grc_policy_attestations (id, policy_id, org_id, version, contact_id, requested_by) \
          SELECT gen_random_uuid(), $1, $2, $3, unnest($4::uuid[]), $5 ON CONFLICT DO NOTHING",
     )
     .bind(id)
-    .bind(p.org_id)
+    .bind(org_id)
     .bind(version)
     .bind(&contacts)
     .bind(ctx.actor.id())
@@ -704,7 +739,7 @@ pub async fn request_attestations(
          SELECT gen_random_uuid(), $1, $2, $3, unnest($4::uuid[]), $5 ON CONFLICT DO NOTHING",
     )
     .bind(id)
-    .bind(p.org_id)
+    .bind(org_id)
     .bind(version)
     .bind(&users)
     .bind(ctx.actor.id())
@@ -715,7 +750,7 @@ pub async fn request_attestations(
         &mut *conn,
         ctx,
         AuditRecord::new("grc_policy.attestations_requested")
-            .org(p.org_id)
+            .org(org_id)
             .target("grc_policy", id)
             .details(json!({ "version": version, "contacts": contacts.len(), "users": users.len(), "new": a + b })),
     )
@@ -724,11 +759,11 @@ pub async fn request_attestations(
         &mut *conn,
         DomainEvent {
             event_type: "policy.attestation_requested",
-            org_id: Some(p.org_id),
+            org_id: Some(org_id),
             subject_type: "grc_policy",
             subject_id: id,
             payload: json!({
-                "policyId": id, "title": p.title, "version": version, "contactIds": contacts,
+                "policyId": id, "title": title, "version": version, "contactIds": contacts,
                 "recipients": users.iter().map(|u| format!("user:{u}")).collect::<Vec<_>>(),
                 "portalLink": "/compliance", "link": "/compliance/my-policies",
             }),
@@ -754,11 +789,16 @@ pub struct Attestation {
     #[serde(with = "time::serde::rfc3339::option")]
     pub attested_at: Option<OffsetDateTime>,
     pub signer_name: Option<String>,
+    /// How it was given: `read` (Mark as Read) or `signature` (signing the
+    /// policy as a document).
+    pub attested_via: Option<String>,
+    /// For one given by signing: the envelope with the signed copy.
+    pub envelope_id: Option<Uuid>,
 }
 
 const ATTESTATION: &str = "SELECT a.id, a.policy_id, a.version, a.contact_id, a.user_id, \
         coalesce(nullif(btrim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), ''), u.display_name) AS who, \
-        a.requested_at, a.attested_at, a.signer_name \
+        a.requested_at, a.attested_at, a.signer_name, a.attested_via, a.envelope_id \
      FROM grc_policy_attestations a LEFT JOIN crm_contacts c ON c.id = a.contact_id LEFT JOIN users u ON u.id = a.user_id";
 
 /// Everyone asked to read the published version (or `version`).
@@ -897,7 +937,8 @@ pub async fn attest(
         return Err(GrcError::Conflict("already read and recorded".into()));
     }
     sqlx::query(
-        "UPDATE grc_policy_attestations SET attested_at = now(), signer_name = $2, account_id = $3, ip = $4 WHERE id = $1",
+        "UPDATE grc_policy_attestations SET attested_at = now(), signer_name = $2, account_id = $3, ip = $4, \
+           attested_via = 'read' WHERE id = $1",
     )
     .bind(attestation)
     .bind(&name)
@@ -926,6 +967,89 @@ pub async fn attest(
     )
     .await?;
     Ok(())
+}
+
+/// Someone who signed a policy as a document: a client contact or a staff
+/// user (one of the two), the name they signed with, and their IP.
+#[derive(Debug, Clone)]
+pub struct SignedBy {
+    pub contact_id: Option<Uuid>,
+    pub user_id: Option<Uuid>,
+    pub name: String,
+    pub ip: Option<String>,
+}
+
+/// Records the attestations of everyone who signed version `version` of a
+/// policy in envelope `envelope` (ADR-136): asked or not, each is marked
+/// read by signature, linked to the envelope. Those who had already read
+/// it are left as they were. Returns how many were recorded.
+pub async fn attest_signed(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    policy: Uuid,
+    version: i32,
+    envelope: Uuid,
+    signers: &[SignedBy],
+) -> GrcResult<u64> {
+    let Some(org) = org_of(&mut *conn, policy).await? else {
+        return Ok(0);
+    };
+    let mut recorded = 0;
+    for s in signers {
+        let (column, who) = match (s.contact_id, s.user_id) {
+            (Some(c), None) => ("contact_id", c),
+            (None, Some(u)) => ("user_id", u),
+            _ => continue,
+        };
+        let name: String = s.name.trim().chars().take(200).collect();
+        let row: Option<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO grc_policy_attestations AS a \
+                (id, policy_id, org_id, version, {column}, requested_by, attested_at, signer_name, ip, attested_via, envelope_id) \
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now(), $6, $7, 'signature', $8) \
+             ON CONFLICT (policy_id, version, {column}) WHERE {column} IS NOT NULL DO UPDATE \
+               SET attested_at = now(), signer_name = EXCLUDED.signer_name, ip = EXCLUDED.ip, \
+                   attested_via = 'signature', envelope_id = EXCLUDED.envelope_id \
+               WHERE a.attested_at IS NULL \
+             RETURNING a.id"
+        )))
+        .bind(policy)
+        .bind(org)
+        .bind(version)
+        .bind(who)
+        .bind(ctx.actor.id())
+        .bind(&name)
+        .bind(&s.ip)
+        .bind(envelope)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(attestation) = row else {
+            continue;
+        };
+        recorded += 1;
+        audit::record(
+            &mut *conn,
+            ctx,
+            AuditRecord::new("grc_policy.attested")
+                .org(org)
+                .target("grc_policy", policy)
+                .details(json!({ "attestationId": attestation, "version": version, "signer": name,
+                    "contactId": s.contact_id, "userId": s.user_id, "via": "signature", "envelopeId": envelope })),
+        )
+        .await?;
+        outbox::emit(
+            &mut *conn,
+            DomainEvent {
+                event_type: "policy.attested",
+                org_id: Some(org),
+                subject_type: "grc_policy",
+                subject_id: policy,
+                payload: json!({ "policyId": policy, "version": version, "signer": name,
+                    "contactId": s.contact_id, "userId": s.user_id, "via": "signature", "envelopeId": envelope }),
+            },
+        )
+        .await?;
+    }
+    Ok(recorded)
 }
 
 /// A policy reminder: its review is due, or people haven't read it.

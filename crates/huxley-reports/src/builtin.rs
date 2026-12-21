@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::doc::{RecordKind, ReportSpec};
 
-const FILES: [(RecordKind, &str); 6] = [
+const FILES: [(RecordKind, &str); 7] = [
     (RecordKind::Invoice, include_str!("../builtin/invoice.yaml")),
     (RecordKind::Quote, include_str!("../builtin/quote.yaml")),
     (
@@ -24,6 +24,7 @@ const FILES: [(RecordKind, &str); 6] = [
         RecordKind::Agreement,
         include_str!("../builtin/agreement.yaml"),
     ),
+    (RecordKind::Policy, include_str!("../builtin/policy.yaml")),
 ];
 
 /// A built-in report.
@@ -222,5 +223,25 @@ mod tests {
         assert!(markup.contains("Endpoint care (EP-1)"));
         assert!(markup.contains("USD 150.00"));
         assert!(markup.contains("Thirty days"));
+    }
+
+    #[test]
+    fn policy_renders_its_text_as_blocks() {
+        let paragraphs = crate::records::markdown_paragraphs(
+            "# Purpose\n\nKeep **client data** safe & private.\n\n## Rules\n\n- Use a password manager\n- Lock screens\n  1. After five minutes\n\n---\n\nQuestions go to the owner.",
+        );
+        let (out, markup) = render(
+            RecordKind::Policy,
+            &json!({"title": "Acceptable use", "orgName": "Globex", "version": 3,
+                   "publishedOn": "2027-01-04", "facts": [["Owner", "Ada"], ["Category", "Security"]],
+                   "paragraphs": paragraphs}),
+        );
+        assert_eq!(out.pages, 1);
+        assert!(markup.contains("Acceptable use"), "{markup}");
+        assert!(markup.contains("Globex · Version 3 · published 2027-01-04"));
+        assert!(markup.contains("Keep client data safe &amp; private."));
+        assert!(markup.contains("Use a password manager"));
+        assert!(markup.contains("After five minutes"));
+        assert!(markup.contains("Questions go to the owner."));
     }
 }

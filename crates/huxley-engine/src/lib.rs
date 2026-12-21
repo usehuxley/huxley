@@ -124,6 +124,7 @@ pub struct Engine {
     listen_db: Option<PgPool>,
     /// Scans uploads (ADR-094), reading them from `files`.
     scanner: Option<Arc<huxley_scan::Scanner>>,
+    /// File storage: uploads to scan, documents steps make.
     files: Option<huxley_storage::Storage>,
 }
 
@@ -213,10 +214,13 @@ impl Engine {
 
     /// Spills large step inputs and outputs to `storage` (design doc §6.4).
     /// Without it, everything stays in the database; an engine that reads
-    /// runs other processes wrote needs it to load what they spilled.
+    /// runs other processes wrote needs it to load what they spilled. The
+    /// documents steps make (e.g. `core.sign.send` from a quote) are kept
+    /// there too.
     #[must_use]
     pub fn with_storage(mut self, storage: huxley_storage::Storage) -> Self {
-        self.payloads = payload::Payloads::new(Some(storage), &self.payload_config);
+        self.payloads = payload::Payloads::new(Some(storage.clone()), &self.payload_config);
+        self.files = Some(storage);
         self
     }
 

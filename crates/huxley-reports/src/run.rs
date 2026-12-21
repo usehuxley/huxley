@@ -152,6 +152,15 @@ async fn resolve(conn: &mut PgConnection, org_id: Uuid, key: &str) -> Result<Fou
     let Some(kind) = RecordKind::parse(key) else {
         return Err(RunError::NotFound(key.to_owned()));
     };
+    for_kind(conn, org_id, kind).await
+}
+
+/// The report `kind`'s PDFs use at `org_id`: chosen there, or built in.
+async fn for_kind(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    kind: RecordKind,
+) -> Result<Found, RunError> {
     if let Some(chosen) = store::default_for(&mut *conn, org_id, kind)
         .await
         .map_err(internal)?
@@ -196,6 +205,48 @@ pub async fn render(
         .await
         .map_err(internal)?;
     let found = resolve(&mut tx, org_id, key).await?;
+    tx.commit().await.map_err(internal)?;
+    render_found(pool, cache, org_id, key, found, record_id, params).await
+}
+
+/// Renders record `record_id` of `kind` (at `org_id` or below) with the
+/// report its PDFs use, as its PDF button does.
+pub async fn render_record(
+    pool: &PgPool,
+    cache: &huxley_analytics::Cache,
+    org_id: Uuid,
+    kind: RecordKind,
+    record_id: Uuid,
+) -> Result<RenderedFile, RunError> {
+    let mut tx = begin_scoped(pool, &OrgScope::System)
+        .await
+        .map_err(internal)?;
+    let found = for_kind(&mut tx, org_id, kind).await?;
+    tx.commit().await.map_err(internal)?;
+    render_found(
+        pool,
+        cache,
+        org_id,
+        kind.as_str(),
+        found,
+        Some(record_id),
+        &Map::new(),
+    )
+    .await
+}
+
+async fn render_found(
+    pool: &PgPool,
+    cache: &huxley_analytics::Cache,
+    org_id: Uuid,
+    key: &str,
+    found: Found,
+    record_id: Option<Uuid>,
+    params: &Map<String, Json>,
+) -> Result<RenderedFile, RunError> {
+    let mut tx = begin_scoped(pool, &OrgScope::System)
+        .await
+        .map_err(internal)?;
     let spec = found.spec;
     let params = crate::params::resolve(&spec.parameters, params)
         .map_err(|(k, m)| RunError::Input(format!("params.{k}"), m))?;

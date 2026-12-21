@@ -1,0 +1,84 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: policy
+  name: Policy
+  description: The built-in policy, with its published text, owner and the controls it supports. Duplicate it to make your own.
+spec:
+  record: policy
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - type: columns
+          columns:
+            - width: 3
+              blocks:
+                - { type: text, text: "{{ record.title }}{% if record.version %} · version {{ record.version }}{% endif %}", style: { size: 8, color: "#666666" } }
+            - blocks:
+                - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "{{ record.title }}"
+      style: { size: 18 }
+    - type: text
+      text: "{{ record.orgName }}{% if record.version %} · Version {{ record.version }}{% endif %}{% if record.publishedOn %} · published {{ record.publishedOn }}{% elif record.versionStatus %} · {{ record.versionStatus }}, not yet published{% endif %}"
+      style: { color: "#555555" }
+    - type: section
+      if: record.facts
+      blocks:
+        - { type: spacer, height: 4 }
+        - type: table
+          source: record.facts
+          header: false
+          columns:
+            - { label: "", value: "{{ row[0] }}", width: 1 }
+            - { label: "", value: "{{ row[1] }}", width: 4 }
+    - { type: divider }
+    - type: section
+      repeat: record.paragraphs
+      as: p
+      blocks:
+        - type: section
+          if: p.kind == 'heading'
+          blocks:
+            - { type: heading, level: 2, text: "{{ p.text }}" }
+        - type: section
+          if: p.kind == 'subheading'
+          blocks:
+            - { type: heading, level: 3, text: "{{ p.text }}" }
+        - type: section
+          if: p.kind == 'text'
+          blocks:
+            - { type: text, text: "{{ p.text }}" }
+        - type: section
+          if: p.kind == 'code'
+          blocks:
+            - { type: text, text: "{{ p.text }}", style: { font: mono, size: 9 } }
+        - type: section
+          if: p.kind == 'rule'
+          blocks:
+            - { type: divider }
+        - type: section
+          if: p.kind == 'item' and p.depth == 0
+          blocks:
+            - type: columns
+              gap: 4
+              columns:
+                - { width: 1, blocks: [{ type: text, text: "{{ p.marker }}", style: { align: right } }] }
+                - { width: 24, blocks: [{ type: text, text: "{{ p.text }}" }] }
+        - type: section
+          if: p.kind == 'item' and p.depth > 0
+          blocks:
+            - type: columns
+              gap: 4
+              columns:
+                - { width: 2, blocks: [{ type: text, text: "{{ p.marker }}", style: { align: right } }] }
+                - { width: 23, blocks: [{ type: text, text: "{{ p.text }}" }] }

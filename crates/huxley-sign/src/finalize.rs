@@ -348,16 +348,13 @@ async fn produce(
         Ok(links) => crate::signer::completed_mail(&mut tx, &env, &links).await?,
         Err(_) => Vec::new(),
     };
-    if let Some(sender) = env.created_by {
-        crate::signer::notify_sender(
-            &mut tx,
-            &env,
-            sender,
-            &format!("Signed copy ready: {}", env.title),
-            "The signed copy is sealed and ready to download.",
-        )
-        .await?;
-    }
+    crate::signer::notify_senders(
+        &mut tx,
+        &env,
+        &format!("Signed copy ready: {}", env.title),
+        "The signed copy is sealed and ready to download.",
+    )
+    .await?;
     tx.commit().await?;
     debug_assert_eq!(env.status, Status::Completed);
     Ok(mail)
