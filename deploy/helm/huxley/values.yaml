@@ -76,7 +76,6 @@ storage:
     storageClass: ""
     size: 20Gi
 
-# Malware scanning of uploads (ADR-094, docs/attachment-scanning.md).
 # The Huxley agent (docs/agents.md, ADR-117, ADR-123). Off by default. When
 # on, the server makes the agent CA and serves the agent API, and the
 # gateway runs as its own Deployment with its own database login.
@@ -114,6 +113,7 @@ agents:
 updates:
   check: true
 
+# Malware scanning of uploads (ADR-094, docs/attachment-scanning.md).
 scan:
   # "off", "clamav" or "metadefender". Quote it: YAML reads a bare off as false.
   provider: "off"
